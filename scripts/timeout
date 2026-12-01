@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs a command for at most <seconds>, as coreutils' timeout does, with macOS's own tools only: macOS has no timeout,
+# and a test that hangs was otherwise found only with sample.
+#
+#   scripts/timeout <seconds> <command> [arguments…]
+#
+# The command runs in a process group of its own, so when the time runs out the whole group is ended (TERM, then KILL
+# two seconds later), the processes it started with it, and this exits 124. Otherwise it exits with the command's own
+# code. Ctrl-C or a TERM to this script ends the group too. Running in a group of its own, the command is not the
+# terminal's foreground: one that reads the terminal is stopped, so give it its input from a file or a pipe.
+set -u
+if [ $# -lt 2 ]; then
+    echo "usage: scripts/timeout <seconds> <command> [arguments…]" >&2
+    exit 125
+fi
+seconds=$1
+shift
+case $seconds in
+    '' | *[!0-9.]* | *.*.* | .)
+        echo "timeout: the seconds are a number over 0, not $seconds" >&2
+        exit 125
+        ;;
+esac
+
+# With job control on, each job started with & leads a process group of its own.
+set -m
+# Empty until the time runs out.
+marker=$(mktemp "${TMPDIR:-/tmp}/timeout.XXXXXX") || exit 125
+
+"$@" &
+command=$!
+
+# TERM to the command's group, then KILL to what is left of it after two seconds.
+end() {
+    kill -TERM -"$command" 2>/dev/null || return 0
+    n=0
+    while [ $n -lt 20 ] && kill -0 -"$command" 2>/dev/null; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    kill -KILL -"$command" 2>/dev/null
+    return 0
+}
+
+# The watcher marks that the time ran out before it ends the command's group.
+(sleep "$seconds" && echo out >"$marker" && end) &
+watcher=$!
+
+trap 'kill -TERM -"$watcher" 2>/dev/null; end; rm -f "$marker"; exit 130' INT TERM
+
+# The shell's own word that the job was ended goes nowhere; the command's stderr is its own.
+wait "$command" 2>/dev/null
+status=$?
+if [ -s "$marker" ]; then
+    # The watcher may still be giving the group its KILL; let it finish.
+    wait "$watcher" 2>/dev/null
+    rm -f "$marker"
+    exit 124
+fi
+kill -TERM -"$watcher" 2>/dev/null
+wait "$watcher" 2>/dev/null
+rm -f "$marker"
+exit "$status"

@@ -1,0 +1,12 @@
+Sources/CozyCore/SceneDoc/SceneDoc.swift
+Sources/CozyCore/SceneDoc/EngineParams.swift
+Sources/CozyCore/SceneDoc/SceneDocValidation.swift
+Sources/CozyCore/SceneDoc/SceneDocReader.swift
+Sources/ThemeKit/Resources/cozy.js
+Sources/CozyCore/Man/ManPose.swift
+Sources/CozyCore/Man/ManHeadings.swift
+Sources/CozyCore/Man/Walker.swift
+Sources/CozyCore/Man/Director.swift
+Sources/CozyCore/World/SkyEvents.swift
+Sources/CozyCore/TextWidth.swift
+Themes/theme-tools.md

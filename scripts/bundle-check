@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""bundle-check: refuses a cozydev package whose binaries say the wrong thing about what they were built for or how they
+were signed.
+
+  bundle-check <app> [--sdk <version>] [--team <TEAMID>] [--channel release]
+
+Every Mach-O file under Contents/MacOS and Contents/Helpers (cozydev's own, found by its magic number, not its name)
+must have
+  - a minos equal to the package's own LSMinimumSystemVersion,
+  - an sdk equal to the SDK on this machine (`xcrun --sdk macosx --show-sdk-version`, or --sdk, which the tests use),
+  - no search path (LC_RPATH) but /usr/lib/swift and @executable_path/../Frameworks.
+Every Mach-O file, cozydev's and those under Contents/Frameworks (Sparkle's library, Autoupdate and Updater.app's
+program, which are Sparkle's own builds and keep their own system floor and SDK), must have a signature with the
+hardened runtime flag and no entitlement, but the app (CFBundleExecutable), whose entitlements are held by the
+package's signature:
+  - signed ad hoc: exactly the keys of App/cozydev-dev.entitlements (the seven and the one runtime exception that
+    lets an ad hoc app load Sparkle) when Sparkle.framework is in it, and without Sparkle the seven, which may carry
+    the exception beyond them;
+  - signed by a team, or checked with --team (a package meant to be given out): exactly the keys of
+    App/cozydev.entitlements, no com.apple.security.cs. key, and on every Mach-O a secure timestamp and one team,
+    the one --team names when it is given. An ad hoc package checked with --team is refused.
+The package must carry its icon: Contents/Resources/Assets.car and AppIcon.icns, and an Info.plist whose
+CFBundleIconFile and CFBundleIconName are both AppIcon. A document type that opens an exported type with UTTypeIcons
+must carry a true CFBundleTypeIconSystemGenerated, or the files show a blank page in place of their badge, and such a
+type must not conform to a text type, or Finder draws the files' text.
+The package must carry LICENSE and THIRD_PARTY_NOTICES.md in Contents/Resources, since the licences of what it holds
+require them to come with the copy.
+The package's Info.plist must say, as a non-empty string, why a program in a tab reaches Downloads, the Desktop,
+Documents, a removable volume or a network volume (NSDownloadsFolderUsageDescription and the four others), since macOS
+shows the prompt with that text.
+Sparkle.framework's Versions/Current must be a symbolic link, and no XPCServices may lie in it.
+A package that follows a feed (SUFeedURL) must also carry a non-empty SUPublicEDKey and true
+SUVerifyUpdateBeforeExtraction and SURequireSignedFeed and a false SUAllowsAutomaticUpdates (cozydev never installs
+without asking), whatever the flags; one without SUFeedURL (the development
+package) follows none and is not asked for the rest. --channel release, for the package that goes to everyone (a trial
+version is given --team alone), also requires a feed, an https one, and no NSAppTransportSecurity in the plist.
+A package with no binary of its own at all is refused too.
+
+Exit 0 and "bundle-check: ok" when clean, 1 with one finding a line on stderr as
+"bundle-check: <path in the app>: <what is wrong>", 2 for a usage error.
+"""
+import os
+import plistlib
+import re
+import subprocess
+import sys
+
+MAGICS = {bytes.fromhex(h) for h in ("feedface", "feedfacf", "cefaedfe", "cffaedfe", "cafebabe", "bebafeca")}
+ALLOWED_RPATHS = {"/usr/lib/swift", "@executable_path/../Frameworks"}
+BINARY_FOLDERS = ("Contents/MacOS", "Contents/Helpers")
+FRAMEWORKS = "Contents/Frameworks"
+SPARKLE = "Contents/Frameworks/Sparkle.framework"
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+RELEASE_ENTITLEMENTS = "App/cozydev.entitlements"
+DEV_ENTITLEMENTS = "App/cozydev-dev.entitlements"
+RUNTIME_EXCEPTION = "com.apple.security.cs."
+
+
+def usage():
+    sys.stderr.write(__doc__)
+    sys.exit(2)
+
+
+def run(*args):
+    result = subprocess.run(args, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(f"bundle-check: {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def is_macho(path):
+    with open(path, "rb") as fh:
+        return fh.read(4) in MAGICS
+
+
+def binaries(app, folders):
+    for folder in folders:
+        for base, _, names in os.walk(os.path.join(app, folder)):
+            for name in sorted(names):
+                path = os.path.join(base, name)
+                if os.path.isfile(path) and not os.path.islink(path) and is_macho(path):
+                    yield path
+
+
+def check_stamp(rel, path, minimum, sdk, findings):
+    """The system floor and the SDK the file was built with."""
+    out = run("vtool", "-show-build", path)
+    for minos in re.findall(r"^\s*minos (\S+)", out, re.M):
+        if minos != minimum:
+            findings.append(f"{rel}: minos {minos}, the package says {minimum}")
+    for found in re.findall(r"^\s*sdk (\S+)", out, re.M):
+        if found != sdk:
+            findings.append(f"{rel}: sdk {found}, this machine's is {sdk}")
+
+
+def check_search_paths(rel, path, findings):
+    """No search path into the build machine."""
+    out = run("otool", "-l", path)
+    for rpath in re.findall(r"cmd LC_RPATH\n\s*cmdsize \d+\n\s*path (.+?) \(offset \d+\)", out):
+        if rpath not in ALLOWED_RPATHS:
+            findings.append(f"{rel}: search path {rpath}")
+
+
+def signature(path):
+    """What `codesign -dv` says of a file (it writes to stderr), or None when the file is not signed."""
+    result = subprocess.run(["codesign", "-dv", path], capture_output=True, text=True)
+    return result.stderr if result.returncode == 0 else None
+
+
+def team_of(said):
+    """The team a signature names, or None for an ad hoc one."""
+    found = re.search(r"^TeamIdentifier=(\S+)$", said, re.M)
+    return found.group(1) if found and found.group(1) != "not set" else None
+
+
+def entitlement_keys(path):
+    """The keys of a file's entitlements (none when it carries none), or None when they cannot be read."""
+    result = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", path], capture_output=True)
+    if result.returncode != 0:
+        return None
+    if not result.stdout.strip():
+        return set()
+    try:
+        return set(plistlib.loads(result.stdout))
+    except Exception:
+        return None
+
+
+def file_keys(name):
+    with open(os.path.join(ROOT, name), "rb") as fh:
+        return set(plistlib.load(fh))
+
+
+def check_signature(rel, path, team, findings):
+    """Signed, with the hardened runtime, and for a package signed by a team (team is then its id) by that team with a
+    secure timestamp; true when the entitlement check can go on."""
+    said = signature(path)
+    if said is None:
+        findings.append(f"{rel}: not signed")
+        return False
+    if "linker-signed" in said:
+        findings.append(f"{rel}: not signed, only the linker's own ad hoc signature")
+        return False
+    flags = re.search(r"flags=0x[0-9a-f]+\(([^)]*)\)", said)
+    if not flags or "runtime" not in flags.group(1).split(","):
+        findings.append(f"{rel}: signed without the hardened runtime")
+    if team is not None:
+        signer = team_of(said)
+        if signer != team:
+            findings.append(f"{rel}: signed {'by the team ' + signer if signer else 'ad hoc'}, not by the team {team}")
+        elif not re.search(r"^Timestamp=", said, re.M):
+            findings.append(f"{rel}: signed without a secure timestamp")
+    return True
+
+
+def check_entitlements(rel, path, required, allowed, source, findings):
+    """A helper carries none (required and allowed empty); the app carries every key of required and none beyond
+    allowed, which source names. A package signed by a team never carries a runtime exception."""
+    have = entitlement_keys(path)
+    if have is None:
+        findings.append(f"{rel}: its entitlements cannot be read")
+        return
+    for key in sorted(have - allowed):
+        if not required:
+            findings.append(f"{rel}: carries the entitlement {key}, which only the app may carry")
+        elif key.startswith(RUNTIME_EXCEPTION) and source == RELEASE_ENTITLEMENTS:
+            findings.append(f"{rel}: carries the runtime exception {key}, which a package signed by a team never does")
+        else:
+            findings.append(f"{rel}: entitlement {key} is not in {source}")
+    for key in sorted(required - have):
+        findings.append(f"{rel}: entitlement {key} of {source} is missing")
+
+
+def check_sparkle(app, findings):
+    """Sparkle.framework laid out as a versioned framework, without the XPC services meant for a sandboxed app."""
+    fw = os.path.join(app, SPARKLE)
+    if not os.path.lexists(fw):
+        return
+    current = os.path.join(fw, "Versions", "Current")
+    if not os.path.islink(current):
+        findings.append(f"{SPARKLE}/Versions/Current: not a symbolic link")
+    places = [os.path.join(fw, "XPCServices")]
+    versions = os.path.join(fw, "Versions")
+    if os.path.isdir(versions):
+        places += [os.path.join(versions, v, "XPCServices") for v in sorted(os.listdir(versions))
+                   if not os.path.islink(os.path.join(versions, v))]
+    for place in places:
+        if os.path.lexists(place):
+            findings.append(f"{os.path.relpath(place, app)}: Sparkle's services for a sandboxed app are left in")
+
+
+# The system's text types: a file of a type that conforms to one of them shows its contents in Finder.
+# Only a type's direct parents are read, so the common text types are named one by one.
+TEXT_TYPES = {"public.text", "public.plain-text", "public.utf8-plain-text", "public.utf16-plain-text", "public.json",
+              "public.xml", "public.yaml", "public.html", "public.rtf", "public.source-code", "public.script",
+              "public.shell-script", "public.python-script", "public.delimited-values-text",
+              "public.comma-separated-values-text", "public.tab-separated-values-text", "net.daringfireball.markdown"}
+
+
+def check_icon(app, info, findings):
+    """The compiled icon catalog, the .icns beside it and the two plist keys that name the icon."""
+    for name in ("Assets.car", "AppIcon.icns"):
+        if not os.path.isfile(os.path.join(app, "Contents", "Resources", name)):
+            findings.append(f"Contents/Resources/{name}: the package's icon is missing")
+    for key in ("CFBundleIconFile", "CFBundleIconName"):
+        if info.get(key) != "AppIcon":
+            findings.append(f"Contents/Info.plist: {key} is {info.get(key)!r}, not 'AppIcon'")
+    # A file's icon comes from the document type that opens it, not from its exported type: unless that document type
+    # asks the system to draw the icon, a file of a type with a badge shows as a blank page in Finder.
+    exported = [t for t in info.get("UTExportedTypeDeclarations", []) if t.get("UTTypeIcons")]
+    badged = {t.get("UTTypeIdentifier") for t in exported}
+    # And Finder draws a text file's contents in place of any icon, so a type with a badge must not be text.
+    for t in exported:
+        for parent in sorted(set(t.get("UTTypeConformsTo", [])) & TEXT_TYPES):
+            findings.append(f"Contents/Info.plist: {t.get('UTTypeIdentifier')} conforms to {parent}, so Finder draws "
+                            "its files' text and not their badge; conform to public.data and public.content")
+    for document in info.get("CFBundleDocumentTypes", []):
+        for uti in sorted(badged & set(document.get("LSItemContentTypes", []))):
+            if document.get("CFBundleTypeIconSystemGenerated") not in (True, 1):
+                findings.append(f"Contents/Info.plist: the document type for {uti} has no true "
+                                "CFBundleTypeIconSystemGenerated, so its files show a blank page and not their badge")
+
+
+FOLDER_KEYS = ("NSDownloadsFolderUsageDescription", "NSDesktopFolderUsageDescription",
+               "NSDocumentsFolderUsageDescription", "NSRemovableVolumesUsageDescription",
+               "NSNetworkVolumesUsageDescription")
+
+
+def check_folders(info, findings):
+    """The reason, in words, for each protected folder a program in a tab may reach; macOS shows it in the prompt."""
+    for key in FOLDER_KEYS:
+        value = info.get(key)
+        if not isinstance(value, str) or not value.strip():
+            findings.append(f"Contents/Info.plist: {key} is missing or empty, so a program in a tab that reaches that "
+                            "folder is asked without a reason")
+
+
+def check_notices(app, findings):
+    """The licence and the third-party notices, which travel with every copy."""
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        if not os.path.isfile(os.path.join(app, "Contents", "Resources", name)):
+            findings.append(f"Contents/Resources/{name}: the licence or the third-party notices file is missing")
+
+
+def check_feed(info, channel, findings):
+    """What a package that follows a feed must say, and what one for everyone must not."""
+    where = "Contents/Info.plist"
+    feed = info.get("SUFeedURL")
+    if feed:
+        if not info.get("SUPublicEDKey"):
+            findings.append(f"{where}: SUFeedURL is set but SUPublicEDKey is empty or missing")
+        for key in ("SUVerifyUpdateBeforeExtraction", "SURequireSignedFeed"):
+            if info.get(key) is not True:
+                findings.append(f"{where}: SUFeedURL is set but {key} is not true")
+        # cozydev never installs a version without asking, so Sparkle must not offer to.
+        if info.get("SUAllowsAutomaticUpdates") is not False:
+            findings.append(f"{where}: SUFeedURL is set but SUAllowsAutomaticUpdates is not false, so Sparkle offers "
+                            "to install updates without asking")
+    if channel == "release":
+        if not feed:
+            findings.append(f"{where}: a package for everyone follows a feed, and SUFeedURL is missing")
+        elif not str(feed).startswith("https://"):
+            findings.append(f"{where}: SUFeedURL {feed} is not https")
+        if "NSAppTransportSecurity" in info:
+            findings.append(f"{where}: a package for everyone has no NSAppTransportSecurity, which may allow "
+                            "NSAllowsLocalNetworking")
+
+
+def option(args, name):
+    """The value of `name <value>` in args, taken out of them; None when it is not there."""
+    if name not in args:
+        return None
+    i = args.index(name)
+    if i + 1 >= len(args) or args[i + 1].startswith("-"):
+        usage()
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
+def main(argv):
+    args = argv[1:]
+    sdk = option(args, "--sdk")
+    given_team = option(args, "--team")
+    channel = option(args, "--channel")
+    if channel not in (None, "release"):
+        usage()
+    if len(args) != 1 or args[0].startswith("-"):
+        usage()
+    app = args[0].rstrip("/")
+    plist = os.path.join(app, "Contents", "Info.plist")
+    if not os.path.isfile(plist):
+        sys.stderr.write(f"bundle-check: {plist} is missing\n")
+        return 2
+    with open(plist, "rb") as fh:
+        info = plistlib.load(fh)
+    minimum = info.get("LSMinimumSystemVersion")
+    main_rel = os.path.join("Contents", "MacOS", str(info.get("CFBundleExecutable")))
+    if not minimum:
+        sys.stderr.write("bundle-check: Contents/Info.plist: no LSMinimumSystemVersion\n")
+        return 1
+    if sdk is None:
+        sdk = run("xcrun", "--sdk", "macosx", "--show-sdk-version").strip()
+
+    # The package's signature, or --team, says what it is held to: an ad hoc package may load Sparkle unvalidated,
+    # one signed by a team (or meant to be given out) is held to the release file and to one team.
+    said = signature(app)
+    team = given_team or (team_of(said) if said else None)
+    required = file_keys(RELEASE_ENTITLEMENTS)
+    if team is None:
+        source, allowed = DEV_ENTITLEMENTS, file_keys(DEV_ENTITLEMENTS)
+        # An ad hoc app that carries Sparkle dies at launch without the exception, so it must carry it.
+        if os.path.lexists(os.path.join(app, SPARKLE)):
+            required = allowed
+    else:
+        source, allowed = RELEASE_ENTITLEMENTS, required
+
+    findings = []
+    own = list(binaries(app, BINARY_FOLDERS))
+    if not own:
+        findings.append("Contents: no binary under MacOS or Helpers")
+    if own and main_rel not in {os.path.relpath(p, app) for p in own}:
+        findings.append(f"{main_rel}: the app's executable is missing")
+    for path in own:
+        rel = os.path.relpath(path, app)
+        check_stamp(rel, path, minimum, sdk, findings)
+        check_search_paths(rel, path, findings)
+    for path in own + list(binaries(app, (FRAMEWORKS,))):
+        rel = os.path.relpath(path, app)
+        if check_signature(rel, path, team, findings):
+            if rel == main_rel:
+                check_entitlements(rel, path, required, allowed, source, findings)
+            else:
+                check_entitlements(rel, path, set(), set(), source, findings)
+    check_sparkle(app, findings)
+    check_icon(app, info, findings)
+    check_notices(app, findings)
+    check_folders(info, findings)
+    check_feed(info, channel, findings)
+    for finding in findings:
+        sys.stderr.write(f"bundle-check: {finding}\n")
+    if findings:
+        return 1
+    print("bundle-check: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

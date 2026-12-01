@@ -1,0 +1,8 @@
+docs
+CLAUDE.md
+.claude/skills/brainstorming
+.claude/skills/writing-plans
+.claude/skills/executing-plans
+.claude/skills/subagent-driven-development
+.claude/skills/SUPERPOWERS-LICENSE
+.claude/skills/cozydev-theme/in-the-repo.md

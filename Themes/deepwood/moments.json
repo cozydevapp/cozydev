@@ -1,0 +1,2269 @@
+{
+  "moments": [
+    {
+      "name": "noon",
+      "about": "the day at 13:00, as the whole frame shows it",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          "man"
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "day"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "at:balcony"
+          ]
+        }
+      ],
+      "reads": [
+        "his day is on the ground: he stands at the root door, never on the balcony, which is the tea's"
+      ]
+    },
+    {
+      "name": "round",
+      "about": "his day's round on the ground, the whole 600 s loop at the day's own pace",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 600,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 5,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 55,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 105,
+          "holds": [
+            "at:conjure"
+          ]
+        },
+        {
+          "by": 205,
+          "holds": [
+            "at:pile"
+          ]
+        },
+        {
+          "by": 305,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 355,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 405,
+          "holds": [
+            "at:conjure"
+          ]
+        },
+        {
+          "by": 505,
+          "holds": [
+            "at:pile"
+          ]
+        }
+      ],
+      "reads": [
+        "he stands at the door and looks out, walks to the garden's edge and looks at the mushrooms, goes to the chopping block by the path, and walks back; twice a loop, no stop over 150 s",
+        "his feet stay on the forest floor in front of the left root's toe; he never walks through the root"
+      ]
+    },
+    {
+      "name": "tea-break",
+      "about": "his tea: in at the root door, out at the balcony door, pour at the table, lean at the rail",
+      "at": "2026-10-26T13:00",
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "by:tea",
+            "pose:cup"
+          ]
+        }
+      ],
+      "reads": [
+        "R6: he goes in at the root door as it swings open and comes out of the balcony door onto the floor, in sight in each opening only",
+        "R8: he pours at the table and leans on the rail with his mug"
+      ],
+      "sets": [
+        "tour"
+      ]
+    },
+    {
+      "name": "tea-then-asking",
+      "about": "asked while he leans at the rail with his mug",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "pose:cup"
+          ],
+          "within": 40,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 6,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "asked at the rail, he runs with his mug to the balcony door, goes in, comes out of the root door and lights the round window from the seat"
+      ],
+      "sets": [
+        "tour"
+      ]
+    },
+    {
+      "name": "asking-on-the-way-up",
+      "about": "asked while he is inside the tree, on his way up to his tea",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "hidden"
+          ],
+          "within": 20,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "asked while he is inside the tree, he comes out of a door, never on a spot, and lights the round window from the seat"
+      ]
+    },
+    {
+      "name": "evening",
+      "about": "the evening at 20:00: he reads on the seat",
+      "at": "2026-10-26T20:00",
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 30,
+          "holds": [
+            "at:seat",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "R9: in the evening he sits on the log by the door with his book"
+      ]
+    },
+    {
+      "name": "to-bed",
+      "about": "three in the night: from the seat in at the root door and down the hatch into the cot",
+      "at": "2026-10-26T02:59:30",
+      "watch": {
+        "from": 25,
+        "to": 45,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 60,
+          "holds": [
+            "at:cot",
+            "pose:sleep"
+          ]
+        }
+      ],
+      "reads": [
+        "R10: at three he goes in at the root door, the hatch in the balcony's floor opens and he drops into the cot under it and lies down; nothing of him shows over the floor"
+      ]
+    },
+    {
+      "name": "asleep",
+      "about": "four in the night: he sleeps in the cot",
+      "at": "2026-10-26T04:00",
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "watch": {
+        "from": 0,
+        "to": 2,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "at:cot"
+          ]
+        }
+      ],
+      "reads": [
+        "R10 and R19: he lies in the hanging cot under the balcony, the home dark"
+      ]
+    },
+    {
+      "name": "up-at-six",
+      "about": "six in the morning, in the twilight before sunrise (not yet dark by the format's measure): up out of the cot through the hatch and out of the root door to his round",
+      "at": "2026-10-26T05:59:30",
+      "watch": {
+        "from": 28,
+        "to": 50,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 90,
+          "holds": [
+            "at:door"
+          ]
+        }
+      ],
+      "reads": [
+        "at six he stands up in the cot, rises through the hatch, comes out of the root door and stands there on his round"
+      ]
+    },
+    {
+      "name": "asking-from-the-cot",
+      "about": "asked while he sleeps in the cot",
+      "at": "2026-10-26T04:00",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 17,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "asked at night he gets up out of the cot through the hatch, comes out of the root door and lights the round window from the seat within 15 s"
+      ]
+    },
+    {
+      "name": "rain",
+      "about": "rain by day: he reads in shelter under the balcony",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "at:shelter",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "his day, point 4: in rain he walks in front of the root to the shelter under the balcony and sits there reading, in sight"
+      ]
+    },
+    {
+      "name": "rain-tea",
+      "about": "rain by day with work done: no tea starts while he sits in shelter",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "steps": [
+        {
+          "at": 45,
+          "do": "work 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 120,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "by:tea"
+          ]
+        }
+      ],
+      "reads": [
+        "his day, point 5: sitting in shelter he takes no tea, so he never goes out to the rail in the rain"
+      ]
+    },
+    {
+      "name": "evening-tea",
+      "about": "the evening with work done: no tea starts from the seat, the balcony is empty from dusk",
+      "at": "2026-10-26T20:00",
+      "steps": [
+        {
+          "at": 35,
+          "do": "work 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 120,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "by:tea"
+          ]
+        }
+      ],
+      "reads": [
+        "his day, point 5: from dusk he sits on the seat and takes no tea; the balcony is empty in the evening (for checkpoint B)"
+      ]
+    },
+    {
+      "name": "storm-at-tea",
+      "about": "a storm comes while he leans at the rail with his mug",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "pose:cup"
+          ],
+          "within": 40,
+          "do": "weather 95 14 95"
+        }
+      ],
+      "watch": {
+        "from": 15,
+        "to": 50,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 40,
+          "holds": [
+            "at:shelter"
+          ]
+        }
+      ],
+      "reads": [
+        "a storm ends his tea: he goes in at the balcony door, comes out of the root door and stands in shelter under the balcony"
+      ]
+    },
+    {
+      "name": "storm",
+      "about": "a storm by day: he stands in shelter under the balcony",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "at:shelter"
+          ]
+        }
+      ],
+      "reads": [
+        "his day, point 4: in a storm he stands in shelter under the balcony, in sight"
+      ]
+    },
+    {
+      "name": "rain-comes",
+      "about": "rain starts while he stands at the door: he walks in front of the root to the shelter and sits",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 2,
+          "do": "weather 63 4 100"
+        }
+      ],
+      "watch": {
+        "from": 2,
+        "to": 14,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:shelter",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "the rain comes on his round: he walks from the door in front of the left root's toe, never through it, to the shelter under the balcony, and sits"
+      ]
+    },
+    {
+      "name": "dusk-fast",
+      "about": "twenty scene minutes before dark on 2026-10-26, the day at 1800 times: the lights rise over their fade",
+      "at": "2026-10-26T17:01",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "speed 1800"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 3,
+          "holds": [
+            "dark"
+          ]
+        },
+        {
+          "by": 20,
+          "holds": [
+            "at:seat"
+          ]
+        }
+      ],
+      "reads": [
+        "the day goes into night fast; each light rises over four seconds when dark comes, with no jump on any frame",
+        "the day turns while he is on his round: he walks to the seat by the door and sits; he never vanishes on a spot"
+      ]
+    },
+    {
+      "name": "conjure",
+      "about": "he conjures twelve mushrooms at the garden's right end",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "conjure"
+        },
+        {
+          "at": 0,
+          "do": "commits 0"
+        },
+        {
+          "at": 4,
+          "do": "commits 12"
+        }
+      ],
+      "watch": {
+        "from": 4,
+        "to": 24,
+        "regions": [
+          "man",
+          {
+            "place": "conjure",
+            "margin": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 20,
+          "holds": [
+            "by:conjure",
+            "pose:conjure"
+          ]
+        }
+      ],
+      "reads": [
+        "R12: he walks in front of the root to the garden's right end, throws his arms out, and twelve mushrooms come up in the garden"
+      ],
+      "sets": [
+        "tour"
+      ]
+    },
+    {
+      "name": "night-flies",
+      "about": "the night at 23:30 with the flies' event forced at its start, for the clip beside S1",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event flies"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 24,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "six soft lights breathe slowly over the caps and the two small panes, and the flies drift, as in S1"
+      ]
+    },
+    {
+      "name": "seat",
+      "about": "he reads on the seat by the door in the evening, staged there",
+      "at": "2026-10-26T20:00",
+      "start": {
+        "place": "seat",
+        "pose": "sit",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "seat",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R9: the seat is a place to sit on, three points tall, by the door; he sits on it, not before it"
+      ]
+    },
+    {
+      "name": "shelter",
+      "about": "he sits on the low seat under the balcony in the rain, staged there",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "start": {
+        "place": "shelter",
+        "pose": "sit",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "shelter",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "his day, point 4: in rain he sits in shelter under the balcony, in sight, between its post and the root, clear of the woodpile and under the cot"
+      ]
+    },
+    {
+      "name": "on-the-balcony",
+      "about": "he leans on the rail midway along the balcony with his mug, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "railMid",
+        "pose": "cup",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "railMid",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R8: the balcony has a rail to lean on and a table with a pot; the rail is over him and the table behind him"
+      ]
+    },
+    {
+      "name": "in-the-cot",
+      "about": "he sleeps in the cot under the balcony at four, staged there",
+      "at": "2026-10-26T04:00",
+      "start": {
+        "place": "cot",
+        "pose": "sleep",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "cot",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R10: the cot is a hanging bed and he lies in it, not before it; the hatch in the floor over it is shut"
+      ]
+    },
+    {
+      "name": "at-the-garden",
+      "about": "he looks at the garden from where he conjures, at its right end, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "conjure",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "conjure",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R12: the garden is a tended patch, apart from the forest's wild mushrooms; he stands at its right end and looks at it"
+      ]
+    },
+    {
+      "name": "at-the-block",
+      "about": "he stands at the chopping block by the path, facing it, staged there at 13:00",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "pile",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R24: the chopping block, the axe and the heap of unsplit rounds stand out against the ground; by night in the pale caps' light",
+        "the block stands on the open ground just right of the path down from the door, and he stands at its right, facing it"
+      ]
+    },
+    {
+      "name": "at-the-block-night",
+      "about": "he stands at the chopping block by the path at 23:30, clear, in the pale caps' light, staged there",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "start": {
+        "place": "pile",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark"
+          ]
+        }
+      ],
+      "reads": [
+        "R24: the chopping block, the axe and the heap of unsplit rounds stand out against the ground; by night in the pale caps' light"
+      ]
+    },
+    {
+      "name": "at-the-pile",
+      "about": "he looks at the woodpile from before its right end, where he takes the wood, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "stack",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R11: the woodpile is wood stacked between two stakes; he stands before its right end"
+      ]
+    },
+    {
+      "name": "logs-0",
+      "about": "the context shows 0 tenths: the woodpile is empty, only its two stakes stand, and no chop starts",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 0"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 3,
+        "regions": [
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 2,
+          "holds": [
+            "tenths:0",
+            "laid:0"
+          ]
+        }
+      ],
+      "reads": [
+        "R11: the woodpile is wood stacked between two stakes, one log a tenth laid from the bottom, and empty at 0"
+      ]
+    },
+    {
+      "name": "logs-5",
+      "about": "the context shows 5 tenths and the tenth starts a chop: at 3 s the woodpile has its 4 older logs from the bottom, the newest one still to be laid by him (the moment `chop` shows that)",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 5"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 3,
+        "regions": [
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 2,
+          "holds": [
+            "tenths:5",
+            "laid:4"
+          ]
+        }
+      ],
+      "reads": [
+        "R11: the woodpile is wood stacked between two stakes, one log a tenth laid from the bottom, and empty at 0"
+      ]
+    },
+    {
+      "name": "logs-9",
+      "about": "the context shows 9 tenths and the tenth starts a chop: at 3 s the woodpile has its 8 older logs from the bottom, the newest one still to be laid by him (the moment `chop` shows that)",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 9"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 3,
+        "regions": [
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 2,
+          "holds": [
+            "tenths:9",
+            "laid:8"
+          ]
+        }
+      ],
+      "reads": [
+        "R11: the woodpile is wood stacked between two stakes, one log a tenth laid from the bottom, and empty at 0"
+      ]
+    },
+    {
+      "name": "chop",
+      "about": "a new tenth at 13:00: he walks to the block, chops a round, carries the halves to the woodpile and lays them on it",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 45,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 12,
+          "holds": [
+            "at:pile",
+            "script:chop"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R20: he chops: the axe rises before him, goes back with its haft over his cap and falls into the round, which splits, its halves falling to the block's foot; it does not read as a cast",
+        "R22: the halves in his arms read as wood, three splits in the woodpile's colours before his chest, from the tick they leave the ground to the tick he lays them on the pile",
+        "R23: the newest log is not on the woodpile until he lays it there; the axe is always in exactly one place, in the block, leaned against it or in his hands"
+      ]
+    },
+    {
+      "name": "chop-from-the-cot",
+      "about": "a new tenth at four in the night: he gets up out of the cot through the hatch, comes out of the root door and chops",
+      "at": "2026-10-26T04:00",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 60,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R21: he walks to the block and from it, through a door that swings where he is out of sight, and never shows or goes on a spot",
+        "review focus 1: woken by a tenth he chops by the caps' light, then goes back to the cot"
+      ]
+    },
+    {
+      "name": "chop-in-rain",
+      "about": "a new tenth in rain: he gets up from the shelter's seat and chops in the rain",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 60,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R21: he walks to the block and from it, through a door that swings where he is out of sight, and never shows or goes on a spot",
+        "review focus 1: the theme's script is not ended by the rain; he goes back to shelter after it"
+      ]
+    },
+    {
+      "name": "chop-in-storm",
+      "about": "a new tenth in a storm: he leaves the shelter and chops in the storm",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 60,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R21: he walks to the block and from it, through a door that swings where he is out of sight, and never shows or goes on a spot",
+        "review focus 1: the theme's script is not ended by the storm; he goes back to shelter after it"
+      ]
+    },
+    {
+      "name": "chop-at-tea",
+      "about": "a new tenth while he leans at the rail with his mug: he goes in at the balcony door, out at the root door and chops",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "pose:cup"
+          ],
+          "within": 40,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 100,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R21: he walks to the block and from it, through a door that swings where he is out of sight, and never shows or goes on a spot",
+        "review focus 1: the tenth cuts in on his tea; the mug goes with the door and the axe is never in two places"
+      ]
+    },
+    {
+      "name": "chop-from-inside",
+      "about": "a new tenth while he is inside the tree on his way up to his tea: he comes out of a door and chops",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "hidden"
+          ],
+          "within": 20,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 80,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "R21: he walks to the block and from it, through a door that swings where he is out of sight, and never shows or goes on a spot"
+      ]
+    },
+    {
+      "name": "asking-mid-chop",
+      "about": "asked while he swings the axe: the alarm ends the chop, whose log was laid as he set the round on the block; he lights the round window from the seat, and no chop follows",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        },
+        {
+          "when": [
+            "pose:cast"
+          ],
+          "within": 30,
+          "do": "signal asking"
+        },
+        {
+          "at": 30,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 80,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "lit"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 30,
+          "holds": [
+            "laid:4",
+            "not-script:chop",
+            "not-lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 2: when the alarm takes him the axe is back in the block and nothing is in his arms; within 15 s he is at the seat with the window lit",
+        "R23, fails until an engine pass: the newest log is not on the woodpile until he lays it there; today an alarm after the round is on the block puts it there as he runs to the seat",
+        "R23: the axe is always in exactly one place, in the block, leaned against it or in his hands",
+        "the trip was counted when he set the round on the block, so it is not owed again: after the alarm he goes back to his day"
+      ]
+    },
+    {
+      "name": "chop-under-the-alarm",
+      "about": "a tenth comes while the round window is lit: the chop waits, and plays in full once the alarm is off",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 1,
+          "do": "signal asking"
+        },
+        {
+          "at": 5,
+          "do": "fish 4"
+        },
+        {
+          "at": 25,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 85,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 60,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 2: under the alarm the pile has its three older logs and the chop is owed; once the alarm is off he chops the fourth and lays it there"
+      ]
+    },
+    {
+      "name": "logs-jump",
+      "about": "the context jumps from two tenths to five: one chop for three logs, the two older ones on the pile at once",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 2"
+        },
+        {
+          "at": 40,
+          "do": "fish 5"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 100,
+        "regions": [
+          {
+            "place": "stack",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "tenths:5",
+            "at:stack"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 4: logs 3 and 4 lie on the pile from second 40; the fifth comes when he lays it"
+      ]
+    },
+    {
+      "name": "chop-still",
+      "about": "a new tenth with the window's motion still: the chop plays unseen, and the newest log comes onto the pile at the window's first draw after it is laid",
+      "at": "2026-10-26T13:00",
+      "motion": "still",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 65,
+        "regions": [
+          {
+            "place": "stack",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 45,
+          "holds": [
+            "script:chop"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 4: with still motion he stays where he is and nothing is shown at the block or in his arms; the pile has its three older logs from the tenth",
+        "the still window is drawn again once a minute, so the newest log, laid as the round goes on the block, is on the pile from second 60"
+      ]
+    },
+    {
+      "name": "chop-night",
+      "about": "a new tenth at 23:30: he gets up from the seat by the door and chops by the pale caps' light",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 45,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R24: the block, the axe and the heap of rounds stand out against the ground in the caps' light; the axe in his hands and the halves read at night"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "rain-close",
+      "about": "rain by day, close on the root door's little roof and the balcony's floor, where the rain lands hard",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "watch": {
+        "from": 0,
+        "to": 4,
+        "regions": [
+          {
+            "fromRight": 227,
+            "up": 60,
+            "width": 125,
+            "height": 63
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "checklist line 12 (day, night and weather agree): the splashes stand on the door's roof and the balcony's floor, not in the air; he sits under the floor"
+      ]
+    },
+    {
+      "name": "owl-day",
+      "about": "the owl asleep in her hole at 13:00",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 2,
+        "regions": [
+          {
+            "item": "owlDay"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "day"
+          ]
+        }
+      ],
+      "reads": [
+        "R14: an owl in a hole in the neighbour's trunk, her eyes shut, not a face on the trunk"
+      ]
+    },
+    {
+      "name": "owl-night",
+      "about": "the owl at 23:30 with her event forced: a blink and a look about, two seconds",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event owl"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 3,
+        "regions": [
+          {
+            "item": "owlMoves"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark",
+            "not-lit"
+          ]
+        }
+      ],
+      "reads": [
+        "R14: awake in her hole she blinks, turns her head toward the round window and back, and her last drawing is the night plate's, so nothing pops when the event ends"
+      ]
+    },
+    {
+      "name": "squirrel",
+      "about": "the squirrel at 13:00 with its event forced: round the neighbour's trunk, down in bursts, a stop, and up and round again, ten seconds",
+      "at": "2026-10-26T13:00",
+      "weather": "0 3 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event squirrel"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 11,
+        "regions": [
+          {
+            "item": "squirrel"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "day"
+          ]
+        }
+      ],
+      "reads": [
+        "R15: a squirrel in three seconds: the plumed tail and the run in jerks; it comes and goes round the trunk's edge, never on a spot, and stays clear of the owl's hole"
+      ]
+    },
+    {
+      "name": "night-asking",
+      "about": "asked at 23:30: the round window is lit and the owl looks toward it",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 1,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 16,
+        "regions": [
+          "man",
+          {
+            "item": "owlWatching"
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 4: the round window is the strongest light with the small panes lit, and the owl's third plate turns her head toward it only with dark and lit"
+      ]
+    },
+    {
+      "name": "night",
+      "about": "the night at 23:30, clear, as the whole frame shows it",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 24,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the night is dark and calm: the two small windows and the caps glow softly, and nothing competes with the round window"
+      ]
+    },
+    {
+      "name": "dawn",
+      "about": "sunrise, as the sky turns over the forest",
+      "at": "2026-10-26T07:20",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 24,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "the forest's first light: the far ranks pale, the home's windows out"
+      ]
+    },
+    {
+      "name": "still",
+      "about": "noon with the window's motion still: the picture holds whole",
+      "at": "2026-10-26T13:00",
+      "motion": "still",
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "review focus 5: with still motion the picture is whole and he stands at a place"
+      ]
+    },
+    {
+      "name": "snow-day",
+      "about": "snow by day",
+      "at": "2026-10-26T13:00",
+      "weather": "73 3 100",
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "snow falls right of the text; nothing of the theme glows white beside the sky"
+      ]
+    },
+    {
+      "name": "snow-night",
+      "about": "snow at night",
+      "at": "2026-10-26T23:30",
+      "weather": "73 3 100",
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "snow falls in the dark; the small windows and the caps still glow softly"
+      ]
+    },
+    {
+      "name": "storm-night",
+      "about": "a storm at night",
+      "at": "2026-10-26T23:30",
+      "weather": "95 14 95",
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark",
+            "storm"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "the storm at night: rain right of the text (the lightning is off, as in lighthouse), the home still the calm thing in it"
+      ]
+    },
+    {
+      "name": "rain-evening",
+      "about": "rain in the evening, as the window is lit",
+      "at": "2026-10-26T20:00",
+      "weather": "63 4 100",
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "wet"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "rain in the evening: the splashes stand on the door's roof and the balcony's floor"
+      ]
+    },
+    {
+      "name": "carry-in",
+      "about": "a compaction at 13:00 begun while he is free, five logs on the pile: he carries the pile's wood to the basket by the root door, goes in and comes out to look up at the pipe while the stove is lit",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "stand",
+        "facingRight": true,
+        "tenths": 5
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 20,
+          "do": "fish 0"
+        },
+        {
+          "at": 45,
+          "do": "compact off"
+        }
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 14,
+          "holds": [
+            "at:stack",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 24,
+          "holds": [
+            "at:woodStep",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 30,
+          "holds": [
+            "hidden",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 38,
+          "holds": [
+            "at:door",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 55,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R21: he takes the wood from the stack, lays it in the basket by the root door, goes in as the door swings and comes out the same door; he never shows on a spot, nor does the wood",
+        "R25: the basket reads as a basket by the door, belonging to the home, empty and then full",
+        "R26: while the stove is lit there is more smoke over the pipe and the two small panes glow warmer than on an ordinary evening, without competing with the round window"
+      ]
+    },
+    {
+      "name": "compact-short",
+      "about": "a compaction at 13:00, five logs on the pile, that ends while he is still on his way to the woodpile: the logs lie there until he takes them, and he carries them in as after a long one",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "stand",
+        "facingRight": true,
+        "tenths": 5
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 3.5,
+          "do": "fish 0"
+        },
+        {
+          "at": 4,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 45,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "the context falls as the compaction ends, before he reaches the pile; the logs stay on it until he takes them, and the wood goes into his arms, into the basket, and the stove is lit"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 14,
+          "holds": [
+            "at:stack",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:door",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "compact-ends-mid-carry",
+      "about": "a compaction at 13:00 with five logs on the pile that ends as he takes the wood at the woodpile: the carrying goes on, he lays the wood in the basket by the door and goes in",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "stand",
+        "facingRight": true,
+        "tenths": 5
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "when": [
+            "at:stack",
+            "script:grill"
+          ],
+          "within": 20,
+          "do": "compact off"
+        },
+        {
+          "when": [
+            "script:grill"
+          ],
+          "within": 2,
+          "do": "fish 0"
+        }
+      ],
+      "watch": {
+        "from": 8,
+        "to": 45,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R21, the engine's: a compaction that ends while he carries lets the carrying play its steps; the wood stays in his arms until the basket fills"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:door",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-mid-carry",
+      "about": "asked at 13:00 as he takes the wood at the woodpile during a compaction, five logs on the pile: the alarm does not end the carrying, and he runs to the seat to light the round window",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "stand",
+        "facingRight": true,
+        "tenths": 5
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "when": [
+            "at:stack",
+            "script:grill"
+          ],
+          "within": 20,
+          "do": "signal asking"
+        },
+        {
+          "when": [
+            "lit"
+          ],
+          "within": 20,
+          "do": "fish 0"
+        }
+      ],
+      "watch": {
+        "from": 8,
+        "to": 24,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R21, the engine's: the alarm does not end the grill; what the wood in his arms does while the alarm has him is for checkpoint B"
+      ]
+    },
+    {
+      "name": "compact-mid-chop",
+      "about": "a compaction at 13:00 that starts as he swings the axe: the chop plays out, the axe goes back in the block, and then he carries the wood in",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fish 4"
+        },
+        {
+          "when": [
+            "pose:cast"
+          ],
+          "within": 30,
+          "do": "compact on"
+        },
+        {
+          "at": 30,
+          "do": "fish 0"
+        },
+        {
+          "at": 50,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 55,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          },
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 45,
+          "holds": [
+            "at:door",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "the compaction waits for the chop; nothing is left in his arms or at the block when the carrying begins, he carries the wood in, and no log comes back onto the pile after it"
+      ]
+    },
+    {
+      "name": "compact-empty",
+      "about": "a compaction at 13:00 with nothing on the pile: he carries nothing; he walks the carrying's round with empty hands, goes in at the root door and comes out to look up at the pipe while the stove is lit",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 0"
+        },
+        {
+          "at": 40,
+          "do": "compact on"
+        },
+        {
+          "at": 41,
+          "do": "fish 0"
+        },
+        {
+          "at": 70,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 38,
+        "to": 76,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "review focus 3: with the pile empty no wood is in his arms or in the basket at any tick; he goes in and the stove is lit, its smoke and its panes as after a full pile"
+      ],
+      "expect": [
+        {
+          "after": 1,
+          "within": 40,
+          "holds": [
+            "at:door",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "carry-in-night",
+      "about": "a compaction at 23:30 begun while he is free, five logs on the pile: he carries the wood in from the seat by the door and the stove is lit at night",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "start": {
+        "place": "seat",
+        "pose": "sit",
+        "facingRight": false,
+        "tenths": 5
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 20,
+          "do": "fish 0"
+        },
+        {
+          "at": 45,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 50,
+        "regions": [
+          "man",
+          {
+            "place": "door",
+            "margin": 60
+          }
+        ]
+      },
+      "reads": [
+        "R16: the night stays dark and calm with the stove lit: the glowing panes and the smoke do not compete with the round window",
+        "R26: while the stove is lit there is more smoke over the pipe and the two small panes glow warmer than on an ordinary evening"
+      ]
+    },
+    {
+      "name": "deer-dusk",
+      "about": "dusk, 17:01 on 2026-10-26: the sun is down and the night's share under 0.6, so not-day and not-dark both hold and the deer stands among the far trunks, grazing",
+      "at": "2026-10-26T17:01",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          {
+            "item": "deer"
+          },
+          {
+            "item": "deerHead"
+          }
+        ]
+      },
+      "reads": [
+        "R27: a deer, read in three seconds and far off: the mist's tone, no outline in the key ink, grazing with its head down"
+      ]
+    },
+    {
+      "name": "deer-dawn",
+      "about": "dawn, 06:50 on 2026-10-26: the sun is not yet up and the night's share is under 0.6, so not-day and not-dark both hold and the deer stands among the far trunks, grazing",
+      "at": "2026-10-26T06:50",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          {
+            "item": "deer"
+          },
+          {
+            "item": "deerHead"
+          }
+        ]
+      },
+      "reads": [
+        "R27: a deer, read in three seconds and far off: the mist's tone, no outline in the key ink, grazing with its head down"
+      ]
+    },
+    {
+      "name": "agent-tenth-mid-chop",
+      "about": "R16: a tenth every 8 s comes while he chops; each is a trip owed and the chop he is in plays out first, so nothing he holds vanishes. Shots 16.5-17.5, 24.5-25.5: his hands; 40: a log laid",
+      "hours": "00-24",
+      "motion": "full",
+      "agent": [
+        {
+          "at": 0.2,
+          "hook": "SessionStart"
+        },
+        {
+          "at": 0.5,
+          "context": 25
+        },
+        {
+          "at": 1,
+          "context": 35
+        },
+        {
+          "at": 9,
+          "context": 45
+        },
+        {
+          "at": 17,
+          "context": 55
+        },
+        {
+          "at": 25,
+          "context": 65
+        },
+        {
+          "at": 33,
+          "context": 75
+        },
+        {
+          "at": 41,
+          "context": 85
+        },
+        {
+          "at": 49,
+          "context": 95
+        }
+      ],
+      "expect": [
+        {
+          "by": 30,
+          "holds": [
+            "at:pile",
+            "script:chop"
+          ]
+        },
+        {
+          "by": 45,
+          "holds": [
+            "at:stack",
+            "script:chop"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 8,
+        "to": 50,
+        "regions": [
+          "man",
+          {
+            "place": "pile",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R16: a new tenth while the chop runs is owed a trip of its own; the chop is never started over",
+        "the status line reads 25 % at 0.5 s (the peak, no tenth), then a new tenth at 1, 9, 17, 25, 33, 41 and 49 s",
+        "the chop he is in plays to the woodpile, from the cot at night too, so he lays a log there by 45 s, and the next trip begins from where it left him",
+        "look at the round, the axe or the halves in his hands at the shots by a tenth: they stay in his hands until the chop lays them down"
+      ]
+    },
+    {
+      "name": "agent-compaction-without-its-end",
+      "about": "R17, fails until the engine pass: a compaction the app ends after 600 s leaves 5 tenths, which its never reads, and the wood is back on the pile. Shots 590 against 606, 612",
+      "hours": "00-24",
+      "motion": "full",
+      "agent": [
+        {
+          "at": 0.2,
+          "hook": "SessionStart"
+        },
+        {
+          "at": 1,
+          "hook": "PreCompact"
+        },
+        {
+          "at": 1.5,
+          "context": 55
+        }
+      ],
+      "expect": [
+        {
+          "by": 45,
+          "holds": [
+            "at:door",
+            "pose:look",
+            "script:grill"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "tenths:5",
+            "not-compacting"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 586,
+        "to": 616,
+        "regions": [
+          "man",
+          {
+            "place": "stack",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R17: the app ends a compaction with no PostCompact after TabAgent.hookSilence",
+        "PreCompact at 1 s and the status line at 55 % at 1.5 s, while it compacts; then nothing, as a compaction that hangs",
+        "he carries the five logs to the basket and looks up at the pipe by 45 s; the app lets the compaction go at 601 s",
+        "right: a compaction's end empties the tenths, however it ends, so the pile stays as the carrying left it",
+        "today: the tenths stand at 5 after it, the grill lifts its hides, and the five logs are on the pile again",
+        "look at the woodpile at 590 s (empty) and at 606 and 612 s (the logs back) in the shots"
+      ]
+    }
+  ]
+}

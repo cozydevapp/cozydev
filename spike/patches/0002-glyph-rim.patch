@@ -1,0 +1,191 @@
+diff --git a/src/config/Config.zig b/src/config/Config.zig
+index 121f705..2d01019 100644
+--- a/src/config/Config.zig
++++ b/src/config/Config.zig
+@@ -783,6 +783,12 @@ foreground: Color = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+ /// This value does not apply to Emoji or images.
+ @"minimum-contrast": f64 = 1,
+ 
++/// A dark rim drawn round every glyph, in the `background` colour, so text
++/// stays readable over whatever is behind a transparent window. The alpha
++/// is from 0 (off, the default) to 1; the radius is in pixels, 1 or 2.
++@"glyph-rim-alpha": f64 = 0,
++@"glyph-rim-radius": f64 = 1,
++
+ /// Color palette for the 256 color form that many terminal applications use.
+ /// The syntax of this configuration is `N=COLOR` where `N` is 0 to 255 (for
+ /// the 256 colors in the terminal color table) and `COLOR` is a typical RGB
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index f50c38a..24cfaf3 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -610,6 +610,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             bold_color: ?terminal.Style.BoldColor,
+             faint_opacity: u8,
+             min_contrast: f32,
++            glyph_rim_alpha: f32,
++            glyph_rim_radius: f32,
+             padding_color: configpkg.WindowPaddingColor,
+             custom_shaders: configpkg.RepeatablePath,
+             bg_image: ?configpkg.Path,
+@@ -678,6 +680,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     .faint_opacity = @intFromFloat(@ceil(config.@"faint-opacity" * 255)),
+ 
+                     .min_contrast = @floatCast(config.@"minimum-contrast"),
++                    .glyph_rim_alpha = @floatCast(@max(0, @min(1, config.@"glyph-rim-alpha"))),
++                    .glyph_rim_radius = @floatCast(@max(0, @min(4, config.@"glyph-rim-radius"))),
+                     .padding_color = config.@"window-padding-color",
+ 
+                     .selection_background = config.@"selection-background",
+@@ -785,6 +789,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                         .use_linear_blending = options.config.blending.isLinear(),
+                         .use_linear_correction = options.config.blending == .@"linear-corrected",
+                     },
++                    .rim_color = .{
++                        options.config.background.r,
++                        options.config.background.g,
++                        options.config.background.b,
++                        @intFromFloat(@round(options.config.glyph_rim_alpha * 255.0)),
++                    },
++                    .rim_radius = options.config.glyph_rim_radius,
+                 },
+                 .custom_shader_uniforms = .{
+                     .resolution = .{ 0, 0, 1 },
+@@ -2194,6 +2205,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+ 
+             // Set our new minimum contrast
+             self.uniforms.min_contrast = config.min_contrast;
++            self.uniforms.rim_color = .{
++                config.background.r,
++                config.background.g,
++                config.background.b,
++                @intFromFloat(@round(config.glyph_rim_alpha * 255.0)),
++            };
++            self.uniforms.rim_radius = config.glyph_rim_radius;
+ 
+             // Set our new color space and blending
+             self.uniforms.bools.use_display_p3 = config.colorspace == .@"display-p3";
+diff --git a/src/renderer/metal/shaders.zig b/src/renderer/metal/shaders.zig
+index b14068f..fd15d6e 100644
+--- a/src/renderer/metal/shaders.zig
++++ b/src/renderer/metal/shaders.zig
+@@ -254,6 +254,11 @@ pub const Uniforms = extern struct {
+         use_linear_correction: bool align(1) = false,
+     },
+ 
++    /// The rim round every glyph: the background colour, and the rim's
++    /// alpha in the fourth byte (0 = no rim); and its radius in pixels.
++    rim_color: [4]u8 align(4),
++    rim_radius: f32 align(4),
++
+     const PaddingExtend = packed struct(u8) {
+         left: bool = false,
+         right: bool = false,
+diff --git a/src/renderer/shaders/shaders.metal b/src/renderer/shaders/shaders.metal
+index 4e02b63..8c0d324 100644
+--- a/src/renderer/shaders/shaders.metal
++++ b/src/renderer/shaders/shaders.metal
+@@ -24,6 +24,8 @@ struct Uniforms {
+   bool use_display_p3;
+   bool use_linear_blending;
+   bool use_linear_correction;
++  uchar4 rim_color;
++  float rim_radius;
+ };
+ 
+ //-------------------------------------------------------------------
+@@ -551,6 +553,9 @@ struct CellTextVertexOut {
+   float4 color [[flat]];
+   float4 bg_color [[flat]];
+   float2 tex_coord;
++  // The glyph's own rectangle in the atlas (min x, min y, max x, max y),
++  // so that the quad grown for the rim never samples a neighbour glyph.
++  float4 glyph_rect [[flat]];
+ };
+ 
+ vertex CellTextVertexOut cell_text_vertex(
+@@ -614,16 +619,20 @@ vertex CellTextVertexOut cell_text_vertex(
+ 
+   offset.y = uniforms.cell_size.y - offset.y;
+ 
++  // With a rim, the quad grows by the rim's radius on every side.
++  float grow = uniforms.rim_color.a > 0 ? ceil(uniforms.rim_radius) : 0.0f;
++
+   // Calculate the final position of the cell which uses our glyph size
+   // and glyph offset to create the correct bounding box for the glyph.
+-  cell_pos = cell_pos + size * corner + offset;
++  cell_pos = cell_pos + (size + 2.0f * grow) * corner + offset - grow;
+   out.position =
+       uniforms.projection_matrix * float4(cell_pos.x, cell_pos.y, 0.0f, 1.0f);
+ 
+   // Calculate the texture coordinate in pixels. This is NOT normalized
+   // (between 0.0 and 1.0), and does not need to be, since the texture will
+   // be sampled with pixel coordinate mode.
+-  out.tex_coord = float2(in.glyph_pos) + float2(in.glyph_size) * corner;
++  out.tex_coord = float2(in.glyph_pos) - grow + (float2(in.glyph_size) + 2.0f * grow) * corner;
++  out.glyph_rect = float4(float2(in.glyph_pos), float2(in.glyph_pos) + float2(in.glyph_size));
+ 
+   // Get our color. We always fetch a linearized version to
+   // make it easier to handle minimum contrast calculations.
+@@ -675,6 +684,12 @@ vertex CellTextVertexOut cell_text_vertex(
+   return out;
+ }
+ 
++// The glyph's coverage at a texel, and none outside its own rectangle.
++float glyph_coverage(texture2d<float> t, sampler s, float2 at, float4 rect) {
++  if (any(at < rect.xy) || any(at >= rect.zw)) return 0.0f;
++  return t.sample(s, at).r;
++}
++
+ fragment float4 cell_text_fragment(
+   CellTextVertexOut in [[stage_in]],
+   texture2d<float> textureGrayscale [[texture(0)]],
+@@ -704,8 +719,9 @@ fragment float4 cell_text_fragment(
+         color.rgb *= color.a;
+       }
+ 
+-      // Fetch our alpha mask for this pixel.
+-      float a = textureGrayscale.sample(textureSampler, in.tex_coord).r;
++      // Fetch our alpha mask for this pixel, nothing outside the glyph's
++      // own rectangle (the quad may have grown for the rim).
++      float a = glyph_coverage(textureGrayscale, textureSampler, in.tex_coord, in.glyph_rect);
+ 
+       // Linear blending weight correction corrects the alpha value to
+       // produce blending results which match gamma-incorrect blending.
+@@ -736,13 +752,35 @@ fragment float4 cell_text_fragment(
+       // the correct way to apply the mask.
+       color *= a;
+ 
++      // The rim: the glyph's coverage spread by the radius, in the
++      // background colour, under the glyph.
++      if (uniforms.rim_color.a > 0) {
++        float r = uniforms.rim_radius;
++        float spread = 0.0f;
++        for (int i = 0; i < 8; i++) {
++          float2 d = float2(cos(float(i) * 0.785398f), sin(float(i) * 0.785398f)) * r;
++          spread = max(spread, glyph_coverage(textureGrayscale, textureSampler, in.tex_coord + d, in.glyph_rect));
++          if (r > 1.5f) {
++            spread = max(spread, glyph_coverage(textureGrayscale, textureSampler, in.tex_coord + 0.5f * d, in.glyph_rect));
++          }
++        }
++        float4 rim = load_color(uniforms.rim_color, uniforms.use_display_p3, true);
++        if (!uniforms.use_linear_blending) {
++          rim.rgb /= rim.a;
++          rim = unlinearize(rim);
++          rim.rgb *= rim.a;
++        }
++        color += rim * spread * (1.0f - a);
++      }
++
+       return color;
+     }
+ 
+     case ATLAS_COLOR: {
+       // For now, we assume that color glyphs
+       // are already premultiplied linear colors.
+-      float4 color = textureColor.sample(textureSampler, in.tex_coord);
++      float4 color = all(in.tex_coord >= in.glyph_rect.xy) && all(in.tex_coord < in.glyph_rect.zw)
++        ? textureColor.sample(textureSampler, in.tex_coord) : float4(0.0f);
+ 
+       // If we're doing linear blending, we can return this right away.
+       if (uniforms.use_linear_blending) {

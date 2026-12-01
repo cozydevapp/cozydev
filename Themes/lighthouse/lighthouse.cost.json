@@ -1,0 +1,292 @@
+{
+  "height" : 600,
+  "run" : {
+    "cacheBytes" : 2304000,
+    "coarse" : false,
+    "compose" : {
+      "cadence" : 1,
+      "draws" : 24,
+      "height" : 600,
+      "maxMs" : 0.19258353859186172,
+      "msPerDraw" : 0.06750039756298065,
+      "msPerSecond" : 1.6200095415115356,
+      "name" : "compose",
+      "sampled" : true,
+      "textureBytes" : 0,
+      "width" : 960
+    },
+    "composeCached" : 2,
+    "composeFrames" : 240,
+    "composeStacked" : 7,
+    "figures" : {
+      "cadence" : 1,
+      "draws" : 24,
+      "height" : 600,
+      "maxMs" : 0.23887492716312408,
+      "msPerDraw" : 0.0338749960064888,
+      "msPerSecond" : 0.8129999041557312,
+      "name" : "figures",
+      "sampled" : true,
+      "textureBytes" : 0,
+      "width" : 960
+    },
+    "framesFromCache" : 240,
+    "ioregMsPerSecond" : 21.323852083636822,
+    "layers" : [
+      {
+        "cadence" : 240,
+        "draws" : 0.1,
+        "height" : 600,
+        "maxMs" : 0.11879205703735352,
+        "msPerDraw" : 0.046125613152980804,
+        "msPerSecond" : 0.0046125613152980804,
+        "name" : "sky",
+        "sampled" : false,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 2,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.032541342079639435,
+        "msPerDraw" : 0.011166557669639587,
+        "msPerSecond" : 0,
+        "name" : "aurora",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03262516111135483,
+        "msPerDraw" : 0.011000782251358032,
+        "msPerSecond" : 0,
+        "name" : "stars",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 216,
+          "w" : 217,
+          "x" : 676,
+          "y" : 1
+        },
+        "cadence" : 240,
+        "draws" : 0.1,
+        "height" : 600,
+        "maxMs" : 0.10150019079446793,
+        "msPerDraw" : 0.04249997437000275,
+        "msPerSecond" : 0.004249997437000275,
+        "name" : "sun",
+        "sampled" : false,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.033291056752204895,
+        "msPerDraw" : 0.011166557669639587,
+        "msPerSecond" : 0,
+        "name" : "behind",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 255,
+          "w" : 611,
+          "x" : 0,
+          "y" : 45
+        },
+        "cadence" : 1,
+        "draws" : 24,
+        "height" : 600,
+        "maxMs" : 0.25729183107614517,
+        "msPerDraw" : 0.05820859223604202,
+        "msPerSecond" : 1.3970062136650085,
+        "name" : "clouds",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 240,
+        "draws" : 0.1,
+        "height" : 600,
+        "maxMs" : 0.03262516111135483,
+        "msPerDraw" : 0.011041760444641113,
+        "msPerSecond" : 0.0011041760444641113,
+        "name" : "moon",
+        "sampled" : false,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 49,
+          "w" : 365,
+          "x" : 595,
+          "y" : 372
+        },
+        "cadence" : 1,
+        "draws" : 24,
+        "height" : 600,
+        "maxMs" : 0.1993747428059578,
+        "msPerDraw" : 0.038499943912029266,
+        "msPerSecond" : 0.9239986538887024,
+        "name" : "sea",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03258325159549713,
+        "msPerDraw" : 0.011041760444641113,
+        "msPerSecond" : 0,
+        "name" : "beam",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 228,
+          "w" : 159,
+          "x" : 758,
+          "y" : 165
+        },
+        "cadence" : 0,
+        "draws" : 0.1,
+        "height" : 600,
+        "maxMs" : 0.37850067019462585,
+        "msPerDraw" : 0.11945795267820358,
+        "msPerSecond" : 0.011945795267820358,
+        "name" : "land",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03349967300891876,
+        "msPerDraw" : 0.011207535862922668,
+        "msPerSecond" : 0,
+        "name" : "fire",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 197,
+          "w" : 119,
+          "x" : 742,
+          "y" : 193
+        },
+        "cadence" : 1,
+        "draws" : 0.2,
+        "height" : 600,
+        "maxMs" : 0.10937545448541641,
+        "msPerDraw" : 0.039041973650455475,
+        "msPerSecond" : 0.007808394730091095,
+        "name" : "props",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03258325159549713,
+        "msPerDraw" : 0.011082738637924194,
+        "msPerSecond" : 0,
+        "name" : "man",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "box" : {
+          "h" : 245,
+          "w" : 157,
+          "x" : 802,
+          "y" : 165
+        },
+        "cadence" : 0,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.12966711074113846,
+        "msPerDraw" : 0.047625042498111725,
+        "msPerSecond" : 0,
+        "name" : "front",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03262516111135483,
+        "msPerDraw" : 0.011041760444641113,
+        "msPerSecond" : 0,
+        "name" : "events",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      },
+      {
+        "cadence" : 1,
+        "draws" : 0,
+        "height" : 600,
+        "maxMs" : 0.03249943256378174,
+        "msPerDraw" : 0.011041760444641113,
+        "msPerSecond" : 0,
+        "name" : "weather",
+        "sampled" : true,
+        "textureBytes" : 2304000,
+        "width" : 960
+      }
+    ],
+    "live" : {
+      "frames" : 240,
+      "long" : [
+
+      ],
+      "longFrames" : 0,
+      "maxFrameMs" : 1.5912912786006927,
+      "medianFrameMs" : 0.39454083889722824,
+      "ms" : 93.91472022980452,
+      "msPerSecond" : 20.191472022980452,
+      "overheadMs" : 108,
+      "own" : {
+        "long" : [
+
+        ],
+        "longFrames" : 0,
+        "maxFrameMs" : 0.6684579849243164,
+        "medianFrameMs" : 0.31841564178466797,
+        "ms" : 72.75222110748291,
+        "untimed" : 0
+      },
+      "seconds" : 10,
+      "worstSecondMs" : 21.12683253288269
+    },
+    "withinBudget" : true
+  },
+  "width" : 960
+}

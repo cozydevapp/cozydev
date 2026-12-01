@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- The app icon's cabin on its dusk tile: the wordmark's cabin, scaled, with the prompt cut out of the wall. -->
+  <defs>
+    <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c4fb0"/>
+      <stop offset="0.55" stop-color="#c8709a"/>
+      <stop offset="1" stop-color="#ff9a74"/>
+    </linearGradient>
+    <mask id="cut">
+      <rect width="22" height="22" fill="#fff"/>
+      <path d="M5.6 11.1 8.8 14.9 5.6 18.7" fill="none" stroke="#000" stroke-width="2.1" stroke-linejoin="miter"/>
+      <path d="M10.8 18h5.6" stroke="#000" stroke-width="1.8"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="14.5" fill="url(#dusk)"/>
+  <g transform="translate(7.8 8.6) scale(2.2)"><path mask="url(#cut)" fill="#fff2dc" d="M10.9 1.9 14.4 5.4V3.5h2.1v4.1l4.4 4.3h-1.7v7.6q0 .8-.8.8H3.5q-.8 0-.8-.8v-7.6H1z"/></g>
+</svg>

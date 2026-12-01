@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""appcast-check: reads a Sparkle feed before it is believed.
+
+  appcast-check highest <appcast.xml>
+  appcast-check entry <appcast.xml> --build <n> --version <v> --minos <m> [--url <address>]
+
+highest prints the highest sparkle:version in the feed, 0 for a feed without items.
+
+entry exits 0 when the feed has exactly one item with that build and it is whole, else 1 with one finding a line on
+stderr. An item is whole when it has sparkle:version equal to the build, sparkle:shortVersionString equal to the
+version, sparkle:minimumSystemVersion equal to the given one, sparkle:hardwareRequirements naming arm64, and an
+enclosure with a non-empty sparkle:edSignature, a length above zero and, when --url is given, exactly that url.
+Exit 2 for a usage error or a feed that cannot be read.
+"""
+import sys
+import xml.etree.ElementTree as ET
+
+NS = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+
+
+def usage():
+    sys.stderr.write(__doc__)
+    sys.exit(2)
+
+
+def load(path):
+    try:
+        return ET.parse(path).getroot()
+    except (OSError, ET.ParseError) as error:
+        sys.stderr.write(f"appcast-check: {path}: {error}\n")
+        sys.exit(2)
+
+
+def text(item, name):
+    found = item.find(NS + name)
+    return (found.text or "").strip() if found is not None else None
+
+
+def builds(root):
+    return [(text(item, "version"), item) for item in root.iter("item")]
+
+
+def highest(root):
+    numbers = []
+    for build, _ in builds(root):
+        try:
+            numbers.append(int(build))
+        except (TypeError, ValueError):
+            pass
+    return max(numbers, default=0)
+
+
+def findings_for(item, build, version, minos, url):
+    findings = []
+    for name, want in (("shortVersionString", version), ("minimumSystemVersion", minos)):
+        have = text(item, name)
+        if have != want:
+            findings.append(f"sparkle:{name} is {have!r}, the package says {want!r}")
+    hardware = text(item, "hardwareRequirements")
+    if hardware is None or "arm64" not in hardware.split():
+        findings.append(f"sparkle:hardwareRequirements is {hardware!r}, not arm64: the entry is offered to Intel Macs")
+    enclosure = item.find("enclosure")
+    if enclosure is None:
+        return findings + ["the entry has no enclosure"]
+    if not (enclosure.get(NS + "edSignature") or "").strip():
+        findings.append("the enclosure has no sparkle:edSignature")
+    try:
+        length = int(enclosure.get("length", ""))
+    except ValueError:
+        length = 0
+    if length <= 0:
+        findings.append(f"the enclosure's length is {enclosure.get('length')!r}, not above zero")
+    if url is not None and enclosure.get("url") != url:
+        findings.append(f"the enclosure points at {enclosure.get('url')}, not {url}")
+    return findings
+
+
+def option(args, name, required=True):
+    if name in args:
+        i = args.index(name)
+        if i + 1 < len(args) and not args[i + 1].startswith("--"):
+            value = args[i + 1]
+            del args[i:i + 2]
+            return value
+        usage()
+    if required:
+        usage()
+    return None
+
+
+def main(argv):
+    args = argv[1:]
+    if len(args) < 2:
+        usage()
+    command, path, rest = args[0], args[1], args[2:]
+    if command == "highest" and not rest:
+        print(highest(load(path)))
+        return 0
+    if command != "entry":
+        usage()
+    build = option(rest, "--build")
+    version = option(rest, "--version")
+    minos = option(rest, "--minos")
+    url = option(rest, "--url", required=False)
+    if rest:
+        usage()
+    matching = [item for number, item in builds(load(path)) if number == build]
+    if not matching:
+        sys.stderr.write(f"appcast-check: no entry with build {build}\n")
+        return 1
+    if len(matching) > 1:
+        sys.stderr.write(f"appcast-check: two entries (or more) carry build {build}: {len(matching)} of them\n")
+        return 1
+    findings = findings_for(matching[0], build, version, minos, url)
+    for finding in findings:
+        sys.stderr.write(f"appcast-check: {finding}\n")
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

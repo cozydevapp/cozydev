@@ -1,0 +1,2780 @@
+// cozy.js: the library a cozydev theme is written against. `cozydev-theme bake` runs it, then the theme's
+// sources, then the theme's generate({seed}), whose result must be what t.doc() returns: the scene file
+// the app reads (CozyCore's SceneDoc). Nothing here runs in the app.
+//
+// Plain ES2023 with no dependencies, written for the bake's locked QuickJS-ng: there is no RegExp (a
+// regex literal is a SyntaxError, in a theme too), no Date, no Math.random (use cozy.rand), and no job
+// loop, so nothing asynchronous ever finishes. Every call checks its arguments against the rules of
+// SceneDocReader and throws a plain Error naming the call and what is wrong, so the bake's error, with
+// the line in the theme it came from, says what to change. A call that throws leaves nothing behind:
+// names, ids and counts are added only once it has passed. The rules that need the whole doc are
+// checked by t.doc(): names that resolve, exactly one man, and the reader's file cap of 4 MiB
+// (4 194 304 bytes) on the text the bake writes, which a doc can pass well within the shape caps,
+// since a polygon point costs about 45 bytes. The few rules left to the reader, which runs on every
+// bake, are the share of time the theme's events are up, how fast a track moves an item, whether every
+// place the man is sent to can be walked to from the alarm's place, and where the garden's ends stand
+// (left then right from the same edge, at most 56 scene pixels apart).
+//
+// A flipbook's draw runs once a frame, inside t.flipbook: it makes no other flipbook, and its f works
+// only while it runs.
+//
+// A plate is a list of shapes in scene pixels (1 pt), each in one ink of its palette and perhaps toned
+// by a halftone screen; a flipbook's frame is the same kind of list. Shapes are data the engine draws,
+// never rasterised here. Every coordinate and length of a shape is rounded to 1/16 scene pixel at the
+// call, before it is checked, so what is checked is what the doc holds.
+
+(function () {
+  "use strict";
+
+  // The engine's own Error, kept before a theme runs. The bake locks how its stack is made (stackTraceLimit and
+  // prepareStackTrace), so its stack is QuickJS-ng's text, a line a frame: "    at <name> (<file>:<line>:<col>)".
+  const NativeError = Error;
+  const LIBRARY_FILES = ["cozy.js", "grid.js"];
+
+  // The theme's rows that led to this call, innermost first, as [[file, line], …]: each frame's last parenthesised
+  // place, since a function's name may itself hold parentheses, without this library's frames and native ones. It is
+  // the theme's claim: the bake keeps a row only when its file is one of the manifest's sources and the line within it.
+  function chainHere() {
+    const stack = new NativeError().stack;
+    const chain = [];
+    if (typeof stack !== "string") return chain;
+    for (const frame of stack.split("\n")) {
+      if (!frame.endsWith(")")) continue;
+      const open = frame.lastIndexOf(" (");
+      if (open < 0) continue;
+      const place = frame.slice(open + 2, -1);
+      const column = place.lastIndexOf(":");
+      const row = column > 0 ? place.lastIndexOf(":", column - 1) : -1;
+      if (row <= 0) continue;
+      const file = place.slice(0, row);
+      const line = Number(place.slice(row + 1, column));
+      if (!Number.isInteger(line) || line < 1 || LIBRARY_FILES.includes(file)) continue;
+      chain.push([file, line]);
+    }
+    return chain;
+  }
+
+  // The rows of the theme built last, which cozy.rows() gives the bake: {things: {"<kind>:<name>": chain},
+  // plateShapes: {"<plate>": [chain, …]}}.
+  let rows = {things: {}, plateShapes: {}};
+
+  // The values a theme declares with cozy.value, by name: {default, chain}. The bake gives the overrides it was asked
+  // for as COZY_VALUES, a list of [name, text] pairs; `read` holds the names a call took, and cozy.rows() gives the
+  // overrides no call took as `unread`.
+  const OVERRIDES = new Map(Array.isArray(globalThis.COZY_VALUES) ? globalThis.COZY_VALUES : []);
+  const declared = new Map();
+  const read = new Set();
+
+  function valueName(name) {
+    if (typeof name !== "string" || name.length < 1 || name.length > 64) return false;
+    for (const ch of name) {
+      const ok = (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || (ch >= "0" && ch <= "9")
+        || ch === "-" || ch === "_" || ch === ".";
+      if (!ok) return false;
+    }
+    return true;
+  }
+
+  // A value the theme lets the bake change: `fallback` is a number, a string or a boolean, and the call gives the
+  // override the bake was given for `name`, read as the sort of `fallback`, or `fallback` itself.
+  function value(name, fallback) {
+    const where = "cozy.value(" + show(name) + ")";
+    if (!valueName(name)) fail(where, "the name is letters, digits, - _ and . and at most 64 of them");
+    const sort = typeof fallback;
+    if (!(sort === "string" || sort === "boolean" || (sort === "number" && Number.isFinite(fallback)))) {
+      fail(where, "the default is a finite number, a string or true or false, not " + show(fallback));
+    }
+    const before = declared.get(name);
+    if (before !== undefined) {
+      if (before.default !== fallback) {
+        fail(where, "is declared twice with two defaults, " + show(before.default) + " and " + show(fallback));
+      }
+    } else {
+      declared.set(name, {default: fallback, chain: chainHere()});
+    }
+    read.add(name);
+    if (!OVERRIDES.has(name)) return fallback;
+    const text = OVERRIDES.get(name);
+    if (sort === "string") return text;
+    if (sort === "boolean") {
+      if (text !== "true" && text !== "false") fail(where, "the value is true or false, not " + show(text));
+      return text === "true";
+    }
+    const parsed = text.trim() === "" ? NaN : Number(text);
+    if (!Number.isFinite(parsed)) fail(where, "the value is a number, not " + show(text));
+    return parsed;
+  }
+
+  // What the bake reads after generate: the things' and plates' rows, each declared value with its default and the
+  // chain of its first call, and the names of the overrides no call read.
+  function allRows() {
+    const values = dict();
+    for (const [name, entry] of declared) values[name] = {default: entry.default, chain: entry.chain};
+    const unread = [];
+    for (const name of OVERRIDES.keys()) if (!read.has(name)) unread.push(name);
+    return {things: rows.things, plateShapes: rows.plateShapes, values, unread};
+  }
+
+  // SceneDocReader.Caps, and the sets the reader knows.
+  const CAPS = {
+    fileBytes: 4 << 20,
+    layers: 16, palettes: 32, colors: 31, paletteStops: 12, plates: 64, plateSide: 1024, shapesPerPlate: 256,
+    shapes: 16384, polygonPoints: 64, lineWidth: [1, 64], screenPitch: [3, 64], sprites: 64, frameSide: 1024,
+    framesPerFlipbook: 128, playPerFlipbook: 1440, shapesPerFrame: 64, frames: 1536, places: 96, paths: 128, tracks: 32, trackKeys: 128,
+    trackLoop: 600, schedules: 32, routine: 16, scripts: 16, scriptSteps: 32, carried: 16, carryNames: 16, coordinate: 4096, variants: 8,
+    mixStops: 8, mixPlaces: 8, itemsPerLayer: 256, items: 1024, shown: 32, scriptSchedules: 4, atoms: 8,
+    weight: 1000, fps: 24, stepSeconds: 600, slotSeconds: [1, 366 * 86400], salt: 1000000, seaLights: 4, lights: 16,
+    stormMax: 64, doorSeconds: 2, hiddenSeconds: 60, liftPoints: 64, rainLands: 8, wayKeys: 48, waySeconds: 4,
+    aloft: 4, passageSeconds: 1.5, airHeight: 96, airStep: 6, airSeconds: 3, rideTracks: [2, 8],
+  };
+  // The place a step names to go where the thing its script carries is set down (ScriptStep.carriedPlace), and the
+  // reader's words for what it refuses about it.
+  const CARRIED_PLACE = "carried";
+  const CARRIED_WORDS = {
+    before: "a step goes to \"carried\", where the thing it carries is set down, only after a step that carries one",
+    none: (thing) => "a step goes to \"carried\", where the thing it carries is set down, and " + show(thing) + " has no setDown",
+    name: "\"carried\" is where a step goes to set a carried thing down, not a place's name",
+  };
+  // The man's box in points (ManSprites.pointSize), the 16 pt the klump on his cap reaches over it, the most he moves a
+  // tick as drawn, and how long he is out of sight at least on an edge with ways (SceneDocValidation).
+  const MAN_BOX = {width: 23, height: 22};
+  const WAY_KLUMP_RISE = 16;
+  const WAY_STEP = 12;
+  const WAY_HIDDEN = 0.5;
+  const DOORWAY_IN = 1, DOORWAY_OUT = 0.4;
+  // How an arc's steps fall off: a rise ("out") ends on 0.3 of its first step, a fall ("in") starts from rest, its
+  // steps growing as 1, 2, 3 ….
+  const ARC_TAIL = 0.3;
+  // A carve's defaults: a drawing held at least a sixth of a second, the lean looking a quarter of a second ahead, a
+  // drawing he left not shown again for half a second, and the share of the step a tick the lean's damping takes
+  // (forward and back); and the most points it takes.
+  const CARVE_HOLD = 4, CARVE_AHEAD = 6, CARVE_AGAIN = 12, CARVE_DAMP = 0.35, CARVE_POINTS = 256, CARVE_HOPELESS = 2;
+  // The lean in steps (the ride's tightest is 2) at which a drawing may lean one step, and two: one step from a fifth
+  // of the peak, so that he leans through most of a turn and is upright only between turns; two from a little over
+  // half of it, so that he sinks and reaches through each turn's middle and not for a moment at its peak (judge 3's
+  // correction 1: at 1.5 two steps showed 4 ticks a turn).
+  const CARVE_LEAN_ONE = 0.4, CARVE_LEAN_TWO = 1.1;
+  // The ticks over which he gathers speed from rest at a ride's start, and his lean with it.
+  const CARVE_START = 24;
+  // A flight's keys are at most this many ticks apart: its arc is within half a pixel of a line over four.
+  const CARVE_AIR_KEYS = 4;
+  // ManPose, every pose the man has.
+  const POSES = [
+    "stand", "walk", "run", "turn", "look", "gaze", "point", "wave", "light", "lantern", "fish", "cast", "bite", "land",
+    "grill", "paddle", "surf", "brace", "slip", "tumble", "blown", "flail", "climb", "roll", "lie", "sleep", "sit",
+    "pack", "yawn", "conjure", "pour", "cup", "sip", "carry", "hurry", "ski", "skiCarry", "hold", "lead", "skiBack",
+    "ladder", "ladderCarry",
+  ];
+  const ENGINE_KINDS = [
+    "sky", "sun", "moon", "stars", "aurora", "clouds", "weather", "sea", "beam", "fire", "smoke", "lights", "eventsBehind",
+    "eventsFront",
+  ];
+  const THEME_KINDS = ["plates", "sprites", "man"];
+  // The man's grid in scene pixels, SceneGrid.manScale, which the bake gives before this file runs: a place's x and
+  // y are whole multiples of it.
+  const MAN_GRID = globalThis.COZY_MAN_GRID;
+  if (!Number.isInteger(MAN_GRID) || MAN_GRID < 1) throw new Error("cozy.js: the bake gives COZY_MAN_GRID, the man's grid");
+  // The ground's events, which an events layer may leave out (EventsParams.groundEvents).
+  const GROUND_EVENTS = ["flag", "maypole"];
+  // "lit" holds while the lantern is on (asking, urgent or done, until it goes out).
+  const FLAGS = ["day", "dark", "storm", "wet", "asleep", "aurora", "fullMoon", "compacting", "lit", "pouring", "always"];
+  const EDGE_KINDS = ["walk", "hidden", "door", "script"];
+  // What a step of a passage's script may give: he stays where he stands, in sight, in its own poses.
+  const PASSAGE_STEP_KEYS = ["seconds", "pose", "frame", "facingRight", "show", "hide"];
+  const SIGNALLED = ["catch", "grill"];
+  const SUN_WHEN = ["day", "night", "low"];
+
+  // Checking arguments.
+
+  // A value as a message shows it, without running the theme's own code.
+  function show(value) {
+    if (typeof value === "string") return JSON.stringify(value.length > 60 ? value.slice(0, 60) + "…" : value);
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+    if (value === undefined) return "nothing";
+    if (value === null) return "null";
+    if (Array.isArray(value)) return "a list";
+    return typeof value === "object" ? "an object" : "a " + typeof value;
+  }
+
+  function fail(where, message) {
+    throw new Error(where + ": " + message);
+  }
+
+  function isObject(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  }
+
+  // An object whose keys are all among `allowed`.
+  function fields(value, allowed, where, what) {
+    if (!isObject(value)) throw new TypeError(where + ": " + what + " is an object {" + allowed.join(", ") + "}, not " + show(value));
+    for (const key of Object.keys(value)) {
+      if (!allowed.includes(key)) fail(where, "unknown key " + show(key) + "; " + what + " has " + allowed.join(", "));
+    }
+    return value;
+  }
+
+  function number(value, where, what) {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      throw new TypeError(where + ": " + what + " is a finite number, not " + show(value));
+    }
+    return value;
+  }
+
+  function within(value, low, high, where, what, unit) {
+    number(value, where, what);
+    if (value < low || value > high) fail(where, what + " is " + low + "..." + high + (unit || "") + ", not " + value);
+    return value;
+  }
+
+  function whole(value, where, what) {
+    number(value, where, what);
+    if (!Number.isInteger(value)) fail(where, what + " is a whole number, not " + value);
+    return value;
+  }
+
+  function wholeWithin(value, low, high, where, what) {
+    whole(value, where, what);
+    return within(value, low, high, where, what);
+  }
+
+  function text(value, where, what) {
+    if (typeof value !== "string") throw new TypeError(where + ": " + what + " is a string, not " + show(value));
+    return value;
+  }
+
+  function name(value, where, what) {
+    text(value, where, what);
+    if (value.length === 0) fail(where, what + " is not empty");
+    return value;
+  }
+
+  function flag(value, where, what) {
+    if (typeof value !== "boolean") throw new TypeError(where + ": " + what + " is true or false, not " + show(value));
+    return value;
+  }
+
+  function list(value, low, high, where, what) {
+    if (!Array.isArray(value)) throw new TypeError(where + ": " + what + " is a list, not " + show(value));
+    if (value.length < low || value.length > high) fail(where, what + " has " + low + "..." + high + ", not " + value.length);
+    return value;
+  }
+
+  function oneOf(value, choices, where, what) {
+    if (!choices.includes(value)) fail(where, show(value) + " is not " + what + ": " + choices.join(", "));
+    return value;
+  }
+
+  function pose(value, where) {
+    return oneOf(value, POSES, where, "one of the man's poses");
+  }
+
+  function isHexColor(value) {
+    if (typeof value !== "string" || value.length !== 7 || value[0] !== "#") return false;
+    for (let k = 1; k < 7; k++) if (!"0123456789abcdefABCDEF".includes(value[k])) return false;
+    return true;
+  }
+
+  function color(value, where) {
+    if (!isHexColor(value)) fail(where, show(value) + " is not a colour \"#rrggbb\"");
+    return value;
+  }
+
+  // Elevations −90...90, rising.
+  function elevations(values, where) {
+    values.forEach((elevation, k) => {
+      within(elevation, -90, 90, where + " stop " + k, "an elevation");
+      if (k > 0 && elevation <= values[k - 1]) fail(where + " stop " + k, elevation + " after " + values[k - 1] + ": stops go up by elevation");
+    });
+  }
+
+  // An atom as StateCondition.parse reads it: a flag; a wind band whose number is written in decimal; at:<place>, which
+  // holds while the man stands at the place in sight; by:<place>, which holds while he is at it in sight or taken out
+  // of sight on a hidden step there (at: and by: are an item's or an engine layer's, never the routine's); or
+  // tenths:<n>, while the window's context shows exactly n tenths, a whole number 0...10 in decimal; or laid:<n>, while
+  // exactly n of the tenths' things stand laid out (an item's, a carried thing's or the routine's, never an engine
+  // layer's), read the same way.
+  function isAtom(atom) {
+    if (typeof atom !== "string") return false;
+    const body = atom.startsWith("not-") ? atom.slice(4) : atom;
+    if (FLAGS.includes(body)) return true;
+    if (body.startsWith("at:") || body.startsWith("by:")) return body.length > 3;
+    if (body.startsWith("tenths:") || body.startsWith("laid:")) {
+      const digits = body.slice(body.indexOf(":") + 1);
+      if (digits.length < 1 || digits.length > 2) return false;
+      for (const c of digits) if (!"0123456789".includes(c)) return false;
+      return Number(digits) <= 10;
+    }
+    const colon = body.indexOf(":");
+    if (colon < 0) return false;
+    const head = body.slice(0, colon);
+    const speed = body.slice(colon + 1);
+    if (head !== "windAtLeast" && head !== "windBelow") return false;
+    if (speed.length === 0) return false;
+    for (const c of speed) if (!"0123456789.-+eE".includes(c)) return false;
+    const value = Number(speed);
+    return Number.isFinite(value) && value >= 0 && value <= 60;
+  }
+
+  // A condition: its atoms as strings, all of which must hold, in the doc's form {all: [...]}.
+  function condition(value, where) {
+    const atoms = typeof value === "string" ? [value] : value;
+    if (!Array.isArray(atoms)) throw new TypeError(where + ": when is an atom or a list of atoms, not " + show(value));
+    if (atoms.length > CAPS.atoms) fail(where, "a condition has at most " + CAPS.atoms + " atoms, not " + atoms.length);
+    for (const atom of atoms) {
+      if (!isAtom(atom)) {
+        fail(where, show(atom) + " is not an atom: " + FLAGS.join(", ") +
+          ", windAtLeast:<m/s> or windBelow:<m/s> (0...60, in decimal), at:<place>, by:<place>, tenths:<0...10> or laid:<0...10>, each perhaps after not-");
+      }
+    }
+    return {all: atoms.slice()};
+  }
+
+  // An engine layer's condition, which is drawn without what the director has laid out: no laid:<n>.
+  function engineCondition(value, where) {
+    const out = condition(value, where);
+    for (const atom of out.all) {
+      if ((atom.startsWith("not-") ? atom.slice(4) : atom).startsWith("laid:")) fail(where, "an engine layer cannot ask what is laid out (" + atom + "); an item can");
+    }
+    return out;
+  }
+
+  // A map with no prototype, so any name is an own key.
+  function dict() {
+    return Object.create(null);
+  }
+
+  function has(map, key) {
+    return Object.prototype.hasOwnProperty.call(map, key);
+  }
+
+  function round16(value) {
+    return Math.round(value * 16) / 16;
+  }
+
+  // The UTF-8 bytes of JSON text, exactly whenever the text could reach the file cap: a text under a third
+  // of the cap fits however it is spelled, so its length is given unwalked. A unit past ASCII is two or
+  // three bytes, and a surrogate pair four; JSON.stringify escapes a lone surrogate as six ASCII units.
+  function utf8Length(json) {
+    if (json.length * 3 < CAPS.fileBytes) return json.length;
+    let bytes = json.length;
+    for (let k = 0; k < json.length; k++) {
+      const c = json.charCodeAt(k);
+      if (c < 0x80) continue;
+      if (c < 0x800) {
+        bytes += 1;
+      } else if (c >= 0xd800 && c < 0xdc00 && k + 1 < json.length) {
+        bytes += 2;  // the pair's two units are four bytes
+        k += 1;
+      } else {
+        bytes += 2;
+      }
+    }
+    return bytes;
+  }
+
+  // The scene file's text, as the bake writes it: compact JSON with no spaces, but each object in a list (a shape,
+  // an item, a stop, a key, a step) on a line of its own, and each entry of a map whose entries are all objects (the
+  // places, the plates, the flipbooks, the palettes) too, so that a change to the theme shows as a change to a few
+  // lines. Values and keys are spelled as JSON.stringify spells them; what it leaves out (undefined, functions) is
+  // left out.
+  function docText(value) {
+    const out = [];
+    const skipped = (v) => v === undefined || typeof v === "function" || typeof v === "symbol";
+    const put = (v) => {
+      if (v !== null && typeof v === "object" && typeof v.toJSON === "function") v = v.toJSON();
+      if (Array.isArray(v)) {
+        out.push("[");
+        v.forEach((e, k) => {
+          if (k > 0) out.push(",");
+          if (isObject(e)) out.push("\n");
+          put(skipped(e) ? null : e);
+        });
+        out.push("]");
+      } else if (isObject(v)) {
+        const keys = Object.keys(v).filter((key) => !skipped(v[key]));
+        const lines = keys.length > 0 && keys.every((key) => isObject(v[key]));
+        out.push("{");
+        keys.forEach((key, k) => {
+          if (k > 0) out.push(",");
+          if (lines) out.push("\n");
+          out.push(JSON.stringify(key), ":");
+          put(v[key]);
+        });
+        out.push("}");
+      } else {
+        out.push(JSON.stringify(v));
+      }
+    };
+    put(value);
+    return out.join("");
+  }
+
+  // Screens and shapes.
+
+  // A halftone screen checked against the reader's rules, as a fresh object with its ramp's ends rounded.
+  function screenOf(value, where) {
+    fields(value, ["pitch", "angle", "level", "ramp"], where, "a screen");
+    const screen = {
+      pitch: within(value.pitch, CAPS.screenPitch[0], CAPS.screenPitch[1], where, "a screen's pitch", " scene pixels"),
+      angle: within(value.angle, -90, 90, where, "a screen's angle", " degrees"),
+      level: within(value.level, 0, 1, where, "a screen's level"),
+    };
+    if (value.ramp !== undefined) {
+      const raw = fields(value.ramp, ["x0", "y0", "x1", "y1", "to"], where, "a ramp");
+      const ramp = {};
+      for (const key of ["x0", "y0", "x1", "y1"]) {
+        ramp[key] = round16(within(raw[key], -CAPS.coordinate, CAPS.coordinate, where, "a ramp's " + key, " scene pixels"));
+      }
+      ramp.to = within(raw.to, 0, 1, where, "a ramp's to, a level");
+      if (ramp.x0 === ramp.x1 && ramp.y0 === ramp.y1) fail(where, "a ramp from a point to itself has no direction");
+      screen.ramp = ramp;
+    }
+    return Object.freeze(screen);
+  }
+
+  // The shapes of one plate or one flipbook frame, `owner` naming it in messages, and the calls that add
+  // to them. `tally` holds the room left in the doc's shapes and takes what a call adds. A call checks
+  // every shape it makes before it adds any, so a call that throws adds nothing. A frame is closed once
+  // its draw returns, and its calls then throw.
+  function shapeList(owner, palette, colors, width, height, cap, tally) {
+    const shapes = [];
+    // A plate's shapes' rows, one chain a shape in the shapes' order; a frame's shapes have none.
+    const chains = owner.startsWith("plate") ? [] : null;
+    const what = owner.startsWith("plate") ? "a plate" : "a frame";
+    let closed = false;
+
+    // Checks the shapes one call makes and adds them all, or throws and adds none. On a plate each shape gets the
+    // chain of the call that made it, or its chain in `repeated` (a mirror's copies, their originals').
+    function putAll(made, call, repeated) {
+      const where = owner + ", " + call;
+      if (closed) fail(where, owner + "'s draw has returned; use its f only inside the draw");
+      if (shapes.length + made.length > cap) {
+        fail(owner, what + " has at most " + cap + " shapes; " + call + " would make it " + (shapes.length + made.length));
+      }
+      if (made.length > tally.room()) fail(where, "the doc's shapes, plates and frames together, pass " + CAPS.shapes + " here");
+      for (const shape of made) check(shape, where);
+      if (chains !== null) {
+        const chain = repeated === undefined ? chainHere() : null;
+        for (let k = 0; k < made.length; k++) chains.push(repeated === undefined ? chain : repeated[k]);
+      }
+      for (const shape of made) shapes.push(shape);
+      tally.take(made.length);
+    }
+
+    function put(shape, call) {
+      putAll([shape], call);
+    }
+
+    function check(shape, where) {
+      if (!Number.isInteger(shape.ink) || shape.ink < 1 || shape.ink > colors) {
+        fail(where, "ink " + show(shape.ink) + " is not one of palette " + show(palette) + "'s colours, 1..." + colors);
+      }
+      if (shape.screen !== undefined) shape.screen = screenOf(shape.screen, where);
+      const box = width + " × " + height;
+      const inside = (x0, y0, x1, y1) => x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height;
+      const outside = shape.kind + " reaches outside its " + box + " box";
+      switch (shape.kind) {
+        case "ellipse":
+          if (!(shape.rx > 0) || !(shape.ry > 0)) fail(where, "a radius is more than 0, not " + (shape.rx > 0 ? shape.ry : shape.rx));
+          if (!inside(shape.cx - shape.rx, shape.cy - shape.ry, shape.cx + shape.rx, shape.cy + shape.ry)) fail(where, outside);
+          break;
+        case "box":
+          if (!(shape.w > 0) || !(shape.h > 0)) fail(where, "a width and a height are more than 0, not " + shape.w + " × " + shape.h);
+          if (!inside(shape.x, shape.y, shape.x + shape.w, shape.y + shape.h)) fail(where, outside);
+          break;
+        case "taper": {
+          if (shape.topWidth < 0 || shape.bottomWidth < 0) fail(where, "a width is at least 0");
+          if (shape.topWidth === 0 && shape.bottomWidth === 0) fail(where, "a taper needs a width at its top or bottom");
+          if (!(shape.bottom > shape.top)) fail(where, "the bottom " + shape.bottom + " is not below the top " + shape.top);
+          const half = Math.max(shape.topWidth, shape.bottomWidth) / 2;
+          if (!inside(shape.cx - half, shape.top, shape.cx + half, shape.bottom)) fail(where, outside);
+          break;
+        }
+        case "poly":
+          shape.points.forEach(([x, y], k) => {
+            if (!inside(x, y, x, y)) fail(where, "point " + k + " (" + x + ", " + y + ") " + outside);
+          });
+          break;
+        case "line": {
+          if (shape.width < CAPS.lineWidth[0] || shape.width > CAPS.lineWidth[1]) {
+            fail(where, "a line is 1...64 scene pixels wide, not " + shape.width);
+          }
+          const r = shape.width / 2;
+          const ends = [Math.min(shape.x0, shape.x1) - r, Math.min(shape.y0, shape.y1) - r, Math.max(shape.x0, shape.x1) + r, Math.max(shape.y0, shape.y1) + r];
+          if (!inside(...ends)) fail(where, outside + ", its ends grown by half its width");
+          break;
+        }
+      }
+    }
+
+    // The numbers of one call, rounded to 1/16 scene pixel.
+    function coordinates(values, names, where) {
+      return values.map((value, k) => round16(number(value, where, names[k])));
+    }
+
+    function screened(shape, s) {
+      if (s !== undefined) shape.screen = s;
+      return shape;
+    }
+
+    const api = {
+      // A box over the whole plate or frame.
+      fill(i, s) {
+        api.box(0, 0, width, height, i, s);
+      },
+      box(x, y, w, h, i, s) {
+        const [rx, ry, rw, rh] = coordinates([x, y, w, h], ["x", "y", "w", "h"], owner + ", box");
+        put(screened({kind: "box", ink: i, x: rx, y: ry, w: rw, h: rh}, s), "box");
+      },
+      ellipse(cx, cy, rx, ry, i, s) {
+        const [x, y, a, b] = coordinates([cx, cy, rx, ry], ["cx", "cy", "rx", "ry"], owner + ", ellipse");
+        put(screened({kind: "ellipse", ink: i, cx: x, cy: y, rx: a, ry: b}, s), "ellipse");
+      },
+      // A quad with level top and bottom edges centred on `cx`.
+      taper(cx, top, bottom, topWidth, bottomWidth, i, s) {
+        const names = ["cx", "top", "bottom", "topWidth", "bottomWidth"];
+        const [x, t, b, tw, bw] = coordinates([cx, top, bottom, topWidth, bottomWidth], names, owner + ", taper");
+        put(screened({kind: "taper", ink: i, cx: x, top: t, bottom: b, topWidth: tw, bottomWidth: bw}, s), "taper");
+      },
+      // A closed polygon of 3...64 points [x, y], filled by the nonzero rule.
+      poly(points, i, s) {
+        const where = owner + ", poly";
+        if (!Array.isArray(points)) throw new TypeError(where + ": points are a list of [x, y], not " + show(points));
+        if (points.length < 3 || points.length > CAPS.polygonPoints) {
+          fail(where, "a polygon has 3..." + CAPS.polygonPoints + " points, not " + points.length);
+        }
+        const rounded = points.map((point, k) => {
+          if (!Array.isArray(point) || point.length !== 2) fail(where, "point " + k + " is two numbers, [x, y]");
+          return coordinates(point, ["point " + k + "'s x", "point " + k + "'s y"], where);
+        });
+        put(screened({kind: "poly", ink: i, points: rounded}, s), "poly");
+      },
+      // A straight stroke with round ends, 1...64 scene pixels wide; it takes no screen.
+      line(x0, y0, x1, y1, width, i, s) {
+        const where = owner + ", line";
+        if (s !== undefined) fail(where, "a line takes no screen");
+        const [a, b, c, d, w] = coordinates([x0, y0, x1, y1, width], ["x0", "y0", "x1", "y1", "width"], where);
+        put({kind: "line", ink: i, x0: a, y0: b, x1: c, y1: d, width: w}, "line");
+      },
+      // Boxes of `band` rows in turn, one ink after another, from the top; the last may be shorter.
+      stripes(x, y, w, h, inks, band) {
+        const where = owner + ", stripes";
+        const [rx, ry, rw, rh, rb] = coordinates([x, y, w, h, band], ["x", "y", "w", "h", "band"], where);
+        if (!Array.isArray(inks) || inks.length === 0) throw new TypeError(where + ": inks are a list of one or more, not " + show(inks));
+        if (!(rw > 0 && rh > 0 && rb > 0)) fail(where, "w, h and band are more than 0");
+        // Counted first, so a band too thin for the cap is refused before its boxes are made.
+        const count = Math.ceil(rh / rb);
+        if (shapes.length + count > cap) fail(owner, what + " has at most " + cap + " shapes; stripes would make it " + (shapes.length + count));
+        const made = [];
+        for (let top = ry, k = 0; top < ry + rh; top += rb, k++) {
+          made.push({kind: "box", ink: inks[k % inks.length], x: rx, y: top, w: rw, h: Math.min(rb, ry + rh - top)});
+        }
+        putAll(made, "stripes");
+      },
+      // Appends every shape so far mirrored about x = width / 2, a screen's angle and ramp with it.
+      mirror() {
+        const flip = (x) => width - x;
+        const made = [];
+        for (const shape of shapes) {
+          let copy;
+          switch (shape.kind) {
+            case "box": copy = {kind: "box", ink: shape.ink, x: width - shape.x - shape.w, y: shape.y, w: shape.w, h: shape.h}; break;
+            case "ellipse": copy = {...shape, cx: flip(shape.cx)}; break;
+            case "taper": copy = {...shape, cx: flip(shape.cx)}; break;
+            case "poly": copy = {...shape, points: shape.points.map(([x, y]) => [flip(x), y])}; break;
+            case "line": copy = {...shape, x0: flip(shape.x0), x1: flip(shape.x1)}; break;
+          }
+          if (shape.screen !== undefined) {
+            const screen = {...shape.screen, angle: shape.screen.angle === 0 ? 0 : -shape.screen.angle};
+            if (shape.screen.ramp !== undefined) {
+              const ramp = shape.screen.ramp;
+              screen.ramp = {x0: flip(ramp.x0), y0: ramp.y0, x1: flip(ramp.x1), y1: ramp.y1, to: ramp.to};
+            }
+            copy.screen = screen;
+          }
+          made.push(copy);
+        }
+        putAll(made, "mirror", chains === null ? undefined : chains.slice());
+      },
+      // The shapes so far.
+      count() {
+        return shapes.length;
+      },
+    };
+    return {shapes, chains, api: Object.freeze(api), close: () => { closed = true; }};
+  }
+
+  // The theme.
+
+  function theme(options) {
+    const where = "cozy.theme";
+    fields(options, ["name", "title", "author", "version", "license", "horizon", "unit"], where, "a theme");
+    const doc = {
+      format: 1,
+      name: name(options.name, where, "name"),
+      title: text(options.title, where, "title"),
+      author: text(options.author, where, "author"),
+      version: text(options.version, where, "version"),
+      license: text(options.license, where, "license"),
+      horizon: within(options.horizon, 0.2, 0.6, where, "the horizon, the share of the height below it"),
+    };
+    // The sky's unit in scene pixels, which the engine's layers are measured in; left out, solar-clawd's own
+    // from the window's height.
+    if (options.unit !== undefined) {
+      doc.unit = within(options.unit, 4, 64, where, "the sky's unit", " scene pixels");
+    }
+    Object.assign(doc, {
+      rim: null,
+      palettes: dict(), plates: dict(), sprites: dict(), places: dict(), paths: [], tracks: dict(), schedules: [],
+      routine: null, alarm: null, scripts: dict(), layers: [], inputs: [],
+    });
+    const colors = dict();  // each palette's colour count
+    // Each thing's rows, given by cozy.rows(): kept per theme, so the rows are those of the theme built last.
+    const thingRows = {things: dict(), plateShapes: dict()};
+    rows = thingRows;
+    // The doc's shapes, frames and items so far. Like every name and id, a count is added only when the
+    // call that adds it has passed all its checks, so a call that throws leaves nothing behind.
+    const totals = {shapes: 0, frames: 0, items: 0};
+    const itemIds = new Set();
+    const scheduleKinds = new Set();
+    // The flipbook whose draw is running, if one is: a draw makes no other flipbook.
+    let drawing = null;
+
+    // A name not yet used in `map`, which holds at most `cap` `things`; the call adds it when it is done.
+    function fresh(map, key, things, cap, where, what) {
+      name(key, where, what + "'s name");
+      if (has(map, key)) fail(where, "there is already " + what + " " + show(key));
+      if (Object.keys(map).length >= cap) fail(where, "a doc has at most " + cap + " " + things);
+      return key;
+    }
+
+    // Shapes added straight to the doc's count, as a plate's calls add them.
+    const doctally = {
+      room: () => CAPS.shapes - totals.shapes,
+      take: (n) => { totals.shapes += n; },
+    };
+
+    function palette(paletteName, where) {
+      name(paletteName, where, "the palette");
+      if (!has(colors, paletteName)) fail(where, "no palette " + show(paletteName) + "; make it with t.palette first");
+      return colors[paletteName];
+    }
+
+    const t = {
+      // The glyph rim by the sun's elevation: [[elevation, alpha], …], rising.
+      rim(stops) {
+        const where = "t.rim";
+        if (doc.rim !== null) fail(where, "the rim is given once");
+        list(stops, 1, CAPS.paletteStops, where, "the rim's stops");
+        const rim = stops.map((stop, k) => {
+          const at = where + " stop " + k;
+          if (!Array.isArray(stop) || stop.length !== 2) fail(at, "a stop is [elevation, alpha]");
+          return {elevation: number(stop[0], at, "an elevation"), alpha: within(stop[1], 0, 1, at, "an alpha")};
+        });
+        elevations(rim.map((stop) => stop.elevation), where);
+        doc.rim = rim;
+      },
+
+      // A palette by the sun's elevation: [[elevation, ["#rrggbb", …]], …], every stop with as many colours.
+      palette(paletteName, stops) {
+        const chain = chainHere();
+        const where = "t.palette(" + show(paletteName) + ")";
+        fresh(doc.palettes, paletteName, "palettes", CAPS.palettes, where, "a palette");
+        list(stops, 1, CAPS.paletteStops, where, "a palette's stops");
+        const out = stops.map((stop, k) => {
+          const at = where + " stop " + k;
+          if (!Array.isArray(stop) || stop.length !== 2) fail(at, "a stop is [elevation, [\"#rrggbb\", …]]");
+          list(stop[1], 1, CAPS.colors, at, "a stop's colours");
+          if (k > 0 && stop[1].length !== stops[0][1].length) {
+            fail(at, stop[1].length + " colours where the first stop has " + stops[0][1].length + ": every stop has as many");
+          }
+          return {elevation: number(stop[0], at, "an elevation"), colors: stop[1].map((c, n) => color(c, at + " colour " + (n + 1)))};
+        });
+        elevations(out.map((stop) => stop.elevation), where);
+        doc.palettes[paletteName] = {stops: out};
+        thingRows.things["palette:" + paletteName] = chain;
+        colors[paletteName] = out[0].colors.length;
+      },
+
+      // A plate of `width` × `height` scene pixels in `paletteName`'s inks; its calls add shapes.
+      plate(plateName, paletteName, width, height) {
+        const chain = chainHere();
+        const where = "t.plate(" + show(plateName) + ")";
+        fresh(doc.plates, plateName, "plates", CAPS.plates, where, "a plate");
+        const count = palette(paletteName, where);
+        wholeWithin(width, 1, CAPS.plateSide, where, "a width");
+        wholeWithin(height, 1, CAPS.plateSide, where, "a height");
+        const built = shapeList("plate " + show(plateName), paletteName, count, width, height, CAPS.shapesPerPlate, doctally);
+        doc.plates[plateName] = {palette: paletteName, width, height, shapes: built.shapes};
+        thingRows.things["plate:" + plateName] = chain;
+        thingRows.plateShapes[plateName] = built.chains;
+        return built.api;
+      },
+
+      // A flipbook of `count` frames of `w` × `h` scene pixels; draw(k, f) gives frame k its shapes with a
+      // plate's calls. `options`: {fps, boil, hold}, fps at most 24; hold keeps the last frame instead of looping. A flipbook may play up to a minute of frames at 24 a
+      // second and store up to 128 drawings: frames that draw the same shapes are stored once and played through
+      // `play`, and only the drawings count toward the doc's frames [R50].
+      flipbook(bookName, paletteName, w, h, count, draw, options) {
+        const chain = chainHere();
+        const where = "t.flipbook(" + show(bookName) + ")";
+        const owner = "flipbook " + show(bookName);
+        if (drawing !== null) fail(where, "called inside " + drawing + "'s draw; make flipbooks one after another");
+        fresh(doc.sprites, bookName, "flipbooks", CAPS.sprites, where, "a flipbook");
+        const inks = palette(paletteName, where);
+        wholeWithin(w, 1, CAPS.frameSide, where, "a width");
+        wholeWithin(h, 1, CAPS.frameSide, where, "a height");
+        whole(count, owner, "a frame count");
+        if (count < 1 || count > CAPS.playPerFlipbook) fail(owner, "a flipbook plays 1..." + CAPS.playPerFlipbook + " frames, not " + count);
+        if (typeof draw !== "function") throw new TypeError(where + ": draw is a function (k, f) => …, not " + show(draw));
+        fields(options, ["fps", "boil", "hold"], where, "a flipbook's options");
+        const fps = number(options.fps, where, "fps");
+        if (!(fps > 0 && fps <= CAPS.fps)) fail(where, "fps is more than 0 and at most " + CAPS.fps + ", one frame a tick, not " + fps);
+        const boil = options.boil === undefined ? false : flag(options.boil, where, "boil");
+        // Held on its last frame once its frames have played, instead of looping: for what a script shows once and
+        // leaves shown (Lighthouse's wave, the UFO's beam switching on).
+        const hold = options.hold === undefined ? false : flag(options.hold, where, "hold");
+        // The drawings' shapes are counted here until every frame is drawn, then added to the doc's; a frame that
+        // draws an earlier frame's shapes gives its count back, as it is stored once.
+        let pending = 0;
+        const tally = {
+          room: () => CAPS.shapes - totals.shapes - pending,
+          take: (n) => { pending += n; },
+        };
+        const frames = [], play = [], seen = new Map();
+        drawing = owner;
+        try {
+          for (let k = 0; k < count; k++) {
+            const frame = shapeList(owner + " frame " + k, paletteName, inks, w, h, CAPS.shapesPerFrame, tally);
+            try {
+              draw(k, frame.api);
+            } finally {
+              frame.close();
+            }
+            const key = JSON.stringify(frame.shapes);
+            let index = seen.get(key);
+            if (index === undefined) {
+              index = frames.length;
+              if (index >= CAPS.framesPerFlipbook) fail(owner, "a flipbook stores 1..." + CAPS.framesPerFlipbook + " drawings; frame " + k + " is drawing " + (index + 1));
+              seen.set(key, index);
+              frames.push(frame.shapes);
+            } else {
+              pending -= frame.shapes.length;
+            }
+            play.push(index);
+          }
+        } finally {
+          drawing = null;
+        }
+        if (totals.frames + frames.length > CAPS.frames) fail(owner, "the doc's frames pass " + CAPS.frames + " here");
+        totals.shapes += pending;
+        totals.frames += frames.length;
+        const book = {palette: paletteName, width: w, height: h, frames, fps, boil};
+        if (hold) book.hold = true;
+        if (frames.length < count) book.play = play;
+        doc.sprites[bookName] = book;
+        thingRows.things["flipbook:" + bookName] = chain;
+      },
+
+      // A place in scene pixels above the horizon row, x and y on the man's grid (whole multiples of
+      // MAN_GRID), x from the left edge or, with fromRight, from the right.
+      place(placeName, at) {
+        const chain = chainHere();
+        const where = "t.place(" + show(placeName) + ")";
+        fresh(doc.places, placeName, "places", CAPS.places, where, "a place");
+        if (placeName === CARRIED_PLACE) fail(where, CARRIED_WORDS.name);
+        fields(at, ["x", "y", "fromRight"], where, "a place");
+        const anchor = anchorOf(at, where);
+        for (const axis of ["x", "y"]) {
+          if (anchor[axis] % MAN_GRID !== 0) {
+            fail(where, axis + " " + anchor[axis] + " is off the man's grid; places lie on whole multiples of " + MAN_GRID);
+          }
+        }
+        doc.places[placeName] = anchor;
+        thingRows.things["place:" + placeName] = chain;
+      },
+
+      // An edge of the man's graph: a walk is as long as its line; a hidden or a door edge takes `seconds`, a door
+      // edge at least 2, its door's swing. A door edge's door is at `from`, its first place.
+      //
+      // A hidden or a door edge may carry a way at each end, `ways: {from: way, to: way}`: the short movement that takes
+      // him into or out of the place, seen through a clip. A way is `{out, into, clip: {x, y, width, height}}`: `out`
+      // keys {t, dx, dy, pose, facingRight, open} from outside the clip (t 0) to the place's point (dx 0, dy 0), `into`
+      // the other way (left out, `out` is played backwards), the clip a rectangle from the point, his left edge and
+      // his feet's row, y down the screen. t.arc makes the keys of a rise or a fall.
+      //
+      // A way with `sight: true` stays in sight, as a ladder does: it is the one way of a hidden edge and lasts all the
+      // edge's seconds, and its far key (the first of `out`, the last of `into`) lies on the other place's point, not
+      // outside the clip, so he is seen all along the edge. The two places are anchored from the same side.
+      //
+      // A script edge is a passage from a place on the ground, its foot (`from`), to the place he rests at, its nest
+      // (`to`), at the same anchor: its fourth argument names the scripts it plays, {into, out, outQuick}, `into` going
+      // in, `out` coming out and `outQuick`, when given, coming out when the alarm calls him, and there is no fifth.
+      // Each is a script of its own, which nothing else starts, of steps {seconds, pose, frame, facingRight, show, hide}
+      // that last at most 1.5 s together; the nest is reached by its passage alone. Since a path may be declared before
+      // its scripts, t.doc() holds it to them.
+      path(from, to, kind, seconds, ways) {
+        const chain = chainHere();
+        const where = "t.path(" + show(from) + ", " + show(to) + ")";
+        if (doc.paths.length >= CAPS.paths) fail(where, "a doc has at most " + CAPS.paths + " paths");
+        name(from, where, "from");
+        name(to, where, "to");
+        if (from === to) fail(where, "an edge from " + from + " to itself");
+        oneOf(kind, EDGE_KINDS, where, "an edge kind");
+        const edge = {from, to, kind};
+        if (kind === "walk") {
+          if (seconds !== undefined) fail(where, "a walk edge is as long as its line and takes no seconds");
+        } else if (kind === "script") {
+          const scripts = seconds;
+          if (ways !== undefined) fail(where, "a script edge takes its scripts, {into, out, outQuick}, and nothing after them");
+          fields(scripts, ["into", "out", "outQuick"], where, "a script edge's scripts");
+          if (scripts.into === undefined || scripts.out === undefined) {
+            fail(where, "a script edge names the script that takes him in, into, and the one that takes him out, out");
+          }
+          edge.scripts = {into: name(scripts.into, where, "into"), out: name(scripts.out, where, "out")};
+          if (scripts.outQuick !== undefined) edge.scripts.outQuick = name(scripts.outQuick, where, "outQuick");
+        } else {
+          if (seconds === undefined) fail(where, "a " + kind + " edge takes the seconds it hides the man");
+          number(seconds, where, "seconds");
+          if (!(seconds > 0 && seconds <= CAPS.stepSeconds)) fail(where, "seconds are more than 0 and at most " + CAPS.stepSeconds + ", not " + seconds);
+          if (kind === "door" && seconds < CAPS.doorSeconds) {
+            fail(where, "a door edge takes at least " + CAPS.doorSeconds + " s, its door's swing, not " + seconds);
+          }
+          edge.seconds = seconds;
+        }
+        if (ways !== undefined && kind !== "script") {
+          if (kind === "walk") fail(where, "a walk edge has no ways: a way is at the end of a hidden or a door edge");
+          fields(ways, ["from", "to"], where, "ways");
+          const made = {};
+          if (ways.from !== undefined) made.from = wayOf(ways.from, where + " the way at " + from, where);
+          if (ways.to !== undefined) made.to = wayOf(ways.to, where + " the way at " + to, where);
+          const sighted = [made.from, made.to].find((way) => way !== undefined && way.sight);
+          if (sighted !== undefined) {
+            // A way in sight: the hidden edge's one way, lasting all its seconds both ways; where its far key lies
+            // is held with the places, in t.doc().
+            if (kind !== "hidden") fail(where, "a " + kind + " edge: a way in sight is on a hidden edge");
+            if (made.from !== undefined && made.to !== undefined) fail(where, "a way in sight is the edge's one way; it has one at each end");
+            const end = made.from !== undefined ? from : to;
+            for (const [what, keys] of [["out", sighted.out], ["into", sighted.into || sighted.out]]) {
+              const took = keys[keys.length - 1].t;
+              if (Math.abs(took - seconds) > 1e-6) {
+                fail(where, "the way at " + end + ": a way in sight lasts all the edge's " + seconds + " s, and its " + what + " takes " + took + " s");
+              }
+            }
+            edge.ways = made;
+            thingRows.things["path:" + doc.paths.length] = chain;
+            doc.paths.push(edge);
+            return;
+          }
+          // He leaves by one way and arrives by the other, and is out of sight for the rest of the edge.
+          // A door edge's first place without a way has its doorway instead: he stands in it for the first second going
+          // in, and steps into it for the last 0.4 s coming out (the walker's door swing).
+          const doorway = {from: kind === "door" ? DOORWAY_IN : 0, to: 0};
+          const doorwayBack = {from: kind === "door" ? DOORWAY_OUT : 0, to: 0};
+          const goes = [["from", "to"], ["to", "from"]];
+          for (const [start, end] of goes) {
+            const took = (made[start] ? made[start].into ? made[start].into[made[start].into.length - 1].t : made[start].out[made[start].out.length - 1].t : doorway[start])
+              + (made[end] ? made[end].out[made[end].out.length - 1].t : doorwayBack[end]);
+            if (took > seconds - WAY_HIDDEN + 1e-6) {
+              fail(where, "the edge takes " + seconds + " s but its ways take " + took + " s going from " + (start === "from" ? from : to) + " to " + (start === "from" ? to : from) +
+                "; he is out of sight at least " + WAY_HIDDEN + " s");
+            }
+          }
+          edge.ways = made;
+        }
+        thingRows.things["path:" + doc.paths.length] = chain;
+        doc.paths.push(edge);
+      },
+
+      // The keys of a rise ("out", the default: it slows, its last step 0.3 of its first) or a fall ("in": it starts from
+      // rest, its steps growing 1, 2, 3 …) from [dx, dy] to [dx, dy] in `seconds`, a key a tick from `t0`; `pose`
+      // (walk), `facingRight` and `open` (0) are the keys'. No step passes 12 pt, so it fails when the seconds are too
+      // short for the distance. Steps rounded to whole points that pass 12 are held to it and the rest taken by the later
+      // ticks of a rise, the earlier ticks of a fall.
+      arc(options) {
+        const where = "t.arc()";
+        fields(options, ["from", "to", "seconds", "t0", "pose", "facingRight", "open", "ease"], where, "an arc");
+        const point = (value, what) => {
+          list(value, 2, 2, where, what);
+          return [wholeWithin(value[0], -CAPS.coordinate, CAPS.coordinate, where, what + " dx"),
+            wholeWithin(value[1], -CAPS.coordinate, CAPS.coordinate, where, what + " dy")];
+        };
+        const start = point(options.from, "from");
+        const end = point(options.to, "to");
+        const ease = options.ease === undefined ? "out" : oneOf(options.ease, ["out", "in"], where, "an ease");
+        const ticks = number(options.seconds, where, "seconds") * 24;
+        if (!(ticks >= 1) || Math.abs(ticks - Math.round(ticks)) > 1e-6) fail(where, "seconds are a whole number of ticks, 24 a second, at least 1, not " + options.seconds);
+        const n = Math.round(ticks);
+        const t0 = options.t0 === undefined ? 0 : number(options.t0, where, "t0");
+        if (Math.abs(t0 * 24 - Math.round(t0 * 24)) > 1e-6 || t0 < 0) fail(where, "t0 is a whole number of ticks from 0, not " + t0);
+        const posed = options.pose === undefined ? "walk" : pose(options.pose, where);
+        const facing = flag(options.facingRight, where, "facingRight");
+        const open = options.open === undefined ? 0 : within(options.open, 0, 1, where, "open");
+        const weights = [];
+        for (let k = 1; k <= n; k++) weights.push(ease === "in" ? k : n === 1 ? 1 : 1 - (1 - ARC_TAIL) * (k - 1) / (n - 1));
+        const sum = weights.reduce((a, b) => a + b, 0);
+        const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
+        const strongest = Math.max(...weights);
+        if (distance * strongest / sum > WAY_STEP + 1e-9) {
+          let need = n;
+          while (true) {
+            need++;
+            const w = [];
+            for (let k = 1; k <= need; k++) w.push(ease === "in" ? k : 1 - (1 - ARC_TAIL) * (k - 1) / (need - 1));
+            if (distance * Math.max(...w) / w.reduce((a, b) => a + b, 0) <= WAY_STEP + 1e-9) break;
+          }
+          fail(where, "a " + ease + " arc of " + Math.round(distance * 100) / 100 + " pt needs at least " + need + " ticks, not " + n + ": no step passes " + WAY_STEP + " pt");
+        }
+        // Where each tick ends, on the line, rounded to whole points.
+        const spots = [start];
+        let run = 0;
+        for (let k = 1; k <= n; k++) {
+          run += weights[k - 1];
+          spots.push(k === n ? end : [Math.round(start[0] + (end[0] - start[0]) * run / sum), Math.round(start[1] + (end[1] - start[1]) * run / sum)]);
+        }
+        const held = (a, b) => {
+          const dx = b[0] - a[0], dy = b[1] - a[1], size = Math.hypot(dx, dy);
+          return size <= WAY_STEP + 1e-9 ? [dx, dy] : [Math.trunc(dx * WAY_STEP / size), Math.trunc(dy * WAY_STEP / size)];
+        };
+        if (ease === "out") {
+          for (let k = 1; k < n; k++) {
+            const d = held(spots[k - 1], spots[k]);
+            spots[k] = [spots[k - 1][0] + d[0], spots[k - 1][1] + d[1]];
+          }
+        } else {
+          for (let k = n - 1; k >= 1; k--) {
+            const d = held(spots[k + 1], spots[k]);
+            spots[k] = [spots[k + 1][0] + d[0], spots[k + 1][1] + d[1]];
+          }
+        }
+        const keys = [];
+        for (let k = 0; k <= n; k++) {
+          if (k > 0 && Math.hypot(spots[k][0] - spots[k - 1][0], spots[k][1] - spots[k - 1][1]) > WAY_STEP + 1e-9) {
+            fail(where, "the arc cannot be held to " + WAY_STEP + " pt a tick in " + n + " ticks; give it more seconds");
+          }
+          keys.push({t: (Math.round(t0 * 24) + k) / 24, dx: spots[k][0], dy: spots[k][1], pose: posed, facingRight: facing, open});
+        }
+        return keys;
+      },
+
+      // A smooth ride baked from control points, onto the rigid track `trackName`: {places, points, table, t0,
+      // facingRight, pose, hold, ahead}. `places` are the theme's places a key may name, {name: [L, y]} as the points
+      // lie (L from the window's right edge, y up from the horizon); each key names the nearest whose offset is within
+      // ±64, and it fails when none is; the first point lies on a place, within a pixel and with no lift, since a ride
+      // begins at its first key's place. `points` are {at: [L, y], lift, frame, mark, straight}: the curve is a
+      // centripetal Catmull–Rom through each point's [L, y + lift] (Yuksel, Schaefer & Keyser 2011, in the tangent form
+      // of three.js's CatmullRomCurve3, MIT), its ends extended by reflection, a stretch from a point with `straight` a
+      // line. The ride's spots go along the curve exactly one point a tick on the larger axis, each the first point
+      // at which the curve leaves the square round the one before, so they pass through every point. His drawing is
+      // the entry of `table` ({frame, heading, lean}, cozy.headings(pose)) nearest the curve's heading on the screen
+      // and its lean, the signed v²κ `ahead` ticks on, damped and quantized at a fifth and 0.55 of the ride's peak (over
+      // his first CARVE_START ticks he gathers speed from rest, and the lean with it); facing left the entry at
+      // (−heading, −lean), so he leans into the turn on screen either way. A drawing never leans against the lean
+      // wanted, and leans two steps only where that is 1.1 of them or more. The lean changes a step at a time: a
+      // drawing begins only within one step of the lean of the one before (a point's frame counts as upright), so he
+      // goes 0, 1, 2, 1, 0 and never from upright to two steps or back on one tick; a lean begun from upright is wanted
+      // for `again` ticks or is not begun, and a step of lean holds through a gap of upright of `again` ticks or fewer
+      // that the same lean follows. A drawing is held at least `hold`
+      // ticks, and a drawing he left comes again only `again` ticks after (default 12), the one between held instead;
+      // neither outranks the lean's side. A point's `frame` holds from it to the next point instead, and a drawing
+      // that would show for less than `hold` ticks before it does not start. The keys are on spots: one where the
+      // drawing changes, and else as far apart as a span can be whose ticks are as many as its larger axis's points
+      // and whose line is within half a point of the curve on its smaller axis at every tick. His feet are that line
+      // rounded as Track.spot rounds it, so they move exactly one point a tick in the app too. t0 (whole ticks) has him
+      // wait at the first point first. Returns {seconds, the ride's last key's time; feet, [L, y, lift] a tick from
+      // t0, y on the ground under the lift; frames, the frame of the pose his keys show a tick from t0, so a theme can
+      // time what answers his lean (the snow a turn throws); marks, {mark: the tick at its point}}. It knows nothing of
+      // skis beyond the table, so a surf, a sled or a boat can ride it too.
+      carve(trackName, options) {
+        const where = "t.carve(" + show(trackName) + ")";
+        name(trackName, where, "a track's name");
+        fields(options, ["places", "points", "table", "t0", "facingRight", "pose", "hold", "ahead", "again"], where, "a carve");
+        const spot = (value, what) => {
+          list(value, 2, 2, where, what);
+          return [wholeWithin(value[0], -CAPS.coordinate, CAPS.coordinate, where, what + " L"),
+            wholeWithin(value[1], -CAPS.coordinate, CAPS.coordinate, where, what + " y")];
+        };
+        if (!isObject(options.places)) fail(where, "places are an object {name: [L, y]}, not " + show(options.places));
+        const places = Object.keys(options.places).map((n) => ({name: name(n, where, "a place"), at: spot(options.places[n], "the place " + n)}));
+        if (places.length === 0) fail(where, "a carve names at least one place");
+        const posed = pose(options.pose, where);
+        const facing = flag(options.facingRight, where, "facingRight");
+        const ticksOf = (value, what, low, high) => {
+          const ticks = number(value, where, what) * 24;
+          if (Math.abs(ticks - Math.round(ticks)) > 1e-6) fail(where, what + " is a whole number of ticks, 24 a second, not " + value);
+          return wholeWithin(Math.round(ticks), low, high, where, what + " in ticks");
+        };
+        const t0 = options.t0 === undefined ? 0 : ticksOf(options.t0, "t0", 0, CAPS.trackLoop * 24);
+        const hold = options.hold === undefined ? CARVE_HOLD : wholeWithin(options.hold, 1, 48, where, "hold");
+        const ahead = options.ahead === undefined ? CARVE_AHEAD : wholeWithin(options.ahead, 0, 48, where, "ahead");
+        const again = options.again === undefined ? CARVE_AGAIN : wholeWithin(options.again, 0, 96, where, "again");
+        list(options.table, 1, 256, where, "a carve's table");
+        const table = options.table.map((entry, k) => {
+          const at = where + " table entry " + k;
+          fields(entry, ["frame", "heading", "lean"], at, "a table entry");
+          return {frame: heldFrame(entry.frame, posed, at, "a table entry"), heading: number(entry.heading, at, "a heading"), lean: number(entry.lean, at, "a lean")};
+        });
+        list(options.points, 2, CARVE_POINTS, where, "a carve's points");
+        // A point's flight: {to: [L, y], ticks, top, drop, frames: [[tick, frame], …]}; and how far the ground has
+        // fallen away at the flights so far.
+        let dropped = 0;
+        const flight = (fly, at, point) => {
+          fields(fly, ["to", "ticks", "top", "drop", "frames"], at, "a flight");
+          const ticks = wholeWithin(fly.ticks, 1, CAPS.airSeconds * 24, at, "a flight's ticks");
+          const out = {
+            to: spot(fly.to, "a flight's to"), ticks,
+            top: wholeWithin(fly.top, 0, CAPS.airHeight, at, "a flight's top"),
+            drop: wholeWithin(fly.drop, 0, CAPS.airHeight, at, "a flight's drop"), frames: [],
+          };
+          if (fly.frames !== undefined) {
+            list(fly.frames, 1, ticks, at, "a flight's frames");
+            out.frames = fly.frames.map((entry, i) => {
+              list(entry, 2, 2, at, "a flight's frame [tick, frame]");
+              const tick = wholeWithin(entry[0], 0, ticks - 1, at, "a flight frame's tick");
+              if (i > 0 && tick <= fly.frames[i - 1][0]) fail(at, "a flight's frames go up in tick");
+              return [tick, heldFrame(entry[1], posed, at, "a flight's frame")];
+            });
+          }
+          if (point.lift !== 0) fail(at, "a flight takes off from the ground: its point has no lift");
+          if (out.drop > 0 && ticks < 2) fail(at, "a flight off an edge needs 2 ticks at least, one in the air over the ground that fell away and the landing: more ticks, or no drop");
+          dropped += out.drop;
+          if (dropped > CAPS.airHeight) fail(at, "the ground falls away under him by " + dropped + " in all at this ride's flights, more than " + CAPS.airHeight + ": smaller drops, or two rides");
+          return out;
+        };
+        const marks = new Set();
+        const given = options.points.map((p, k) => {
+          const at = where + " point " + k;
+          fields(p, ["at", "lift", "frame", "mark", "straight", "fly"], at, "a point");
+          const out = {at: spot(p.at, "point " + k), lift: p.lift === undefined ? 0 : wholeWithin(p.lift, 0, 64, at, "lift")};
+          if (p.frame !== undefined) out.frame = heldFrame(p.frame, posed, at, "a point");
+          if (p.mark !== undefined) {
+            out.mark = name(p.mark, at, "a mark");
+            if (marks.has(out.mark)) fail(at, "the mark " + show(out.mark) + " is already a point's");
+            marks.add(out.mark);
+          }
+          out.straight = p.straight === undefined ? false : flag(p.straight, at, "straight");
+          if (p.fly !== undefined) out.fly = flight(p.fly, at + " fly", out);
+          return out;
+        });
+        // A flight's landing is a point of its own, the next one when it lies there.
+        const pts = [];
+        given.forEach((p, k) => {
+          pts.push(p);
+          if (p.fly === undefined) return;
+          const next = given[k + 1];
+          if (next !== undefined && next.at[0] === p.fly.to[0] && next.at[1] === p.fly.to[1]) {
+            if (next.lift !== 0) fail(where + " point " + (k + 1), "a flight lands on the ground: the point it lands on has no lift");
+          } else {
+            pts.push({at: p.fly.to.slice(), lift: 0, straight: false});
+          }
+        });
+        // The curve's points, lifted.
+        const P = pts.map((p) => [p.at[0], p.at[1] + p.lift]);
+        // A ride begins at its first key's place, as the reader asks: the first point lies on a place, within a
+        // pixel, on the snow.
+        if (pts[0].lift !== 0) fail(where, "the first point has a lift of " + pts[0].lift + ": a ride begins on the ground at its first key's place");
+        if (!places.some((p) => Math.max(Math.abs(p.at[0] - pts[0].at[0]), Math.abs(p.at[1] - pts[0].at[1])) <= 1)) {
+          fail(where, "the first point [" + pts[0].at[0] + ", " + pts[0].at[1] + "] is not on one of the places: a ride begins at its first key's place, so lay a place on it");
+        }
+        for (let k = 1; k < P.length; k++) {
+          if (P[k][0] === P[k - 1][0] && P[k][1] === P[k - 1][1]) {
+            fail(where, "points " + (k - 1) + " and " + k + " are both at [" + P[k][0] + ", " + P[k][1] + "] with their lift; the ride goes somewhere between two points");
+          }
+        }
+
+        // 1. The curve: a cubic a stretch in u, 0...1, [x, y] each [c0, c1, c2, c3]; a straight stretch a line.
+        const last = P.length - 1;
+        const segs = [];
+        for (let k = 0; k < last; k++) {
+          const p1 = P[k], p2 = P[k + 1];
+          if (pts[k].straight || pts[k].fly !== undefined) {
+            segs.push([0, 1].map((i) => [p1[i], p2[i] - p1[i], 0, 0]));
+            continue;
+          }
+          const p0 = k > 0 && pts[k - 1].fly === undefined ? P[k - 1] : [2 * p1[0] - p2[0], 2 * p1[1] - p2[1]];
+          const p3 = k + 1 < last && pts[k + 1].fly === undefined ? P[k + 2] : [2 * p2[0] - p1[0], 2 * p2[1] - p1[1]];
+          const knot = (a, b) => Math.pow((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, 0.25);
+          const dt0 = knot(p0, p1), dt1 = knot(p1, p2), dt2 = knot(p2, p3);
+          segs.push([0, 1].map((i) => {
+            const t1 = ((p1[i] - p0[i]) / dt0 - (p2[i] - p0[i]) / (dt0 + dt1) + (p2[i] - p1[i]) / dt1) * dt1;
+            const t2 = ((p2[i] - p1[i]) / dt1 - (p3[i] - p1[i]) / (dt1 + dt2) + (p3[i] - p2[i]) / dt2) * dt1;
+            return [p1[i], t1, -3 * p1[i] + 3 * p2[i] - 2 * t1 - t2, 2 * p1[i] - 2 * p2[i] + t1 + t2];
+          }));
+        }
+        // Where the curve is at u, 0...the stretches; a stretch's ends are its points exactly.
+        const stretchOf = (u) => Math.min(Math.floor(u), last - 1);
+        const at = (u) => {
+          const k = stretchOf(u), s = u - k;
+          if (s === 0) return P[k].slice();
+          if (s === 1) return P[k + 1].slice();
+          return segs[k].map((c) => c[0] + s * (c[1] + s * (c[2] + s * c[3])));
+        };
+        const turnOf = (u) => {
+          const k = stretchOf(u), s = u - k;
+          const d = segs[k].map((c) => c[1] + s * (2 * c[2] + s * 3 * c[3]));
+          const dd = segs[k].map((c) => 2 * c[2] + 6 * c[3] * s);
+          return {d, dd};
+        };
+        // Samples a stretch about every eighth of a point, with the arc length up to each: the march below finds each
+        // tick's step between two of them, and the lift goes along the arc.
+        const U = [0], S = [0];
+        const X = [P[0][0]], Y = [P[0][1]];
+        for (let k = 0; k < last; k++) {
+          const n = Math.max(8, Math.ceil(Math.hypot(P[k + 1][0] - P[k][0], P[k + 1][1] - P[k][1]) * 8));
+          for (let j = 1; j <= n; j++) {
+            const u = j === n ? k + 1 : k + j / n, p = at(u);
+            S.push(S[S.length - 1] + Math.hypot(p[0] - X[X.length - 1], p[1] - Y[Y.length - 1]));
+            U.push(u); X.push(p[0]); Y.push(p[1]);
+          }
+        }
+        const arcAt = (u) => {
+          let lo = 0, hi = U.length - 1;
+          while (hi - lo > 1) { const m = (lo + hi) >> 1; if (U[m] <= u) lo = m; else hi = m; }
+          const f = U[hi] > U[lo] ? Math.min(1, Math.max(0, (u - U[lo]) / (U[hi] - U[lo]))) : 0;
+          return S[lo] + (S[hi] - S[lo]) * f;
+        };
+
+        // 2. The ticks: from where he is, the first u at which the curve leaves the square of one point round him; the
+        // axis it leaves by moves one point, the other is the curve's, rounded.
+        const cheb = (p, s) => Math.max(Math.abs(p[0] - s[0]), Math.abs(p[1] - s[1]));
+        const spots = [P[0].slice()], us = [0];
+        // A flight's tick: {k, m}, its point and the tick of it, 1...ticks; and his height there, a whole pixel, on
+        // the ticks that may be keys.
+        const airOf = [undefined], airLift = [0];
+        let j = 0;
+        // Along the curve up to point `upTo`, where a piece ends: the ride's last point, or a flight's.
+        const march = (upTo) => {
+          let stop = j;
+          while (stop < U.length && U[stop] <= upTo) stop++;
+          while (spots.length <= CAPS.trackLoop * 24) {
+            const s = spots[spots.length - 1], u0 = us[us.length - 1];
+            while (j < stop && (U[j] <= u0 || cheb([X[j], Y[j]], s) < 1)) j++;
+            if (j === stop) break;
+            let lo = Math.max(u0, U[j - 1]), hi = U[j];
+            for (let b = 0; b < 48; b++) {
+              const m = (lo + hi) / 2;
+              if (cheb(at(m), s) < 1) lo = m; else hi = m;
+            }
+            const c = at(hi), dx = c[0] - s[0], dy = c[1] - s[1];
+            const clamp = (v) => Math.max(-1, Math.min(1, Math.round(v)));
+            spots.push(Math.abs(dx) >= Math.abs(dy) ? [s[0] + Math.sign(dx), s[1] + clamp(dy)] : [s[0] + clamp(dx), s[1] + Math.sign(dy)]);
+            us.push(hi);
+            airOf.push(undefined);
+            airLift.push(0);
+          }
+          const end = spots[spots.length - 1];
+          if (end[0] !== P[upTo][0] || end[1] !== P[upTo][1]) {
+            fail(where, "the ride ends at [" + end[0] + ", " + end[1] + "], not its last point; it is longer than a track's " + CAPS.trackLoop + " s");
+          }
+        };
+        // A flight from point k: his ground spot goes straight from under him, `drop` lower, to its landing, at a
+        // pixel a tick or slower, and he is drawn on the parabola from where he leaves to `top` over it and down to the
+        // landing; his height is the one less the other.
+        const fly = (k) => {
+          const f = pts[k].fly, n = f.ticks, at0 = where + " point " + given.indexOf(pts[k]) + " fly";
+          const s0 = P[k], to = P[k + 1], A = [s0[0], s0[1] - f.drop];
+          const far = cheb(to, A);
+          if (far > n) fail(at0, "the ground under him goes " + far + " scene pixels in " + n + " ticks: at most one a tick, so more ticks or a nearer landing");
+          const D = to[1] - s0[1];
+          if (D > f.top) fail(at0, "he lands " + D + " over where he leaves, higher than the top, " + f.top);
+          const b = f.top > 0 ? (2 * f.top / n) * (1 + Math.sqrt(1 - D / f.top)) : 0;
+          const c = f.top > 0 ? b * b / (4 * f.top) : -D / (n * n);
+          const drawn = (m) => m === n ? to[1] : s0[1] + b * m - c * m * m;
+          const ground = (m) => [0, 1].map((i) => A[i] + (to[i] - A[i]) * m / n);
+          let before = 0;
+          for (let m = 1; m <= n; m++) {
+            const height = drawn(m) - ground(m)[1];
+            if (m < n && !(height > 0)) fail(at0, "he would be under the ground on tick " + m + " of the flight: a higher top, a larger drop or fewer ticks");
+            if (height > CAPS.airHeight) fail(at0, "he would be " + Math.round(height) + " over the ground on tick " + m + ", more than " + CAPS.airHeight);
+            const fall = Math.abs(drawn(m) - drawn(m - 1));
+            if (fall > CAPS.airStep) fail(at0, "he would move " + Math.round(fall * 10) / 10 + " scene pixels on tick " + m + " of the flight, more than a fall's " + CAPS.airStep + ": more ticks or a lower top");
+            if (m > 1 && Math.abs(height - before) > CAPS.airStep) fail(at0, "his height over the ground would change by more than " + CAPS.airStep + " on tick " + m + ": more ticks, a lower top or a gentler landing");
+            before = height;
+          }
+          for (let m = 1; m <= n; m++) {
+            const g = m === n ? to.slice() : ground(m).map((v) => Math.round(v));
+            spots.push(g);
+            us.push(k + m / n);
+            airOf.push(m < n ? {k, m} : undefined);
+            airLift.push(m < n ? Math.max(1, Math.round(drawn(m)) - g[1]) : 0);
+          }
+        };
+        for (let k = 0; k < last; k++) {
+          if (pts[k].fly === undefined) continue;
+          march(k);
+          fly(k);
+        }
+        march(last);
+        const ticks = spots.length - 1;
+        if ((t0 + ticks) / 24 >= CAPS.trackLoop) fail(where, "the ride takes " + (t0 + ticks) / 24 + " s, a track's loop is at most " + CAPS.trackLoop);
+        // The tick at each point: the last whose u has not passed it.
+        const tickOf = P.map((_, k) => {
+          let i = 0;
+          while (i < ticks && us[i + 1] <= k + 1e-6) i++;
+          return i;
+        });
+        tickOf[last] = ticks;
+
+        // The lift a tick, along the arc of its stretch.
+        const lifts = us.map((u) => {
+          const k = stretchOf(u), a = arcAt(k), b = arcAt(k + 1);
+          const f = b > a ? (arcAt(u) - a) / (b - a) : 0;
+          return Math.round(pts[k].lift + (pts[k + 1].lift - pts[k].lift) * f);
+        });
+
+        // 3. Heading and lean a tick from the curve, never from the steps. The lean is v²κ, v his speed along the
+        // curve at one point a tick on the larger axis.
+        const headingOf = [], raw = [];
+        for (let i = 0; i <= ticks; i++) {
+          const {d, dd} = turnOf(us[i]);
+          const size = Math.hypot(d[0], d[1]);
+          headingOf.push(Math.atan2(d[0], -d[1]) * 180 / Math.PI);
+          const v = size / Math.max(Math.abs(d[0]), Math.abs(d[1]));
+          raw.push(size > 0 ? v * v * (d[0] * dd[1] - d[1] * dd[0]) / (size * size * size) : 0);
+        }
+        // The point whose frame holds a tick, if any.
+        const held = new Array(ticks + 1).fill(undefined);
+        pts.forEach((p, k) => {
+          if (p.frame === undefined) return;
+          const until = k < last ? tickOf[k + 1] : ticks + 1;
+          for (let i = tickOf[k]; i < until; i++) held[i] = p.frame;
+        });
+        // In a flight his drawing is held: the point's frame, else the one he leaves in (HOLD), each of the flight's
+        // frames from its tick on; on a landing that ends the ride too.
+        const HOLD = -1;
+        pts.forEach((p, k) => {
+          if (p.fly === undefined) return;
+          const from = tickOf[k], n = p.fly.ticks;
+          let named = held[from];
+          for (let m = 0; m < n || (m === n && from + n === ticks); m++) {
+            for (const [tick, frame] of p.fly.frames) if (tick === m) named = frame;
+            if (named !== undefined) held[from + m] = named;
+            else if (m > 0) held[from + m] = HOLD;
+          }
+        });
+        // Looked `ahead` ticks on, then damped forward and back, so the damping adds no lag of its own.
+        // He sets off from rest and gathers speed over his first CARVE_START ticks, so a turn there asks less of a lean
+        // (v² of a speed that grows as the ticks do), and the ride's tightest turn is one he takes at speed.
+        for (let i = 0; i < CARVE_START && i <= ticks; i++) raw[i] *= ((i + 1) / CARVE_START) ** 2;
+        const damped = raw.map((_, i) => raw[Math.min(ticks, i + ahead)]);
+        for (let i = 1; i <= ticks; i++) damped[i] = damped[i - 1] + (damped[i] - damped[i - 1]) * CARVE_DAMP;
+        for (let i = ticks - 1; i >= 0; i--) damped[i] = damped[i + 1] + (damped[i] - damped[i + 1]) * CARVE_DAMP;
+        let peak = 0;
+        for (let i = 0; i <= ticks; i++) if (held[i] === undefined) peak = Math.max(peak, Math.abs(damped[i]));
+        // The lean wanted a tick, in steps: the ride's tightest is 2.
+        const wanted = damped.map((d) => peak === 0 ? 0 : 2 * d / peak);
+        const leanOf = (i) => {
+          const a = Math.abs(wanted[i]);
+          const q = a < CARVE_LEAN_ONE ? 0 : a < CARVE_LEAN_TWO ? 1 : 2;
+          return wanted[i] < 0 ? -q : q;
+        };
+
+        // 4. The nearest entry, a heading step (the table's finest) weighing as one lean; facing left mirrored. An
+        // entry may show on a tick only if it does not lean against the lean wanted there, and leans two steps only
+        // where that is wanted at 1.1 or more.
+        const headings = [...new Set(table.map((e) => e.heading))].sort((a, b) => a - b);
+        let unit = Infinity;
+        for (let k = 1; k < headings.length; k++) unit = Math.min(unit, headings[k] - headings[k - 1]);
+        if (!Number.isFinite(unit)) unit = 1;
+        const sign = facing ? 1 : -1;
+        // Whether an entry leans to the side wanted on a tick (or upright), and whether it may lean as far as it does.
+        const sided = (e, i) => e.lean * sign * wanted[i] >= 0;
+        const deep = (e, i) => Math.abs(e.lean) < 2 || Math.abs(wanted[i]) >= CARVE_LEAN_TWO;
+        const nearest = (i, allowed, lean) => {
+          const heading = sign * headingOf[i];
+          // Where none is allowed, the nearest on the lean's side within a step of the lean shown; else the nearest.
+          let best = null, bestScore = Infinity, near = null, nearScore = Infinity, any = null, anyScore = Infinity;
+          for (const e of table) {
+            let dh = (e.heading - heading) % 360;
+            if (dh > 180) dh -= 360;
+            if (dh < -180) dh += 360;
+            const score = (dh / unit) ** 2 + (e.lean - lean) ** 2;
+            if (score < anyScore - 1e-9) { any = e; anyScore = score; }
+            if (sided(e, i) && stepped(e, i) && score < nearScore - 1e-9) { near = e; nearScore = score; }
+            if (allowed(e) && score < bestScore - 1e-9) { best = e; bestScore = score; }
+          }
+          return (best || near || any).frame;
+        };
+        const entryOf = new Map(table.map((e) => [e.frame, e]));
+        // The first tick from each on which a point's frame holds.
+        const nextHeld = new Array(ticks + 2).fill(Infinity);
+        for (let i = ticks; i >= 0; i--) nextHeld[i] = held[i] !== undefined ? i : nextHeld[i + 1];
+        // An entry may begin on tick i if it leans two steps only where that is wanted there, and to the side wanted
+        // for as long as it is held, up to a point's frame; and the lean, quantized, that holds over all of that,
+        // which the nearest entry is sought for.
+        const holding = (i) => Math.min(ticks + 1, i + hold, nextHeld[i]);
+        // The lean shown on the tick before i, a point's frame upright; and whether an entry is within a step of it.
+        const shownLean = (i) => {
+          const e = i > 0 ? entryOf.get(frames[i - 1]) : undefined;
+          return e === undefined ? 0 : e.lean;
+        };
+        const stepped = (e, i) => Math.abs(e.lean - shownLean(i)) <= 1;
+        // The ticks from i on that a lean of `side` (the lean wanted's sign) is wanted at a step or more, up to `again`, a
+        // point's frame or the ride's end.
+        const keeps = (i, side) => {
+          let j = i;
+          while (j - i < again && j < nextHeld[i] && j <= ticks && leanOf(j) * side > 0) j++;
+          return j - i;
+        };
+        const begins = (e, i) => {
+          if (!stepped(e, i) || !deep(e, i)) return false;
+          // After two steps, another drawing of two only where a step at least is wanted for all its hold: else the
+          // lean would stay deep past the turn's middle and have to fall two steps at once on its far side.
+          const again2 = Math.abs(e.lean) === 2 && Math.abs(shownLean(i)) === 2;
+          for (let j = i; j < holding(i); j++) if (!sided(e, j) || (again2 && Math.abs(wanted[j]) < CARVE_LEAN_ONE)) return false;
+          // A lean begun from upright is wanted for `again` ticks, or it is not begun: else he nods to one side and is
+          // upright again a moment later (judge 3's tick 456).
+          if (shownLean(i) === 0 && e.lean !== 0) {
+            const side = Math.sign(e.lean * sign);
+            if (keeps(i, side) < Math.min(again, nextHeld[i] - i, ticks + 1 - i)) return false;
+          }
+          return true;
+        };
+        // A lean of a step held through a gap of upright no longer than `again` that the same lean follows, where the
+        // lean wanted keeps its side all through: else he straightens for a moment inside one turn (judge 3's 544).
+        const bridged = (i) => {
+          const shown = shownLean(i) * sign;
+          if (Math.abs(shown) !== 1 || leanOf(i) !== 0) return false;
+          for (let j = i; j <= Math.min(ticks, i + again) && j < nextHeld[i]; j++) {
+            if (wanted[j] * shown < 0) return false;
+            if (leanOf(j) * shown > 0) return true;
+          }
+          return false;
+        };
+        const leanFrom = (i) => {
+          const q = bridged(i) ? shownLean(i) * sign : leanOf(i);
+          for (let j = i + 1; j < holding(i); j++) if (leanOf(j) * q < 0) return 0;
+          return sign * q;
+        };
+        const frames = [];
+        const leftAt = new Map();
+        let run = 0;
+        for (let i = 0; i <= ticks; i++) {
+          if (held[i] !== undefined) {
+            if (i > 0 && held[i - 1] === undefined) leftAt.set(frames[i - 1], i);
+            frames.push(held[i] === HOLD ? frames[i - 1] : held[i]);
+            run = 0;
+            continue;
+          }
+          if (i === 0 || held[i - 1] !== undefined) { frames.push(nearest(i, (e) => begins(e, i), leanFrom(i))); run = 1; continue; }
+          const now = frames[i - 1], shown = entryOf.get(now);
+          const left = (frame) => leftAt.has(frame) && i - leftAt.get(frame) < again;
+          // Another entry, if one may begin: one he has not just left if there is one.
+          const other = () => {
+            const fresh = nearest(i, (e) => e.frame !== now && begins(e, i) && !left(e.frame), leanFrom(i));
+            return fresh !== now && begins(entryOf.get(fresh), i) ? fresh : nearest(i, (e) => e.frame !== now && begins(e, i), leanFrom(i));
+          };
+          let next = now;
+          if (shown !== undefined && !sided(shown, i)) {
+            // The lean's side outranks the hold and the rule against coming back.
+            next = other();
+          } else if (run >= hold) {
+            if (shown !== undefined && !deep(shown, i) && nextHeld[i] - i >= hold) {
+              // Two steps of lean end where they are no longer wanted, unless a point's frame would cut the next short.
+              next = other();
+            } else {
+              const want = nearest(i, (e) => begins(e, i), leanFrom(i));
+              // Not a drawing that a point's frame would cut short, nor one he left a moment ago: the one shown holds.
+              if (want !== now && nextHeld[i] - i >= hold && !left(want)) next = want;
+            }
+          }
+          if (next !== now) { leftAt.set(now, i); run = 1; } else run++;
+          frames.push(next);
+        }
+        // A last drawing shorter than its hold keeps the one before.
+        let tail = ticks;
+        while (tail > 0 && held[tail - 1] === undefined && frames[tail - 1] === frames[ticks]) tail--;
+        if (held[ticks] === undefined && tail > 0 && held[tail - 1] === undefined && ticks - tail + 1 < hold) {
+          for (let i = tail; i <= ticks; i++) frames[i] = frames[tail - 1];
+        }
+
+        // 5. The keys: the first and last ticks, each where the drawing changes or a point is marked, and the end of
+        // every longest span the track can carry: its ticks as many as its larger axis's points, so that he moves
+        // exactly one a tick there too, and its line within half a point of the curve on its smaller axis at every
+        // tick. The track's line, rounded as Track.spot rounds it, is then his feet. A span with a tick at an exact
+        // half point is not taken, since the window's own pixels would decide which way that rounds.
+        //
+        // Where the curve is on the other axis at the tick's point on each axis, searched within two ticks of its own u
+        // (NaN where it does not cross there, which no span carries).
+        const across = spots.map((s, m) => [0, 1].map((A) => {
+          const from = us[Math.max(0, m - 2)], to = us[Math.min(ticks, m + 2)];
+          let lo = 0, hi = U.length - 1;
+          while (hi - lo > 1) { const c = (lo + hi) >> 1; if (U[c] <= from) lo = c; else hi = c; }
+          const Z = A === 0 ? [X, Y] : [Y, X];
+          let best = NaN, near = Infinity;
+          for (let q = lo; q + 1 < U.length && U[q] <= to; q++) {
+            const a = Z[0][q] - s[A], b = Z[0][q + 1] - s[A];
+            if (a * b > 0 || a === b) continue;
+            const f = a === 0 ? 0 : a / (a - b), u = U[q] + (U[q + 1] - U[q]) * f;
+            if (Math.abs(u - us[m]) < near) { near = Math.abs(u - us[m]); best = Z[1][q] + (Z[1][q + 1] - Z[1][q]) * f; }
+          }
+          return best;
+        }));
+        // Whether the span from tick a to tick b carries the ride: 1 if it does, 0 if not, -1 if its line is so far
+        // from the curve somewhere that no longer span from a will carry it either.
+        const carries = (a, b) => {
+          const d = [spots[b][0] - spots[a][0], spots[b][1] - spots[a][1]], n = b - a;
+          if (Math.max(Math.abs(d[0]), Math.abs(d[1])) !== n) return 0;
+          const A = Math.abs(d[0]) === n ? 0 : 1, B = 1 - A;
+          let fits = 1;
+          for (let m = a + 1; m < b; m++) {
+            const num = d[B] * (m - a), off = Math.abs(spots[a][B] + num / n - across[m][A]);
+            if (off > CARVE_HOPELESS) return -1;
+            if (!(off <= 0.5) || ((2 * Math.abs(num)) % n === 0 && ((2 * Math.abs(num)) / n) % 2 === 1)) fits = 0;
+          }
+          return fits;
+        };
+        // A marked point's tick is a key too, so his feet are on the point there; and a flight's take-off, its first
+        // tick in the air and its landing.
+        const marked = new Set(pts.flatMap((p, k) => p.mark === undefined ? [] : [tickOf[k]]));
+        pts.forEach((p, k) => {
+          if (p.fly !== undefined) for (const i of [tickOf[k], tickOf[k] + 1, tickOf[k] + p.fly.ticks]) marked.add(i);
+        });
+        // Whether a line from a value at tick a to one at tick b, whole numbers, passes a half on a tick between: the
+        // window's own rounding would decide it.
+        const halves = (va, vb, a, b) => {
+          for (let m = a + 1; m < b; m++) {
+            const num = Math.abs((vb - va) * (m - a));
+            if ((2 * num) % (b - a) === 0 && ((2 * num) / (b - a)) % 2 === 1) return true;
+          }
+          return false;
+        };
+        // In the air: the longest span of at most CARVE_AIR_KEYS ticks up to the next tick that must be a key on which
+        // neither the ground nor his drawn row passes a half.
+        const airSpan = (a) => {
+          let stop = a + 1;
+          while (stop < a + CARVE_AIR_KEYS && airOf[stop] !== undefined && frames[stop] === frames[a] && !marked.has(stop)) stop++;
+          for (let b = stop; b > a + 1; b--) {
+            const drawnA = spots[a][1] + airLift[a], drawnB = spots[b][1] + airLift[b];
+            if (!halves(spots[a][0], spots[b][0], a, b) && !halves(spots[a][1], spots[b][1], a, b) && !halves(drawnA, drawnB, a, b)) return b;
+          }
+          return a + 1;
+        };
+        const keyTicks = [0];
+        while (keyTicks[keyTicks.length - 1] < ticks) {
+          const a = keyTicks[keyTicks.length - 1];
+          if (airOf[a] !== undefined) {
+            keyTicks.push(airSpan(a));
+            continue;
+          }
+          let next = a + 1;
+          while (next < ticks && frames[next] === frames[a] && !marked.has(next)) next++;
+          let b = a + 1;
+          for (let c = a + 2; c <= next; c++) {
+            const r = carries(a, c);
+            if (r === 1) b = c;
+            else if (r < 0) break;
+          }
+          keyTicks.push(b);
+        }
+        const count = keyTicks.length + (t0 > 0 ? 1 : 0);
+        if (count > CAPS.trackKeys) {
+          fail(where, "the ride needs " + count + " keys, more than a track's " + CAPS.trackKeys + ": fewer turns, a longer hold, or two rides");
+        }
+        const keyAt = (i, tick) => {
+          const s = spots[i];
+          let best = null, far = Infinity;
+          for (const p of places) {
+            const dx = s[0] - p.at[0], dy = s[1] - p.at[1];
+            if (Math.abs(dx) > 64 || Math.abs(dy) > 64) continue;
+            if (Math.hypot(dx, dy) < far) { best = p; far = Math.hypot(dx, dy); }
+          }
+          if (best === null) fail(where, "no place within 64 of the ride's tick " + i + " at [" + s[0] + ", " + s[1] + "] for its key");
+          const key = {t: tick / 24, place: best.name, pose: posed, frame: frames[i]};
+          const dx = s[0] - best.at[0], dy = s[1] - best.at[1];
+          if (dx || dy) key.by = {dx, dy};
+          if (airLift[i] !== 0) key.lift = airLift[i];
+          return key;
+        };
+        const keys = (t0 > 0 ? [keyAt(0, 0)] : []).concat(keyTicks.map((i) => keyAt(i, t0 + i)));
+        t.track(trackName, CAPS.trackLoop, keys, {rigid: true});
+        // His feet a tick: the track's line rounded, under the lift; in the air the ground under him and his height,
+        // his drawn row rounded once as the app rounds it (Track.placed).
+        const feet = [];
+        for (let k = 1; k < keyTicks.length; k++) {
+          const a = keyTicks[k - 1], b = keyTicks[k];
+          for (let m = k === 1 ? a : a + 1; m <= b; m++) {
+            const s = [0, 1].map((i) => spots[a][i] + Math.round((spots[b][i] - spots[a][i]) * (m - a) / (b - a)));
+            if (airLift[a] === 0 && airLift[b] === 0) {
+              feet.push([s[0], s[1] - lifts[m], lifts[m]]);
+              continue;
+            }
+            const drawnA = spots[a][1] + airLift[a], drawnB = spots[b][1] + airLift[b];
+            const drawn = drawnA + Math.round((drawnB - drawnA) * (m - a) / (b - a));
+            feet.push([s[0], s[1], drawn - s[1]]);
+          }
+        }
+        const out = {};
+        pts.forEach((p, k) => { if (p.mark !== undefined) out[p.mark] = tickOf[k]; });
+        return {seconds: (t0 + ticks) / 24, feet, frames: frames.slice(0, ticks + 1), marks: out};
+      },
+
+      // A track of keys {t, place, pose, frame, facingRight, walk, by, jump, script, lift}, t rising inside 0..<loop
+      // seconds. `frame` holds a frame of the key's pose (on a ride, of the pose a key before it named, or the step's)
+      // instead of the clock's. On a ride only, `by: {dx, dy}` moves him whole scene pixels from the place, dx right and
+      // dy up, each −64...64, and `jump: true` cuts: he stays where the key before had him until this key's time, then
+      // is put here, with the new drawing the key names (a pose or a frame). On a rigid ride only, `lift` is his height
+      // in the air over the ground the key puts him on, 0...96 scene pixels, written when it is not 0: the ground under
+      // him moves a pixel a tick as ever, his height and his drawn row as a fall does, at most 6 a tick, and the ground
+      // changes its level only on the tick he leaves an edge or lands (t.carve's `fly` writes such keys). On the
+      // routine's track only, `script` names a script without schedules that the key starts when he is there.
+      // `options` may say {rigid: true}, a ride's alone: only the first key's place is held in the window and every
+      // other key keeps its distance from it as the places lie, so the ride keeps its shape at every window size and
+      // may take him out of the window, under its bottom edge. A rigid track takes no cut.
+      track(trackName, loop, keys, options) {
+        const chain = chainHere();
+        const where = "t.track(" + show(trackName) + ")";
+        fresh(doc.tracks, trackName, "tracks", CAPS.tracks, where, "a track");
+        let rigid = false;
+        if (options !== undefined) {
+          fields(options, ["rigid"], where, "a track's options");
+          if (options.rigid !== undefined) rigid = flag(options.rigid, where, "rigid");
+        }
+        number(loop, where, "a loop");
+        if (!(loop > 0 && loop <= CAPS.trackLoop)) fail(where, "a loop is more than 0 and at most " + CAPS.trackLoop + " s, not " + loop);
+        list(keys, 1, CAPS.trackKeys, where, "a track's keys");
+        const out = keys.map((key, k) => {
+          const at = where + " key " + k;
+          fields(key, ["t", "place", "pose", "frame", "facingRight", "walk", "by", "jump", "script", "lift"], at, "a key");
+          const time = number(key.t, at, "t");
+          if (!(time >= 0 && time < loop)) fail(at, "t " + time + " is outside its loop, 0..<" + loop);
+          if (k > 0 && time <= keys[k - 1].t) fail(at, time + " after " + keys[k - 1].t + ": keys go up in t");
+          const result = {t: time, place: name(key.place, at, "place")};
+          if (key.pose !== undefined) result.pose = pose(key.pose, at);
+          if (key.frame !== undefined) result.frame = heldFrame(key.frame, result.pose, at, "a key");
+          if (key.facingRight !== undefined) result.facingRight = flag(key.facingRight, at, "facingRight");
+          if (key.walk !== undefined) result.walk = flag(key.walk, at, "walk");
+          if (key.by !== undefined) {
+            fields(key.by, ["dx", "dy"], at, "an offset");
+            result.by = {dx: wholeWithin(key.by.dx, -64, 64, at, "an offset's dx"), dy: wholeWithin(key.by.dy, -64, 64, at, "an offset's dy")};
+          }
+          if (key.lift !== undefined) {
+            const lift = number(key.lift, at, "a height");
+            if (!(lift >= 0 && lift <= CAPS.airHeight)) fail(at, "a height in the air is 0..." + CAPS.airHeight + " scene pixels, not " + lift);
+            if (lift !== 0 && !rigid) fail(at, "a height lifts him on a rigid ride, and this track is not rigid");
+            if (lift !== 0) result.lift = lift;
+          }
+          if (key.jump !== undefined && flag(key.jump, at, "jump")) {
+            if (rigid) fail(at, "a rigid track keeps its shape from its first key, and a cut would break it");
+            if (result.pose === undefined && result.frame === undefined) fail(at, "only a new drawing jumps: a key that cuts names a pose or a frame");
+            result.jump = true;
+          }
+          if (key.script !== undefined) result.script = name(key.script, at, "script");
+          return result;
+        });
+        doc.tracks[trackName] = rigid ? {loop, keys: out, rigid: true} : {loop, keys: out};
+        thingRows.things["track:" + trackName] = chain;
+      },
+
+      // The theme's own events, in seeded slots: {salt, slotSeconds, chance, seconds, when, activity, quiet}, `when` the
+      // engine's EventCondition {sun, clearAtMost, windBelow, windAtLeast, windAtMost, dry, months, …}. With
+      // `activity: true` the schedule is the man's own activity, as his fishing is: a script of his names it and no
+      // item is drawn by it, and the reader holds its share of the time apart from the events' 8 %, to 8 % of its own.
+      // With `quiet: true` the schedule is small still things (fireflies), up to a quarter of the time of their own:
+      // items of it only, in a sprites layer, standing still, each flipbook at most 32 x 32, and no script names it.
+      schedule(kind, options) {
+        const chain = chainHere();
+        const where = "t.schedule(" + show(kind) + ")";
+        name(kind, where, "a schedule's kind");
+        if (scheduleKinds.has(kind)) fail(where, show(kind) + " is already a schedule's kind");
+        if (doc.schedules.length >= CAPS.schedules) fail(where, "a doc has at most " + CAPS.schedules + " schedules");
+        fields(options, ["salt", "slotSeconds", "chance", "seconds", "when", "activity", "quiet"], where, "a schedule");
+        const quiet = options.quiet === undefined ? false : flag(options.quiet, where, "quiet");
+        const activity = options.activity === undefined ? false : flag(options.activity, where, "activity");
+        const slot = within(options.slotSeconds, CAPS.slotSeconds[0], CAPS.slotSeconds[1], where, "a slot", " s");
+        const seconds = number(options.seconds, where, "seconds");
+        if (!(seconds > 0 && seconds <= slot)) fail(where, "an event lasts more than 0 s and at most its slot, not " + seconds + " s");
+        const schedule = {
+          kind, salt: wholeWithin(options.salt, 0, CAPS.salt, where, "a salt"), slotSeconds: slot,
+          chance: within(options.chance, 0, 1, where, "a chance"), seconds, when: eventCondition(options.when, where),
+        };
+        if (activity) schedule.activity = true;
+        if (quiet) schedule.quiet = true;
+        scheduleKinds.add(kind);
+        doc.schedules.push(schedule);
+        thingRows.things["schedule:" + kind] = chain;
+      },
+
+      // The man's routine by priority, the first entry that holds winning: {name, when, place or track,
+      // pose, facingRight}.
+      routine(entries) {
+        const where = "t.routine";
+        if (doc.routine !== null) fail(where, "the routine is given once");
+        list(entries, 0, CAPS.routine, where, "the routine's entries");
+        doc.routine = entries.map((entry, k) => {
+          const at = where + " entry " + k;
+          fields(entry, ["name", "when", "place", "pose", "facingRight", "track"], at, "an entry");
+          if (entry.when === undefined) fail(at, "an entry needs a when; [\"always\"] always holds");
+          const out = {name: text(entry.name, at, "name"), when: condition(entry.when, at)};
+          for (const atom of out.when.all) {
+            const asked = atom.startsWith("not-") ? atom.slice(4) : atom;
+            if (asked.startsWith("at:") || asked.startsWith("by:")) {
+              fail(at, "the routine says where he goes; it cannot ask where he stands (" + atom + ")");
+            }
+          }
+          if ((entry.place === undefined) === (entry.track === undefined)) fail(at, "an entry names a place or a track, one of them");
+          if (entry.place !== undefined) out.place = name(entry.place, at, "place");
+          if (entry.pose !== undefined) out.pose = pose(entry.pose, at);
+          if (entry.facingRight !== undefined) out.facingRight = flag(entry.facingRight, at, "facingRight");
+          if (entry.track !== undefined) out.track = name(entry.track, at, "track");
+          return out;
+        });
+      },
+
+      // Where the man runs when a question waits, in which pose, and the beam layer he lights. `asking` and `done`
+      // name scripts of the theme's he plays there, one while a question waits and one when Claude is done; their
+      // steps carry the marks `alarm: "lit" | "held" | "back"`, and the reader holds them to the alarm's rules
+      // (vocabulary.md, "The alarm"). Written only when given, so a theme without bakes to the bytes it did.
+      alarm(options) {
+        const where = "t.alarm";
+        if (doc.alarm !== null) fail(where, "the alarm is given once");
+        fields(options, ["place", "pose", "beamLayer", "asking", "done"], where, "the alarm");
+        doc.alarm = {
+          place: name(options.place, where, "place"), pose: pose(options.pose, where),
+          beamLayer: name(options.beamLayer, where, "beamLayer"),
+        };
+        for (const key of ["asking", "done"]) {
+          if (options[key] !== undefined) doc.alarm[key] = name(options[key], where, key);
+        }
+      },
+
+      // The theme's script for the sending, given once: when a swarm starts while he stands at rest at its place in a
+      // pose the gesture has no drawing over (his fishing), he plays it, frees his hands within the lead and makes
+      // the gesture over its step marked `send: true`. The reader holds it to its rules, which are the alarm's
+      // script's where they carry over. Written only when given, so a theme without bakes to the bytes it did.
+      send(scriptName) {
+        const where = "t.send";
+        if (doc.send !== undefined) fail(where, "the sending's script is given once");
+        doc.send = name(scriptName, where, "the sending's script");
+      },
+
+      // The places the theme gives cozydev's own doings, each optional: `tea`, where the man drinks his tea (without
+      // it he sits down where he stands), `garden`, the two ends, left then right, of the ground his garden grows
+      // on (without it none is drawn), and `conjure`, where he stands to conjure the garden's waiting mushrooms
+      // (without it they come up by themselves). `rail` is 1...3 spots {place, facingRight} at a railing where he
+      // drinks his tea standing; it needs `tea`, the place of the table, and each spot is reached from it by walking.
+      // `teaFacingRight` says which way he faces that table (without it he keeps the way he arrived). `railTall`,
+      // `tableTall` and `gazeTall` say how tall the tea rail, the table and the stars' rail are, `cozy.reach`'s
+      // `teaRail`, `teaTable` and `starRail`: a rail and a table he uses say theirs, and so does a theme that has him
+      // in `gaze`.
+      spots(options) {
+        const where = "t.spots";
+        if (doc.spots !== undefined) fail(where, "the spots are given once");
+        fields(options, ["tea", "teaFacingRight", "rail", "garden", "conjure", "railTall", "tableTall", "gazeTall"], where, where);
+        const out = {};
+        if (options.tea !== undefined) out.tea = name(options.tea, where, "tea");
+        if (options.teaFacingRight !== undefined) out.teaFacingRight = flag(options.teaFacingRight, where, "teaFacingRight");
+        if (options.rail !== undefined) {
+          list(options.rail, 1, 3, where, "the rail");
+          if (options.tea === undefined) fail(where, "a rail needs the tea place");
+          const seen = dict();
+          out.rail = options.rail.map((spot, k) => {
+            const what = "rail spot " + k;
+            fields(spot, ["place", "facingRight"], where, what);
+            const place = name(spot.place, where, what + " place");
+            if (seen[place]) fail(where, "the rail's spots are distinct places, and " + show(place) + " is twice");
+            seen[place] = true;
+            return {place, facingRight: flag(spot.facingRight, where, what + " facingRight")};
+          });
+        }
+        if (options.garden !== undefined) {
+          const ends = options.garden;
+          if (!Array.isArray(ends)) throw new TypeError(where + ": the garden is a list, not " + show(ends));
+          if (ends.length !== 2) fail(where, "the garden is its two ends, left then right, not " + ends.length + " of them");
+          ends.forEach((end, k) => name(end, where, "garden end " + k));
+          if (ends[0] === ends[1]) fail(where, "the garden runs between two places, not " + show(ends[0]) + " twice");
+          out.garden = [ends[0], ends[1]];
+        }
+        if (options.conjure !== undefined) out.conjure = name(options.conjure, where, "conjure");
+        // The heights of the tea rail, the table and the stars' rail, in scene pixels: his frames are drawn for
+        // `cozy.reach`'s, and the reader refuses others.
+        for (const key of ["railTall", "tableTall", "gazeTall"]) {
+          if (options[key] !== undefined) out[key] = whole(options[key], where, key);
+        }
+        doc.spots = out;
+      },
+
+      // A script of steps {seconds, place, pose, frame, facingRight, show, hide, hidden, lift, ride, carry}. "catch" and
+      // "grill" run from the signals; a script with options {starts: "tenth"} is started by a new tenth of the
+      // context in the catch's stead, names no schedule and no key names it, and only one script starts on a tenth,
+      // a catch counted; any other names 1...4 schedules whose events start it, options {schedules}, or
+      // names none and is started by a key of the routine's track (t.doc() checks that one does). `frame` holds a frame
+      // of the step's pose instead of the clock's. A step that
+      // names a place begins once the man stands there: until then its seconds do not run and it shows and hides
+      // nothing. A hidden step has him out of sight where he stands for its seconds, and names no place. A lift
+      // {from, to} raises his feet over where he stands, whole points 0...64, from `from` to `to` eased over its
+      // seconds, in sight; it names no place and does not hide him. A ride names a track of at least two keys, or a
+      // list of 2...8 such tracks of one length (a name may repeat), of which the slot of the event that started the
+      // script picks one, the same number for each of the script's ride steps: he walks to its first key's place,
+      // where the step waits for him, then his feet follow the track for the step's seconds in his pose, and the step
+      // leaves him at the key it has reached; a ride names no place, is not hidden and lifts nobody. `carry: "skis"`
+      // has him walk to the step's place with his skis under his arm and stand there
+      // with them, unless the step names a pose of its own; `carry: "skisOnBack"` the same with his skis and poles on
+      // his back, and up a way in "ladder" in "ladderCarry"; nothing is kept once the step ends, and a ride or a hidden
+      // step carries nothing. A script with options {waits: true} never cuts in on a script that has him: a
+      // schedule's starts once he is free, where its event's clock stands then, or not at all once past its end.
+      // "catch" and "grill" do not wait.
+      // A thing a script step may have him carry, `carry: [<id>, ...]`: a plate of the theme's that no layer's item
+      // draws, held in his arms ({held: "arms"}, at most 12 × 12 pt) or led beside him ({held: "led"}, at most 16 × 14
+      // pt), and gripped at `grip`, {x, y}, a pixel of the plate his hand takes it by. A step that lists several
+      // carries the first whose `when` holds as it begins. `setDown` names the place he stands at to set it down, where
+      // it lands as it stands on the theme's ground: a step of the script after one that carries it, named
+      // `place: "carried"`, walks there. `down` names the plate drawn while it stands set down, in place of its own,
+      // no larger than a thing held that way may be. Each is written only when a theme has one, so a theme without
+      // bakes to the bytes it did.
+      carried(id, options) {
+        const where = "t.carried(" + show(id) + ")";
+        if (doc.carried === undefined) doc.carried = dict();
+        fresh(doc.carried, id, "carried things", CAPS.carried, where, "a carried thing");
+        fields(options, ["plate", "held", "grip", "when", "setDown", "down"], where, "a carried thing");
+        if (options.held === undefined) fail(where, "a carried thing is held in his arms or led: held is \"arms\" or \"led\"");
+        if (options.grip === undefined) fail(where, "a carried thing has a grip, {x, y}, the pixel of its plate his hand takes");
+        fields(options.grip, ["x", "y"], where, "a grip");
+        const thing = {
+          plate: name(options.plate, where, "plate"),
+          held: oneOf(options.held, ["arms", "led"], where, "how he holds a thing he carries"),
+          grip: [wholeWithin(options.grip.x, 0, CAPS.plateSide, where, "a grip's x"), wholeWithin(options.grip.y, 0, CAPS.plateSide, where, "a grip's y")],
+        };
+        if (options.when !== undefined) thing.when = condition(options.when, where);
+        if (options.setDown !== undefined) thing.setDown = name(options.setDown, where, "setDown");
+        if (options.down !== undefined) thing.down = name(options.down, where, "down");
+        doc.carried[id] = thing;
+      },
+
+      script(scriptName, steps, options) {
+        const chain = chainHere();
+        const where = "t.script(" + show(scriptName) + ")";
+        fresh(doc.scripts, scriptName, "scripts", CAPS.scripts, where, "a script");
+        list(steps, 1, CAPS.scriptSteps, where, "a script's steps");
+        const out = steps.map((step, k) => {
+          const at = where + " step " + k;
+          fields(step, ["seconds", "place", "pose", "frame", "facingRight", "show", "hide", "hidden", "lift", "ride", "carry", "alarm", "send"], at, "a step");
+          const seconds = number(step.seconds, at, "seconds");
+          if (!(seconds > 0 && seconds <= CAPS.stepSeconds)) fail(at, "a step lasts more than 0 and at most " + CAPS.stepSeconds + " s, not " + seconds);
+          const result = {seconds};
+          if (step.place !== undefined) result.place = name(step.place, at, "place");
+          if (step.pose !== undefined) result.pose = pose(step.pose, at);
+          if (step.frame !== undefined) {
+            if (result.pose === undefined) fail(at, "a step holds a frame of its pose, and this one names no pose");
+            result.frame = heldFrame(step.frame, result.pose, at, "a step");
+          }
+          // Which way he faces there once at rest; left out, the way he faced on arriving.
+          if (step.facingRight !== undefined) result.facingRight = flag(step.facingRight, at, "facingRight");
+          for (const key of ["show", "hide"]) {
+            if (step[key] === undefined) continue;
+            if (!Array.isArray(step[key])) throw new TypeError(at + ": " + key + " is a list of item ids, not " + show(step[key]));
+            if (step[key].length > CAPS.shown) fail(at, "a step can " + key + " at most " + CAPS.shown + " items, not " + step[key].length);
+            result[key] = step[key].map((id) => name(id, at, key + "'s ids"));
+          }
+          if (step.hidden !== undefined && flag(step.hidden, at, "hidden")) {
+            if (result.place !== undefined) fail(at, "a hidden step hides him where he stands and names no place to walk to unseen");
+            if (seconds > CAPS.hiddenSeconds) fail(at, "a hidden step lasts at most " + CAPS.hiddenSeconds + " s, not " + seconds);
+            result.hidden = true;
+          }
+          if (step.lift !== undefined) {
+            fields(step.lift, ["from", "to"], at, "a lift");
+            const lift = {};
+            for (const key of ["from", "to"]) lift[key] = wholeWithin(step.lift[key], 0, CAPS.liftPoints, at, "a lift's " + key);
+            if (result.place !== undefined) fail(at, "a lift raises him where he stands and names no place");
+            if (result.hidden) fail(at, "a lift shows him rising and is not hidden");
+            result.lift = lift;
+          }
+          if (step.ride !== undefined) {
+            // One track by its name, or a list of 2...8 that may repeat a name, of which the event's slot picks one.
+            if (Array.isArray(step.ride)) {
+              list(step.ride, CAPS.rideTracks[0], CAPS.rideTracks[1], at, "a ride's tracks");
+              result.ride = step.ride.map((track) => name(track, at, "ride"));
+            } else {
+              result.ride = name(step.ride, at, "ride");
+            }
+            if (result.place !== undefined) fail(at, "a ride starts at its track's first key and names no place");
+            if (result.hidden) fail(at, "a ride shows him on the track and is not hidden");
+            if (result.lift !== undefined) fail(at, "a ride keeps his feet on the track and lifts nobody");
+          }
+          if (step.carry !== undefined) {
+            if (Array.isArray(step.carry)) {
+              list(step.carry, 1, CAPS.carryNames, at, "a step's carried things");
+              step.carry.forEach((thing) => name(thing, at, "a carried thing"));
+            } else if (step.carry !== "skis" && step.carry !== "skisOnBack") {
+              fail(at, show(step.carry) + " is not something he carries: skis, skisOnBack, or a list of the theme's carried things");
+            }
+            if (result.ride !== undefined) fail(at, "a ride has him on its track in its own pose, with nothing to carry");
+            if (result.hidden) fail(at, "a hidden step has him out of sight, with nothing to carry");
+            result.carry = Array.isArray(step.carry) ? step.carry.slice() : step.carry;
+          }
+          // Its mark in a script the alarm names; the reader holds the marks to their order and the script to its rules.
+          if (step.alarm !== undefined) result.alarm = oneOf(step.alarm, ["lit", "held", "back"], at, "an alarm mark");
+          // The step of the sending's script the gesture is made over; written only when true.
+          if (step.send !== undefined && flag(step.send, at, "send")) result.send = true;
+          return result;
+        });
+        const given = options === undefined ? {} : fields(options, ["schedules", "starts", "waits"], where, "a script's options");
+        const schedules = given.schedules || [];
+        if (!Array.isArray(schedules)) throw new TypeError(where + ": schedules is a list of kinds, not " + show(schedules));
+        const waits = given.waits !== undefined && flag(given.waits, where, "waits");
+        if (SIGNALLED.includes(scriptName)) {
+          if (given.starts !== undefined) fail(where, scriptName + " runs from the signals and takes no starts");
+          if (waits) fail(where, scriptName + " runs from the signals and does not wait");
+          if (schedules.length > 0) fail(where, scriptName + " runs from the signals and names no schedule");
+        } else if (given.starts !== undefined) {
+          if (given.starts !== "tenth") fail(where, "a script starts on \"tenth\", not " + show(given.starts));
+          if (schedules.length > 0) fail(where, "a script that starts on a tenth names no schedule");
+        } else if (schedules.length > CAPS.scriptSchedules) {
+          fail(where, "a script other than catch and grill names 1..." + CAPS.scriptSchedules + " schedules to start it, not " + schedules.length);
+        }
+        const script = {steps: out};
+        if (schedules.length > 0) script.schedules = schedules.map((kind) => name(kind, where, "a schedule's kind"));
+        // Written only when given, so a theme without one bakes to the bytes it did.
+        if (given.starts !== undefined) script.starts = given.starts;
+        if (waits) script.waits = true;
+        doc.scripts[scriptName] = script;
+        thingRows.things["script:" + scriptName] = chain;
+      },
+
+      // A layer, back to front in the order given: {name, kind, cadence, coarsens, params, items}. The
+      // engine draws its own kinds from params; plates and sprites layers draw items; one man layer.
+      layer(options) {
+        const chain = chainHere();
+        const where = "t.layer(" + (isObject(options) ? show(options.name) : "") + ")";
+        fields(options, ["name", "kind", "cadence", "coarsens", "params", "items"], where, "a layer");
+        if (doc.layers.length >= CAPS.layers) fail(where, "a doc has at most " + CAPS.layers + " layers");
+        const layerName = name(options.name, where, "a layer's name");
+        if (doc.layers.some((layer) => layer.name === layerName)) fail(where, show(layerName) + " is already a layer's name");
+        const kind = oneOf(options.kind, ENGINE_KINDS.concat(THEME_KINDS), where, "a layer kind");
+        const engine = ENGINE_KINDS.includes(kind);
+        const cadence = wholeWithin(options.cadence, 0, 1440, where, "a cadence, in ticks,");
+        if (kind === "man") {
+          if (cadence !== 1) fail(where, "the man's layer is drawn every tick, at cadence 1");
+          if (doc.layers.some((layer) => layer.kind === "man")) fail(where, "a second man layer; a scene has exactly one");
+        }
+        let coarsens = engine;
+        if (options.coarsens !== undefined) {
+          coarsens = flag(options.coarsens, where, "coarsens");
+          if (!engine && coarsens) fail(where, "a " + kind + " layer never coarsens");
+        }
+        if (kind === "lights") {
+          // A light's breath and fade move with the scene's seconds, so the layer is asked on a cadence.
+          if (cadence === 0) fail(where, "a lights layer is asked on a cadence of 1...1440 ticks, not 0");
+          if (options.params === undefined) fail(where, "a lights layer needs its lights, 1..." + CAPS.lights);
+        }
+        const layer = {name: layerName, kind, cadence, coarsens};
+        if (options.params !== undefined) {
+          if (!engine) fail(where, "a " + kind + " layer takes no params");
+          layer.params = params(kind, options.params, where);
+          // A light on a thing moves with it every tick, and pulses with the alarm's urgent light.
+          if (kind === "lights" && cadence !== 1 && layer.params.lights.some((light) => light.on !== undefined)) {
+            fail(where, "a lights layer with a light on a thing is drawn every tick, at cadence 1");
+          }
+        }
+        if (kind === "plates" || kind === "sprites") {
+          const items = options.items === undefined ? [] : options.items;
+          if (!Array.isArray(items)) throw new TypeError(where + ": items is a list, not " + show(items));
+          if (items.length > CAPS.itemsPerLayer) fail(where, "a layer has at most " + CAPS.itemsPerLayer + " items, not " + items.length);
+          if (totals.items + items.length > CAPS.items) fail(where, "the doc's items pass " + CAPS.items + " here");
+          // This layer's ids join the doc's only when the whole layer has passed.
+          const ids = new Set();
+          layer.items = items.map((raw, k) => {
+            const id = isObject(raw) && typeof raw.id === "string" && raw.id.length > 0 ? " " + show(raw.id) : "";
+            return item(raw, kind, where + " item " + k + id, ids);
+          });
+          if (kind === "sprites" && cadence !== 1 && layer.items.some((it) => it.track !== undefined || it.tracks !== undefined || it.door !== undefined || it.followsMan || it.alarmLight !== undefined)) {
+            fail(where, "a layer with a tracked flipbook, a door, an item that follows the man or one in the alarm's light is drawn every tick, at cadence 1");
+          }
+          for (const id of ids) itemIds.add(id);
+          totals.items += items.length;
+        } else if (options.items !== undefined) {
+          fail(where, "a " + kind + " layer has no items");
+        }
+        doc.layers.push(layer);
+        thingRows.things["layer:" + layerName] = chain;
+      },
+
+      // The scene file: everything given so far, after the rules that need the whole doc.
+      doc() {
+        checkWhole();
+        const out = {};
+        for (const key of Object.keys(doc)) out[key] = doc[key];
+        out.routine = doc.routine || [];
+        // The text the bake writes: generate's result laid out by cozy.text, and a newline Bake adds. Parsed
+        // back, it lays out to the same text, so its size is the file's.
+        const text = docText(out);
+        const bytes = utf8Length(text) + 1;
+        if (bytes > CAPS.fileBytes) {
+          const parts = Object.keys(doc.plates).map((key) => ["plate " + show(key), doc.plates[key]])
+            .concat(Object.keys(doc.sprites).map((key) => ["flipbook " + show(key), doc.sprites[key]]))
+            // Its share of the file: its own text, and the key and newline it stands after in the doc.
+            .map(([label, value]) => {
+              const own = docText(value);
+              return [label, utf8Length(own) + label.length + 4];
+            })
+            .sort((a, b) => b[1] - a[1]).slice(0, 5)
+            .map(([label, size]) => label + " " + size + " bytes");
+          fail("t.doc()", "the scene file would be " + bytes + " bytes, more than the reader's " + CAPS.fileBytes +
+            (parts.length > 0 ? "; the largest: " + parts.join(", ") : "") +
+            "; a polygon point costs about 45 bytes, so fewer points, shapes or frames make it fit");
+        }
+        return JSON.parse(text);
+      },
+    };
+
+    function anchorOf(at, where) {
+      const anchor = {
+        x: wholeWithin(at.x, -CAPS.coordinate, CAPS.coordinate, where, "x"),
+        y: wholeWithin(at.y, -CAPS.coordinate, CAPS.coordinate, where, "y"),
+        fromRight: at.fromRight === undefined ? false : flag(at.fromRight, where, "fromRight"),
+      };
+      return anchor;
+    }
+
+    function eventCondition(value, where) {
+      if (value === undefined) return {};
+      const keys = ["sun", "clearAtMost", "windBelow", "windAtLeast", "windAtMost", "dry", "months", "elevationAbove", "elevationBelow"];
+      fields(value, keys, where, "a schedule's when");
+      const out = {};
+      for (const key of keys) {
+        const v = value[key];
+        if (v === undefined) continue;
+        if (key === "sun") out.sun = oneOf(v, SUN_WHEN, where, "a time of the sun");
+        else if (key === "dry") out.dry = flag(v, where, "dry");
+        else if (key === "months") out.months = list(v, 0, 12, where, "months").map((m) => wholeWithin(m, 1, 12, where, "a month"));
+        else out[key] = number(v, where, key);
+      }
+      return out;
+    }
+
+    function params(kind, value, where) {
+      const allowed = kind === "sky" ? ["stops", "saturation"] : kind === "sea" ? ["lights"]
+        : kind === "sun" ? ["radius", "pitch"] : kind === "moon" ? ["radius"] : kind === "stars" ? ["cell", "lineWidth"]
+        : kind === "weather" ? ["lightning", "lands", "falls"]
+        : kind === "beam" ? ["origin", "size", "asking", "done", "urgent", "lamp", "ray"]
+        : kind === "fire" ? ["at", "when", "size", "smoke"]
+        : kind === "smoke" ? ["at", "when", "size", "strength"]
+        : kind === "lights" ? ["lights", "fade"]
+        : kind === "eventsBehind" || kind === "eventsFront" ? ["ground", "without"] : [];
+      fields(value, allowed, where, "a " + kind + " layer's params");
+      const out = {};
+      // A fire's or a smoke's place, the atoms it burns or rises by, its lighthouse unit in scene pixels, a smoke's
+      // thickness, and the smoke a fire carries over it in its own layer, as a smoke layer's params.
+      // Whether thunder shows lightning; left out, it does, as solar-clawd's does. The lines the rain lands hard on
+      // and splashes, each between two anchors, any pixel each. And whether all that falls is snow, or real snow
+      // falls as rain; left out, it falls as the weather says.
+      if (kind === "weather") {
+        if (value.lightning !== undefined) out.lightning = flag(value.lightning, where, "lightning");
+        if (value.falls !== undefined) out.falls = oneOf(value.falls, ["snow", "rain"], where + " falls", "what a weather layer lets fall");
+        if (value.lands !== undefined) {
+          out.lands = list(value.lands, 0, CAPS.rainLands, where, "lands").map((land, k) => {
+            const at = where + " lands " + k;
+            fields(land, ["from", "to"], at, "a land");
+            for (const end of ["from", "to"]) {
+              if (!isObject(land[end])) throw new TypeError(at + ": " + end + " is a point {x, y, fromRight}, not " + show(land[end]));
+            }
+            const from = anchorOf(land.from, at + " from"), to = anchorOf(land.to, at + " to");
+            if (from.x === to.x && from.y === to.y && from.fromRight === to.fromRight) {
+              fail(at, "a land is a line between two points, not one point twice");
+            }
+            return {from, to};
+          });
+        }
+        return out;
+      }
+      // Soft lights at places or on things, as the reader takes them (LightsParams.swift): each a place, or a hidden
+      // thing and perhaps a point of its box; a colour, a reach in scene pixels, a strength, perhaps a share left at a
+      // course's end, a breath and the atoms it shines by; and the seconds a light takes to turn. What needs the
+      // thing itself (hidden, a course, the alarm's light) is checked with the whole doc. Each key is written only
+      // when given, the place and the colour first, as they always were.
+      if (kind === "lights") {
+        if (value.fade !== undefined) out.fade = within(value.fade, 0, 30, where, "the lights' fade", " s");
+        out.lights = list(value.lights, 1, CAPS.lights, where, "the lights").map((raw, k) => {
+          const at = where + " light " + k;
+          fields(raw, ["at", "on", "x", "y", "color", "radius", "strength", "end", "breath", "when"], at, "a light");
+          if ((raw.at === undefined) === (raw.on === undefined)) fail(at, "a light stands at a place or on a thing: exactly one of at and on");
+          const light = {};
+          if (raw.at !== undefined) light.at = name(raw.at, at, "a light's at, its place");
+          if (raw.on !== undefined) light.on = name(raw.on, at, "a light's on, the thing it stands on");
+          if ((raw.x === undefined) !== (raw.y === undefined)) fail(at, "a light's x and y on its thing are both or neither");
+          if (raw.x !== undefined) {
+            if (raw.on === undefined) fail(at, "x and y are a point on the thing a light stands on, and it stands at a place");
+            light.x = wholeWithin(raw.x, -CAPS.coordinate, CAPS.coordinate, at, "a light's x");
+            light.y = wholeWithin(raw.y, -CAPS.coordinate, CAPS.coordinate, at, "a light's y");
+          }
+          if (raw.color !== undefined) light.color = color(raw.color, at);
+          light.radius = within(raw.radius, 4, 64, at, "a light's radius", " scene pixels");
+          light.strength = within(raw.strength, 0, 0.6, at, "a light's strength");
+          if (raw.end !== undefined) {
+            if (raw.on === undefined) fail(at, "a light's end is on a thing that runs its course, and it stands at a place");
+            light.end = within(raw.end, 0, 1, at, "a light's end");
+          }
+          if (raw.on !== undefined && raw.when !== undefined) fail(at, "a light on a thing has no when: the thing's showing is its condition");
+          if (raw.on === undefined && raw.color === undefined) fail(at, "a light at a place needs its colour, #rrggbb");
+          if (raw.breath !== undefined) {
+            const b = where + " light " + k + " breath";
+            fields(raw.breath, ["seconds", "depth", "late"], b, "a breath");
+            light.breath = {
+              seconds: within(raw.breath.seconds, 4, 600, b, "a breath's seconds", " s"),
+              depth: within(raw.breath.depth, 0, 1, b, "a breath's depth"),
+            };
+            if (raw.breath.late !== undefined) light.breath.late = within(raw.breath.late, 0, 1, b, "a breath's late");
+          }
+          if (raw.when !== undefined) light.when = engineCondition(raw.when, at + " when");
+          return light;
+        });
+        return out;
+      }
+      if (kind === "fire" || kind === "smoke") {
+        if (value.at !== undefined) out.at = name(value.at, where, "the " + kind + "'s place");
+        if (value.when !== undefined) out.when = engineCondition(value.when, where + " when");
+        if (value.size !== undefined) out.size = within(value.size, 2, 512, where, "the " + kind + "'s size");
+        if (value.strength !== undefined) out.strength = within(value.strength, 0, 1, where, "the smoke's strength");
+        if (value.smoke !== undefined) out.smoke = params("smoke", value.smoke, where + " smoke");
+        return out;
+      }
+      // The sky's bodies, as the reader takes them (EngineParams.swift): a radius in sky units, the sun's finest
+      // halftone pitch, the stars' cell and the constellations' thinnest line in scene pixels, and how far the sky is
+      // pushed from its grey. Each left out is solar-clawd's.
+      if (kind === "sun" || kind === "moon") {
+        if (value.radius !== undefined) out.radius = within(value.radius, 0.5, 8, where, "the " + kind + "'s radius", " units");
+        if (value.pitch !== undefined) {
+          out.pitch = within(value.pitch, CAPS.screenPitch[0], CAPS.screenPitch[1], where, "the sun's pitch", " scene pixels");
+        }
+        return out;
+      }
+      if (kind === "stars") {
+        if (value.cell !== undefined) out.cell = within(value.cell, 8, 256, where, "the stars' cell", " scene pixels");
+        if (value.lineWidth !== undefined) {
+          out.lineWidth = within(value.lineWidth, CAPS.lineWidth[0], CAPS.lineWidth[1], where, "the stars' line width", " scene pixels");
+        }
+        return out;
+      }
+      if (value.stops !== undefined) {
+        list(value.stops, 1, CAPS.paletteStops, where, "the sky's stops");
+        out.stops = value.stops.map((stop, k) => {
+          const at = where + " sky stop " + k;
+          fields(stop, ["elevation", "top", "middle", "horizon"], at, "a sky stop");
+          return {
+            elevation: number(stop.elevation, at, "an elevation"), top: color(stop.top, at), middle: color(stop.middle, at),
+            horizon: color(stop.horizon, at),
+          };
+        });
+        elevations(out.stops.map((stop) => stop.elevation), where + " sky");
+      }
+      if (value.saturation !== undefined) out.saturation = within(value.saturation, 0, 2, where, "the sky's saturation");
+      if (value.lights !== undefined) {
+        out.lights = list(value.lights, 1, CAPS.seaLights, where, "the sea's lights").map((light) => name(light, where, "a light's place"));
+      }
+      // Where the ground's events stand (the flag, the maypole), on the place's row; left out, 0.72 of the width.
+      if (value.ground !== undefined) out.ground = name(value.ground, where, "the ground's place");
+      // The ground's events the layer leaves out, each once; left out, it draws both.
+      if (value.without !== undefined) {
+        out.without = list(value.without, 0, GROUND_EVENTS.length, where, "the events left out").map((event, k, all) => {
+          oneOf(event, GROUND_EVENTS, where, "one of the ground's events");
+          if (all.indexOf(event) !== k) fail(where, "the layer leaves " + show(event) + " out once, not twice");
+          return event;
+        });
+      }
+      if (value.origin !== undefined) out.origin = name(value.origin, where, "the beam's origin");
+      // The lantern's unit in scene pixels, and its light asked, done and urgent; each left out is the engine's.
+      if (value.size !== undefined) out.size = within(value.size, 2, 512, where, "the beam's size");
+      for (const light of ["asking", "done", "urgent"]) {
+        if (value[light] !== undefined) out[light] = color(value[light], where + " " + light);
+      }
+      // The lantern's glass, filled with the light while it is on: {at, x, y, w, h}, a rect w × h scene pixels
+      // whose top left is x, y from the place `at` (y down, as in a plate), or from the beam's origin without it.
+      if (value.lamp !== undefined) {
+        const lamp = fields(value.lamp, ["at", "x", "y", "w", "h"], where, "the beam's lamp");
+        out.lamp = {};
+        if (lamp.at !== undefined) out.lamp.at = name(lamp.at, where, "the lamp's place");
+        for (const key of ["x", "y"]) out.lamp[key] = within(lamp[key], -512, 512, where, "the lamp's " + key);
+        for (const key of ["w", "h"]) out.lamp[key] = within(lamp[key], 1, 512, where, "the lamp's " + key);
+      }
+      // Whether the ray and its flash turn about the origin, as Lighthouse's beam does; left out, they do. With false only
+      // the lamp lights, steadily in the alarm's colour, as a window does, so it needs a lamp (ruling R51), unless the
+      // alarm names a script, whose own things are the light: t.doc() holds that, once the alarm is known.
+      if (value.ray !== undefined) out.ray = flag(value.ray, where, "ray");
+      return out;
+    }
+
+    // One of a layer's items, as LayerItem: one visual for its layer's kind and one place to stand.
+    function item(raw, layerKind, where, layerIds) {
+      const keys = ["id", "plate", "sprite", "variants", "at", "anchor", "track", "schedule", "when", "count", "hidden", "door", "byMan", "followsMan", "fade", "playsOut", "runsItsCourse", "alarmLight", "tracks"];
+      fields(raw, keys, where, "an item");
+      const out = {id: name(raw.id, where, "an item's id")};
+      if (itemIds.has(out.id) || layerIds.has(out.id)) fail(where, show(out.id) + " is already an item's id");
+      layerIds.add(out.id);
+      const shows = ["plate", "sprite", "variants"].filter((key) => raw[key] !== undefined).length;
+      if (layerKind === "plates" && (raw.plate === undefined || shows !== 1)) fail(where, "an item in a plates layer shows a plate");
+      if (layerKind === "sprites" && (raw.plate !== undefined || shows !== 1)) {
+        fail(where, "an item in a sprites layer shows a sprite or variants, one of them");
+      }
+      if (raw.plate !== undefined) out.plate = name(raw.plate, where, "plate");
+      if (raw.sprite !== undefined) out.sprite = name(raw.sprite, where, "sprite");
+      if (raw.variants !== undefined) out.variants = variants(raw.variants, where + " variants");
+      const tracked = raw.track !== undefined || raw.tracks !== undefined ? true : undefined;
+      const stands = [raw.at, raw.anchor, tracked, raw.count, out.variants && out.variants.places].filter((v) => v !== undefined).length;
+      if (stands !== 1) {
+        fail(where, "an item stands at one of a place (at), an anchor, a track, a count's line or its variants' places; this one has " + stands);
+      }
+      if (layerKind === "plates" && tracked) fail(where, "plates stand still: a plate takes no track");
+      if (layerKind === "plates" && raw.count !== undefined) fail(where, "plates stand still: a plate takes no count");
+      if (raw.at !== undefined) out.at = name(raw.at, where, "at");
+      if (raw.anchor !== undefined) out.anchor = anchorOf(fields(raw.anchor, ["x", "y", "fromRight"], where, "an anchor"), where + " anchor");
+      if (raw.track !== undefined) out.track = name(raw.track, where, "track");
+      // Instead of a track: the tracks a thing an alarm's script lets go takes in turn, so the things up at once
+      // drift their own ways. That they end together, and the rest, is checked with the whole doc (the reader holds
+      // what else it must be).
+      if (raw.tracks !== undefined) {
+        out.tracks = list(raw.tracks, 2, CAPS.aloft, where, "tracks taken in turn").map((track) => name(track, where, "a track"));
+      }
+      if (raw.schedule !== undefined) out.schedule = name(raw.schedule, where, "schedule");
+      if (raw.when !== undefined) out.when = condition(raw.when, where);
+      if (raw.count !== undefined) out.count = countOf(raw.count, where + " count");
+      // Hidden until a script shows it; its flipbook then plays from its first frame at the start of the step that
+      // shows it, looping.
+      if (raw.hidden !== undefined) out.hidden = flag(raw.hidden, where, "hidden");
+      // A door: the flipbook follows the man through the door at this place, the first place of a door edge, its
+      // frame how far the door stands open (frame 0 shut, the last wide open).
+      if (raw.door !== undefined) {
+        if (layerKind !== "sprites" || out.sprite === undefined) fail(where, "a door swings a flipbook: a sprites item that shows a sprite");
+        out.door = name(raw.door, where, "door");
+      }
+      // By the man: a hidden item whose anchor is an offset from where he is when the step that shows it begins (his
+      // left edge, his feet), so what an event brings comes to him wherever he is.
+      if (raw.byMan !== undefined && flag(raw.byMan, where, "byMan")) {
+        if (!out.hidden) fail(where, "an item byMan is hidden until a script shows it, and stands where he is then");
+        if (out.anchor === undefined) fail(where, "an item byMan stands at an anchor, its offset from his place");
+        if (out.anchor.fromRight) fail(where, "an item byMan has an anchor from his left edge, not from the right");
+        out.byMan = true;
+      }
+      // Following the man: it stands at his live spot every frame, its anchor an offset from his left edge and feet,
+      // and is not drawn while he is out of sight. A schedule, a condition and hidden say when; variants pick what
+      // (his spot replacing their places, so they have none, and no mirror); a door is refused, since it swings
+      // where it stands.
+      if (raw.followsMan !== undefined && flag(raw.followsMan, where, "followsMan")) {
+        if (layerKind !== "sprites") fail(where, "an item that followsMan is a flipbook in a sprites layer");
+        if (out.byMan) fail(where, "an item followsMan or stands byMan, one of them");
+        if (out.door !== undefined) fail(where, "a door swings where it stands: an item that followsMan is no door");
+        if (out.anchor === undefined) fail(where, "an item that followsMan stands at an anchor, its offset from his spot");
+        if (out.anchor.fromRight) fail(where, "an item that followsMan has an anchor from his left edge, not from the right");
+        out.followsMan = true;
+      }
+      // Fading toward the text's edge: opaque `solid` points right of it, nought `gone` of the text's width left of
+      // it; a sprites item only, both numbers given. With no strip right of the text it does not fade.
+      if (raw.fade !== undefined) {
+        if (layerKind !== "sprites") fail(where, "a fade is for an item in a sprites layer");
+        const f = fields(raw.fade, ["solid", "gone"], where, "a fade");
+        if (f.solid === undefined || f.gone === undefined) fail(where, "a fade has solid and gone, both");
+        within(f.solid, 0, 512, where, "a fade's solid", " points right of the text's edge");
+        within(f.gone, 0, 0.5, where, "a fade's gone", " of the text's width");
+        out.fade = {solid: f.solid, gone: f.gone};
+      }
+      // Playing out: when a script that shows or hides it is let go before its end (the alarm, a script that cuts in),
+      // it goes on being shown and hidden on that script's clock until the script's time is out. Written only when
+      // true; that a script shows or hides it is checked with the whole doc.
+      if (raw.playsOut !== undefined && flag(raw.playsOut, where, "playsOut")) out.playsOut = true;
+      // Running its course: its condition read as the step that shows it begins, and then shown to its end, however
+      // the script ends. Written only when true; that a script shows it, and the rest, is checked with the whole doc
+      // (the reader checks what else it must be).
+      if (raw.runsItsCourse !== undefined && flag(raw.runsItsCourse, where, "runsItsCourse")) out.runsItsCourse = true;
+      // The alarm's light: {done, urgent}, the palettes the thing is drawn in once done and when urgent; while a
+      // question is asked it keeps its sprite's own. Written only when given; the reader holds the palettes to the
+      // sprite's colours and the thing to a script the alarm names.
+      if (raw.alarmLight !== undefined) {
+        const light = fields(raw.alarmLight, ["done", "urgent"], where, "an alarm's light");
+        out.alarmLight = {done: name(light.done, where, "the done palette"), urgent: name(light.urgent, where, "the urgent palette")};
+      }
+      return out;
+    }
+
+    // A count: {signal, from, to, max}, copies along the line from one place to another at the spots a full count
+    // would have. While a script shows the item at a step not yet begun, or a catch waiting its turn shows it, its
+    // newest copy (the last along the line) is held back: a catch's last step that shows the line's fish hangs the
+    // new one there only once it is landed.
+    function countOf(value, where) {
+      fields(value, ["signal", "from", "to", "max"], where, "a count");
+      const out = {signal: oneOf(value.signal, ["contextTenths", "stormAmount"], where, "a count's signal")};
+      out.from = name(value.from, where, "from");
+      out.to = name(value.to, where, "to");
+      if (out.signal === "stormAmount") {
+        if (value.max === undefined) fail(where, "a stormAmount count needs a max, 1..." + CAPS.stormMax);
+        out.max = wholeWithin(value.max, 1, CAPS.stormMax, where, "a stormAmount count's max");
+      } else if (value.max !== undefined) {
+        fail(where, "a contextTenths count has 0...10 items and takes no max");
+      }
+      return out;
+    }
+
+    function variants(value, where) {
+      fields(value, ["sprites", "stops", "slotSeconds", "salt", "places", "mirror"], where, "variants");
+      if (!Array.isArray(value.sprites) || value.sprites.length < 2 || value.sprites.length > CAPS.variants) {
+        fail(where, "variants are 2..." + CAPS.variants + " flipbooks, not " + (Array.isArray(value.sprites) ? value.sprites.length : show(value.sprites)));
+      }
+      const books = value.sprites.map((book) => name(book, where, "a flipbook's name"));
+      if (!Array.isArray(value.stops) || value.stops.length < 1 || value.stops.length > CAPS.mixStops) {
+        fail(where, "variants have 1..." + CAPS.mixStops + " stops, not " + (Array.isArray(value.stops) ? value.stops.length : show(value.stops)));
+      }
+      const stops = value.stops.map((stop, k) => {
+        const at = where + " stop " + k;
+        fields(stop, ["wind", "weights", "none"], at, "a stop");
+        const wind = within(stop.wind, 0, 60, at, "a wind", " m/s");
+        if (k > 0 && wind <= value.stops[k - 1].wind) fail(at, wind + " after " + value.stops[k - 1].wind + ": stops go up by wind");
+        if (!Array.isArray(stop.weights) || stop.weights.length !== books.length) {
+          fail(at, "one weight per flipbook: " + books.length + ", not " + (Array.isArray(stop.weights) ? stop.weights.length : show(stop.weights)));
+        }
+        const weights = stop.weights.map((w) => within(w, 0, CAPS.weight, at, "a weight"));
+        const none = stop.none === undefined ? 0 : within(stop.none, 0, CAPS.weight, at, "none, a weight,");
+        if (weights.reduce((a, b) => a + b, 0) + none <= 0) fail(at, "the weights and none sum to 0: nothing to pick from");
+        return {wind, weights, none};
+      });
+      const out = {
+        sprites: books, stops, slotSeconds: within(value.slotSeconds, 1, 60, where, "a slot", " s"),
+        salt: wholeWithin(value.salt, 0, CAPS.salt, where, "a salt"),
+      };
+      if (value.places !== undefined) {
+        out.places = list(value.places, 1, CAPS.mixPlaces, where, "variants' places").map((place) => name(place, where, "a place"));
+      }
+      // The places among `places` where the slot's flipbook is drawn turned left for right about its box's middle.
+      if (value.mirror !== undefined) {
+        const mirror = list(value.mirror, 0, CAPS.mixPlaces, where, "variants' mirror").map((place) => name(place, where, "a place"));
+        if (out.places === undefined) fail(where, "mirror names some of the variants' places, and these variants have no places");
+        for (const place of mirror) {
+          if (!out.places.includes(place)) fail(where, show(place) + " is not one of the variants' places, which mirror names");
+        }
+        out.mirror = mirror;
+      }
+      return out;
+    }
+
+    // The rules that need the whole doc: what must be given, and every name resolving.
+    function checkWhole() {
+      const where = "t.doc()";
+      if (doc.rim === null) fail(where, "no rim; give one with t.rim");
+      if (doc.alarm === null) fail(where, "no alarm; give one with t.alarm");
+      if (!doc.layers.some((layer) => layer.kind === "man")) fail(where, "no man layer; a scene has exactly one");
+      const need = (map, key, what, by) => {
+        if (key !== undefined && !has(map, key)) fail(where, by + " names no " + what + " " + show(key));
+      };
+      const needPlace = (key, by) => need(doc.places, key, "place", by);
+      const kinds = dict();
+      for (const kind of scheduleKinds) kinds[kind] = true;
+      const ids = dict();
+      for (const id of itemIds) ids[id] = true;
+
+      for (const edge of doc.paths) {
+        needPlace(edge.from, "the path from " + edge.from);
+        needPlace(edge.to, "the path to " + edge.to);
+        // A way in sight's far key lies on the other place's point: keys go right and down the screen from the place's
+        // point, anchors count y up and x from their side.
+        for (const [end, place, other] of [["from", edge.from, edge.to], ["to", edge.to, edge.from]]) {
+          const way = edge.ways && edge.ways[end];
+          if (way === undefined || !way.sight) continue;
+          const by = "t.path(" + show(edge.from) + ", " + show(edge.to) + ") the way at " + place;
+          const a = doc.places[place], b = doc.places[other];
+          if (a.fromRight !== b.fromRight) fail(where, by + ": a way in sight joins two places anchored from the same side, and " + place + " and " + other + " are not");
+          const dx = a.fromRight ? a.x - b.x : b.x - a.x, dy = a.y - b.y;
+          const ends = [["first", "out", way.out[0]]].concat(way.into ? [["last", "into", way.into[way.into.length - 1]]] : []);
+          for (const [which, what, key] of ends) {
+            if (key.dx !== dx || key.dy !== dy) {
+              fail(where, by + ": the " + which + " key of " + what + " in sight is at the other place's point, " + other + "'s, dx " + dx + " and dy " + dy + ", not " + key.dx + ", " + key.dy);
+            }
+          }
+        }
+      }
+      // What uses each track: a ride, an item, the routine. Rigidity, an offset and a cut are a ride's, a key's script
+      // the routine's, and a routine's key holds a frame of the pose it names.
+      const ridden = dict(), moving = dict(), routed = dict(), keyed = dict();
+      for (const scriptName of Object.keys(doc.scripts)) {
+        for (const step of doc.scripts[scriptName].steps) for (const track of rides(step)) ridden[track] = true;
+      }
+      for (const layer of doc.layers) {
+        for (const it of layer.items || []) for (const track of it.track !== undefined ? [it.track] : it.tracks || []) moving[track] = true;
+      }
+      for (const entry of doc.routine || []) if (entry.track !== undefined) routed[entry.track] = true;
+      // The poses of the steps that ride each track: the pose in charge at a ride's key until a key names one.
+      const riders = dict();
+      for (const scriptName of Object.keys(doc.scripts)) {
+        for (const step of doc.scripts[scriptName].steps) {
+          if (step.pose === undefined) continue;
+          for (const track of rides(step)) {
+            if (!has(riders, track)) riders[track] = [];
+            if (!riders[track].includes(step.pose)) riders[track].push(step.pose);
+          }
+        }
+      }
+      for (const trackName of Object.keys(doc.tracks)) {
+        const by = "track " + show(trackName);
+        const user = has(moving, trackName) ? "moves an item" : "is the routine's";
+        let named = undefined;
+        if (doc.tracks[trackName].rigid && (has(moving, trackName) || has(routed, trackName))) {
+          fail(where, by + ": a rigid track keeps a ride's shape, and this track " + user);
+        }
+        doc.tracks[trackName].keys.forEach((key, k) => {
+          const at = by + " key " + k;
+          needPlace(key.place, by);
+          if (key.pose !== undefined) named = key.pose;
+          if (key.frame !== undefined && named === undefined && has(ridden, trackName) && has(riders, trackName)) {
+            for (const rider of riders[trackName]) heldFrame(key.frame, rider, where + " " + at, "a key of a ride in its step's pose");
+          }
+          // A bare frame after a key that named a pose is a frame of that pose, as the reader holds it.
+          if (key.frame !== undefined && key.pose === undefined && named !== undefined && has(ridden, trackName)) {
+            heldFrame(key.frame, named, where + " " + at, "a key of a ride in the pose a key before it named");
+          }
+          if ((key.by !== undefined || key.jump || key.lift !== undefined) && (has(moving, trackName) || has(routed, trackName))) {
+            fail(where, at + ": an offset, a cut or a height moves him on a ride, and this track " + user);
+          }
+          if (key.frame !== undefined && key.pose === undefined && has(routed, trackName)) {
+            fail(where, at + ": a routine's key holds a frame of the pose it names, and this one names no pose");
+          }
+          if (key.script === undefined) return;
+          keyed[key.script] = true;
+          if (has(ridden, trackName) || has(moving, trackName)) {
+            fail(where, at + ": a key starts a script on the routine's track only, and this track " + (has(ridden, trackName) ? "is ridden" : "moves an item"));
+          }
+          need(doc.scripts, key.script, "script", at);
+          if (SIGNALLED.includes(key.script)) fail(where, at + ": " + key.script + " runs from the signals; a key cannot start it");
+          if (doc.scripts[key.script].starts !== undefined) {
+            fail(where, at + ": " + key.script + " starts on a tenth; a key starts a script that names none");
+          }
+          if ((doc.scripts[key.script].schedules || []).length > 0) {
+            fail(where, at + ": " + key.script + " is started by its schedules; a key starts a script that names none");
+          }
+        });
+      }
+      for (const entry of doc.routine || []) {
+        needPlace(entry.place, "routine entry " + show(entry.name));
+        need(doc.tracks, entry.track, "track", "routine entry " + show(entry.name));
+      }
+      needPlace(doc.alarm.place, "the alarm");
+      const beam = doc.layers.find((layer) => layer.name === doc.alarm.beamLayer);
+      if (beam === undefined) fail(where, "the alarm names no layer " + show(doc.alarm.beamLayer));
+      if (beam.kind !== "beam") fail(where, "the alarm's layer " + show(beam.name) + " is a " + beam.kind + " layer, not a beam");
+      // The scripts the alarm names: started by the alarm alone, so neither a schedule nor a key is asked of them below.
+      const alarmed = dict();
+      for (const key of ["asking", "done"]) {
+        need(doc.scripts, doc.alarm[key], "script", "the alarm's " + key);
+        if (doc.alarm[key] !== undefined) alarmed[doc.alarm[key]] = true;
+      }
+      // The sending's script: started by a swarm alone, so neither a schedule nor a key is asked of it below, and
+      // the only one whose steps carry the mark `send`; it marks exactly one.
+      if (doc.send !== undefined) {
+        need(doc.scripts, doc.send, "script", "t.send");
+        const marks = doc.scripts[doc.send].steps.filter((step) => step.send).length;
+        if (marks !== 1) fail(where, "t.send: the sending's script marks one step send; " + doc.send + " has " + marks);
+      }
+      for (const scriptName of Object.keys(doc.scripts)) {
+        if (scriptName === doc.send) continue;
+        doc.scripts[scriptName].steps.forEach((step, k) => {
+          if (step.send) fail(where, "script " + show(scriptName) + " step " + k + ": a step's send mark is for the script t.send names");
+        });
+      }
+      // Each script edge is a passage, held here as the reader holds it, each fault named by the edge's call and line.
+      const passaged = dict();
+      doc.paths.forEach((edge, k) => {
+        if (edge.kind !== "script") return;
+        const chain = thingRows.things["path:" + k] || [];
+        const by = "t.path(" + show(edge.from) + ", " + show(edge.to) + ")" + (chain.length > 0 ? " at " + chain[0][0] + ":" + chain[0][1] : "");
+        const foot = doc.places[edge.from], nest = doc.places[edge.to];
+        if (foot.x !== nest.x || foot.y !== nest.y || foot.fromRight !== nest.fromRight) {
+          fail(where, by + ": the passage keeps him at one pixel, so " + edge.from + " and " + edge.to + " have the same x, y and fromRight");
+        }
+        doc.paths.forEach((other, j) => {
+          if (j !== k && (other.from === edge.to || other.to === edge.to)) {
+            fail(where, by + ": " + edge.to + " is the nest of the passage, and no other edge reaches it; the path from " + other.from + " to " + other.to + " does");
+          }
+        });
+        for (const role of ["into", "out", "outQuick"]) {
+          const scriptName = edge.scripts[role];
+          if (scriptName === undefined) continue;
+          const played = by + " (" + role + ")";
+          if (has(passaged, scriptName)) fail(where, played + ": " + scriptName + " is played by one passage in one way, and " + passaged[scriptName] + " plays it already");
+          passaged[scriptName] = played;
+          need(doc.scripts, scriptName, "script", played);
+          const script = doc.scripts[scriptName];
+          const said = played + ": " + scriptName + " is played on the passage";
+          if (SIGNALLED.includes(scriptName)) fail(where, said + ", and runs from the signals; a passage plays a script of its own");
+          if (script.schedules !== undefined) fail(where, said + " and names no schedule");
+          if (script.starts !== undefined) fail(where, said + " and does not start on a tenth");
+          if (script.waits) fail(where, said + " and does not wait");
+          if (has(keyed, scriptName)) fail(where, said + "; no key of a track names it");
+          if (has(alarmed, scriptName)) fail(where, said + "; the alarm does not name it");
+          if (scriptName === doc.send) fail(where, said + "; it is the sending's script, which a swarm alone starts");
+          for (const step of script.steps) {
+            for (const key of Object.keys(step)) {
+              if (!PASSAGE_STEP_KEYS.includes(key)) {
+                fail(where, said + ", where he stands in sight in its own poses: a step of it takes " + PASSAGE_STEP_KEYS.join(", ") + ", and no " + key);
+              }
+            }
+          }
+          const total = script.steps.reduce((sum, step) => sum + step.seconds, 0);
+          if (total > CAPS.passageSeconds + 1e-9) fail(where, said + " and lasts at most " + CAPS.passageSeconds + " s, not " + total + " s");
+        }
+      });
+      for (const layer of doc.layers) {
+        if (layer.kind !== "beam" || layer.params === undefined || layer.params.ray !== false) continue;
+        // A state without a script of its own is lit by the beam alone.
+        if (layer.params.lamp === undefined && (doc.alarm.asking === undefined || doc.alarm.done === undefined)) {
+          fail(where, "layer " + show(layer.name) + ": a beam with no ray lights only its lamp, so it needs a lamp, unless the alarm names a script for the question and for done");
+        }
+      }
+      if (doc.spots !== undefined) {
+        needPlace(doc.spots.tea, "t.spots (the tea place)");
+        for (const spot of doc.spots.rail || []) needPlace(spot.place, "t.spots (the rail)");
+        for (const end of doc.spots.garden || []) needPlace(end, "t.spots (the garden)");
+        needPlace(doc.spots.conjure, "t.spots (the conjuring place)");
+      }
+      // One script starts on a tenth: the catch, or one that says so; the reader refuses each after the first by name.
+      const tenths = Object.keys(doc.scripts).sort().filter((scriptName) =>
+        scriptName === "catch" || (!SIGNALLED.includes(scriptName) && doc.scripts[scriptName].starts === "tenth"));
+      if (tenths.length > 1) fail(where, "one script starts on a tenth; " + tenths[0] + " and " + tenths[1] + " both do");
+      for (const scriptName of Object.keys(doc.scripts)) {
+        const script = doc.scripts[scriptName];
+        const by = "script " + show(scriptName);
+        for (const [k, step] of script.steps.entries()) {
+          if (step.place === CARRIED_PLACE) {
+            // The script's first carrying step chooses the run's thing, so only the things it names need a set-down place.
+            const carrying = script.steps.slice(0, k + 1).find((before) => Array.isArray(before.carry));
+            if (carrying === undefined) fail(where, by + ": " + CARRIED_WORDS.before);
+            for (const thing of carrying.carry) {
+              if (has(doc.carried || {}, thing) && doc.carried[thing].setDown === undefined) fail(where, by + ": " + CARRIED_WORDS.none(thing));
+            }
+          } else {
+            needPlace(step.place, by);
+          }
+          for (const track of rides(step)) {
+            need(doc.tracks, track, "track", by);
+            if (doc.tracks[track].keys.length < 2) fail(where, by + " rides a track of one key, " + show(track) + "; a ride's track has at least two");
+          }
+          // The tracks of one list share their ticks, so what the ride shows is one set for all of them.
+          const lengths = rides(step).map((track) => {
+            const keys = doc.tracks[track].keys;
+            return [track, keys[keys.length - 1].t - keys[0].t];
+          });
+          for (const [track, length] of lengths.slice(1)) {
+            if (Math.abs(length - lengths[0][1]) > 1e-9) {
+              fail(where, by + " step " + k + " rides " + show(lengths[0][0]) + " for " + lengths[0][1] + " s and " + show(track) + " for " + length + " s; the tracks of one step's list are of one length");
+            }
+          }
+          for (const id of (step.show || []).concat(step.hide || [])) need(ids, id, "item", by);
+          if (has(alarmed, scriptName) && step.carry !== undefined) fail(where, by + ": the alarm's script needs his hands, and step " + k + " carries");
+        }
+        if (!SIGNALLED.includes(scriptName) && script.starts === undefined && script.schedules === undefined && !has(keyed, scriptName) && !has(alarmed, scriptName) && !has(passaged, scriptName) && scriptName !== doc.send) {
+          fail(where, by + " names no schedule and no key of the routine's track names it; a script other than catch and grill names 1..." +
+            CAPS.scriptSchedules + " schedules to start it, or a key starts it");
+        }
+        for (const kind of script.schedules || []) need(kinds, kind, "schedule", by);
+        // A script its schedules start lasts no longer than the shortest of their events.
+        const events = doc.schedules.filter((s) => (script.schedules || []).includes(s.kind)).map((s) => s.seconds);
+        const total = script.steps.reduce((sum, step) => sum + step.seconds, 0);
+        if (events.length > 0 && total > Math.min(...events) + 1e-6) {
+          fail(where, by + " lasts " + total + " s, longer than its shortest schedule's event, " + Math.min(...events) + " s");
+        }
+      }
+      // An item that plays out plays out a script that shows or hides it.
+      const scripted = dict();
+      for (const scriptName of Object.keys(doc.scripts)) {
+        for (const step of doc.scripts[scriptName].steps) {
+          for (const id of (step.show || []).concat(step.hide || [])) scripted[id] = true;
+        }
+      }
+      // A thing that runs its course starts at a step that shows it.
+      const showing = dict();
+      for (const scriptName of Object.keys(doc.scripts)) {
+        for (const step of doc.scripts[scriptName].steps) {
+          for (const id of step.show || []) showing[id] = true;
+        }
+      }
+      for (const layer of doc.layers) {
+        for (const it of layer.items || []) {
+          if (it.playsOut && !has(scripted, it.id)) {
+            fail(where, "item " + show(it.id) + ": an item plays out a script that shows or hides it, and no script shows or hides " + show(it.id));
+          }
+          if (it.runsItsCourse && !has(showing, it.id)) {
+            fail(where, "item " + show(it.id) + ": a thing runs its course from the step that shows it, and no script shows " + show(it.id));
+          }
+        }
+      }
+      // The places a condition's at: and by: atoms name, each perhaps after not-.
+      const needAtomPlaces = (when, by) => {
+        for (const atom of when ? when.all : []) {
+          const body = atom.startsWith("not-") ? atom.slice(4) : atom;
+          if (body.startsWith("at:") || body.startsWith("by:")) needPlace(body.slice(3), by + " (its " + atom + ")");
+        }
+      };
+      // A light on a thing stands on one box of a hidden item: no count's copies, no variants. Its end is for a thing
+      // that runs its course, and its colour is its own, except on the alarm's light, whose colour is the alarm's.
+      const checkLightOn = (light, by) => {
+        let thing;
+        for (const layer of doc.layers) for (const it of layer.items || []) if (it.id === light.on) thing = it;
+        if (thing === undefined) fail(where, by + ": a light's on names no item " + show(light.on));
+        if (!thing.hidden) fail(where, by + ": a light stands on a hidden thing a script shows, and " + show(light.on) + " is not hidden");
+        if (thing.count !== undefined || thing.variants !== undefined) {
+          fail(where, by + ": a light stands on a thing drawn in one box, and " + show(light.on) + " has a count or variants");
+        }
+        if (light.end !== undefined && !thing.runsItsCourse) {
+          fail(where, by + ": a light's end is on a thing that runs its course, and " + show(light.on) + " does not");
+        }
+        if (thing.alarmLight !== undefined && light.color !== undefined) {
+          fail(where, by + ": a light on " + show(light.on) + " has no color: its colour is the alarm's");
+        }
+        if (thing.alarmLight === undefined && light.color === undefined) {
+          fail(where, by + ": a light on a thing needs its colour, #rrggbb, unless the thing is in the alarm's light");
+        }
+      };
+      // A carried thing is a plate no layer's item draws, no larger than he holds that way, gripped at a pixel of
+      // it; and a step carries only the theme's carried things.
+      const drawnPlates = dict();
+      for (const layer of doc.layers) for (const it of layer.items || []) if (it.plate !== undefined) drawnPlates[it.plate] = true;
+      for (const id of Object.keys(doc.carried || {})) {
+        const thing = doc.carried[id], by = "carried thing " + show(id);
+        need(doc.plates, thing.plate, "plate", by);
+        const plate = doc.plates[thing.plate];
+        if (has(drawnPlates, thing.plate)) fail(where, by + ": a carried thing is drawn only in his hands, and a layer's item draws " + show(thing.plate));
+        const most = thing.held === "arms" ? [12, 12] : [16, 14];
+        // The plate it is held as, and the one it stands down as when it names one, each no larger than he holds.
+        need(doc.plates, thing.down, "plate", by);
+        for (const shown of thing.down === undefined ? [thing.plate] : [thing.plate, thing.down]) {
+          const drawn = doc.plates[shown];
+          if (drawn.width > most[0] || drawn.height > most[1]) {
+            fail(where, by + ": a thing " + (thing.held === "arms" ? "held in his arms" : "he leads") + " is at most " + most[0] + " × " + most[1] +
+              " pt, and " + show(shown) + " is " + drawn.width + " × " + drawn.height);
+          }
+        }
+        if (thing.grip[0] >= plate.width || thing.grip[1] >= plate.height) {
+          fail(where, by + ": a grip is a pixel of its plate, and " + thing.grip[0] + ", " + thing.grip[1] + " is outside " + show(thing.plate));
+        }
+        needAtomPlaces(thing.when, by);
+        needPlace(thing.setDown, by);
+      }
+      for (const scriptName of Object.keys(doc.scripts)) {
+        for (const step of doc.scripts[scriptName].steps) {
+          if (!Array.isArray(step.carry)) continue;
+          for (const thing of step.carry) need(doc.carried || {}, thing, "carried thing", "script " + show(scriptName));
+        }
+      }
+      for (const layer of doc.layers) {
+        const by = "layer " + show(layer.name);
+        if (layer.params !== undefined) {
+          for (const part of [layer.params, layer.params.smoke]) {
+            if (part === undefined) continue;
+            if (layer.kind === "fire" || layer.kind === "smoke") needPlace(part.at, by);
+            needAtomPlaces(part.when, by);
+          }
+          needPlace(layer.params.origin, by);
+          needPlace(layer.params.ground, by);
+          if (layer.params.lamp !== undefined) needPlace(layer.params.lamp.at, by);
+          for (const light of layer.params.lights || []) {
+            if (layer.kind !== "lights") {
+              needPlace(light, by);
+              continue;
+            }
+            needPlace(light.at, by);
+            needAtomPlaces(light.when, by);
+            if (light.on !== undefined) checkLightOn(light, by);
+          }
+        }
+        for (const it of layer.items || []) {
+          const itemBy = by + " item " + show(it.id);
+          need(doc.plates, it.plate, "plate", itemBy);
+          need(doc.sprites, it.sprite, "flipbook", itemBy);
+          needPlace(it.at, itemBy);
+          needAtomPlaces(it.when, itemBy);
+          need(doc.tracks, it.track, "track", itemBy);
+          for (const track of it.tracks || []) need(doc.tracks, track, "track", itemBy);
+          if (it.alarmLight !== undefined) {
+            need(doc.palettes, it.alarmLight.done, "palette", itemBy);
+            need(doc.palettes, it.alarmLight.urgent, "palette", itemBy);
+          }
+          need(kinds, it.schedule, "schedule", itemBy);
+          const opens = (way) => way !== undefined && [...way.out, ...(way.into || [])].some((key) => key.open > 0);
+          if (it.door !== undefined && !doc.paths.some((e) => (e.kind === "door" && e.from === it.door) ||
+              (e.from === it.door && e.ways && opens(e.ways.from)) || (e.to === it.door && e.ways && opens(e.ways.to)))) {
+            fail("t.doc()", itemBy + ": no door edge starts from " + show(it.door) +
+              " and no way there opens; a door is at the first place of a door edge or where a way has a key with open above 0");
+          }
+          if (it.count !== undefined) {
+            needPlace(it.count.from, itemBy);
+            needPlace(it.count.to, itemBy);
+          }
+          if (it.variants !== undefined) {
+            for (const book of it.variants.sprites) need(doc.sprites, book, "flipbook", itemBy);
+            for (const place of it.variants.places || []) needPlace(place, itemBy);
+          }
+        }
+      }
+    }
+
+    return Object.freeze(t);
+  }
+
+  // A way {out, into, clip, tucked} as SceneDocValidation.checkWay reads it; `label` names the edge and the place for a
+  // message. `tucked` has the klump under his cap while it plays, so only his box must start outside the clip; it is
+  // written only when true.
+  function wayOf(value, label, where) {
+    fields(value, ["out", "into", "clip", "tucked", "sight"], label, "a way");
+    const tucked = value.tucked === undefined ? false : flag(value.tucked, label, "tucked");
+    const sight = value.sight === undefined ? false : flag(value.sight, label, "sight");
+    const clip = fields(value.clip, ["x", "y", "width", "height"], label, "a clip");
+    const rect = {
+      x: wholeWithin(clip.x, -CAPS.coordinate, CAPS.coordinate, label, "the clip's x"),
+      y: wholeWithin(clip.y, -CAPS.coordinate, CAPS.coordinate, label, "the clip's y"),
+      width: wholeWithin(clip.width, 1, CAPS.coordinate, label, "the clip's width"),
+      height: wholeWithin(clip.height, 1, CAPS.coordinate, label, "the clip's height"),
+    };
+    const made = {out: wayKeys(value.out, "out", true, rect, label, tucked, sight)};
+    if (value.into !== undefined) made.into = wayKeys(value.into, "into", false, rect, label, tucked, sight);
+    made.clip = rect;
+    if (tucked) made.tucked = true;
+    if (sight) made.sight = true;
+    return made;
+  }
+
+  // The keys of a way's `out` (`leaving`: the first outside the clip, the last at the place's point) or `into`. A way
+  // in sight (`sight`) asks nothing of the clip: its far key lies on the other place's point (t.doc()).
+  function wayKeys(keys, what, leaving, clip, label, tucked, sight) {
+    list(keys, 1, CAPS.wayKeys, label, what + " keys");
+    const made = keys.map((key, k) => {
+      const at = label + " " + what + " key " + k;
+      fields(key, ["t", "dx", "dy", "pose", "facingRight", "open"], at, "a key");
+      const time = number(key.t, at, "t");
+      if (Math.abs(time * 24 - Math.round(time * 24)) > 1e-6) fail(at, "t " + time + " is not a whole number of ticks, 24 a second");
+      const out = {
+        t: time, dx: wholeWithin(key.dx, -CAPS.coordinate, CAPS.coordinate, at, "dx"), dy: wholeWithin(key.dy, -CAPS.coordinate, CAPS.coordinate, at, "dy"),
+        pose: key.pose === undefined ? "walk" : pose(key.pose, at), facingRight: flag(key.facingRight, at, "facingRight"),
+        open: key.open === undefined ? 0 : within(key.open, 0, 1, at, "open"),
+      };
+      if (out.dx % MAN_GRID !== 0 || out.dy % MAN_GRID !== 0) {
+        fail(at, "dx " + out.dx + " and dy " + out.dy + " are off the man's grid; keys lie on whole multiples of " + MAN_GRID);
+      }
+      return out;
+    });
+    const first = made[0], last = made[made.length - 1];
+    if (first.t !== 0) fail(label, "the first key of " + what + " is at t 0, not " + first.t);
+    const atPoint = leaving ? last : first;
+    if (atPoint.dx !== 0 || atPoint.dy !== 0) {
+      fail(label, "the " + (leaving ? "last" : "first") + " key of " + what + " is at the place's point, dx 0 and dy 0, not " + atPoint.dx + ", " + atPoint.dy);
+    }
+    if (last.t > CAPS.waySeconds) fail(label, what + " takes at most " + CAPS.waySeconds + " s, not " + last.t);
+    for (let k = 1; k < made.length; k++) {
+      const before = made[k - 1], now = made[k];
+      if (now.t <= before.t) fail(label, what + " key " + k + ": " + now.t + " after " + before.t + ": keys go up in t");
+      const moved = Math.hypot(now.dx - before.dx, now.dy - before.dy) / Math.round((now.t - before.t) * 24);
+      if (moved > WAY_STEP + 1e-6) fail(label, what + " key " + k + ": he moves " + Math.round(moved * 100) / 100 + " pt a tick, more than " + WAY_STEP + " pt a tick");
+    }
+    // His box at the key (23 wide from dx, 22 tall up from dy), grown 16 up for the klump on his cap unless the way
+    // tucks it under the cap, and the clip x ..< x + width, y ..< y + height.
+    const outside = leaving ? first : last;
+    const rise = tucked ? 0 : WAY_KLUMP_RISE;
+    if (!sight && outside.dx < clip.x + clip.width && outside.dx + MAN_BOX.width > clip.x &&
+        outside.dy - MAN_BOX.height - rise < clip.y + clip.height && outside.dy > clip.y) {
+      fail(label, "the " + (leaving ? "first" : "last") + " key of " + what + " leaves him" + (tucked ? "" : " or the klump on his cap") + " inside the clip; he starts out of sight");
+    }
+    return made;
+  }
+
+  // A halftone screen for a shape: dots `pitch` scene pixels apart (3...64), turned by `angle` degrees
+  // (−90...90), covering `level` (0...1) of the area; with a ramp {x0, y0, x1, y1, to} the level goes
+  // from `level` at (x0, y0) to `to` at (x1, y1). Above half the dots become holes between where the dots
+  // were, the two meeting as a checkerboard at half, so a ramp across it runs on. The only way to tone a plate.
+  function screen(pitch, angle, level, ramp) {
+    const value = {pitch, angle, level};
+    if (ramp !== undefined) value.ramp = ramp;
+    return screenOf(value, "cozy.screen(" + show(pitch) + ", " + show(angle) + ", " + show(level) + ")");
+  }
+
+  // SlotHash.hash, bit for bit: the low 32 bits of `n`, mixed.
+  function hash(n) {
+    if (!Number.isSafeInteger(n)) throw new TypeError("cozy.hash: n is a whole number within ±(2^53 − 1), not " + show(n));
+    let x = Math.imul(n | 0, 0x2c1b3c6d) >>> 0;
+    x = (x ^ (x >>> 12)) >>> 0;
+    x = Math.imul(x, 0x297a2d39) >>> 0;
+    return (x ^ (x >>> 15)) >>> 0;
+  }
+
+  // SlotHash.rand: a repeatable number in [0, 1) for a seed.
+  function rand(n) {
+    return hash(n) / 4294967296;
+  }
+
+  // The man's hands and eyes, which the bake gives from his sheet before this file runs: per pose a list of frames,
+  // each {front, back, eyes} as [x, y] in pixels of his 23 × 22 box (origin top left, y down), facing right.
+  const MAN_POINTS = globalThis.COZY_MAN_POINTS;
+  if (!isObject(MAN_POINTS)) throw new Error("cozy.js: the bake gives COZY_MAN_POINTS, the man's hands and eyes");
+  const MAN_POINT_KINDS = ["front", "back", "eyes"];
+
+  // The tracks a baked step may ride: its one, or each of its list; none for a step that rides none.
+  function rides(step) {
+    return step.ride === undefined ? [] : Array.isArray(step.ride) ? step.ride : [step.ride];
+  }
+
+  // A frame a step or a key holds: one of the frames of `poseName` in his sheet, or, with no pose named (a ride's
+  // key), a whole number from 0 here; checkWhole then holds it to the pose a key before it named, or the riding steps'.
+  function heldFrame(frame, poseName, where, owner) {
+    if (poseName === undefined) {
+      whole(frame, where, "a frame");
+      if (frame < 0) fail(where, "a frame is 0 or more, not " + frame);
+      return frame;
+    }
+    const count = Math.max(MAN_POINTS[poseName].length, 1);
+    whole(frame, where, "a frame");
+    if (frame < 0 || frame >= count) fail(where, owner + " holds a frame of " + poseName + ", 0..." + (count - 1) + ", not " + frame);
+    return frame;
+  }
+
+  // Where the man's front hand, back hand or eyes are in a frame of a pose, as [x, y] in pixels of his box; facing
+  // left the box mirrors about its middle, x' = 22 − x, as the engine draws him. A theme holds its props there.
+  function manPoint(pose, frame, which, facingRight) {
+    const where = "cozy.manPoint(" + show(pose) + ", " + show(frame) + ", " + show(which) + ")";
+    if (!POSES.includes(pose)) fail(where, "the pose is one of " + POSES.join(", "));
+    const frames = MAN_POINTS[pose];
+    if (!Number.isInteger(frame) || frame < 0 || frame >= frames.length) {
+      fail(where, "the frame is a whole number from 0 to " + (frames.length - 1) + " for " + pose);
+    }
+    if (!MAN_POINT_KINDS.includes(which)) fail(where, "the point is one of " + MAN_POINT_KINDS.join(", "));
+    const point = frames[frame][which];
+    if (point === undefined) fail(where, pose + "'s frame " + frame + " has no " + which);
+    if (typeof facingRight !== "boolean") fail(where, "facingRight is true or false, not " + show(facingRight));
+    return facingRight ? [point[0], point[1]] : [22 - point[0], point[1]];
+  }
+
+  // The heights his frames are drawn for, in scene pixels over the floor he stands on: the tea rail, the rail he gazes
+  // at the stars from, and the table. A theme draws its rail and table to these and says so in `t.spots`.
+  const REACH = globalThis.COZY_REACH;
+  if (!isObject(REACH)) throw new Error("cozy.js: the bake gives COZY_REACH, the heights his frames are drawn for");
+  const reach = Object.freeze({teaRail: REACH.teaRail, starRail: REACH.starRail, teaTable: REACH.teaTable});
+
+  // His frames by heading and lean, which the bake gives from ManHeadings: per pose a list of {frame, heading, lean},
+  // heading in degrees on the screen as the frame is drawn facing right (0 straight down toward the viewer, positive
+  // toward the screen's right) and lean -2...2, positive to the screen's right; empty for a pose without them. And the
+  // frames of `ski` outside that table, which a theme names (ManSki: the tuck, the air, the landing, the pole push, the
+  // stop, the lift's, the binding's, the poles', the snow's and the eave's), with `rodTop`, the pixel of his box facing
+  // right where the lift's rod ends, which the theme's hanger reaches down to; and `skiCarry`'s (ManSkiCarry: the walk,
+  // standing, the turn, and the wall's); `skiBack`'s (ManSkiBack: the walk, standing, the turn with the load on his
+  // back, and the hand-overs that put it there and take it off); and `hold`'s and `lead`'s (ManHold, ManLead: the walk,
+  // standing and the turn).
+  const HEADINGS = globalThis.COZY_HEADINGS;
+  if (!isObject(HEADINGS) || !isObject(HEADINGS.table) || !isObject(HEADINGS.skiFrame)
+    || !isObject(HEADINGS.skiCarryFrame) || !isObject(HEADINGS.skiBackFrame) || !isObject(HEADINGS.holdFrame)
+    || !isObject(HEADINGS.leadFrame)) {
+    throw new Error("cozy.js: the bake gives COZY_HEADINGS, the man's frames by heading and lean");
+  }
+  function headings(pose) {
+    if (!POSES.includes(pose)) fail("cozy.headings(" + show(pose) + ")", "the pose is one of " + POSES.join(", "));
+    return (HEADINGS.table[pose] || []).map((row) => ({frame: row.frame, heading: row.heading, lean: row.lean}));
+  }
+  const skiFrame = {};
+  for (const name of Object.keys(HEADINGS.skiFrame)) {
+    const v = HEADINGS.skiFrame[name];
+    skiFrame[name] = isObject(v) ? Object.freeze({x: v.x, y: v.y}) : v;
+  }
+  Object.freeze(skiFrame);
+  const skiCarryFrame = Object.freeze(Object.assign({}, HEADINGS.skiCarryFrame));
+  const skiBackFrame = Object.freeze(Object.assign({}, HEADINGS.skiBackFrame));
+  const holdFrame = Object.freeze(Object.assign({}, HEADINGS.holdFrame));
+  const leadFrame = Object.freeze(Object.assign({}, HEADINGS.leadFrame));
+
+  Object.defineProperty(globalThis, "cozy", {
+    value: Object.freeze({
+      theme, screen, hash, rand, manPoint, reach, headings, skiFrame, skiCarryFrame, skiBackFrame, holdFrame, leadFrame,
+      text: docText, value, rows: allRows,
+    }),
+    writable: false, enumerable: false, configurable: false,
+  });
+})();

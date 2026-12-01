@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "cozydev-theme": {
+      "type": "stdio",
+      "command": "scripts/theme",
+      "args": ["mcp"],
+      "alwaysLoad": true
+    }
+  }
+}

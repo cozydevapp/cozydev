@@ -1,0 +1,17 @@
+{
+  "moments": [
+    {"name": "day", "flags": ["--at", "2026-10-26T13:00"]},
+    {"name": "dusk-asking", "flags": ["--at", "2026-10-26T16:30", "--signals", "asking"]},
+    {"name": "night-done", "flags": ["--at", "2026-10-24T22:00", "--signals", "done"]},
+    {"name": "ref-flies", "flags": ["--at", "2026-10-26T23:30", "--event", "flies", "--event-age", "0.5"]},
+    {"name": "ref-asleep", "flags": ["--at", "2026-10-26T04:00"]},
+    {"name": "rain-day", "flags": ["--at", "2026-10-26T13:00", "--weather", "63,9,4,100", "--text-right", "720"]},
+    {"name": "tea", "flags": ["--at", "2026-10-26T13:00", "--everyday", "--signals", "work=4", "--time", "20"]},
+    {"name": "ref-evening", "flags": ["--at", "2026-10-26T20:00", "--time", "30"]},
+    {"name": "logs-full", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=10"]},
+    {"name": "night-coarse", "flags": ["--at", "2026-10-26T23:30", "--coarse"]},
+    {"name": "ref-chop", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=4,catch", "--event-age", "0.99", "--time", "9.8"]},
+    {"name": "ref-stove", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=0,grill", "--time", "30"]},
+    {"name": "ref-deer", "flags": ["--at", "2026-10-26T17:01"]}
+  ]
+}

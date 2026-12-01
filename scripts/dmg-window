@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""dmg-window: makes the layout of the release disk image's Finder window, a .DS_Store, from one description.
+
+  dmg-window venv
+  dmg-window store [--description <file>] [--out <file>]
+  dmg-window picture [--description <file>]
+  dmg-window judge <picture.png> --plain <plain.png> [--description <file>]
+  dmg-window double <in.png> <out.png>
+  dmg-window all
+
+The description is App/dmg/window.json and the store App/dmg/window.dsstore (the checked-in file is not called
+.DS_Store, which .gitignore leaves out). This is run by hand when the window changes, never by a release. `venv` makes
+build/dmg-window/venv from App/dmg/requirements.lock (two wheels, by hash, with the Python the lock's first line names)
+and `store` calls it first. The script itself is standard library; only the writer, which is this same file run under
+the venv's Python, imports the two packages.
+
+The store holds, for the root window only: bwsp (the bounds, every bar off), icvp (icon size, text size and a picture
+background whose alias names <volume>:<background>), icvl (icon view) and one Iloc per item. Nothing in it comes from
+the clock, the folder it was made in, the user or the host, so the same description gives the same bytes.
+
+`picture` writes App/dmg/background.tiff: the description's theme at its moment and tick, rendered by the studio
+(scripts/theme look) at the picture's size, with the arrow of App/dmg/arrow.js drawn into it as a thing of the theme.
+It copies the theme to build/dmg-window/theme, adds the arrow and a dmg.js of the window's numbers, and patches the
+copy's main.js at anchors that must each match once, so a change in the theme refuses rather than loses the arrow.
+It renders the copy and an untouched copy, `judge`s the two, doubles every pixel for the 2x representation (never a
+resample), makes a TIFF of each with sips (144 dpi on the doubled one) and joins them with tiffutil; a TIFF that
+carries a tag of when or by whom it was made, or a text naming the user, the home folder or the host, is refused. It leaves build/dmg-window/1x.png (the picture) and plain.png (the theme alone).
+
+`judge` refuses, one line a fault: a label's box whose darkest luminance is under labelFloor (Finder writes its labels
+in black); a pixel that differs from the plain render outside the arrow's box; an arrow's box in which nothing differs;
+a picture that is not the description's picture in size. `all` is `store`, then `picture`.
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import zlib
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCK = os.path.join(ROOT, "App", "dmg", "requirements.lock")
+VENV = os.path.join(ROOT, "build", "dmg-window", "venv")
+VENV_PYTHON = os.path.join(VENV, "bin", "python")
+DESCRIPTION = os.path.join(ROOT, "App", "dmg", "window.json")
+WORK = os.path.join(ROOT, "build", "dmg-window")
+
+
+def fail(message):
+    print("dmg-window: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+def lock_python():
+    with open(LOCK) as fh:
+        first = fh.readline()
+    found = re.match(r"#\s*python\s+(\d+\.\d+)\s*$", first)
+    if not found:
+        fail("the first line of %s must say which Python, like '# python 3.14'" % LOCK)
+    return found.group(1)
+
+
+def lock_versions():
+    with open(LOCK) as fh:
+        return dict(re.findall(r"^([A-Za-z0-9_.-]+)==(\S+)", fh.read(), re.M))
+
+
+def ready():
+    """Whether the venv was made with the Python the lock names and holds the lock's versions of its packages."""
+    if not os.path.exists(VENV_PYTHON):
+        return False
+    pins = lock_versions()
+    probe = ("import sys, importlib.metadata as m; print('%d.%d' % sys.version_info[:2]); "
+             "print(*[m.version(n) for n in sys.argv[1:]])")
+    done = subprocess.run([VENV_PYTHON, "-I", "-c", probe, *pins], capture_output=True, text=True)
+    if done.returncode != 0:
+        return False
+    lines = done.stdout.split("\n")
+    return lines[0].strip() == lock_python() and lines[1].split() == list(pins.values())
+
+
+def make_venv():
+    if ready():
+        return
+    version = lock_python()
+    python = shutil.which("python" + version) or "/opt/homebrew/bin/python" + version
+    if not os.access(python, os.X_OK):
+        fail("Python %s is needed to make the venv (the lock names it); install it, for example with: brew install python@%s"
+             % (version, version))
+    shutil.rmtree(VENV, ignore_errors=True)
+    subprocess.run([python, "-m", "venv", VENV], check=True)
+    subprocess.run([VENV_PYTHON, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--require-hashes",
+                    "--no-deps", "--only-binary", ":all:", "-r", LOCK], check=True)
+
+
+def write_store(description, out):
+    """Runs under the venv's Python."""
+    import datetime
+    from ds_store import DSStore
+    from mac_alias import Alias
+    from mac_alias.alias import ALIAS_FIXED_DISK, ALIAS_KIND_FILE, TargetInfo, VolumeInfo
+
+    volume, background = description["volume"], description["background"]
+    when = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    alias = Alias()
+    alias.volume = VolumeInfo(volume, when, b"H+", ALIAS_FIXED_DISK, 0, b"\0\0")
+    alias.volume.posix_path = "/Volumes/" + volume
+    alias.target = TargetInfo(ALIAS_KIND_FILE, background, 2, 999999, when, b"\0\0\0\0", b"\0\0\0\0")
+    alias.target.folder_name = volume
+    alias.target.carbon_path = (volume + ":" + background).encode()
+    alias.target.posix_path = "/" + background
+
+    width, height = description["content"]
+    x, y = description["origin"]
+    bounds = "{{%d, %d}, {%d, %d}}" % (x, y, width, height + description["titleBar"])
+    bwsp = {"ShowStatusBar": False, "WindowBounds": bounds, "ContainerShowSidebar": False,
+            "PreviewPaneVisibility": False, "SidebarWidth": 180, "ShowTabView": False, "ShowToolbar": False,
+            "ShowPathbar": False, "ShowSidebar": False}
+    icvp = {"viewOptionsVersion": 1, "backgroundType": 2, "backgroundImageAlias": alias.to_bytes(),
+            "backgroundColorRed": 1.0, "backgroundColorGreen": 1.0, "backgroundColorBlue": 1.0,
+            "gridOffsetX": 0.0, "gridOffsetY": 0.0, "gridSpacing": 100.0, "arrangeBy": "none",
+            "showIconPreview": False, "showItemInfo": False, "labelOnBottom": True,
+            "textSize": float(description["text"]), "iconSize": float(description["icon"]),
+            "scrollPositionX": 0.0, "scrollPositionY": 0.0}
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    if os.path.exists(out):
+        os.remove(out)
+    with DSStore.open(out, "w+") as store:
+        store["."]["vSrn"] = ("long", 1)
+        store["."]["bwsp"] = bwsp
+        store["."]["icvp"] = icvp
+        store["."]["icvl"] = (b"type", b"icnv")
+        for name, (px, py) in description["items"].items():
+            store[name]["Iloc"] = (px, py)
+
+
+def read_png(path):
+    """An 8-bit RGB or RGBA PNG, not interlaced, as (width, height, rows of RGB bytes)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        fail("%s is not a PNG" % path)
+    at, idat, header = 8, [], None
+    while at < len(data):
+        (length,) = struct.unpack(">I", data[at:at + 4])
+        kind, body = data[at + 4:at + 8], data[at + 8:at + 8 + length]
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        elif kind == b"IEND":
+            break
+        at += 12 + length
+    width, height, depth, colour, _, _, interlace = header
+    if depth != 8 or colour not in (2, 6) or interlace:
+        fail("%s must be an 8-bit RGB or RGBA PNG, not interlaced" % path)
+    size = 3 if colour == 2 else 4
+    raw, stride = zlib.decompress(b"".join(idat)), width * size
+    rows, previous = [], bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = line[i - size] if i >= size else 0
+            up = previous[i]
+            corner = previous[i - size] if i >= size else 0
+            if kind == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif kind == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif kind == 3:
+                line[i] = (line[i] + (left + up) // 2) & 0xFF
+            elif kind == 4:
+                p = left + up - corner
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - corner)
+                line[i] = (line[i] + (left if pa <= pb and pa <= pc else up if pb <= pc else corner)) & 0xFF
+            elif kind != 0:
+                fail("%s has a row with filter %d" % (path, kind))
+        previous = line
+        rows.append(bytes(line) if size == 3 else bytes(b for i, b in enumerate(line) if i % 4 != 3))
+    return width, height, rows
+
+
+def write_png(path, width, height, rows):
+    """RGB rows, each unfiltered, and nothing else: no time, no text, no density."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\0" + bytes(row) for row in rows)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def double(source, out):
+    """Every pixel of `source` as a 2 × 2 block of `out`."""
+    width, height, rows = read_png(source)
+    doubled = []
+    for row in rows:
+        wide = b"".join(row[x:x + 3] * 2 for x in range(0, len(row), 3))
+        doubled += [wide, wide]
+    write_png(out, width * 2, height * 2, doubled)
+
+
+def judge(picture, plain, description):
+    """The faults of `picture` against the theme's own render `plain`, one line each; none when it may ship."""
+    width, height, rows = read_png(picture)
+    want = tuple(description["picture"])
+    if (width, height) != want:
+        return ["the picture is %d × %d, not %d × %d" % (width, height, *want)]
+    plain_size = read_png(plain)
+    if plain_size[:2] != want:
+        return ["the plain render is %d × %d, not %d × %d" % (*plain_size[:2], *want)]
+    plain_rows, faults = plain_size[2], []
+    floor = description["labelFloor"]
+    for name, (x, y, w, h) in description["labels"].items():
+        darkest = min(0.2126 * rows[r][c * 3] + 0.7152 * rows[r][c * 3 + 1] + 0.0722 * rows[r][c * 3 + 2]
+                      for r in range(y, y + h) for c in range(x, x + w))
+        if darkest < floor:
+            faults.append("under the label of %s the picture is as dark as %.0f, under the floor of %s"
+                          % (name, darkest, floor))
+    ax, ay, aw, ah = description["arrow"]
+    outside, inside = None, False
+    for r in range(height):
+        if rows[r] == plain_rows[r]:
+            continue
+        for c in range(width):
+            if rows[r][c * 3:c * 3 + 3] != plain_rows[r][c * 3:c * 3 + 3]:
+                if ax <= c < ax + aw and ay <= r < ay + ah:
+                    inside = True
+                elif outside is None:
+                    outside = (c, r)
+    if outside is not None:
+        faults.append("the picture differs from the theme outside the arrow's box, first at %d, %d" % outside)
+    if not inside:
+        faults.append("nothing in the arrow's box differs from the theme: the arrow is missing")
+    return faults
+
+
+# Where the arrow goes into the copy of the theme's main.js: each anchor must match exactly once, and what is laid
+# beside it is the arrow's drawing (after the drawings' context is made) and its own plates layer (in front of every
+# other layer but the weather's, so nothing of the theme covers it).
+ANCHORS = [
+    ("  const ctx = {t, area, P: havsInks(t)};\n", "after", "  const dmgArrow = drawDmgArrow(ctx);\n"),
+    ('  t.layer({name: "weather", ', "before",
+     '  t.layer({name: "dmgArrow", kind: "plates", cadence: 0, items: dmgArrow});\n'),
+]
+
+
+def patch_main(text):
+    for anchor, where, line in ANCHORS:
+        count = text.count(anchor)
+        if count != 1:
+            fail("the anchor %r is in the theme's main.js %d times, not once; the arrow cannot be laid in"
+                 % (anchor.strip(), count))
+        at = text.index(anchor)
+        if where == "after":
+            text = text[:at + len(anchor)] + line + text[at + len(anchor):]
+        else:
+            start = text.rindex("\n", 0, at) + 1
+            text = text[:start] + line + text[start:]
+    return text
+
+
+def theme_copy(description, folder, arrow):
+    """The description's theme copied to `folder`, with the arrow laid in when `arrow` is true."""
+    source = os.path.join(ROOT, "Themes", description["theme"])
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(source, folder, ignore=shutil.ignore_patterns("*.scene.json"))
+    if not arrow:
+        return
+    with open(os.path.join(folder, "manifest.json")) as fh:
+        manifest = json.load(fh)
+    sources = manifest["sources"]
+    if sources.count("main.js") != 1:
+        fail("the theme's manifest must list main.js once; the arrow cannot be laid in")
+    at = sources.index("main.js")
+    manifest["sources"] = sources[:at] + ["dmg.js", "arrow.js"] + sources[at:]
+    with open(os.path.join(folder, "manifest.json"), "w") as fh:
+        json.dump(manifest, fh)
+    numbers = {"arrow": description["arrow"], "picture": description["picture"]}
+    with open(os.path.join(folder, "dmg.js"), "w") as fh:
+        fh.write("// The dmg window's numbers, from App/dmg/window.json, written by scripts/dmg-window.\n"
+                 "const DMG = %s;\n" % json.dumps(numbers))
+    shutil.copyfile(os.path.join(ROOT, "App", "dmg", "arrow.js"), os.path.join(folder, "arrow.js"))
+    with open(os.path.join(folder, "main.js")) as fh:
+        text = fh.read()
+    with open(os.path.join(folder, "main.js"), "w") as fh:
+        fh.write(patch_main(text))
+
+
+def render(description, folder, out):
+    """The studio's whole frame of the theme in `folder` at the description's moment, tick and picture size."""
+    shutil.rmtree(out, ignore_errors=True)
+    width, height = description["picture"]
+    done = subprocess.run([os.path.join(ROOT, "scripts", "theme"), "look", folder, "--moment", description["moment"],
+                           "--size", "%dx%d" % (width, height), "--tick", str(description["tick"]), "--out", out],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        fail("the studio could not render %s:\n%s" % (folder, done.stderr.strip() or done.stdout.strip()))
+    return os.path.join(out, "whole.png")
+
+
+def tiff(png, out, dpi):
+    subprocess.run(["sips", "-s", "format", "tiff", "-s", "dpiWidth", str(dpi), "-s", "dpiHeight", str(dpi),
+                    png, "--out", out], check=True, capture_output=True)
+
+
+# Tags that would say when, where or by whom a picture was made: DateTime, Artist, HostComputer, and in the Exif
+# directory DateTimeOriginal and DateTimeDigitized. sips and tiffutil write none of them today (2026-12-01, macOS 27.2);
+# should a later one, the picture is refused rather than shipped with them.
+TRACE_TAGS = {306: "DateTime", 315: "Artist", 316: "HostComputer", 36867: "DateTimeOriginal", 36868: "DateTimeDigitized"}
+
+
+def traces(path):
+    """What in the TIFF at `path` tells of the machine that made it: a tag of TRACE_TAGS, or a text that names the
+    user, the home folder or the host."""
+    import getpass
+    import socket
+    with open(path, "rb") as fh:
+        data = fh.read()
+    order = {b"MM": ">", b"II": "<"}[data[:2]]
+    words = [w for w in (getpass.getuser(), os.path.expanduser("~"), socket.gethostname().split(".")[0]) if len(w) > 2]
+    found, queue, seen = [], [struct.unpack(order + "I", data[4:8])[0]], set()
+    while queue:
+        at = queue.pop()
+        if at == 0 or at in seen:
+            continue
+        seen.add(at)
+        (count,) = struct.unpack(order + "H", data[at:at + 2])
+        for k in range(count):
+            tag, kind, n, value = struct.unpack(order + "HHII", data[at + 2 + 12 * k:at + 14 + 12 * k])
+            if tag in TRACE_TAGS:
+                found.append("the tag %s" % TRACE_TAGS[tag])
+            if tag == 34665:
+                queue.append(value)
+            if kind == 2:
+                text = data[at + 10 + 12 * k:at + 10 + 12 * k + n] if n <= 4 else data[value:value + n]
+                for word in words:
+                    if word.lower().encode() in text.lower():
+                        found.append("the tag %d names %r" % (tag, word))
+        queue.append(struct.unpack(order + "I", data[at + 2 + 12 * count:at + 6 + 12 * count])[0])
+    return found
+
+
+def make_picture(description_path):
+    with open(description_path) as fh:
+        description = json.load(fh)
+    os.makedirs(WORK, exist_ok=True)
+    arrowed, plain = os.path.join(WORK, "theme"), os.path.join(WORK, "plain-theme")
+    theme_copy(description, arrowed, arrow=True)
+    theme_copy(description, plain, arrow=False)
+    picture = os.path.join(WORK, "1x.png")
+    shutil.copyfile(render(description, arrowed, os.path.join(WORK, "look")), picture)
+    shutil.copyfile(render(description, plain, os.path.join(WORK, "look-plain")), os.path.join(WORK, "plain.png"))
+    faults = judge(picture, os.path.join(WORK, "plain.png"), description)
+    if faults:
+        fail("the picture is refused:\n" + "\n".join(faults))
+    double(picture, os.path.join(WORK, "2x.png"))
+    # tiffutil keeps the 2x representation's 144 dpi only when its file is named <name>@2x (else it writes 72, and
+    # the picture reads as 1600 points wide); it writes each file's name into its directory's description.
+    one, two = os.path.join(WORK, "background.tiff"), os.path.join(WORK, "background@2x.tiff")
+    tiff(picture, one, 72)
+    tiff(os.path.join(WORK, "2x.png"), two, 144)
+    out = os.path.join(ROOT, "App", "dmg", "background.tiff")
+    joined = os.path.join(WORK, "joined.tiff")
+    subprocess.run(["tiffutil", "-cathidpicheck", one, two, "-out", joined], check=True, capture_output=True)
+    found = traces(joined)
+    if found:
+        fail("the TIFF tells of the machine that made it: " + "; ".join(found))
+    shutil.copyfile(joined, out)
+    print("dmg-window: wrote %s" % os.path.relpath(out, ROOT))
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--write":
+        write_store(json.load(open(sys.argv[2])), sys.argv[3])
+        return
+    parser = argparse.ArgumentParser(prog="dmg-window", description="Makes the dmg window's layout from its description.")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("venv", help="make build/dmg-window/venv from the lock")
+    store = sub.add_parser("store", help="write the .DS_Store from the description")
+    store.add_argument("--description", default=DESCRIPTION)
+    store.add_argument("--out", default=os.path.join(ROOT, "App", "dmg", "window.dsstore"))
+    picture = sub.add_parser("picture", help="write App/dmg/background.tiff from the theme and the arrow")
+    picture.add_argument("--description", default=DESCRIPTION)
+    judged = sub.add_parser("judge", help="say what keeps a picture from shipping, one line a fault")
+    judged.add_argument("picture")
+    judged.add_argument("--plain", required=True, help="the theme's own render, without the arrow")
+    judged.add_argument("--description", default=DESCRIPTION)
+    doubled = sub.add_parser("double", help="write a PNG with every pixel of another as a 2 x 2 block")
+    doubled.add_argument("source")
+    doubled.add_argument("out")
+    sub.add_parser("all", help="store, then picture")
+    args = parser.parse_args()
+    if args.command in ("venv", "store", "all"):
+        make_venv()
+    if args.command in ("store", "all"):
+        description = os.path.abspath(getattr(args, "description", DESCRIPTION))
+        out = os.path.abspath(getattr(args, "out", os.path.join(ROOT, "App", "dmg", "window.dsstore")))
+        subprocess.run([VENV_PYTHON, "-I", os.path.abspath(__file__), "--write", description, out], check=True)
+    if args.command in ("picture", "all"):
+        make_picture(os.path.abspath(getattr(args, "description", DESCRIPTION)))
+    if args.command == "judge":
+        with open(args.description) as fh:
+            faults = judge(args.picture, args.plain, json.load(fh))
+        for fault in faults:
+            print("dmg-window: " + fault, file=sys.stderr)
+        sys.exit(1 if faults else 0)
+    if args.command == "double":
+        double(args.source, args.out)
+
+
+if __name__ == "__main__":
+    main()

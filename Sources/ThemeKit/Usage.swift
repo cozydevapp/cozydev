@@ -1,0 +1,185 @@
+import Foundation
+
+/// What `cozydev-theme` says of how it is used. Each command has its own lines here, in the order the whole usage prints
+/// them, and this is the one place a command's flags are written: a command used wrongly prints its own lines (`of`), and
+/// only `help` without a command prints them all.
+public enum Usage {
+    /// Each command's own lines, in the order the whole usage prints them, every line indented by the seven characters
+    /// that "usage: " takes in the first. A command of two words ("app start", "cost --sitting", "moment save",
+    /// "value keep") is under its first.
+    public static let commands: [(name: String, lines: String)] = [
+        (name: "bake", lines: """
+                   cozydev-theme bake <folder> [--value <name>=<value>]… [--out <file>]   (--value needs --out, outside the folder)
+            """),
+        (name: "values", lines: """
+                   cozydev-theme values <theme folder> [--json]
+            """),
+        (name: "value", lines: """
+                   cozydev-theme value keep <theme folder> <name>=<value> [--json]
+            """),
+        (name: "watch", lines: """
+                   cozydev-theme watch <folder>
+            """),
+        (name: "export", lines: """
+                   cozydev-theme export <theme folder> [--out <file>] [--add] [--json]
+                          <id>.cozytheme, refused for a theme check fails or a name that is no id or is a bundled theme's;
+                          --add stops the studio's apps and hands the file to cozydev, which asks before it adds it
+            """),
+        (name: "share", lines: """
+                   cozydev-theme share <theme folder> [--out <file>] [--open] [--json]
+                          share/<id>.share.json: the sources, the bake and check's findings, refused for a fail in check, a
+                          name that is no id or is one of the five's, the skeleton's author or none, a license not MIT, a
+                          source in a subfolder or a file over the caps; sends nothing, and --open opens the form it is
+                          dropped into and shows the file
+            """),
+        (name: "receive", lines: """
+                   cozydev-theme receive <issue number | file> [--accept] [--json]
+                          in a checkout only: the shared theme its author attached last to that issue (fetched with gh) or the
+                          file, baked again in build/received/<id>/theme, held to check, measured against lighthouse and given a page
+                          in build/received/<id>/page; refused for a login that is none, no attachment of the author's, a name
+                          that is no id or is one of the five's, or a bake named otherwise than its manifest. --accept takes a
+                          file received and unchanged since into Themes/<id>/, baked there, with a community row on the list,
+                          an entry in Themes/COMMUNITY.md and one commit by the one who shared it; it prints the line that
+                          closes the issue and does not run it
+            """),
+        (name: "remote", lines: """
+                   cozydev-theme remote [--app <name>] <command>   (cozydev-theme remote --help lists them)
+            """),
+        (name: "app", lines: """
+                   cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size 960x600] [--saving full|saver]
+                          [--json]      the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
+                                        run again, it reloads the scene in the running app
+                   cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
+                                        the app on the bundle's own themes, its theme menu on and no doc named; --cut
+                                        makes a switch a cut; run again, it says the app runs; an app of the other kind
+                                        is stopped and started anew
+                   cozydev-theme app stop [--app <name>] [--json]
+            """),
+        (name: "shot", lines: """
+                   cozydev-theme shot <scene file or folder> --out <file.png> [--at 2026-10-26T13:00] [--tz Europe/Stockholm]
+                          [--place 59.33,18.07] [--weather code,°C,wind,cover] [--kp 7] [--signals asking,fish=6]
+                          [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
+                          [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
+            """),
+        (name: "sheet", lines: """
+                   cozydev-theme sheet <scene file or folder> --out <folder>
+            """),
+        (name: "check", lines: """
+                   cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]
+                          --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
+                          a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too
+            """),
+        (name: "man", lines: """
+                   cozydev-theme man --out <folder>
+                   cozydev-theme man --board <folder> --theme <theme folder>
+            """),
+        (name: "reference", lines: """
+                   cozydev-theme reference <folder> [--record] [--out <folder>]
+            """),
+        (name: "cost", lines: """
+                   cozydev-theme cost <scene file or folder> [--size 960x600|full] [--coarse] [--at 2026-10-26T13:00]
+                          [--seconds 10] [--json] [--against lighthouse.cost.json] [--spans-only] [and the shot's other flags]
+                   cozydev-theme cost --sitting <theme folder> --moments <a>,<b> [--against Themes/lighthouse] [--runs 3] [--anyway]
+                          --out <folder>      the theme and lighthouse in turn, refused on a Mac that is not quiet
+            """),
+        (name: "gates", lines: """
+                   cozydev-theme gates [--cases a,d0] [--file <cases.json>] [--against <checkout>] [--runs 3] [--anyway] [--out <folder>]
+                          the app's measuring gates, each case on this checkout's cozydev.app and the other's in turn,
+                          refused on a Mac that is not quiet; a pass's own cases come in a file of GateCases
+            """),
+        (name: "sitting", lines: """
+                   cozydev-theme sitting <theme folder> --moments <a>,<b> [--against <checkout>] [--file <cases.json>] [--runs 3]
+                          --out <folder>      the sitting that counts: gates against the main checkout (or --against), then
+                                              the cost against lighthouse; it says its plan first, and asks for a touch before a run that would outlast the screen or the scene
+            """),
+        (name: "moments", lines: """
+                   cozydev-theme moments <theme folder> [--lint] [--value <name>=<value>]… [--json]
+            """),
+        (name: "events", lines: """
+                   cozydev-theme events <theme folder or scene file> --at 2026-10-26T13:00 [--days <1-14>] [--value <name>=<value>]… [--json]
+                          each of the theme's schedules' showings, Stockholm time, with what each needs of the sky
+            """),
+        (name: "measure", lines: """
+                   cozydev-theme measure <theme folder or scene file> --moment <name> [--size 960x600|full] [--pops]
+                          [--pixels <layer>]… [--drift] [--sizes] [--contact] [--from <s> --to <s>] [--value <name>=<value>]… [--findings] [--json]
+                          --findings gives the findings alone (with --json, ok and the findings): the first thing to ask
+            """),
+        (name: "look", lines: """
+                   cozydev-theme look <theme folder or scene file> --moment <name> [--size 960x600|full] [--time <s> | --tick <n>]
+                          [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]
+            """),
+        (name: "clip", lines: """
+                   cozydev-theme clip <theme folder or scene file> --moment <name> [--size 960x600|full] [--from <s>] [--to <s>]
+                          [--every <ticks>] [--region <region>] [--around <tick>] [--sheets <n>] [--value <name>=<value>]… --out <folder> [--json]
+                          a region is man, item:<id>, place:<name>:<margin>, right:<n>,up:<n>,<w>x<h> or a box <x>,<y>,<w>,<h> of the window's pixels
+            """),
+        (name: "diff", lines: """
+                   cozydev-theme diff <theme folder or scene file> <theme folder or scene file> --moment <name>
+                          [--size 960x600|full] [--time <s> | --tick <n>] [--inside <region>] [--moments <file>] [--value-a <name>=<value>]… [--value-b <name>=<value>]…
+                          --out <folder> [--json]
+            """),
+        (name: "what", lines: """
+                   cozydev-theme what <theme folder or scene file> --moment <name> [--size 960x600|full] [--time <s> | --tick <n>]
+                          (--at <x>,<y> | --row <file>:<line> | --rests man|item:<id> | --pixels man|item:<id>|carried)
+                          [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
+                          --pixels: the thing's own pixels as a grid, its box, its lightest pixel; for man his hand point
+            """),
+        (name: "pixels", lines: """
+                   cozydev-theme pixels <png> (--at <x>,<y> [--at <x>,<y>]… | --box <x>,<y>,<w>,<h> [--grid | --stats] | --count <#rrggbb>
+                          | --stats) [--json]      --grid: a sign a colour and a legend; --stats: colours, lightest, darkest, mean luma
+                   cozydev-theme pixels --diff <a.png> <b.png> [--box <x>,<y>,<w>,<h>] [--out <file>] [--json]      exit 1 when a pixel differs
+            """),
+        (name: "page", lines: """
+                   cozydev-theme page <spec.json> --out <folder> [--size 960x600|full] [--no-cost] [--no-open] [--json]
+            """),
+        (name: "review", lines: """
+                   cozydev-theme review <theme folder or scene file> [--moments <name>,…|--set <set>]
+                          [--against <theme folder or scene file>] [--size 960x600|full] [--value <name>=<value>]… --out <folder> [--json]
+            """),
+        (name: "stage", lines: """
+                   cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway]
+                          [--shots <s>,<s>…] [--out <folder>] [--json]      with shots, the app's picture beside the tool's at each
+            """),
+        (name: "frames", lines: """
+                   cozydev-theme frames <folder> [--app <name>] --out <folder> [--json]      a capture of the app's (remote frames) as pictures
+            """),
+        (name: "moment", lines: """
+                   cozydev-theme moment save <theme folder or scene file> <name> [--window <n>] [--app <name>] [--json]
+            """),
+        (name: "harden", lines: """
+                   cozydev-theme harden <scene file>… [--seed 1] [--count 1000] [--keep <folder>] [--patience 30] [--json]
+                          the project's own tool for the reader, not a step of making a theme: hostile variants of each scene
+                          run in child processes; a case that fells or hangs a child is kept in --keep, and the run exits 1
+            """),
+        (name: "mcp", lines: """
+                   cozydev-theme mcp   (the MCP face on stdio, for .mcp.json)
+            """),
+        (name: "player", lines: """
+                   cozydev-theme player <the app's folder>   (the program in the tab of an app started by app start)
+            """),
+        (name: "compare", lines: CompareOptions.usage.split(separator: "\n").map { "       " + $0 }.joined(separator: "\n")),
+    ]
+
+    /// The command's own lines as "usage: cozydev-theme clip …" and its continuation lines; the whole usage for a name
+    /// it has not.
+    public static func of(_ command: String) -> String {
+        guard let found = commands.first(where: { $0.name == command }) else { return all }
+        return lead(found.lines)
+    }
+
+    /// Every command's lines, the first led by "usage: ".
+    public static var all: String {
+        lead(commands.map(\.lines).joined(separator: "\n"))
+    }
+
+    /// A refusal as the one JSON object a --json run prints: {"error": "<message>", "exit": <code>}.
+    public static func refusal(_ message: String, exit: Int32) -> String {
+        let object: [String: Any] = ["error": message, "exit": Int(exit)]
+        let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func lead(_ lines: String) -> String {
+        "usage: " + lines.dropFirst(7)
+    }
+}

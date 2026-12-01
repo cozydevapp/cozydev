@@ -1,0 +1,222 @@
+import CozyCore
+import Foundation
+
+/// A flag `ShotOptions.parse` did not take, with what it would have taken.
+public struct ShotOptionsError: Error, Equatable, CustomStringConvertible {
+    public var message: String
+    public init(_ message: String) { self.message = message }
+    public var description: String { message }
+}
+
+/// What a shot shows: the moment, the place, the weather and the signals, the scene's own clock and the window.
+/// Everything left unset is the world as it would be at that moment.
+public struct ShotOptions: Equatable {
+    /// --at 2026-10-26T13:00 (or with seconds), read in --tz; 2026-10-26T13:00 when not given.
+    public var at: Date
+    /// --tz Europe/Stockholm: the zone --at is read in and the calendar the scene's days and hours are counted in.
+    public var timeZone: TimeZone
+    /// --place 59.33,18.07
+    public var place: Place = Astro.stockholm
+    /// --weather code,°C,wind,cover, as COZYDEV_WEATHER takes it.
+    public var weather: Weather?
+    /// --kp
+    public var kp: Double?
+    /// --signals asking,fish=6, the words of `SceneSignals.parse`.
+    public var signals: String = ""
+    /// --event kite or kite,plane: forced at --event-age, a share of its length from 0 up to but not 1, whatever
+    /// its condition says. `rainbow` forces the rainbow, which has no length.
+    public var event: String?
+    public var eventAge = 0.5
+    /// --rained 20: the last rain that many minutes before the shot, so the rainbow comes as the world's rule says
+    /// (rain within 30 minutes, dry now, the sun between 0 and 42 degrees).
+    public var rainedMinutes: Double?
+    /// Kinds forced as given, in place of `event`'s comma-separated list: the sheet's path for a theme's kinds,
+    /// which the reader takes with any characters.
+    var forcedKinds: [String]?
+    /// --iss: the station from `ShotOptions.issElements`, wherever its orbit puts a visible pass.
+    public var iss = false
+    /// --time: the scene's clock at the shot, which places the man and the tracks. The man is walked there tick by
+    /// tick from the clock's start, so it is at most `longest`.
+    public var seconds: Double = 20
+    /// --size 960x600, in points, which are scene pixels on the 1-pt grid; --size full is 1512x982, the built-in
+    /// display's full screen [mitt].
+    public var width = 960, height = 600
+    public var still = false, coarse = false, light = false
+    /// --text: the prose test over the frame.
+    public var text = false
+    /// --text-right 720: the text's right edge in points from the window's left edge, which the run's frames carry;
+    /// nil without the flag, when nobody said where the text ends.
+    public var textRight: Double?
+    /// --everyday: the run's frames are in everyday motion, as the app's are while the scene moves with Reduce
+    /// Motion off, so the man's moments, his own scripts and the cap's effects show. A --still shot has none.
+    public var everyday = false
+    /// `cost --spans-only`: the live run without the timer, so each frame has its span alone and the frame line is
+    /// judged on the spans, as before the own passes were timed.
+    public var spansOnly = false
+
+    public static let longest: Double = 3600
+    public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
+    public static let fullSize = (width: 1512, height: 982)
+    /// The largest window a shot takes, a 6K display's points.
+    public static let largest = (width: 3072, height: 1728)
+
+    /// CelesTrak's elements for the ISS on 2026-10-24, the ones solar-clawd's sky.test.tsx pins (ISS_OMM) and
+    /// CozyCore's ISSOrbitTests use.
+    public static let issElements = OrbitElements(
+        epoch: Date(timeIntervalSince1970: 1_792_818_071.149), meanMotion: 15.49030149, eccentricity: 0.00068845,
+        inclination: 51.6335, raOfAscNode: 21.6229, argOfPericenter: 302.9098, meanAnomaly: 57.1228,
+        meanMotionDot: 7.8e-5)
+
+    public init(at: Date? = nil, timeZone: TimeZone = ShotOptions.stockholmZone) {
+        self.timeZone = timeZone
+        self.at = at ?? Self.date("2026-10-26T13:00", in: timeZone)!
+    }
+
+    /// A local date and time, 2026-10-26T13:00 or 2026-10-26T13:00:30, in the zone.
+    public static func date(_ text: String, in zone: TimeZone) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = zone
+        formatter.isLenient = false
+        for format in ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return nil
+    }
+
+    /// The flags as cozydev-theme takes them after `shot <scene>`. A flag it does not know, one without its
+    /// value or a value it cannot read throws an error naming the flag.
+    public static func parse(_ arguments: [String]) throws -> ShotOptions {
+        var given: [String: String] = [:]
+        var switches = Set<String>()
+        let valued: Set<String> = [
+            "--at", "--tz", "--place", "--weather", "--kp", "--signals", "--event", "--event-age", "--rained", "--time",
+            "--size", "--text-right",
+        ]
+        let bare: Set<String> = ["--still", "--coarse", "--light", "--text", "--iss", "--everyday"]
+        var i = 0
+        while i < arguments.count {
+            let flag = arguments[i]
+            if bare.contains(flag) {
+                switches.insert(flag)
+                i += 1
+            } else if valued.contains(flag) {
+                guard i + 1 < arguments.count else { throw ShotOptionsError("\(flag) needs a value") }
+                given[flag] = arguments[i + 1]
+                i += 2
+            } else {
+                throw ShotOptionsError("unknown flag \(flag)")
+            }
+        }
+
+        var zone = stockholmZone
+        if let name = given["--tz"] {
+            guard let found = TimeZone(identifier: name) else { throw ShotOptionsError("--tz: no time zone called \(name)") }
+            zone = found
+        }
+        var options = ShotOptions(timeZone: zone)
+        if let text = given["--at"] {
+            guard let date = date(text, in: zone) else {
+                throw ShotOptionsError("--at: \(text) is not a time like 2026-10-26T13:00")
+            }
+            options.at = date
+        }
+        if let text = given["--place"] {
+            let parts = text.split(separator: ",", omittingEmptySubsequences: false).map {
+                Double($0.trimmingCharacters(in: .whitespaces))
+            }
+            guard parts.count == 2, let latitude = parts[0], let longitude = parts[1],
+                (-90...90).contains(latitude), (-180...180).contains(longitude)
+            else { throw ShotOptionsError("--place: \(text) is not latitude,longitude like 59.33,18.07") }
+            options.place = Place(name: text, latitude: latitude, longitude: longitude)
+        }
+        if let text = given["--weather"] {
+            guard let weather = WorldFeedParsing.weatherOverride(text) else {
+                throw ShotOptionsError("--weather: \(text) is not code,°C,wind,cover like 61,8,4,90")
+            }
+            guard (-90...60).contains(weather.temperature) else {
+                throw ShotOptionsError("--weather: \(text): the temperature should be -90 to 60 °C")
+            }
+            guard (0...60).contains(weather.wind) else {
+                throw ShotOptionsError("--weather: \(text): the wind should be 0 to 60 m/s")
+            }
+            guard (0...100).contains(weather.cloudCover) else {
+                throw ShotOptionsError("--weather: \(text): the cloud cover should be 0 to 100 percent")
+            }
+            options.weather = weather
+        }
+        if let text = given["--kp"] {
+            guard let kp = Double(text), (0...9).contains(kp) else { throw ShotOptionsError("--kp: \(text) is not 0 to 9") }
+            options.kp = kp
+        }
+        if let text = given["--signals"] {
+            do {
+                _ = try SceneSignals.parse(text, now: options.at)
+            } catch let error as SceneSignalsError {
+                throw ShotOptionsError("--signals: no signal called \(error.word)")
+            }
+            options.signals = text
+        }
+        if let text = given["--event"] {
+            let kinds = text.split(separator: ",", omittingEmptySubsequences: false).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            // A theme's own kinds may have a hyphen or an underscore, as Lighthouse's gust-9.
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+            guard kinds.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.allSatisfy(allowed.contains) }) else {
+                throw ShotOptionsError("--event: \(text) is not kinds like kite or balloon,plane")
+            }
+            options.event = kinds.joined(separator: ",")
+        }
+        if let text = given["--event-age"] {
+            // At 1 the event has ended and nothing would show.
+            guard let age = Double(text), (0..<1).contains(age) else {
+                throw ShotOptionsError("--event-age: \(text) is not a share from 0 up to but not 1")
+            }
+            options.eventAge = age
+        }
+        if let text = given["--rained"] {
+            guard let minutes = Double(text), (0...1440).contains(minutes) else {
+                throw ShotOptionsError("--rained: \(text) is not minutes from 0 to 1440")
+            }
+            options.rainedMinutes = minutes
+        }
+        if let text = given["--time"] {
+            guard let seconds = Double(text), (0...longest).contains(seconds) else {
+                throw ShotOptionsError("--time: \(text) is not seconds from 0 to \(Int(longest))")
+            }
+            options.seconds = seconds
+        }
+        if let text = given["--size"] {
+            if text == "full" {
+                (options.width, options.height) = fullSize
+            } else {
+                let parts = text.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }
+                guard parts.count == 2, let width = parts[0], let height = parts[1],
+                    (1...largest.width).contains(width), (1...largest.height).contains(height)
+                else { throw ShotOptionsError("--size: \(text) is not full or points like 960x600, at most 3072x1728") }
+                (options.width, options.height) = (width, height)
+            }
+        }
+        if let text = given["--text-right"] {
+            guard let points = Double(text), points.isFinite, points >= 0 else {
+                throw ShotOptionsError("--text-right: \(text) is not points from 0 up")
+            }
+            options.textRight = points
+        }
+        options.everyday = switches.contains("--everyday")
+        options.still = switches.contains("--still")
+        options.coarse = switches.contains("--coarse")
+        options.light = switches.contains("--light")
+        options.text = switches.contains("--text")
+        options.iss = switches.contains("--iss")
+        return options
+    }
+
+    /// The forced kinds, in the order given.
+    var events: [String] {
+        forcedKinds ?? event.map { $0.split(separator: ",").map(String.init) } ?? []
+    }
+}

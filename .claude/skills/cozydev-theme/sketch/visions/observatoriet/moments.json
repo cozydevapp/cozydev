@@ -1,0 +1,8 @@
+{"moments": [
+ {"name": "asked",
+  "about": "asked on the landing, he goes down the stair behind its side wall to the door, and the slit lights",
+  "at": "2026-07-10T21:40", "weather": "1 2 20",
+  "steps": [{"at": 2, "do": "signal asking"}],
+  "watch": {"from": 1, "to": 9, "regions": [{"fromRight": 222, "up": 262, "width": 190, "height": 126}]},
+  "reads": ["he leaves the landing and goes down the stair behind its side wall, in sight the whole way; the slit lights when he stands at the door"]}
+]}

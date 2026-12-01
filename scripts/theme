@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs cozydev-theme, building it first when it is missing or when any source is newer than the binary,
+# so the tool an agent runs is never stale. The build's output goes to stderr; a failed build runs nothing.
+# The tool runs in the caller's folder, so relative paths (a theme, --out) mean what they say. A deleted source
+# makes nothing newer: after deleting one, build by hand.
+# The MCP server starts without the full check: it only dispatches, and each of its calls runs this script again,
+# which builds what that call runs. It builds first only when there is no binary, or when the server's own sources
+# (the executable's and MCPServer/MCPDispatch) are newer: a binary from before the dispatcher drew in-process.
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
+bin="$root/.build/release/cozydev-theme"
+if [ "${1:-}" = "mcp" ] && [ -x "$bin" ] && [ -z "$(cd "$root" && find Sources/cozydev-theme \
+    Sources/ThemeKit/Studio/MCPServer.swift Sources/ThemeKit/Studio/MCPDispatch.swift -newer "$bin" -print -quit 2>/dev/null)" ]; then
+    exec "$bin" "$@"
+fi
+if [ ! -x "$bin" ] || [ -n "$(cd "$root" && find Sources Package.swift -newer "$bin" -print -quit)" ]; then
+    . "$root/scripts/sdk-flags.sh"
+    # sdk_flags is several words on purpose.
+    # shellcheck disable=SC2086
+    (cd "$root" && swift build -c release $sdk_flags --product cozydev-theme) >&2 || exit $?
+fi
+exec "$bin" "$@"

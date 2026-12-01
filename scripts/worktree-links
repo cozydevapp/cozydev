@@ -1,0 +1,43 @@
+#!/bin/sh
+# Links a worktree of the public repository to the private notes and to Ghostty's build, both in the main checkout:
+# each path of scripts/private-paths becomes a symlink to <main checkout>/private/<path>, and build/ghostty one to
+# <main checkout>/build/ghostty. The links are ignored by the public repository, so a worktree reads the notes, the
+# process skills and CLAUDE.md from the same places as the main checkout, and writes to the one copy of them.
+#
+# A link that is already right is left alone, so a second run changes nothing. A real file or another link in the
+# way is refused, never replaced: in a worktree of a repository that still tracks the notes, they are real files.
+#
+# Usage: scripts/worktree-links <worktree>
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: scripts/worktree-links <worktree>" >&2; exit 2; }
+tree=$(cd "$1" && pwd -P)
+common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir)
+main=$(dirname "$common")
+[ "$main" != "$tree" ] || { echo "worktree-links: $tree is the main checkout, not a worktree" >&2; exit 2; }
+[ -d "$main/private" ] || { echo "worktree-links: $main/private is missing; the private notes are not cloned there" >&2; exit 1; }
+
+# Each line: the path in the worktree, and where its link points.
+pairs=$(sed -e '/^$/d' -e '/^#/d' -e "s#.*#& $main/private/&#" "$main/scripts/private-paths"; echo "build/ghostty $main/build/ghostty")
+
+# Every path is looked at before any link is made, so a refusal leaves the worktree as it was.
+echo "$pairs" | while read -r path target; do
+  at="$tree/$path"
+  if [ -L "$at" ]; then
+    [ "$(readlink "$at")" = "$target" ] && continue
+    echo "worktree-links: $path is a link to $(readlink "$at"), not to $target; nothing linked" >&2
+    exit 1
+  fi
+  if [ -e "$at" ]; then
+    echo "worktree-links: $path is a real file or folder in $tree; nothing linked" >&2
+    exit 1
+  fi
+done
+
+echo "$pairs" | while read -r path target; do
+  at="$tree/$path"
+  [ -L "$at" ] && continue
+  mkdir -p "$(dirname "$at")"
+  ln -s "$target" "$at"
+  echo "linked $path"
+done

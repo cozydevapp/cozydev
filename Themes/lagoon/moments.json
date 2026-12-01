@@ -1,0 +1,4365 @@
+{
+ "moments": [
+  {
+   "name": "noon",
+   "about": "the day at 13:00, as the whole frame shows it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     "man"
+    ]
+   }
+  },
+  {
+   "name": "dusk",
+   "about": "dusk at 21:40, as the whole frame shows it",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     "man"
+    ]
+   }
+  },
+  {
+   "name": "night",
+   "about": "the night at 23:30, clear, as the whole frame shows it",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     {
+      "place": "pane",
+      "margin": 30
+     },
+     "man"
+    ]
+   }
+  },
+  {
+   "name": "at-bench",
+   "about": "he sits on the bench under the eave at 13:00, facing the table at its left end, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "bench",
+    "pose": "sit",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "13: he sits on the bench under the hut's eave, the small table at his left, the book in his hand clear of it"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "rests:man:bench"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-rocks",
+   "about": "he stands right of the great boulder at 13:00, looking along the spit to the water, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "rocks",
+    "pose": "look",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "rocks",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "3: he stands on the sand beside the granite boulders, facing the spit's tip and the lagoon"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "clear:man:rocks"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-hammock",
+   "about": "he lies in the hammock at 13:00, the cloth sunk under him and its near edge over him, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "hammock",
+    "pose": "lie",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "12: he lies in the hammock, in it and not in front of it or on it: its near edge runs over him and it sags under his weight; one hammock, not two"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "over:hammockLip:man",
+      "not-shown:hammock",
+      "rests:man:hammockSunk"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asleep-in-the-hammock",
+   "about": "he sleeps in the hammock at 23:30, staged there",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "start": {
+    "place": "hammock",
+    "pose": "sleep",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "12: asleep in the hammock, in its sunk cloth under its near edge, the same hammock as by day"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "over:hammockLip:man",
+      "not-shown:hammock",
+      "rests:man:hammockSunk"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-post",
+   "about": "he braces by the hut's corner post at 13:00, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "post",
+    "pose": "brace",
+    "facingRight": true
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "post",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "in a storm he holds on by the hut's corner post, in sight"
+   ]
+  },
+  {
+   "name": "at-doorstep",
+   "about": "he stands on the sill before the door at 13:00, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "doorstep",
+    "pose": "stand",
+    "facingRight": true
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "doorstep",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "11: he stands on the hut's platform in the doorway, the coral door behind him, the two treads under him"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "rests:man:hut"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-fill",
+   "about": "he stands at the wash's edge where he fills the bucket, at 13:00, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "fill",
+    "pose": "stand",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "fill",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "14: he stands on the wet sand at the top of the wash, the foam reaching to the row under his feet, never under them"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "rests:man:spit"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-castle",
+   "about": "he stands where he empties the bucket onto the castle, at 13:00, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleDown",
+    "pose": "stand",
+    "facingRight": true
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "castleDown",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "14: he stands on the sand at the castle's left, between his walk row and the water"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "rests:man:spit"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "at-conjure",
+   "about": "he conjures at the garden by the boulders at 13:00, staged there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "conjure",
+    "pose": "conjure",
+    "facingRight": false
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     "man",
+     {
+      "place": "conjure",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "the garden's ground lies at his left before the great boulder, his boots on the sand beside it, and there are 16 rows of sky over his cap for the klump"
+   ],
+   "expect": [
+    {
+     "at": 0.5,
+     "holds": [
+      "rests:man:spit"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asked-dusk",
+   "about": "asked at dusk: two rounds, two lanterns let go, answered as he watches the second rise",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "aloft:2"
+     ],
+     "within": 70,
+     "wait": 2,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 75,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 12,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "at": 22,
+     "holds": [
+      "shown:full",
+      "not-shown:prep",
+      "aloft:0"
+     ]
+    },
+    {
+     "by": 34,
+     "holds": [
+      "aloft:1",
+      "pose:look"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "script:launch",
+      "aloft:2"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 5,
+     "holds": [
+      "not-script:launch",
+      "aloft:2"
+     ]
+    }
+   ],
+   "reads": [
+    "he runs to the basket, takes out a folded lantern, opens it, lights it, lifts it and holds it while it fills; a still frame says Claude waits",
+    "a lantern never appears or goes out on one frame: it comes out of the basket, and each one let go rises and shrinks away",
+    "answered as he looks after the second, he finishes the look and lets go"
+   ]
+  },
+  {
+   "name": "asked-night",
+   "about": "the same at night",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "aloft:2"
+     ],
+     "within": 70,
+     "wait": 2,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 75,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 12,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "at": 22,
+     "holds": [
+      "shown:full",
+      "not-shown:prep",
+      "aloft:0"
+     ]
+    },
+    {
+     "by": 34,
+     "holds": [
+      "aloft:1",
+      "pose:look"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "script:launch",
+      "aloft:2"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 5,
+     "holds": [
+      "not-script:launch",
+      "aloft:2"
+     ]
+    }
+   ],
+   "reads": [
+    "the lanterns are the strongest light, and the palm's lantern and the window are soft beside them"
+   ]
+  },
+  {
+   "name": "asked-day",
+   "about": "asked by day, the first round",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 40,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 12,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "by": 34,
+     "holds": [
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "in daylight the lantern he holds still says Claude waits at a glance"
+   ]
+  },
+  {
+   "name": "answered-holding",
+   "about": "answered while he holds a lit lantern",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "pose:lantern"
+     ],
+     "within": 20,
+     "wait": 10,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 40,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "script:launch"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 5,
+     "holds": [
+      "aloft:1"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 7,
+     "holds": [
+      "not-script:launch",
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "the answer comes while he holds the full lantern; he lets it go at once, watches it and is free within 6 s"
+   ]
+  },
+  {
+   "name": "answered-unfolding",
+   "about": "answered while he unfolds a lantern",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "pose:hold"
+     ],
+     "within": 20,
+     "wait": 1,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 14,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 2.2,
+     "holds": [
+      "not-script:launch",
+      "not-shown:prep"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "lit"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "the answer comes while he opens it; it folds up and goes back into the basket in under 2 s, and nothing rises"
+   ]
+  },
+  {
+   "name": "done",
+   "about": "Claude is done: the round in white, held until the signal goes, then let go",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal done"
+    },
+    {
+     "at": 40,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 50,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 12,
+     "holds": [
+      "lit",
+      "script:launchDone",
+      "pose:lantern"
+     ]
+    },
+    {
+     "at": 38,
+     "holds": [
+      "pose:lantern",
+      "shown:full",
+      "aloft:0"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 5,
+     "holds": [
+      "not-script:launchDone",
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "a done lantern reads white, not orange, in a still frame",
+    "done's lantern is held as long as done lasts and let go when it ends"
+   ]
+  },
+  {
+   "name": "urgent",
+   "about": "the question turned urgent: the round in red, pulsing",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal urgent"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 40,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 12,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "by": 34,
+     "holds": [
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "an urgent lantern reads red and pulses once a second"
+   ]
+  },
+  {
+   "name": "asked-then-done",
+   "about": "asked, then done while he holds the lantern",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "pose:lantern"
+     ],
+     "within": 20,
+     "wait": 8,
+     "do": "signal done"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 60,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 7,
+     "holds": [
+      "aloft:1"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 12,
+     "holds": [
+      "script:launchDone"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 30,
+     "holds": [
+      "script:launchDone",
+      "pose:lantern",
+      "lit"
+     ]
+    }
+   ],
+   "reads": [
+    "the orange lantern is let go as asking's end, and done's round follows in white"
+   ]
+  },
+  {
+   "name": "asked-six-minutes",
+   "about": "a question past five minutes: he holds a lit lantern until the answer",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking 290"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 60,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 15,
+     "holds": [
+      "lit",
+      "pose:lantern"
+     ]
+    },
+    {
+     "at": 50,
+     "holds": [
+      "pose:lantern",
+      "shown:full",
+      "aloft:0"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "aloft:1"
+     ]
+    }
+   ],
+   "reads": [
+    "past five minutes the round no longer goes round: he holds one lit lantern and nothing more rises"
+   ]
+  },
+  {
+   "name": "asked-had-waited",
+   "about": "a tab that had waited 20 s: the lit lantern stands at the basket before him",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking 20"
+    },
+    {
+     "when": [
+      "by:launch"
+     ],
+     "within": 20,
+     "do": "weather 1 2 20"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 20,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1.1,
+     "holds": [
+      "lit",
+      "shown:prep",
+      "not-by:launch"
+     ]
+    },
+    {
+     "by": 12,
+     "holds": [
+      "pose:lantern",
+      "by:launch"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "pose:hold",
+      "shown:prep"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "the lantern stands lit at the basket from the first frame; he walks to it and takes it up where it stands",
+    "he does not light it again: from the tick he is by the basket, his arms are up with it within a second, where a lighting step replayed (1.6 s) would hold them"
+   ]
+  },
+  {
+   "name": "asked-still",
+   "about": "asked in a still scene: the lantern lit at once without him",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "motion still"
+    },
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 10,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "lit",
+      "shown:prep"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch"
+     ]
+    }
+   ],
+   "reads": [
+    "the lit lantern stands at the basket from the first frame, and he never walks"
+   ]
+  },
+  {
+   "name": "asked-still-done",
+   "about": "done in a still scene: the lantern lit white at once without him",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "motion still"
+    },
+    {
+     "at": 1,
+     "do": "signal done"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 10,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "lit",
+      "shown:prep"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch"
+     ]
+    }
+   ],
+   "reads": [
+    "the lit lantern on the basket is white, not orange: done reads in a still frame"
+   ]
+  },
+  {
+   "name": "asked-still-urgent",
+   "about": "urgent in a still scene: the lantern lit red at once without him",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "motion still"
+    },
+    {
+     "at": 1,
+     "do": "signal urgent"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 10,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "lit",
+      "shown:prep"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch"
+     ]
+    }
+   ],
+   "reads": [
+    "the lit lantern on the basket is red, whole and steady: urgent reads in a still frame"
+   ]
+  },
+  {
+   "name": "held-close",
+   "about": "the full lantern held up at dusk, close: its ring on his raised front hand beside his cap, its paper clear over his cap",
+   "at": "2026-07-10T21:40",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 19.5,
+    "to": 20.5,
+    "regions": [
+     "man"
+    ]
+   },
+   "expect": [
+    {
+     "at": 20,
+     "holds": [
+      "pose:lantern",
+      "shown:full",
+      "clear:full:man"
+     ]
+    }
+   ],
+   "reads": [
+    "he holds the lantern up by its ring on his raised front hand, beside his cap and not on it: it is not a hat"
+   ]
+  },
+  {
+   "name": "snow-as-rain",
+   "about": "winter snow drawn as rain: it rains on the lagoon, and he lights the lantern in it",
+   "at": "2026-01-15T12:00",
+   "weather": "73 3 100",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 30,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "wet"
+     ]
+    },
+    {
+     "by": 15,
+     "holds": [
+      "lit",
+      "script:launch"
+     ]
+    }
+   ],
+   "reads": [
+    "it rains, not snows, and the rain splashes on the roof's ridge; his klump stays under his cap"
+   ]
+  },
+  {
+   "name": "round-a",
+   "about": "the first half of his round from 13:00: he reads, carries a bundle of lanterns out of the hut to the basket, rests in the hammock, and stands at the boulders to the half's end",
+   "sizes": [
+    "960x600",
+    "full",
+    "640x400"
+   ],
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "watch": {
+    "from": 128,
+    "to": 145,
+    "regions": [
+     "man",
+     {
+      "place": "rocks",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 10,
+     "holds": [
+      "at:bench",
+      "pose:sit"
+     ]
+    },
+    {
+     "at": 100,
+     "holds": [
+      "at:hammock",
+      "pose:lie"
+     ]
+    },
+    {
+     "at": 145,
+     "holds": [
+      "at:rocks",
+      "pose:look"
+     ]
+    },
+    {
+     "at": 285,
+     "holds": [
+      "at:rocks",
+      "pose:look"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: he reads on the bench under the eave, goes in at the door and comes out with a bundle of lanterns for the basket, rests in the hammock, and stands at the boulders looking out over the water",
+    "he never pops up on a spot: he walks the whole way in sight but for the door"
+   ]
+  },
+  {
+   "name": "round-b",
+   "about": "the second half from 13:00: back on the bench, then out to the boulders and into the hammock, without the door",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "watch": {
+    "from": 385,
+    "to": 402,
+    "regions": [
+     "man",
+     {
+      "place": "rocks",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 350,
+     "holds": [
+      "at:bench",
+      "pose:sit"
+     ]
+    },
+    {
+     "at": 402,
+     "holds": [
+      "at:rocks",
+      "pose:look"
+     ]
+    },
+    {
+     "at": 480,
+     "holds": [
+      "at:rocks",
+      "pose:look"
+     ]
+    },
+    {
+     "at": 500,
+     "holds": [
+      "at:hammock",
+      "pose:lie"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: the two halves take turns; in the second he reads, walks out to the boulders and rests in the hammock, and does not go into the hut"
+   ]
+  },
+  {
+   "name": "rest",
+   "about": "he walks from the basket up into the hammock, sits on its edge and lies down in it, and gets up and out of it again for the boulders",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "watches": [
+    {
+     "from": 52,
+     "to": 58,
+     "regions": [
+      "man",
+      {
+       "place": "hammock",
+       "margin": 40
+      }
+     ]
+    },
+    {
+     "from": 130,
+     "to": 136,
+     "regions": [
+      "man",
+      {
+       "place": "hammock",
+       "margin": 40
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "at": 58,
+     "holds": [
+      "at:hammock",
+      "pose:lie",
+      "shown:hammockSunk",
+      "not-shown:hammock",
+      "not-shown:hammockSit",
+      "not-shown:restSunk",
+      "over:hammockLip:man"
+     ]
+    },
+    {
+     "at": 136,
+     "holds": [
+      "not-by:hammock",
+      "not-by:hammockEdge",
+      "shown:hammock",
+      "not-shown:hammockSunk",
+      "not-shown:hammockSit",
+      "not-shown:restSunk"
+     ]
+    }
+   ],
+   "reads": [
+    "12: he lies in the hammock, in it and not in front of or on top of it, and it sinks under him; one hammock, never two, and one striped cloth slack, sat on and sunk",
+    "he gets in and out without a hop: he sits on its edge as it gives, lies back as it sinks, and gets up the same way back; his pose and the cloth never change on one tick"
+   ]
+  },
+  {
+   "name": "stock",
+   "about": "once a round: he goes up the treads and in at the door, comes out with a bundle of folded lanterns in his arms, carries it along the spit and lays it on the basket",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "watch": {
+    "from": 26,
+    "to": 50,
+    "regions": [
+     "man",
+     {
+      "place": "doorstep",
+      "margin": 30
+     },
+     {
+      "place": "stockDown",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 30,
+     "holds": [
+      "at:door",
+      "script:stock"
+     ]
+    },
+    {
+     "at": 36,
+     "holds": [
+      "script:stock",
+      "pose:hold"
+     ]
+    },
+    {
+     "at": 46,
+     "holds": [
+      "at:stockDown",
+      "script:stock"
+     ]
+    },
+    {
+     "at": 52,
+     "holds": [
+      "not-script:stock"
+     ]
+    }
+   ],
+   "reads": [
+    "11: he lives in the hut: he goes in at the door and comes out with a bundle of lanterns, which he lays on the basket",
+    "the door swings open as he goes in behind its jamb and shuts; it opens again and he comes out with the bundle in his arms, seen only in its opening",
+    "the bundle lands on the basket where his arms held it: nothing but he changes as he lets it go"
+   ]
+  },
+  {
+   "name": "asked-on-the-bench",
+   "about": "asked while he reads on the bench at the round's start",
+   "sizes": [
+    "960x600",
+    "full",
+    "640x400"
+   ],
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "at:bench",
+      "pose:sit"
+     ],
+     "within": 20,
+     "wait": 10,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 26,
+    "regions": [
+     "man",
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch",
+      "pose:hold",
+      "not-shown:prep",
+      "not-shown:raise"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: from here he goes along the spit to the basket at the palm's foot, takes out a lantern and has it lit within 15 s"
+   ]
+  },
+  {
+   "name": "asked-at-the-rocks",
+   "about": "asked while he stands at the boulders in the first half",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "at:rocks",
+      "pose:look"
+     ],
+     "within": 160,
+     "wait": 5,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 145,
+    "to": 162,
+    "regions": [
+     "man",
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch",
+      "pose:hold",
+      "not-shown:prep",
+      "not-shown:raise"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: from here he goes along the spit to the basket at the palm's foot, takes out a lantern and has it lit within 15 s"
+   ]
+  },
+  {
+   "name": "asked-in-the-hammock",
+   "about": "asked while he lies in the hammock: he gets out and goes to the basket",
+   "sizes": [
+    "960x600",
+    "full",
+    "640x400"
+   ],
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "at:hammock",
+      "pose:lie"
+     ],
+     "within": 70,
+     "wait": 5,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 60,
+    "to": 76,
+    "regions": [
+     "man",
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch",
+      "pose:hold",
+      "not-shown:prep",
+      "not-shown:raise"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: from here he goes along the spit to the basket at the palm's foot, takes out a lantern and has it lit within 15 s",
+    "he goes into the hammock by sitting on its edge, and the question takes him out of it by the quick way out: he sits up, stands and steps off it, and it swings again behind him once he is off it"
+   ]
+  },
+  {
+   "name": "asked-at-the-door",
+   "about": "asked just as he turns to go in at the hut's door: he goes through the hut and out again, and runs to the basket",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "at:door"
+     ],
+     "within": 60,
+     "do": "work off"
+    },
+    {
+     "when": [
+      "pose:turn"
+     ],
+     "within": 10,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 29,
+    "to": 45,
+    "regions": [
+     "man",
+     {
+      "place": "door",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch",
+      "pose:hold",
+      "not-shown:prep",
+      "not-shown:raise"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked as he goes in, he cannot turn back inside the door; he comes out at once and the lantern is lit within 15 s"
+   ]
+  },
+  {
+   "name": "asked-with-the-bundle",
+   "about": "asked as he carries the bundle out of the hut: he sets it down, runs to the basket for a lantern, and after the answer fetches it and lays it at the basket",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "script:stock",
+      "pose:hold"
+     ],
+     "within": 60,
+     "wait": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 34,
+    "to": 76,
+    "regions": [
+     "man",
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 1,
+     "holds": [
+      "down:bundle"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 20,
+     "holds": [
+      "script:stock",
+      "carries:bundle"
+     ]
+    },
+    {
+     "by": 76,
+     "holds": [
+      "at:stockDown",
+      "not-carries:bundle"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "by:launch",
+      "pose:hold",
+      "not-shown:prep",
+      "not-shown:raise"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bundle",
+      "carries:bundle"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: with the bundle in his arms he sets it down on the porch where he stands within a second and lights a lantern within 15 s; at the basket he never holds the bundle where the lantern should be",
+    "answered 12 s after the question, he walks back to the bundle, takes it up and lays it at the basket, where the basket's own bundle lies"
+   ]
+  },
+  {
+   "name": "rain",
+   "about": "rain comes while he rests in the hammock, staged there: he gets out and sits on the bench under the hut's eave",
+   "sizes": [
+    "960x600",
+    "full",
+    "640x400"
+   ],
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "hammock",
+    "pose": "lie",
+    "facingRight": false,
+    "yields": [
+     "wet"
+    ]
+   },
+   "steps": [
+    {
+     "at": 12,
+     "do": "weather 63 4 100"
+    }
+   ],
+   "watch": {
+    "from": 11,
+    "to": 24,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     },
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 11,
+     "holds": [
+      "at:hammock",
+      "pose:lie"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 12,
+     "holds": [
+      "at:bench",
+      "pose:sit"
+     ]
+    }
+   ],
+   "reads": [
+    "13: in rain he sits under the hut's roof, on the bench under the eave; from the hammock the walk is about 7 s"
+   ]
+  },
+  {
+   "name": "storm",
+   "about": "a storm comes while he rests in the hammock, staged there: he braces by the hut's corner post, in sight",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "hammock",
+    "pose": "lie",
+    "facingRight": false,
+    "yields": [
+     "storm"
+    ]
+   },
+   "steps": [
+    {
+     "at": 12,
+     "do": "weather 95 14 95"
+    }
+   ],
+   "watch": {
+    "from": 11,
+    "to": 20,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     },
+     {
+      "place": "post",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 11,
+     "holds": [
+      "at:hammock",
+      "pose:lie"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 8,
+     "holds": [
+      "at:post",
+      "pose:brace"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: in a storm he holds on by the hut's corner post, in sight"
+   ]
+  },
+  {
+   "name": "drizzle",
+   "about": "drizzle at 13:00: he sits on the bench under the hut's eave, and the drizzle splashes thinly on the thatch, the tread before the door and the boulders' crowns",
+   "at": "2026-07-10T13:00",
+   "weather": "53 3 90",
+   "watch": {
+    "from": 0,
+    "to": 3,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "siblings": [
+    "rain",
+    "thunder",
+    "storm"
+   ],
+   "reads": [
+    "Vädret: drizzle falls as thin rain, with few splashes on the thatch, the tread and the boulders",
+    "13: in drizzle as in rain he sits under the hut's roof, on the bench under the eave"
+   ]
+  },
+  {
+   "name": "thunder",
+   "about": "thunder with little wind at 13:00: wet but no storm, so he sits on the bench under the eave; the lightning is off, as in the sketch",
+   "at": "2026-07-10T13:00",
+   "weather": "95 6 95",
+   "watch": {
+    "from": 0,
+    "to": 3,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "wet",
+      "not-storm",
+      "at:bench",
+      "pose:sit"
+     ]
+    }
+   ],
+   "siblings": [
+    "drizzle",
+    "rain",
+    "storm"
+   ],
+   "reads": [
+    "Vädret: thunder's heavy rain splashes hard on the thatch's ridge, hips and eave, the tread and the boulders; no lightning",
+    "13: wet without a storm's wind he sits on the bench, not braced at the post"
+   ]
+  },
+  {
+   "name": "snow-day",
+   "about": "snow by the real weather at noon in January, rain by the theme: it rains on the lagoon and he sits on the bench under the eave",
+   "at": "2026-01-15T12:00",
+   "weather": "73 3 100",
+   "watch": {
+    "from": 0,
+    "to": 4,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "Vädret: real snow falls as rain here, streaks with splashes on the thatch, the tread and the boulders, never flakes",
+    "13: in it he sits under the hut's roof as in rain"
+   ]
+  },
+  {
+   "name": "snow-asleep",
+   "about": "three in a January night with real snow, rain by the theme: he sleeps on the bench's plank under the eave, not in the hammock",
+   "at": "2026-01-15T03:00",
+   "weather": "73 2 100",
+   "watch": {
+    "from": 0,
+    "to": 3,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "asleep",
+      "wet",
+      "at:bed",
+      "pose:sleep"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: asleep in the rain, real snow drawn as rain too, he sleeps on the bench under the eave, out of it, never in the hammock in the open"
+   ]
+  },
+  {
+   "name": "asked-in-rain",
+   "about": "asked at 13:00 in rain: he gets up from the bench under the eave, goes along the spit to the basket in the rain and lights a lantern",
+   "at": "2026-07-10T13:00",
+   "weather": "63 4 100",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     "man",
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "Larmet: the question takes him out into the rain to the basket, and the lantern is lit within 15 s as in fair weather",
+    "Vädret: the lanterns rise in every weather"
+   ]
+  },
+  {
+   "name": "dawn",
+   "about": "sunrise at 07:20 in late October, clear: the sky turns over the lagoon, and the window and the palm's lantern are out",
+   "at": "2026-10-26T07:20",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 6,
+    "regions": [
+     "man",
+     {
+      "place": "pane",
+      "margin": 30
+     },
+     {
+      "place": "lamp",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "not-shown:paneLit",
+      "not-shown:palmLit"
+     ]
+    }
+   ],
+   "reads": [
+    "the lagoon's first light: the sky turns over the far island, the hut's window and the palm's lantern out at dawn"
+   ]
+  },
+  {
+   "name": "still",
+   "about": "noon with the window's motion still and five tenths of context: the picture holds whole, he stands at a place and the castle shows the parts already laid",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "motion": "still",
+   "steps": [
+    {
+     "at": 0.04,
+     "do": "fish 5"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 40
+     }
+    ]
+   },
+   "reads": [
+    "review focus 5: with still motion he stands at a place, the palm and the hammock hold still, the castle shows the parts already laid; the newest waits, as a still window plays his building unseen"
+   ]
+  },
+  {
+   "name": "still-asleep",
+   "about": "half past three in late October with the window's motion still: he sleeps in the hammock and the night holds still, the sea-fire too",
+   "at": "2026-10-27T03:30",
+   "weather": "0 2 0",
+   "motion": "still",
+   "watch": {
+    "from": 0,
+    "to": 4,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "reads": [
+    "review focus 5: a still window at night shows him asleep in the hammock, the water dark, the sea-fire held"
+   ]
+  },
+  {
+   "name": "known-event-ends-with-the-day",
+   "about": "a crab's own showing at 15:42:43 on 27 October, as the sun sinks under its schedule's 2°: the crab is cut off where it stands about 8 s in (a known limit)",
+   "at": "2026-10-27T15:42:40",
+   "weather": "1 3 4",
+   "watch": {
+    "from": 3,
+    "to": 15,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -150,
+      "width": 250,
+      "height": 60
+     }
+    ]
+   },
+   "reads": [
+    "Kända gränser: an event of the theme's own is ended on the tick its schedule's condition turns, so a crab up as the sun sinks under 2° goes on one frame in the open; on the list for the end"
+   ]
+  },
+  {
+   "name": "asleep",
+   "about": "three in a summer night: he sleeps in the hammock",
+   "at": "2026-07-11T03:00",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 2,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "at:hammock",
+      "pose:sleep",
+      "shown:hammockSunk",
+      "not-shown:hammock",
+      "rests:man:hammockSunk"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: asleep he lies in the hammock, in its sunk cloth under its near edge"
+   ]
+  },
+  {
+   "name": "tea",
+   "about": "his tea while he stands at the boulders in the first half: he walks to the bench and drinks it sitting at the small table",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 150,
+     "do": "work 4"
+    }
+   ],
+   "watch": {
+    "from": 150,
+    "to": 172,
+    "regions": [
+     "man",
+     {
+      "place": "bench",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 149,
+     "holds": [
+      "at:rocks",
+      "pose:look"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 25,
+     "holds": [
+      "by:bench",
+      "pose:sit"
+     ]
+    }
+   ],
+   "reads": [
+    "Teet: the tea is drunk sitting on the bench, the small table with its cup at his front side"
+   ]
+  },
+  {
+   "name": "dusk-reading",
+   "about": "he rests in the hammock at 16:30 in late October as the day runs at 30 times: when it is dark he walks to the bench and reads by the lit window",
+   "at": "2026-10-26T16:30",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 0.04,
+     "do": "speed 30"
+    },
+    {
+     "when": [
+      "dark"
+     ],
+     "within": 150,
+     "do": "work off"
+    }
+   ],
+   "watch": {
+    "from": 100,
+    "to": 115,
+    "regions": [
+     "man",
+     {
+      "place": "pane",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 90,
+     "holds": [
+      "at:hammock",
+      "pose:lie",
+      "not-dark"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 12,
+     "holds": [
+      "at:bench",
+      "pose:sit",
+      "dark",
+      "shown:paneLit"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: in the dark he sits on the bench under the eave and reads in the light from the window; the day turns while he is in the hammock and he walks there, never vanishing on a spot"
+   ]
+  },
+  {
+   "name": "castle-0",
+   "about": "the context shows 0 tenths at 13:00: the sandcastle with 0 parts, the newest no castle yet; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 0
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-1",
+   "about": "the context shows 1 tenths at 13:00: the sandcastle with 1 parts, the newest a heap of sand; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 1
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-2",
+   "about": "the context shows 2 tenths at 13:00: the sandcastle with 2 parts, the newest a moat round the heap; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 2
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-3",
+   "about": "the context shows 3 tenths at 13:00: the sandcastle with 3 parts, the newest a wall before it; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 3
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-4",
+   "about": "the context shows 4 tenths at 13:00: the sandcastle with 4 parts, the newest the first tower; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 4
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-5",
+   "about": "the context shows 5 tenths at 13:00: the sandcastle with 5 parts, the newest the second tower; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 5
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-6",
+   "about": "the context shows 6 tenths at 13:00: the sandcastle with 6 parts, the newest the third tower; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 6
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-7",
+   "about": "the context shows 7 tenths at 13:00: the sandcastle with 7 parts, the newest the fourth tower; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 7
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-8",
+   "about": "the context shows 8 tenths at 13:00: the sandcastle with 8 parts, the newest a gate in the wall; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 8
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-9",
+   "about": "the context shows 9 tenths at 13:00: the sandcastle with 9 parts, the newest shells along the wall; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 9
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "castle-10",
+   "about": "the context shows 10 tenths at 13:00: the sandcastle with 10 parts, the newest a palm-leaf flag on top; staged a step back from it, looking at it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 10
+   },
+   "watch": {
+    "from": 0,
+    "to": 1,
+    "regions": [
+     {
+      "place": "castle",
+      "margin": 24
+     },
+     "man"
+    ]
+   },
+   "reads": [
+    "R14: the sandcastle grows with the context, a part a tenth: little, half, full"
+   ]
+  },
+  {
+   "name": "build-3",
+   "about": "13:00, a third tenth as he looks at the castle: he fills the bucket at the wash, tips it out on the castle, and the wall is on the sand only once the bucket is lifted off",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 2
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 3"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "laid:2",
+      "shown:castle2",
+      "not-shown:castle3"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "shown:castle3",
+      "laid:2"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 16,
+     "holds": [
+      "script:build",
+      "at:fill",
+      "pose:hold"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 16,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:3",
+      "shown:castle3"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 16,
+     "holds": [
+      "script:build",
+      "at:castleView",
+      "pose:look",
+      "shown:castle3",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "R14: each part is a bucket of sand he carries: he fills it at the water's edge, carries it to the castle and tips it out there, and the part is on the sand only then",
+    "R14: the bucket goes out empty, fills with damp sand at the wash's edge, level with its rim and then heaped over it, and comes to the castle full; it comes back empty",
+    "he puts the bucket back where it lay, and steps back to look at the castle"
+   ]
+  },
+  {
+   "name": "build-7",
+   "about": "13:00, a seventh tenth as he looks at the castle: he carries the bucket round to the castle's right side and turns the front right tower out there",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 6
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 7"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 24,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shown:castle7",
+      "laid:6"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 24,
+     "holds": [
+      "script:build",
+      "at:castleRight",
+      "pose:light",
+      "laid:7",
+      "shown:castle7"
+     ]
+    }
+   ],
+   "reads": [
+    "R14: a part on the castle's right side is turned out from its right, the bucket going down within his reach"
+   ]
+  },
+  {
+   "name": "tenth-in-the-hammock",
+   "about": "three in a summer night, asleep in the hammock: a tenth gets him up, and he goes to build",
+   "at": "2026-07-11T03:00",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 2,
+     "do": "fish 1"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1.5,
+     "holds": [
+      "at:hammock",
+      "pose:sleep",
+      "laid:0"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 25,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:1",
+      "shown:castle1"
+     ]
+    }
+   ],
+   "reads": [
+    "R14: a tenth while he sleeps in the hammock takes him out of it to the bucket; he leaves it by its way out, his eyes shut until he sits up, and stands and steps off it before the cloth swings again"
+   ]
+  },
+  {
+   "name": "asked-asleep",
+   "about": "three in a summer night, asleep in the hammock: Claude asks, and he gets up by the quick way out and runs to the basket",
+   "at": "2026-07-11T03:00",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 2,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 1.5,
+    "to": 6,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1.5,
+     "holds": [
+      "at:hammock",
+      "pose:sleep"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 1,
+     "holds": [
+      "script:getUpQuick",
+      "pose:sleep"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 1.5,
+     "holds": [
+      "script:getUpQuick",
+      "pose:sit"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked while he sleeps in the hammock he gets out by the quick way out, his eyes shut until he sits up, stands and steps off it, and has a lantern lit within 15 s",
+    "the cloth goes from sunk to sat on and to swinging a change at a time, never on the tick his pose changes"
+   ]
+  },
+  {
+   "name": "asked-lying-down",
+   "about": "13:00: Claude asks on the second tick of his way into the hammock: he lies down all the way, gets up by the quick way out and runs to the basket",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "script:lieDown"
+     ],
+     "within": 70,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 55,
+    "to": 62,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 1.5,
+     "holds": [
+      "script:lieDown",
+      "pose:lie"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 3,
+     "holds": [
+      "script:getUpQuick",
+      "pose:sit"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked as he sits down on the hammock's edge he does not turn back mid-way: he lies down all the way, then gets up by the quick way out and has a lantern lit within 15 s",
+    "the cloth goes from swinging to sat on and sunk and back a change at a time, never on the tick his pose changes"
+   ]
+  },
+  {
+   "name": "to-bed",
+   "about": "two minutes to three in a late October night, the day at 30 times until sleep comes: he walks from the bench to the hammock's foot and lies down in it by its way in",
+   "at": "2026-10-26T02:58",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 0.04,
+     "do": "speed 30"
+    },
+    {
+     "when": [
+      "asleep"
+     ],
+     "within": 10,
+     "do": "speed 1"
+    }
+   ],
+   "watch": {
+    "from": 17,
+    "to": 21,
+    "regions": [
+     "man",
+     {
+      "place": "hammock",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "at:bench",
+      "pose:sit",
+      "not-asleep"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 16,
+     "holds": [
+      "script:lieDown",
+      "pose:sit"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 17,
+     "holds": [
+      "at:hammock",
+      "pose:sleep",
+      "shown:hammockSunk",
+      "not-shown:hammock"
+     ]
+    }
+   ],
+   "reads": [
+    "Hans dag: when sleep comes he walks from the bench to the hammock's foot, sits on its edge, lies back as it sinks, and sleeps in it",
+    "the cloth goes from swinging to sat on and sunk a change at a time, never on the tick his pose changes"
+   ]
+  },
+  {
+   "name": "tenth-during-stock",
+   "about": "13:00: a tenth as he carries the bundle out of the hut: he lays the bundle on the basket first, then goes to build",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "when": [
+      "script:stock",
+      "pose:hold"
+     ],
+     "within": 40,
+     "wait": 1,
+     "do": "fish 1"
+    }
+   ],
+   "watch": {
+    "from": 30,
+    "to": 70,
+    "regions": [
+     "man",
+     {
+      "place": "stockDown",
+      "margin": 30
+     },
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 20,
+     "holds": [
+      "script:stock",
+      "at:stockDown",
+      "pose:look"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 38,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:1",
+      "shown:castle1"
+     ]
+    }
+   ],
+   "reads": [
+    "R14: the trip waits until the bundle he carries is laid on the basket"
+   ]
+  },
+  {
+   "name": "asked-with-the-bucket",
+   "about": "13:00: asked as he carries the empty bucket to the wash: he sets it down, runs to the basket for a lantern, and after the answer fetches it and builds",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "script:build",
+      "pose:hold"
+     ],
+     "within": 60,
+     "do": "signal asking",
+     "wait": 1.4
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 49,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "by": 49,
+     "holds": [
+      "laid:1",
+      "shown:bucketRest"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: with the empty bucket in his arms he sets it down where he stands within a second and lights a lantern within 15 s; it stands on the sand, its place empty, until he is back",
+    "answered 12 s after the question, he walks back to the bucket, takes it up and the trip goes on from where it was: the castle's part stands by the end and the bucket is back in its place"
+   ]
+  },
+  {
+   "name": "asked-filling-the-bucket",
+   "about": "13:00: asked as the wash fills the bucket in his arms: he sets it down half full at the wash's edge, lights a lantern, and after the answer fetches it and builds",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "carries:bucketFilling"
+     ],
+     "within": 60,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 49,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucketFilling"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "carries:bucketFilling"
+     ]
+    },
+    {
+     "by": 49,
+     "holds": [
+      "laid:1",
+      "shown:bucketRest"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucketFilling",
+      "carries:bucketFilling"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucketFilling",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: with the bucket filling in his arms he sets it down half full at the wash's edge within a second and lights a lantern within 15 s",
+    "answered 12 s after the question, he walks back to it, takes it up, it fills again in his arms and the trip goes on: the castle's part stands by the end and the bucket is back in its place"
+   ]
+  },
+  {
+   "name": "asked-with-the-full-bucket",
+   "about": "13:00: asked as he has the bucket full of sand in his arms: he sets it down, lights a lantern, and after the answer fetches it and tips it out at the castle",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "carries:bucketFull"
+     ],
+     "within": 60,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 49,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucketFull"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "carries:bucketFull"
+     ]
+    },
+    {
+     "by": 49,
+     "holds": [
+      "laid:1",
+      "shown:bucketRest"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucketFull",
+      "carries:bucketFull"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucketFull",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: with the full bucket in his arms he sets it down where he stands within a second and lights a lantern within 15 s",
+    "answered 12 s after the question, he walks back to it, takes it up and tips it out at the castle: the castle's part stands by the end and the bucket is back in its place"
+   ]
+  },
+  {
+   "name": "asked-again-before-the-bucket",
+   "about": "13:00: asked as he carries the empty bucket, answered, and asked again as he walks back to it: he goes to the basket again and the bucket stays on the sand; answered again, he fetches it and builds",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "script:build",
+      "pose:hold"
+     ],
+     "within": 60,
+     "do": "signal asking",
+     "wait": 1.4
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    },
+    {
+     "when": [
+      "down:bucket0",
+      "pose:walk"
+     ],
+     "within": 20,
+     "wait": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 74,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 3,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern",
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 4,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "by": 74,
+     "holds": [
+      "laid:1",
+      "shown:bucketRest"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked again before he has the bucket in his hands, he turns for the basket again and lights a lantern within 15 s; the bucket stands where he left it",
+    "answered again, he walks back to the bucket, takes it up and the trip goes on: the castle's part stands by the end"
+   ]
+  },
+  {
+   "name": "asked-again-with-the-bucket",
+   "about": "13:00: asked as he carries the empty bucket, answered, and asked again a second after he has it back: he sets it down again and goes to the basket; answered again, he fetches it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "script:build",
+      "pose:hold"
+     ],
+     "within": 60,
+     "do": "signal asking",
+     "wait": 1.4
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    },
+    {
+     "when": [
+      "carries:bucket0"
+     ],
+     "within": 20,
+     "wait": 1,
+     "do": "signal asking"
+    },
+    {
+     "when": [
+      "always"
+     ],
+     "within": 1,
+     "wait": 12,
+     "do": "signal off"
+    }
+   ],
+   "watch": {
+    "from": 9,
+    "to": 74,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 3,
+     "within": 1,
+     "holds": [
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 3,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 4,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "by": 74,
+     "holds": [
+      "laid:1",
+      "shown:bucketRest"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked again just after he took the bucket up, he sets it down again where he stands within a second and lights a lantern within 15 s",
+    "answered again, he walks back to the bucket, takes it up and the trip goes on: the castle's part stands by the end"
+   ]
+  },
+  {
+   "name": "asked-with-the-bucket-waiting",
+   "about": "13:00: asked as he carries the empty bucket, and the question stands a minute with the bucket on the sand: the sitting's case beside a minute's question without it",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "when": [
+      "script:build",
+      "pose:hold"
+     ],
+     "within": 60,
+     "do": "signal asking",
+     "wait": 1.4
+    }
+   ],
+   "watch": {
+    "from": 10,
+    "to": 72,
+    "regions": [
+     "man",
+     {
+      "place": "bucket",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 1,
+     "holds": [
+      "down:bucket0"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 60,
+     "holds": [
+      "down:bucket0",
+      "lit",
+      "not-script:build"
+     ]
+    },
+    {
+     "at": 68,
+     "holds": [
+      "down:bucket0",
+      "not-script:build"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "laid:1"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "carries:bucket0"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "down:bucket0",
+      "shown:bucketRest"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: the question stands; the bucket stands on the sand where he set it down, its place by the castle empty, while he goes on with the lanterns"
+   ]
+  },
+  {
+   "name": "two-tenths",
+   "about": "13:00: two tenths 3 s apart: two trips with the bucket, one after the other, the castle gaining a part at each",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 0
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 1"
+    },
+    {
+     "at": 3.5,
+     "do": "fish 2"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 36,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 20,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:1",
+      "shown:castle1",
+      "not-shown:castle2"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 35,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:2",
+      "shown:castle2"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "shown:castle2",
+      "laid:1"
+     ]
+    }
+   ],
+   "reads": [
+    "R14: a tenth while he carries is the next trip; he carries the bucket out once a tenth"
+   ]
+  },
+  {
+   "name": "compact",
+   "about": "13:00, seven tenths: a 90 s compaction, the context falling to none before it ends: at the castle a wave comes up the sand over it and draws back, the castle gone; then he packs",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 7
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "compact on"
+    },
+    {
+     "at": 80,
+     "do": "fish 0"
+    },
+    {
+     "at": 90.5,
+     "do": "compact off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 7,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 4,
+     "holds": [
+      "script:grill",
+      "at:castleView",
+      "pose:look",
+      "shown:wave",
+      "shown:castle7"
+     ]
+    },
+    {
+     "after": 0,
+     "within": 6,
+     "holds": [
+      "script:grill",
+      "at:castleView",
+      "pose:look",
+      "shown:wave",
+      "not-shown:castle7"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 12,
+     "holds": [
+      "not-script:grill",
+      "laid:0",
+      "not-shown:castle7"
+     ]
+    }
+   ],
+   "reads": [
+    "R15: when the conversation compacts a wave takes the castle, and it comes and goes as a wave",
+    "he stands a step from the castle and looks; the wave comes up the sand past it by whole pixels and draws back, and the sand is bare where the castle stood"
+   ]
+  },
+  {
+   "name": "compact-mid-build",
+   "about": "13:00: a compaction as he tips the fourth bucket on the castle: the trip plays out, then he steps back and the wave takes the castle with the part he just laid",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 3
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "fish 4"
+    },
+    {
+     "when": [
+      "script:build",
+      "at:castleDown",
+      "pose:light"
+     ],
+     "within": 16,
+     "do": "compact on"
+    },
+    {
+     "at": 30,
+     "do": "fish 0"
+    },
+    {
+     "at": 32,
+     "do": "compact off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 22,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 12,
+     "holds": [
+      "script:grill",
+      "at:castleView",
+      "shown:wave",
+      "shown:castle4"
+     ]
+    },
+    {
+     "after": 1,
+     "within": 14,
+     "holds": [
+      "script:grill",
+      "shown:wave",
+      "not-shown:castle4"
+     ]
+    },
+    {
+     "after": 3,
+     "within": 10,
+     "holds": [
+      "not-script:grill",
+      "laid:0",
+      "not-shown:castle4"
+     ]
+    }
+   ],
+   "reads": [
+    "R15: a compaction while he builds waits for the trip; the wave takes the castle with every part it has"
+   ]
+  },
+  {
+   "name": "compact-cut-short",
+   "about": "13:00, five tenths: a compaction of 12 s, begun as he sits on the bench, ends before the wave he walks to the castle for has drawn back: the wave runs out all the same",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "bench",
+    "pose": "sit",
+    "facingRight": false,
+    "tenths": 5
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "compact on"
+    },
+    {
+     "at": 10,
+     "do": "fish 0"
+    },
+    {
+     "at": 12.5,
+     "do": "compact off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 22,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 14,
+     "holds": [
+      "script:grill",
+      "at:castleView",
+      "shown:wave"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 10,
+     "holds": [
+      "not-script:grill",
+      "laid:0",
+      "not-shown:castle5"
+     ]
+    }
+   ],
+   "reads": [
+    "R15: a compaction that ends early does not cut the wave short: it comes and goes whole"
+   ]
+  },
+  {
+   "name": "compact-then-build",
+   "about": "13:00, seven tenths: a short compaction after which three tenths are left: the wave takes the castle, and he carries three buckets to build it up again",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 7
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "compact on"
+    },
+    {
+     "at": 6,
+     "do": "fish 3"
+    },
+    {
+     "at": 8,
+     "do": "compact off"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 60,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 2,
+     "within": 6,
+     "holds": [
+      "laid:0",
+      "not-shown:castle7",
+      "not-shown:castle3"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 22,
+     "holds": [
+      "script:build",
+      "at:castleDown",
+      "pose:light",
+      "laid:1",
+      "shown:castle1",
+      "not-shown:castle2"
+     ]
+    },
+    {
+     "after": 2,
+     "within": 58,
+     "holds": [
+      "script:build",
+      "pose:light",
+      "laid:3",
+      "shown:castle3"
+     ]
+    }
+   ],
+   "reads": [
+    "R15 and R14: after the wave he builds up what is left, a bucket a tenth, as the engine has him"
+   ]
+  },
+  {
+   "name": "asked-mid-wave",
+   "about": "13:00, five tenths: asked a second after the wave's crest has taken the castle: he lets it be and runs to the basket for a lantern",
+   "at": "2026-07-10T13:00",
+   "weather": "1 3 20",
+   "start": {
+    "place": "castleView",
+    "pose": "look",
+    "facingRight": true,
+    "tenths": 5
+   },
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "compact on"
+    },
+    {
+     "when": [
+      "script:grill",
+      "at:castleView"
+     ],
+     "within": 8,
+     "wait": 3.4,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 20,
+    "regions": [
+     "man",
+     {
+      "place": "castle",
+      "margin": 30
+     },
+     {
+      "place": "launch",
+      "margin": 40
+     }
+    ]
+   },
+   "expect": [
+    {
+     "after": 1,
+     "within": 14.9,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "Larmet: asked mid-wave he lights a lantern within 15 s; the wave runs out, and the castle stands again on the tick he goes (the engine's: the end's list)"
+   ]
+  },
+  {
+   "name": "crab",
+   "about": "13:09, by a crab's showing (scripts/theme events): forced at 0.5 s, a ghost crab comes up out of the shallows, scuttles sideways, stops, scuttles on and goes down into them again",
+   "at": "2026-07-10T13:09",
+   "weather": "1 3 4",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event crab once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 16.5,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -150,
+      "width": 250,
+      "height": 60
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "event:crab"
+     ]
+    },
+    {
+     "at": 10,
+     "holds": [
+      "shown:crab"
+     ]
+    }
+   ],
+   "reads": [
+    "R1: it keeps to the strip right of the text, on the near beach",
+    "R8: it never shows or goes on one frame in the open: it comes up out of the shallow water at the edge eyes first and goes down into it the same way",
+    "runs sideways, stops dead, runs on: a ghost crab"
+   ]
+  },
+  {
+   "name": "crab-full",
+   "about": "the crab's visit at full screen, where the near beach is wider and the text's edge further right",
+   "sizes": [
+    "full"
+   ],
+   "at": "2026-07-10T13:09",
+   "weather": "1 3 4",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event crab once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 16.5,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -150,
+      "width": 250,
+      "height": 60
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "event:crab"
+     ]
+    },
+    {
+     "at": 10,
+     "holds": [
+      "shown:crab"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "turtle",
+   "about": "13:41, by a turtle's showing, forced at 0.5 s: its head breaks the channel's surface with a spreading ring; it swims left, head up, shell awash, and goes down with a ring",
+   "at": "2026-07-10T13:41",
+   "weather": "1 3 4",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event turtle once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 50.5,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -70,
+      "width": 250,
+      "height": 44
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "event:turtle"
+     ]
+    },
+    {
+     "at": 25,
+     "holds": [
+      "shown:turtle"
+     ]
+    }
+   ],
+   "reads": [
+    "R1: it keeps to the channel in the strip right of the text",
+    "R8: it never shows or goes on one frame in the open: its head rises out of the water a row at a time and sinks into it the same way, and its rings spread and thin out on the water",
+    "never shown whole: only the head and the top of the shell break the surface, as a green turtle's do when it swims and breathes"
+   ]
+  },
+  {
+   "name": "turtle-dusk",
+   "about": "21:24 at full screen, by a showing at dusk: the turtle's head comes up and its ring spreads in the evening water, right of the text's edge",
+   "sizes": [
+    "full"
+   ],
+   "at": "2026-07-10T21:24",
+   "weather": "1 2 20",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event turtle once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 6,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -70,
+      "width": 250,
+      "height": 44
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 2,
+     "holds": [
+      "event:turtle"
+     ]
+    }
+   ],
+   "reads": [
+    "the head and its ring read in the dusk water, darker than the day's and not glowing",
+    "R1: at full screen too it keeps right of the text"
+   ]
+  },
+  {
+   "name": "shoal",
+   "about": "22:06, by a shoal's showing, forced at 0.5 s: a shoal swims left through the channel, each fish a streak of sea-fire, the stirred water glowing behind it and dying speck by speck",
+   "at": "2026-10-26T22:06",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event shoal once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 24.5,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -72,
+      "width": 250,
+      "height": 18
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "event:shoal"
+     ]
+    },
+    {
+     "at": 12,
+     "holds": [
+      "shown:shoal"
+     ]
+    }
+   ],
+   "reads": [
+    "R1: it keeps to the channel in the strip right of the text",
+    "R8: it brightens from nothing, a fish at a time, and dies away speck by speck, never by alpha and never on one frame",
+    "a trail of sea-fire that stays where the water was stirred and goes out behind the shoal, as a shoal through glowing plankton draws one"
+   ]
+  },
+  {
+   "name": "shoal-full",
+   "about": "the shoal at full screen, where the text's edge is further right",
+   "sizes": [
+    "full"
+   ],
+   "at": "2026-10-26T22:06",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 0.5,
+     "do": "event shoal once"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 24.5,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": -72,
+      "width": 250,
+      "height": 18
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "event:shoal"
+     ]
+    },
+    {
+     "at": 12,
+     "holds": [
+      "shown:shoal"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "sunset",
+   "about": "just after sunset in late October, the sky still lit: the window and the palm's lantern have come on, soft and amber",
+   "at": "2026-10-26T16:20",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     {
+      "place": "pane",
+      "margin": 30
+     },
+     {
+      "place": "lamp",
+      "margin": 30
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "not-day",
+      "not-dark",
+      "not-asleep",
+      "shown:paneLit",
+      "shown:palmLit"
+     ]
+    }
+   ],
+   "reads": [
+    "R16: from sunset the evening's light is the window and the lantern in the palm, soft and amber"
+   ]
+  },
+  {
+   "name": "evening",
+   "about": "the evening at 20:30, clear and dark: he reads on the bench by the lit window, the palm's lantern lit amber over the basket, sea-fire along the waterlines",
+   "at": "2026-10-26T20:30",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     {
+      "place": "pane",
+      "margin": 30
+     },
+     {
+      "place": "lamp",
+      "margin": 30
+     },
+     "man"
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "dark",
+      "not-asleep",
+      "shown:paneLit",
+      "shown:palmLit"
+     ]
+    }
+   ],
+   "reads": [
+    "R16: the evening's light is the window and the palm's lantern, soft and amber, and neither competes with the alarm"
+   ]
+  },
+  {
+   "name": "night-asleep",
+   "about": "half past three in late October, clear: he sleeps in the hammock, the window and the palm's lantern out, the spit moonlit sand by dark water with a rim of sea-fire",
+   "at": "2026-10-27T03:30",
+   "weather": "0 2 0",
+   "watch": {
+    "from": 0,
+    "to": 8,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "dark",
+      "asleep",
+      "pose:sleep",
+      "not-shown:paneLit",
+      "not-shown:palmLit"
+     ]
+    }
+   ],
+   "reads": [
+    "R17: the night is dark and calm: the sand moonlit, the water dark, the swell's rim sea-fire",
+    "R16: the window and the palm's lantern are out once he sleeps"
+   ]
+  },
+  {
+   "name": "night-asking",
+   "about": "asked at 23:30 in late October: he lights a lantern at the basket beside the lit window and the amber palm lantern",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 14,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "R4, R5: the lit lantern is the strongest light in the night, the window and the palm's lantern soft beside it"
+   ]
+  },
+  {
+   "name": "night-done",
+   "about": "Claude is done at 23:30 in late October: the lantern lit white beside the amber window and palm lantern",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal done"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 14,
+     "holds": [
+      "lit",
+      "script:launchDone",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "R4, R5: done's white lantern reads apart from the evening's amber lights"
+   ]
+  },
+  {
+   "name": "night-urgent",
+   "about": "an urgent question at 23:30 in late October: the lantern lit red and pulsing beside the palm's lantern, which is amber, not red",
+   "at": "2026-10-26T23:30",
+   "weather": "0 2 0",
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal urgent"
+    }
+   ],
+   "watch": {
+    "from": 0,
+    "to": 16,
+    "regions": [
+     {
+      "fromRight": 250,
+      "up": 350,
+      "width": 250,
+      "height": 390
+     }
+    ]
+   },
+   "expect": [
+    {
+     "by": 14,
+     "holds": [
+      "lit",
+      "script:launch",
+      "pose:lantern"
+     ]
+    }
+   ],
+   "reads": [
+    "R4, R5, R16: urgent's red stands beside a palm lantern that is not red"
+   ]
+  }
+ ]
+}

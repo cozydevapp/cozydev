@@ -1,0 +1,12 @@
+{
+  "volume": "cozydev",
+  "items": {"cozydev.app": [150, 172], "Applications": [400, 172]},
+  "background": ".background.tiff",
+  "content": [800, 420], "titleBar": 32, "origin": [240, 174],
+  "picture": [800, 432],
+  "icon": 160, "text": 16,
+  "arrow": [243, 154, 64, 36],
+  "labels": {"cozydev.app": [100, 264, 100, 24], "Applications": [344, 264, 112, 24]},
+  "labelFloor": 100,
+  "theme": "sea-railway", "moment": "dawn", "tick": 576
+}

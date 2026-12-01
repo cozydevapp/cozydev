@@ -1,0 +1,569 @@
+import CozyCore
+import Darwin
+import Foundation
+
+/// One of the app's measuring gates: a launch of cozydev.app on its own state folder, set up as the case says, and a
+/// window of seconds in which its GPU and CPU are counted.
+public struct GateCase: Codable, Equatable {
+    /// Plain, as `Printable.name` allows.
+    public var name: String
+    public var about: String
+    /// COZYDEV_SCENE_DATE.
+    public var date: String
+    /// COZYDEV_WEATHER.
+    public var weather: String?
+    /// "<seconds>:<word>", the remote's words at their seconds after launch; any makes the launch COZYDEV_DEV=1.
+    public var remote: [String]?
+    /// What the tab's player plays from launch, as an agent in the tab would.
+    public var agent: [Moment.AgentStep]?
+    /// The measured window, seconds after launch.
+    public var from: Double
+    public var seconds: Double
+    /// The app is asked to quit then, and killed at `end` + `AppGates.grace`.
+    public var end: Double
+    /// Run for this checkout alone: a case another checkout cannot run, such as one that asks for `frames`.
+    public var thisOnly: Bool?
+    /// A scene file the app is launched on (COZYDEV_THEME): absolute, or from the checkout's root. Nil is the bundle's own.
+    public var theme: String?
+    /// The saving mode the app is launched in, "full" or "saver"; nil is "full".
+    public var saving: String?
+
+    public init(
+        name: String, about: String, date: String, weather: String? = nil, remote: [String]? = nil,
+        agent: [Moment.AgentStep]? = nil, from: Double, seconds: Double, end: Double, thisOnly: Bool? = nil,
+        theme: String? = nil, saving: String? = nil
+    ) {
+        self.name = name
+        self.about = about
+        self.date = date
+        self.weather = weather
+        self.remote = remote
+        self.agent = agent
+        self.from = from
+        self.seconds = seconds
+        self.end = end
+        self.thisOnly = thisOnly
+        self.theme = theme
+        self.saving = saving
+    }
+
+    /// (a) and (d0), as the follow-up pass's gates.sh and tab.py ran them.
+    public static let builtIn: [GateCase] = [
+        GateCase(
+            name: "a", about: "a resting tab in front at night", date: "2026-11-07T20:00:00+01:00",
+            agent: [.init(at: 1, report: "state=idle:app=claude-code"), .init(at: 1, hook: "SessionStart")],
+            from: 3, seconds: 8, end: 14),
+        GateCase(
+            name: "d0", about: "a day with nothing of his own", date: "2026-11-07T13:00:00+01:00", weather: "0,15,2,10",
+            remote: ["5:agents 0"], from: 5, seconds: 8, end: 16),
+    ]
+}
+
+/// What one run measured over its window.
+public struct GateRun: Codable, Equatable {
+    /// ms a second: ioreg's accumulatedGPUTime of the app's pid over the window.
+    public var appGPU: Double
+    /// Percent of a core.
+    public var appCPU: Double
+    public var windowServerGPU: Double
+    /// The median of the scene stats' gpu_ms over the window, as run.py's summarize; nil when it wrote none.
+    public var sceneGPU: Double?
+    /// The median of the scene stats' frames a second over the window.
+    public var fps: Double?
+    /// `lsappinfo front`'s name at the window's start and end.
+    public var front: [String]
+    /// Another app was in front at either end, the scene went still or wrote no stats, or a remote word was not ok.
+    public var disturbed: Bool
+    /// Why it was disturbed: another app in front, a scene that went still or wrote no stats, a remote word not ok.
+    public var why: [String]
+
+    public init(
+        appGPU: Double, appCPU: Double, windowServerGPU: Double, sceneGPU: Double?, fps: Double?, front: [String], disturbed: Bool,
+        why: [String] = []
+    ) {
+        self.why = why
+        self.appGPU = appGPU
+        self.appCPU = appCPU
+        self.windowServerGPU = windowServerGPU
+        self.sceneGPU = sceneGPU
+        self.fps = fps
+        self.front = front
+        self.disturbed = disturbed
+    }
+}
+
+/// A sitting of gates, `gates.json`.
+public struct GatesReport: Codable, Equatable {
+    /// The runs of one checkout, and the median of the undisturbed ones' app GPU.
+    public struct Side: Codable, Equatable { public var runs: [GateRun]; public var median: Double? }
+    public struct Case: Codable, Equatable { public var name: String; public var this: Side; public var against: Side? }
+    /// The command line as run.
+    public var flags: [String]
+    /// `hw.model`, and "mains" or "battery <n> %".
+    public var machine: String
+    public var power: String
+    /// Other processes over a quarter of a core when it began, plain names only.
+    public var beside: [String]
+    /// True when run with --anyway on a Mac that was not quiet: the numbers guide and do not count.
+    public var guiding: Bool
+    public var cases: [Case]
+    /// Why the sitting ended before its last run: a run whose scene went still on a Mac nobody had touched for
+    /// longer than the app's limit, which every run after it would repeat. Nil for a sitting run to its end.
+    public var stopped: String? = nil
+}
+
+
+/// The app's measuring gates as one command: each case launched on this checkout's cozydev.app and on another's in
+/// turn, in one sitting, on a quiet Mac with the display held awake.
+public enum AppGates {
+    /// Seconds after `end` that an app which has not quit is killed.
+    public static let grace = 30.0
+    /// The longest a case may run, launch to `end`.
+    public static let longestCase = 600.0
+
+    /// GPU nanoseconds per pid from `ioreg -l -w0 -r -c AGXDeviceUserClient`'s text, as run.py read it: each block's
+    /// "IOUserClientCreator" = "pid <n>, …" and the sum of its "accumulatedGPUTime"=<n>.
+    public static func gpu(ioreg text: String) -> [Int32: UInt64] {
+        let creator = #/"IOUserClientCreator" = "pid (\d+),/#
+        let time = #/"accumulatedGPUTime"=(\d+)/#
+        var found: [Int32: UInt64] = [:]
+        for block in text.split(separator: "+-o AGXDeviceUserClient", omittingEmptySubsequences: false).dropFirst() {
+            guard let match = block.firstMatch(of: creator), let pid = Int32(match.1) else { continue }
+            let sum = block.matches(of: time).reduce(UInt64(0)) { $0 + (UInt64($1.1) ?? 0) }
+            found[pid, default: 0] += sum
+        }
+        return found
+    }
+
+    /// Each case's problems, one line each, before anything runs: its name, its window, its date and weather, every
+    /// remote word through RemoteCommand.parse and every agent step through the moments' lint.
+    public static func problems(_ cases: [GateCase]) -> [String] {
+        var lines: [String] = []
+        if cases.isEmpty { lines.append("no case to run") }
+        var names: Set<String> = []
+        for gate in cases {
+            let name = Printable.name(gate.name)
+            guard name == gate.name else {
+                lines.append("the case \(name) is not named by letters, digits, - and _")
+                continue
+            }
+            if !names.insert(gate.name).inserted { lines.append("the case \(name) is given twice") }
+            if !(gate.end > 0 && gate.end <= longestCase) {
+                lines.append("\(name): end is not above 0 and at most \(Moments.plain(longestCase)) s")
+            }
+            if !(gate.from >= 0 && gate.seconds > 0 && gate.from + gate.seconds <= gate.end) {
+                lines.append("\(name): the window from \(Moments.plain(gate.from)) for \(Moments.plain(gate.seconds)) s "
+                    + "does not lie between launch and end")
+            }
+            if ISO8601DateFormatter().date(from: gate.date) == nil {
+                lines.append("\(name): date \(Printable.quoted(gate.date)) is not like 2026-11-07T20:00:00+01:00")
+            }
+            if let weather = gate.weather, WorldFeedParsing.weatherOverride(weather) == nil {
+                lines.append("\(name): weather \(Printable.quoted(weather)) is not code,°C,wind,cover")
+            }
+            for item in gate.remote ?? [] {
+                let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+                guard parts.count == 2, let at = Double(parts[0]), at.isFinite, at >= 0, at <= gate.end else {
+                    lines.append("\(name): remote \(Printable.quoted(item)) is not <seconds>:<word> within the case")
+                    continue
+                }
+                do {
+                    _ = try RemoteCommand.parse(parts[1])
+                } catch {
+                    lines.append("\(name): remote \(Printable.quoted(item)): \(Printable.quoted("\(error)"))")
+                }
+            }
+            if let saving = gate.saving, !["full", "saver"].contains(saving) {
+                lines.append("\(name): saving \(Printable.quoted(saving)) is not full or saver")
+            }
+            for line in Moments.agentProblems(gate.agent ?? []) { lines.append("\(name): agent \(line)") }
+        }
+        return lines
+    }
+
+    /// Checks every case before anything runs, refuses a Mac that is not quiet unless `anyway`, then runs each case
+    /// `runs` times, this checkout then the other, alternating; a disturbed run is run once more, and both are kept,
+    /// the disturbed one out of the median. A run whose scene went still while `idle` (seconds since the Mac's last
+    /// input, read as it comes back) was past the limit ends the sitting: `stopped` says why, and the runs so far are
+    /// kept. `before` is called before every run, a run again too, with the case it is about to run. Writes gates.json
+    /// and gates.txt into `out`.
+    public static func sitting(
+        cases: [GateCase], this: URL, against: URL?, runs: Int, anyway: Bool, quiet: Quiet, out: URL, flags: [String] = [],
+        idle: () -> Double = { Quiet.idleSeconds() }, before: (GateCase) throws -> Void = { _ in },
+        run: (GateCase, URL) throws -> GateRun
+    ) throws -> GatesReport {
+        guard (1...CostSitting.mostRuns).contains(runs) else {
+            throw StudioError("--runs: \(runs) is not a number of runs from 1 to \(CostSitting.mostRuns)")
+        }
+        let wrong = problems(cases)
+        guard wrong.isEmpty else {
+            throw StudioError("nothing was run:\n" + wrong.map { "  " + $0 }.joined(separator: "\n"))
+        }
+        let notQuiet = quiet.problems
+        guard notQuiet.isEmpty || anyway else {
+            throw StudioError(
+                "the Mac is not quiet, nothing was measured:\n" + notQuiet.map { "  " + $0 }.joined(separator: "\n")
+                    + "\n(--anyway measures it as guiding only)")
+        }
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+
+        // The display is held awake for the sitting's length: a locked screen stills the scene.
+        let awake = DisplayAwake("cozydev-theme gates")
+        defer { awake.release() }
+
+        var done: [GatesReport.Case] = []
+        var stopped: String?
+        cases: for gate in cases {
+            let sides = [this] + (gate.thisOnly == true ? [] : against.map { [$0] } ?? [])
+            var measured = Array(repeating: [GateRun](), count: sides.count)
+            let side = { (runs: [GateRun]) in GatesReport.Side(runs: runs, median: median(runs)) }
+            let measuredCase = { GatesReport.Case(name: gate.name, this: side(measured[0]), against: sides.count > 1 ? side(measured[1]) : nil) }
+            for number in 1...runs {
+                for (index, checkout) in sides.enumerated() {
+                    let label = index == 0 ? "this" : "against"
+                    do {
+                        try before(gate)
+                        var result = try run(gate, checkout)
+                        measured[index].append(result)
+                        if let reason = untouched(result, idle: idle) {
+                            stopped = "run \(number) of \(gate.name) (\(label)): \(reason)"
+                        } else if result.disturbed {
+                            try before(gate)
+                            result = try run(gate, checkout)
+                            measured[index].append(result)
+                            if let reason = untouched(result, idle: idle) {
+                                stopped = "run \(number) of \(gate.name) (\(label)), run again: \(reason)"
+                            } else if let reason = result.why.first(where: { $0.hasPrefix(noRegistryNumber) }) {
+                                stopped = "run \(number) of \(gate.name) (\(label)), run again: \(reason)"
+                            }
+                        }
+                    } catch {
+                        throw StudioError("run \(number) of \(gate.name) (\(label)) failed: \(error)")
+                    }
+                    if stopped != nil {
+                        done.append(measuredCase())
+                        break cases
+                    }
+                }
+            }
+            done.append(measuredCase())
+        }
+        let report = GatesReport(
+            flags: flags, machine: CostSitting.machine(), power: CostSitting.power(),
+            beside: quiet.beside.filter { Printable.name($0) == $0 }, guiding: !notQuiet.isEmpty, cases: done,
+            stopped: stopped)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(report).write(to: out.appendingPathComponent("gates.json"))
+        try Data(table(report).utf8).write(to: out.appendingPathComponent("gates.txt"))
+        return report
+    }
+
+    /// What a run says when its scene stopped redrawing. `summarize` writes it and `untouched` reads it, from here,
+    /// so a rewording cannot part the two.
+    static let wentStill = "the scene went still"
+
+    /// What a run says when the registry had no GPU time for the app's own process, before or after the window. The
+    /// run writes it (with the pid after it) and the sitting's stop reads it by this start, so a rewording cannot
+    /// part the two.
+    static let noRegistryNumber = "the registry has no GPU time for the app's process"
+
+    /// GPU milliseconds per second of one process over a window, from the registry's counters (nanoseconds) read
+    /// before and after it. Nil when there is no pid, either reading has no entry for it, or the counter went
+    /// backwards: a missing number is not 0 ms/s.
+    static func gpuPerSecond(pid: Int32?, before: [Int32: UInt64], after: [Int32: UInt64], span: Double) -> Double? {
+        guard let pid, let b = before[pid], let a = after[pid], a >= b else { return nil }
+        return Double(a - b) / span / 1e6
+    }
+
+    /// Why a run that went still cannot be run again to any use: the Mac had been untouched past the limit of the
+    /// saving mode the gates launch in (`full`), and the scene stands still until someone touches it. Nil for a run
+    /// that did not go still, or went still on a Mac in use.
+    static func untouched(_ run: GateRun, idle: () -> Double) -> String? {
+        guard run.why.contains(wentStill) else { return nil }
+        let seconds = idle()
+        guard seconds >= MotionPolicy.awayInFull else { return nil }
+        return "the scene went still with the Mac untouched for \(Int(seconds / 60)) min; it stands still until "
+            + "someone touches it, so nothing more was run"
+    }
+
+    /// The median of the undisturbed runs' app GPU; nil when every run was disturbed.
+    static func median(_ runs: [GateRun]) -> Double? {
+        let values = runs.filter { !$0.disturbed }.map(\.appGPU)
+        return values.isEmpty ? nil : CostSitting.median(values)
+    }
+
+    /// The sitting as text: the machine, power, flags and what ran beside, then per case each side's runs and median.
+    public static func table(_ report: GatesReport) -> String {
+        func number(_ value: Double?) -> String { value.map { String(format: "%.1f", $0) } ?? "-" }
+        var lines = ["gates: \(report.machine), \(report.power)" + (report.guiding ? ", guiding only (not quiet)" : "")]
+        if !report.flags.isEmpty { lines.append("flags: " + report.flags.map(Printable.quoted).joined(separator: " ")) }
+        lines.append("beside: " + (report.beside.isEmpty ? "nothing over a quarter of a core" : report.beside.joined(separator: ", ")))
+        if let stopped = report.stopped { lines.append("stopped: " + stopped) }
+        for each in report.cases {
+            lines.append("")
+            lines.append(Printable.name(each.name))
+            for (label, side) in [("this", each.this)] + (each.against.map { [("against", $0)] } ?? []) {
+                for (index, run) in side.runs.enumerated() {
+                    let scene = run.sceneGPU.map { "scene \(number($0)) ms/s at \(number(run.fps)) fps" } ?? "no scene stats"
+                    let front = run.front.map(Printable.name).joined(separator: "/")
+                    lines.append("  \(label.padding(toLength: 8, withPad: " ", startingAt: 0)) run \(index + 1): app GPU "
+                        + "\(number(run.appGPU)) ms/s, CPU \(number(run.appCPU)) %, WindowServer GPU \(number(run.windowServerGPU)) ms/s, "
+                        + scene + ", front \(front)" + (run.disturbed ? " (disturbed, out of the median: "
+                            + (run.why.isEmpty ? "another app was in front" : run.why.joined(separator: "; ")) + ")" : ""))
+                }
+                lines.append("  \(label.padding(toLength: 8, withPad: " ", startingAt: 0)) median app GPU \(number(side.median)) ms/s")
+            }
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The built-in cases and then a pass's own from `file`, a list of GateCases. A case of the file named like one
+    /// already known would be shadowed by it, and measured as the other: such a file is refused.
+    public static func known(file: URL?) throws -> [GateCase] {
+        var known = GateCase.builtIn
+        guard let file else { return known }
+        let own: [GateCase]
+        do {
+            own = try JSONDecoder().decode([GateCase].self, from: Data(contentsOf: file))
+        } catch {
+            throw StudioError("\(Printable.quoted(file.path)) is not a list of cases: \(Printable.quoted("\(error)"))")
+        }
+        for clash in own.map(\.name) where known.contains(where: { $0.name == clash }) || own.filter({ $0.name == clash }).count > 1 {
+            throw StudioError("\(Printable.quoted(file.path)) names case \(Printable.name(clash)) twice or as a built-in one")
+        }
+        known += own
+        return known
+    }
+
+    /// The run a sitting of gates is given on the Mac: `measure` into `folder`/<case>-<this|against>-<n>, a line said as
+    /// each ends, and a pause of 3 s after it, as gates.sh kept, so one app is gone before the next starts.
+    public static func runner(
+        this: URL, folder: URL, tool: URL, say: @escaping (String) -> Void
+    ) -> (GateCase, URL) throws -> GateRun {
+        var counts: [String: Int] = [:]
+        return { gate, checkout in
+            let label = "\(gate.name)-\(checkout == this ? "this" : "against")"
+            counts[label, default: 0] += 1
+            let run = try measure(gate, checkout: checkout, tool: tool, folder: folder.appendingPathComponent("\(label)-\(counts[label]!)"))
+            say("\(label) \(counts[label]!): app GPU \(String(format: "%.1f", run.appGPU)) ms/s"
+                + (run.disturbed ? " (disturbed: \(run.why.joined(separator: "; ")))" : ""))
+            Thread.sleep(forTimeInterval: 3)
+            return run
+        }
+    }
+
+    /// Each checkout's bundle built by its scripts/bundle.sh when it is older than its sources (AppLaunch.isStale).
+    public static func build(_ checkouts: [URL], saying say: (URL) -> Void) throws {
+        for checkout in checkouts where AppLaunch.isStale(checkout: checkout) {
+            say(checkout)
+            try AppCommands.rebuild(checkout, for: "gates")
+        }
+    }
+
+    // MARK: - One run on the Mac
+
+    /// What the case sets in the app's environment besides its state folder and stats files, and the saving mode it is
+    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, and COZYDEV_THEME when it names a
+    /// theme (an absolute path, or from the checkout's root). A saving that is neither "full" nor "saver" is refused.
+    public static func launchSettings(for gate: GateCase, checkout: URL) throws -> (set: [String: String], saving: String) {
+        let saving = gate.saving ?? "full"
+        guard ["full", "saver"].contains(saving) else {
+            throw StudioError("\(Printable.name(gate.name)): saving \(Printable.quoted(saving)) is not full or saver")
+        }
+        var set = ["COZYDEV_WORLD": "offline", "COZYDEV_SCENE_DATE": gate.date]
+        if let weather = gate.weather { set["COZYDEV_WEATHER"] = weather }
+        if let theme = gate.theme {
+            set["COZYDEV_THEME"] = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL.path
+        }
+        if (gate.remote ?? []).contains(where: { item in
+            let parts = item.split(separator: ":", maxSplits: 1)
+            return parts.count == 2 && Double(parts[0]) != nil
+        }) { set["COZYDEV_DEV"] = "1" }
+        return (set, saving)
+    }
+
+    /// One run of `gate` on `checkout`'s bundle: a fresh state folder, the app launched through AppLaunch with the
+    /// case's date, weather and stats files in `folder`, the tab's player given the case's agent steps from launch, the
+    /// remote's words sent at their seconds, the app's and WindowServer's GPU and the app's CPU counted over the window,
+    /// the app asked to quit at `end` (SIGTERM) and killed at `end` + `grace`. `tool` is this cozydev-theme, the tab's
+    /// player. Writes scene.jsonl, agents.json, remote.txt, app.log and run.json into `folder`.
+    public static func measure(_ gate: GateCase, checkout: URL, tool: URL, folder: URL) throws -> GateRun {
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let binary = AppLaunch.binary(in: checkout)
+        let state = try AppFolder(name: "gate-" + String(UUID().uuidString.lowercased().prefix(8)))
+        defer { try? manager.removeItem(at: state.url) }
+        let stats = folder.appendingPathComponent("scene.jsonl"), agents = folder.appendingPathComponent("agents.json")
+        try? manager.removeItem(at: stats)
+        var (set, saving) = try launchSettings(for: gate, checkout: checkout)
+        set["COZYDEV_STATE_DIR"] = state.url.path
+        set["COZYDEV_SCENE_STATS"] = stats.path
+        set["COZYDEV_AGENT_STATS"] = agents.path
+        let words = (gate.remote ?? []).compactMap { item -> (at: Double, word: String)? in
+            let parts = item.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let at = Double(parts[0]) else { return nil }
+            return (at, parts[1])
+        }.sorted { $0.at < $1.at }
+        let environment = AppLaunch.environment(base: ProcessInfo.processInfo.environment, set: set)
+
+        // The play is written before the launch, from the launch's instant, so the player takes it as it starts.
+        let launched = Date()
+        if let steps = gate.agent, !steps.isEmpty {
+            let play = Play(session: UUID().uuidString, restarted: launched, steps: steps)
+            try JSONEncoder().encode(play).write(to: state.url.appendingPathComponent(Player.playFile), options: .atomic)
+        }
+        let pid = try AppLaunch.launch(
+            binary: binary, state: state.url, environment: environment,
+            tabProgram: [tool.path, "player", state.url.path], saving: saving, size: (960, 600),
+            extraArguments: ["--quit-after-last-window-closed=true"])
+        var reaped = false
+        defer {
+            if !reaped {
+                kill(pid, SIGKILL)
+                var status: Int32 = 0
+                waitpid(pid, &status, 0)
+            }
+        }
+        // The player finds the app's hook helper through the record.
+        try AppCommands.write(
+            AppRecord(pid: pid, binary: binary.path, checkout: checkout.standardizedFileURL.path, theme: "", values: [:],
+                      digest: "", started: launched),
+            to: state)
+
+        func until(_ seconds: Double) {
+            let wait = launched.addingTimeInterval(seconds).timeIntervalSinceNow
+            if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+        }
+        func exited() -> Bool {
+            var status: Int32 = 0
+            if waitpid(pid, &status, WNOHANG) == pid { reaped = true }
+            return reaped
+        }
+
+        // The remote's words go at their seconds from a thread of their own, each reply a line in remote.txt.
+        let sent = DispatchGroup()
+        let replies = Replies()
+        if !words.isEmpty {
+            sent.enter()
+            Thread.detachNewThread {
+                defer { sent.leave() }
+                for (at, word) in words {
+                    let wait = launched.addingTimeInterval(at).timeIntervalSinceNow
+                    if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+                    let reply: String
+                    do { reply = try RemoteClient.send(word, to: state.socket) } catch { reply = "error \(error)" }
+                    replies.add(String(format: "%.2f", -launched.timeIntervalSinceNow) + " " + word + " -> " + reply)
+                    if !reply.hasPrefix("ok") {
+                        replies.refuse("the remote's word \(Printable.quoted(word)) was answered \(Printable.quoted(reply))")
+                    }
+                }
+            }
+        }
+
+        until(gate.from)
+        guard !exited() else { throw StudioError("the app quit before its window (its stderr is in \(folder.path)/app.log)") }
+        let windowServer = Quiet.pids(named: "WindowServer").first
+        let frontBefore = front()
+        let cpuBefore = Quiet.cpuSeconds(pid: pid)
+        let gpuBefore = gpu(ioreg: ioreg())
+        let start = Date()
+        until(gate.from + gate.seconds)
+        let cpuAfter = Quiet.cpuSeconds(pid: pid)
+        let gpuAfter = gpu(ioreg: ioreg())
+        let span = -start.timeIntervalSinceNow
+        let frontAfter = front()
+
+        until(gate.end)
+        if !exited() { kill(pid, SIGTERM) }
+        while !exited(), -launched.timeIntervalSinceNow < gate.end + grace { Thread.sleep(forTimeInterval: 0.1) }
+        sent.wait()
+        try? manager.removeItem(at: folder.appendingPathComponent("app.log"))
+        try? manager.copyItem(at: state.url.appendingPathComponent("app.log"), to: folder.appendingPathComponent("app.log"))
+        try? Data(replies.text.utf8).write(to: folder.appendingPathComponent("remote.txt"))
+
+        let appGPU = gpuPerSecond(pid: pid, before: gpuBefore, after: gpuAfter, span: span)
+        // WindowServer's own missing entry stays 0: it is a side number, not the gate.
+        let windowServerGPU = gpuPerSecond(pid: windowServer, before: gpuBefore, after: gpuAfter, span: span) ?? 0
+        let cpu = cpuBefore.flatMap { b in cpuAfter.map { ($0 - b) / span * 100 } } ?? 0
+        let scene = summarize(stats: (try? String(contentsOf: stats, encoding: .utf8)) ?? "", from: gate.from, seconds: gate.seconds, saving: saving)
+        let ours = { (front: (name: String, pid: Int32?)) in front.pid.map { $0 == pid } ?? (front.name == "cozydev") }
+        var why: [String] = []
+        for front in [frontBefore, frontAfter] where !ours(front) {
+            let line = "another app was in front: \(Printable.name(front.name))"
+            if !why.contains(line) { why.append(line) }
+        }
+        why += scene.why + replies.notOk
+        if appGPU == nil { why.append("\(noRegistryNumber) (pid \(pid))") }
+        let result = GateRun(
+            appGPU: appGPU ?? 0, appCPU: cpu, windowServerGPU: windowServerGPU, sceneGPU: scene.gpu, fps: scene.fps,
+            front: [frontBefore.name, frontAfter.name], disturbed: !why.isEmpty, why: why)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(result).write(to: folder.appendingPathComponent("run.json"))
+        return result
+    }
+
+    /// The remote's replies, gathered from the thread that sends the words.
+    private final class Replies: @unchecked Sendable {
+        private let lock = NSLock()
+        private var lines: [String] = []
+        private var refused: [String] = []
+        func add(_ line: String) { lock.lock(); lines.append(line); lock.unlock() }
+        func refuse(_ reason: String) { lock.lock(); refused.append(reason); lock.unlock() }
+        var notOk: [String] { lock.lock(); defer { lock.unlock() }; return refused }
+        var text: String { lock.lock(); defer { lock.unlock() }; return lines.map { $0 + "\n" }.joined() }
+    }
+
+    /// The scene stats' lines with from < t <= from + seconds, as run.py's summarize took them: the median of gpu_ms
+    /// and of frames, and why the window cannot count: no stats line in it, or a second that was still or drew nothing
+    /// (an idle Mac stills the scene, and its low cost is no measure of the case).
+    static func summarize(stats text: String, from: Double, seconds: Double, saving: String = "full") -> (gpu: Double?, fps: Double?, why: [String]) {
+        var gpu: [Double] = [], frames: [Double] = []
+        var still = false
+        for line in text.split(separator: "\n") {
+            guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                let t = (json["t"] as? NSNumber)?.doubleValue, t > from, t <= from + seconds + 0.001
+            else { continue }
+            if let value = (json["gpu_ms"] as? NSNumber)?.doubleValue { gpu.append(value) }
+            if let value = (json["frames"] as? NSNumber)?.doubleValue {
+                frames.append(value)
+                // The saver's alarm redraws as it needs to, and a second without a frame in it is not still.
+                if value == 0, !(saving == "saver" && json["motion"] as? String == "alarm") { still = true }
+            }
+            if json["motion"] as? String == "still" { still = true }
+        }
+        let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : []
+        return (gpu.isEmpty ? nil : CostSitting.median(gpu), frames.isEmpty ? nil : CostSitting.median(frames), why)
+    }
+
+    /// The front app's name and pid, by `lsappinfo front` and `lsappinfo info -only name` (and `-only pid`), as run.py's
+    /// front_app read it.
+    static func front() -> (name: String, pid: Int32?) {
+        let asn = output("/usr/bin/lsappinfo", ["front"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !asn.isEmpty else { return ("unknown", nil) }
+        let named = output("/usr/bin/lsappinfo", ["info", "-only", "name", asn])
+        let name = (named.firstMatch(of: #/"LSDisplayName"="([^"]*)"/#).map { String($0.1) }
+            ?? named.firstMatch(of: #/"([^"]+)"/#).map { String($0.1) }) ?? "unknown"
+        let numbered = output("/usr/bin/lsappinfo", ["info", "-only", "pid", asn])
+        let pid = numbered.firstMatch(of: #/"?pid"?\s*=\s*(\d+)/#).flatMap { Int32($0.1) }
+        return (name, pid)
+    }
+
+    static func ioreg() -> String {
+        output("/usr/sbin/ioreg", ["-l", "-w0", "-r", "-c", "AGXDeviceUserClient"])
+    }
+
+    private static func output(_ path: String, _ arguments: [String]) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+}

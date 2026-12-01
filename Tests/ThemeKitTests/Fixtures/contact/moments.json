@@ -1,0 +1,6 @@
+{"moments": [
+  {"name": "noon", "at": "2026-10-26T13:00", "watch": {"from": 0, "to": 2}},
+  {"name": "urgent", "at": "2026-10-26T13:00", "steps": [{"at": 0.5, "do": "signal urgent"}], "watch": {"from": 0, "to": 12}},
+  {"name": "asking", "at": "2026-10-26T13:00", "steps": [{"at": 1, "do": "signal asking"}], "watch": {"from": 0, "to": 3}},
+  {"name": "set-down", "at": "2026-10-26T13:00", "start": {"place": "a-stand", "pose": "hold", "carry": "box"}, "steps": [{"at": 1, "do": "signal asking"}], "watch": {"from": 0, "to": 4}}
+]}

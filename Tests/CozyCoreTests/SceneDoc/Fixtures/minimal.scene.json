@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "name": "minimal",
+  "title": "Minimal",
+  "author": "cozydev",
+  "version": "1.0.0",
+  "license": "MIT",
+  "horizon": 0.4,
+  "rim": [
+    {"elevation": -6, "alpha": 0},
+    {"elevation": 15, "alpha": 0.9}
+  ],
+  "palettes": {
+    "land": {
+      "stops": [
+        {"elevation": -10, "colors": ["#101820", "#203040"]},
+        {"elevation": 10, "colors": ["#506070", "#8090a0"]}
+      ]
+    }
+  },
+  "plates": {
+    "hill": {
+      "palette": "land",
+      "width": 40,
+      "height": 30,
+      "shapes": [
+        {"kind": "ellipse", "ink": 1, "cx": 20, "cy": 20, "rx": 16, "ry": 10},
+        {"kind": "box", "ink": 2, "x": 0, "y": 20, "w": 40, "h": 10, "screen": {"pitch": 4, "angle": 45, "level": 0.5}}
+      ]
+    }
+  },
+  "sprites": {},
+  "places": {
+    "rocks": {"x": 100, "y": 0, "fromRight": true}
+  },
+  "paths": [],
+  "tracks": {},
+  "schedules": [],
+  "routine": [],
+  "alarm": {"place": "rocks", "pose": "lantern", "beamLayer": "beam"},
+  "scripts": {},
+  "layers": [
+    {"name": "sky", "kind": "sky", "cadence": 240, "coarsens": true},
+    {"name": "beam", "kind": "beam", "cadence": 1, "coarsens": true},
+    {"name": "land", "kind": "plates", "cadence": 0, "coarsens": false, "items": [
+      {"id": "hill", "plate": "hill", "anchor": {"x": 0, "y": 0}}
+    ]},
+    {"name": "man", "kind": "man", "cadence": 1, "coarsens": false}
+  ],
+  "inputs": []
+}

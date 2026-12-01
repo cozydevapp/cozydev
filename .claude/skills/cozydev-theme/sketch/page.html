@@ -1,0 +1,154 @@
+<!doctype html>
+<!--
+  The page the person chooses a theme's direction from (../visions.md). It is a template: shoot.sh puts it at
+  <out>/index.html, and <out>/visions.js beside it says what is on it:
+
+    const PAGE = {
+      title: "…", lead: ["…", "…"],
+      tab: "Skogen",                       // the name on the window's tab
+      prose: {title: "…", paragraphs: ["…", {grey: "…"}, "…"]},   // the terminal's long text; left out, the page's own
+      visions: [{id: "a", name: "A · Gläntan", sub: "stugan på udden", text: "…", points: ["<b>Han bor</b> …"],
+        figures: [{label: "A1", src: "glanta/day.mp4", rim: "day", caption: "…"},
+                  {label: "A6", src: "glanta/full-dusk-asking.png", rim: "dusk", full: true, caption: "…"}]}],
+      // a crop or a close-up instead of a window: {label, src, plain: [600, 540], caption}, shown at that size in
+      // CSS pixels with no text over it
+      numbers: {head: ["", "A", "B", "C"], rows: [["Kostnad mot lighthouse", "1,17 ×", "…", "…"]]},
+      notes: ["…"],
+    };
+
+  Every figure is a cozydev window with the terminal's text laid over it where the app lays it: 720 pt of a window
+  960 wide, 1010 of a full screen (TextWidth in CozyCore). rim is "day", "dusk" or "night": how strong the dark
+  rim round the glyphs is, as the theme's t.rim gives it by the sun's height. The three buttons switch every
+  figure between a terminal full of text, an empty one and none.
+
+  One figure alone, for a screenshot: index.html?frame=glanta/day.png&rim=day&text=full (add &full=1 for a full
+  screen). The window then fills the page from its top left.
+-->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Visioner</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #14171c; color: #e8e4da; font: 15px/1.5 -apple-system, "Helvetica Neue", sans-serif; }
+  main { width: 960px; margin: 0 auto; padding: 40px 0 120px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  h2 { font-size: 24px; margin: 72px 0 4px; padding-top: 24px; border-top: 1px solid #333a44; }
+  h2 span { color: #8fb39a; font-weight: 500; }
+  p { margin: 8px 0; max-width: 760px; }
+  .lead { color: #b9b4a8; }
+  ul { margin: 8px 0 16px; padding-left: 20px; max-width: 760px; }
+  li { margin: 3px 0; }
+  figure { margin: 22px 0 0; }
+  figcaption { margin-top: 6px; color: #b9b4a8; font-size: 13px; }
+  figcaption b { color: #f4f1ea; font-size: 14px; margin-right: 8px; }
+  nav { position: sticky; top: 0; background: #14171cf2; padding: 10px 0; margin: 14px 0; z-index: 5; font-size: 14px; display: flex; align-items: center; gap: 18px; }
+  nav a { color: #8fb39a; text-decoration: none; }
+  nav .seg { margin-left: auto; display: flex; border: 1px solid #3a424e; border-radius: 6px; overflow: hidden; }
+  nav button { background: none; border: 0; color: #b9b4a8; padding: 5px 11px; font: inherit; cursor: pointer; }
+  nav button.on { background: #2c3440; color: #f4f1ea; }
+  table { border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 14px 6px 0; border-bottom: 1px solid #2a3038; vertical-align: top; }
+  th { color: #b9b4a8; font-weight: 500; }
+  .note { border-left: 3px solid #c08a4a; padding: 2px 0 2px 12px; margin: 16px 0; color: #d8cfbf; }
+
+  /* A cozydev window: the scene, and the terminal's text over it as the app lays it out. */
+  .win { position: relative; width: 960px; height: 600px; border-radius: 10px; overflow: hidden; background: #000; }
+  .win > img, .win > video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .win.full { width: 1512px; height: 982px; transform-origin: 0 0; }
+  .plain { border-radius: 10px; overflow: hidden; background: #000; }
+  .plain > img, .plain > video { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  .fit { overflow: hidden; }
+  .term { position: absolute; left: 0; top: 0; bottom: 0; width: 720px; box-sizing: border-box; padding: 34px 10px 10px 10px;
+          font: 13.5px/17px "SF Mono", Menlo, monospace; color: #f4f1ea; display: flex; flex-direction: column; }
+  .win.full .term { width: 1010px; }
+  .term .dots { position: absolute; left: 12px; top: 11px; display: flex; gap: 8px; }
+  .term .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .term .tab { position: absolute; left: 76px; top: 6px; width: 170px; height: 22px; border: 1px solid #ffffff40; border-radius: 6px; font: 12px/22px -apple-system, sans-serif; text-align: center; }
+  .term .grey { color: #999999; }
+  .term .dim { color: #6f7480; }
+  .term .body { flex: 1; overflow: hidden; }
+  .term .body > div, .term .long > div { margin-bottom: 17px; }
+  .term .p { padding-left: 2ch; }
+  .term .foot { border-top: 1px solid #f4f1ea55; margin-top: 4px; padding-top: 3px; white-space: pre; }
+  .term .rule { border-top: 1px solid #f4f1ea55; margin: 6px 0 3px; }
+  .term .c1 { color: #63c7d9; } .term .c2 { color: #e6c84a; } .term .c3 { color: #a58be0; } .term .c4 { color: #e6a23c; }
+  /* The glyph rim the app lays under the text, by the sun's height: strong by day, none at night. An approximation. */
+  .rim-day .term { text-shadow: 0 0 2px #0a0e1ee6, 1px 1px 0 #0a0e1ee6, -1px -1px 0 #0a0e1ee6, 1px -1px 0 #0a0e1ee6, -1px 1px 0 #0a0e1ee6; }
+  .rim-dusk .term { text-shadow: 0 0 2px #0a0e1ea8, 1px 1px 0 #0a0e1ea8, -1px -1px 0 #0a0e1ea8, 1px -1px 0 #0a0e1ea8, -1px 1px 0 #0a0e1ea8; }
+  body.t-none .term { display: none; }
+  body.t-empty .term .long { display: none; }
+  body.frame { background: #000; }
+  body.frame .win { border-radius: 0; }
+</style>
+</head>
+<body class="t-full">
+<main id="main"></main>
+<script src="visions.js"></script>
+<script>
+  const DEFAULT_PROSE = {title: "Gammelskogen", paragraphs: [
+    "En gammal granskog är aldrig tyst, men ljuden är små. Det droppar från grenarna långt efter att regnet har slutat, en hackspett arbetar någonstans bakom stammarna och mossan sväljer stegen så att man hör sin egen andning. Ljuset når sällan marken i hela stråk. Det kommer ned i fläckar som flyttar sig över dagen, och där det landar blir mossan nästan gul.",
+    {grey: "Granarna står tätt och tappar sina nedre grenar tidigt, så stammarna blir kala pelare med kronorna högt upp. Mellan dem hänger skägglav, som bara växer där luften är ren och skogen har fått stå i fred länge. En gran kan bli fyrahundra år om ingen fäller den, och den dör långsamt: först toppen, sedan barken, och till sist står den kvar som en grå torraka."},
+    "När den faller börjar ett nytt liv. En låga, som stammen heter när den ligger, är hem åt fler arter än det levande trädet någonsin var. Tickor växer ut ur veden som små hyllor, skalbaggar gnager gångar under barken och efter några årtionden är stammen mjuk som en svamp och täckt av mossa. Då gror nya granar i den, på rad, som om någon hade planterat dem.",
+    "Diset kommer om morgnarna när marken är kallare än luften. Det ligger kvar längst i sänkorna och över tjärnen, och när solen når in genom det syns ljuset som strålar mellan stammarna. Det varar sällan mer än en halvtimme. Sedan lyfter det, och skogen blir åter grön och brun och alldeles vanlig.",
+    "Den som bor i en sådan skog lär sig att läsa den. Var svampen kommer efter regn, vilka stenar som är hala, hur länge skymningen räcker innan stigen inte längre syns. Det är ingen kunskap man kan skriva ned, den sitter i fötterna.",
+    "Om vintern står allt stilla. Snön lägger sig på grenarna tills de böjer sig, och ibland släpper en gren sin last med en duns som hörs långt. Spåren i snön berättar vem som har gått förbi under natten: en hare, en räv, en gång en älg som stannat och ätit av tallskotten.",
+  ]};
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  function terminal(page) {
+    const prose = page.prose || DEFAULT_PROSE;
+    const paragraphs = prose.paragraphs.map((p) => typeof p === "string" ? `<div class="p">${esc(p)}</div>` : `<div class="p grey">${esc(p.grey)}</div>`).join("");
+    return `<div class="term"><span class="dots"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span><span class="tab">${esc(page.tab || "cozydev")}</span>` +
+      `<div class="body"><div class="grey">Fable 5.2 with high effort · Claude Ultra<br>~/my-theme</div>` +
+      `<div><span class="dim">❯</span> Kan du skriva några långa stycken?</div>` +
+      `<div class="long"><div>● <b>${esc(prose.title)}</b></div>${paragraphs}</div></div>` +
+      `<div class="foot"><span class="dim">❯</span> <span style="background:#f4f1ea;color:#f4f1ea">_</span>\n<div class="rule"></div>  <span class="c1">Model: Fable 5.2</span> | <b>Ctx Used: 6.0%</b> | <span class="c2">Session: 4m</span>\n  <span class="c3">⎇ main</span> | <span class="c3">no git</span>\n  <span class="c4">▶▶ auto mode on</span> <span class="grey">(shift+tab to cycle)</span></div></div>`;
+  }
+  function win(page, f) {
+    if (f.plain) {   // a crop or a close-up: the picture alone at its own size, no window and no text
+      const m = /\.mp4$/.test(f.src) ? `<video src="${f.src}" autoplay loop muted playsinline></video>` : `<img src="${f.src}" alt="">`;
+      return `<div class="plain" style="width:${f.plain[0]}px;height:${f.plain[1]}px">${m}</div>`;
+    }
+    const media = /\.mp4$/.test(f.src) ? `<video src="${f.src}" autoplay loop muted playsinline></video>` : `<img src="${f.src}" alt="">`;
+    const rim = f.rim && f.rim !== "night" ? " rim-" + f.rim : "";
+    const w = `<div class="win${f.full ? " full" : ""}${rim}">${media}${terminal(page)}</div>`;
+    return f.full ? `<div class="fit">${w}</div>` : w;
+  }
+  const q = new URLSearchParams(location.search);
+  const page = typeof PAGE === "undefined" ? {title: "visions.js saknas", visions: []} : PAGE;
+  const main = document.getElementById("main");
+  document.title = page.title || "Visioner";
+  if (q.get("frame")) {
+    // One window alone, from the page's top left, for a screenshot.
+    document.body.className = "frame t-" + (q.get("text") || "full");
+    main.style.cssText = "width:auto;margin:0;padding:0";
+    main.innerHTML = win(page, {src: q.get("frame"), rim: q.get("rim") || "day", full: false}).replace('class="win', q.get("full") ? 'style="width:1512px;height:982px" class="win' : 'class="win');
+    if (q.get("full")) main.querySelector(".term").style.width = "1010px";
+  } else {
+    let h = `<h1>${esc(page.title || "")}</h1>` + (page.lead || []).map((p) => `<p class="lead">${p}</p>`).join("");
+    h += `<nav>` + page.visions.map((v) => `<a href="#${v.id}">${esc(v.name)}</a>`).join("") + (page.numbers ? `<a href="#tal">Tal och brister</a>` : "") +
+      `<span class="seg"><button data-t="full" class="on">Full text</button><button data-t="empty">Tom terminal</button><button data-t="none">Ingen text</button></span></nav>`;
+    for (const v of page.visions) {
+      h += `<h2 id="${v.id}">${esc(v.name)} <span>${esc(v.sub || "")}</span></h2><p>${v.text || ""}</p>`;
+      if (v.points) h += `<ul>` + v.points.map((p) => `<li>${p}</li>`).join("") + `</ul>`;
+      for (const f of v.figures) h += `<figure>${win(page, f)}<figcaption><b>${esc(f.label)}</b>${f.caption || ""}</figcaption></figure>`;
+    }
+    if (page.numbers) {
+      h += `<h2 id="tal">Tal och brister</h2><table><tr>` + page.numbers.head.map((c) => `<th>${c}</th>`).join("") + `</tr>` +
+        page.numbers.rows.map((r) => `<tr>` + r.map((c) => `<td>${c}</td>`).join("") + `</tr>`).join("") + `</table>`;
+    }
+    if (page.notes) h += `<div class="note">` + page.notes.map((n) => `<p>${n}</p>`).join("") + `</div>`;
+    main.innerHTML = h;
+    for (const b of document.querySelectorAll("nav button")) b.onclick = () => {
+      document.body.className = "t-" + b.dataset.t;
+      for (const o of document.querySelectorAll("nav button")) o.classList.toggle("on", o === b);
+    };
+    for (const f of document.querySelectorAll(".fit")) {
+      const k = 960 / 1512;
+      f.firstElementChild.style.transform = "scale(" + k + ")";
+      f.style.height = 982 * k + "px";
+    }
+  }
+</script>
+</body>
+</html>

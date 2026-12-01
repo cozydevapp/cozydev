@@ -1,0 +1,16 @@
+{
+  "moments": [
+    {"name": "day", "flags": ["--at", "2026-10-26T13:00"]},
+    {"name": "dusk-asking", "flags": ["--at", "2026-10-26T16:30", "--signals", "asking"]},
+    {"name": "night-done", "flags": ["--at", "2026-10-24T22:00", "--signals", "done"]},
+    {"name": "storm", "flags": ["--at", "2026-10-26T13:00", "--weather", "95,12,12,95", "--text-right", "720"]},
+    {"name": "storm-rain", "flags": ["--at", "2026-10-26T13:00", "--weather", "95,12,12,95", "--text-right", "720"], "layers": ["weather"]},
+    {"name": "rain-day", "flags": ["--at", "2026-10-26T13:00", "--weather", "63,9,4,100", "--text-right", "720"]},
+    {"name": "surf", "flags": ["--at", "2026-10-26T13:00", "--event", "surf"]},
+    {"name": "gust-a-hang", "flags": ["--at", "2026-10-26T13:00", "--weather", "3,8,22,90", "--event", "gust-20", "--event-age", "0.3158"]},
+    {"name": "gust-b-one-hand", "flags": ["--at", "2026-10-26T13:29:35", "--time", "29", "--weather", "3,8,22,90"]},
+    {"name": "fish-cast", "flags": ["--at", "2026-10-26T13:00", "--time", "86.65"]},
+    {"name": "fish-bite-b", "flags": ["--at", "2026-10-26T13:00", "--time", "119.2"]},
+    {"name": "tea", "flags": ["--at", "2026-10-26T13:00", "--everyday", "--signals", "work=4", "--time", "20"]}
+  ]
+}

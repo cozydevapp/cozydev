@@ -1,0 +1,319 @@
+{
+ "clips": [
+  {
+   "name": "welcome",
+   "kind": "opening",
+   "theme": "sea-railway",
+   "moment": "site-welcome",
+   "from": 185.7084,
+   "to": 208.3,
+   "size": "1440x810",
+   "region": "0,0,1440,810",
+   "phone": {
+    "size": "400x780"
+   },
+   "still": 1,
+   "crf": 24,
+   "sway": {
+    "from": 0,
+    "to": 1.041667,
+    "passes": 5
+   },
+   "marks": {
+    "door": 3.125
+   },
+   "ink": {
+    "day": 1,
+    "golden": 0,
+    "dim": 1,
+    "stars": 0
+   }
+  },
+  {
+   "name": "another-tab",
+   "kind": "highlight",
+   "theme": "sea-railway",
+   "moment": "site-another-tab",
+   "from": 7,
+   "to": 20,
+   "region": "0,0,1440,810",
+   "still": 2.5,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 1,
+    "golden": 0,
+    "dim": 1,
+    "stars": 0
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "the-context",
+   "kind": "highlight",
+   "theme": "deepwood",
+   "moment": "site-first-log",
+   "from": 8,
+   "to": 32,
+   "region": "0,0,1440,810",
+   "still": 12,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 1,
+    "golden": 0,
+    "dim": 1,
+    "stars": 0
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "a-question",
+   "kind": "highlight",
+   "theme": "lighthouse",
+   "moment": "asking-at-dusk",
+   "from": 0,
+   "to": 22,
+   "region": "0,0,1440,810",
+   "still": 12,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 0.45,
+    "golden": 0.85,
+    "dim": 0.72,
+    "stars": 0.3
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "his-own-day",
+   "kind": "highlight",
+   "theme": "mountain-hut",
+   "moment": "roof-round",
+   "from": 23,
+   "to": 51,
+   "region": "0,0,1440,810",
+   "still": 14,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 1,
+    "golden": 0,
+    "dim": 1,
+    "stars": 0
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "a-question-at-night",
+   "kind": "highlight",
+   "theme": "lagoon",
+   "moment": "asked-night",
+   "from": 24,
+   "to": 52,
+   "region": "0,0,1440,810",
+   "still": 11,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 0,
+    "golden": 0,
+    "dim": 0,
+    "stars": 1
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "commits",
+   "kind": "highlight",
+   "theme": "lighthouse",
+   "moment": "conjure-twelve",
+   "from": 4,
+   "to": 24,
+   "region": "0,0,1440,810",
+   "still": 14,
+   "phone": {
+    "size": "400x780"
+   },
+   "ink": {
+    "day": 1,
+    "golden": 0,
+    "dim": 1,
+    "stars": 0
+   },
+   "size": "1440x810"
+  },
+  {
+   "name": "claude-asks",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "asking-at-dusk",
+   "from": 4,
+   "to": 24,
+   "region": "right:300,up:260,300x300"
+  },
+  {
+   "name": "claude-is-done",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "done-at-night",
+   "from": 2,
+   "to": 22,
+   "region": "right:300,up:260,300x300"
+  },
+  {
+   "name": "two-minutes",
+   "kind": "card",
+   "theme": "lagoon",
+   "moment": "urgent",
+   "from": 0,
+   "to": 22,
+   "region": "right:300,up:350,300x390"
+  },
+  {
+   "name": "commits-grow-a-garden",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "conjure-twelve",
+   "from": 4,
+   "to": 24,
+   "region": "760,270,200,200",
+   "still": 18
+  },
+  {
+   "name": "the-context-fills",
+   "kind": "card",
+   "theme": "mountain-hut",
+   "moment": "build",
+   "from": 0,
+   "to": 30,
+   "region": "660,230,300,300"
+  },
+  {
+   "name": "the-conversation-compacts",
+   "kind": "card",
+   "theme": "lagoon",
+   "moment": "compact",
+   "from": 0,
+   "to": 16,
+   "region": "660,262,300,300"
+  },
+  {
+   "name": "a-long-stretch-of-work",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "tea-break",
+   "from": 0,
+   "to": 16,
+   "region": "660,200,300,300",
+   "still": 14
+  },
+  {
+   "name": "subagents",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "site-subagents",
+   "from": 0,
+   "to": 12,
+   "region": "720,230,200,200",
+   "still": 2
+  },
+  {
+   "name": "sky-0710",
+   "kind": "still",
+   "theme": "lighthouse",
+   "at": "2026-10-26T07:10",
+   "region": "720,40,240,350"
+  },
+  {
+   "name": "sky-1300",
+   "kind": "still",
+   "theme": "lighthouse",
+   "at": "2026-10-26T13:00",
+   "region": "720,40,240,350"
+  },
+  {
+   "name": "sky-1630",
+   "kind": "still",
+   "theme": "lighthouse",
+   "at": "2026-10-26T16:30",
+   "region": "720,40,240,350"
+  },
+  {
+   "name": "sky-2330",
+   "kind": "still",
+   "theme": "lighthouse",
+   "at": "2026-10-26T23:30",
+   "region": "720,40,240,350"
+  },
+  {
+   "name": "your-weather",
+   "kind": "card",
+   "theme": "sea-railway",
+   "moment": "site-rain",
+   "from": 0,
+   "to": 9,
+   "region": "640,300,300,300"
+  },
+  {
+   "name": "wind",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "gust-in-storm",
+   "from": 0,
+   "to": 6,
+   "region": "660,60,300,300"
+  },
+  {
+   "name": "night",
+   "kind": "card",
+   "theme": "deepwood",
+   "moment": "asleep",
+   "from": 0,
+   "to": 10,
+   "region": "610,250,300,300"
+  },
+  {
+   "name": "a-ski-run",
+   "kind": "card",
+   "theme": "mountain-hut",
+   "moment": "spray",
+   "from": 15,
+   "to": 25.5,
+   "region": "580,300,300,300"
+  },
+  {
+   "name": "fishing",
+   "kind": "card",
+   "theme": "sea-railway",
+   "moment": "bite",
+   "from": 19,
+   "to": 30,
+   "region": "574,300,300,300"
+  },
+  {
+   "name": "the-train-stops-by",
+   "kind": "card",
+   "theme": "sea-railway",
+   "moment": "train",
+   "from": 10,
+   "to": 32,
+   "region": "right:420,up:200,420x300"
+  },
+  {
+   "name": "and-more",
+   "kind": "card",
+   "theme": "lighthouse",
+   "moment": "site-aurora",
+   "from": 14,
+   "to": 34,
+   "region": "560,0,400,400"
+  }
+ ]
+}

@@ -1,0 +1,235 @@
+{
+  "moments": [
+    {
+      "name": "noon",
+      "at": "2026-10-26T13:00",
+      "watch": {"from": 0, "to": 8, "regions": ["man"]},
+      "expect": [{"by": 1, "holds": ["day"]}],
+      "reads": ["the lighthouse, the islet and the jetty by day; he is at his rod"]
+    },
+    {
+      "name": "tea-break",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 0, "do": "work 4"}],
+      "watch": {"from": 0, "to": 16, "regions": ["man"]},
+      "expect": [{"by": 40, "holds": ["by:tea", "pose:cup"]}],
+      "reads": ["he leaves the rod, comes out on the balcony, walks to the standing table at its right end, pours his tea from the pot and leans on the railing with his mug"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "tea-then-asking",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 0, "do": "work 4"},
+        {"when": ["by:tea", "pose:cup"], "within": 40, "do": "signal asking"}
+      ],
+      "watch": {"from": 6, "to": 22, "regions": ["man"]},
+      "expect": [{"after": 1, "within": 9, "holds": ["at:lamp", "lit"]}],
+      "reads": ["asked while he leans at the railing by the table, he runs in off the balcony with his mug, comes out on the gallery without showing at the door below, and lights the lantern"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "tea-from-behind",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 0, "do": "work 4"}],
+      "watch": {"from": 4, "to": 16, "regions": ["man"]},
+      "expect": [{"by": 40, "holds": ["by:tea", "pose:cup"]}],
+      "reads": ["he comes out from behind the tower's left edge, walks to the balcony's end, turns and walks behind the railing in front of the tower to the table"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "tea-whole",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 0, "do": "work 4"}],
+      "watch": {"from": 0, "to": 150, "regions": ["man"]},
+      "expect": [
+        {"by": 80, "holds": ["by:balcony", "pose:cup"]},
+        {"by": 120, "holds": ["by:railMid", "pose:cup"]},
+        {"by": 150, "holds": ["by:hatch", "not-pose:carry", "not-own:tea"]}
+      ],
+      "reads": ["he pours at the table and leans by it, carries his mug to the left end, then to the middle, and carries it in behind the tower's wall; from the pour on the mug is in his hand whenever he is seen"]
+    },
+    {
+      "name": "tea-asking-left",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 0, "do": "work 4"},
+        {"when": ["by:balcony", "pose:cup"], "within": 90, "do": "signal asking"}
+      ],
+      "watch": {"from": 60, "to": 90, "regions": ["man"]},
+      "expect": [{"after": 1, "within": 9, "holds": ["at:lamp", "lit"]}],
+      "reads": ["asked while he leans at the railing's left end, he runs in off the balcony with his mug and lights the lantern"]
+    },
+    {
+      "name": "tea-asking-mid",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 0, "do": "work 4"},
+        {"when": ["by:railMid", "pose:cup"], "within": 130, "do": "signal asking"}
+      ],
+      "watch": {"from": 100, "to": 130, "regions": ["man"]},
+      "expect": [{"after": 1, "within": 9, "holds": ["at:lamp", "lit"]}],
+      "reads": ["asked while he leans at the railing's middle, he runs in off the balcony with his mug and lights the lantern"]
+    },
+    {
+      "name": "tea-end",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 0, "do": "work 4"}],
+      "watch": {"from": 135, "to": 142, "regions": [{"place": "balcony", "margin": 40}]},
+      "expect": [{"by": 145, "holds": ["by:hatch", "not-pose:carry", "not-own:tea"]}],
+      "reads": ["his tea ends at the railing's middle: he carries his mug to the left end and in behind the tower's wall, the mug in his hand until the wall hides him; nothing of him shows over the wall"]
+    },
+    {
+      "name": "tea-asked-running",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 0, "do": "work 4"},
+        {"when": ["by:tea", "pose:cup"], "within": 40, "do": "signal asking"}
+      ],
+      "watch": {"from": 15, "to": 19, "regions": ["man"]},
+      "expect": [
+        {"after": 1, "within": 2, "holds": ["pose:hurry"]},
+        {"after": 1, "within": 9, "holds": ["at:lamp", "lit"]}
+      ],
+      "reads": ["asked while he leans at the railing by the table, he runs with his mug in his hand to the railing's left end, carries it in behind the tower's wall and lights the lantern"]
+    },
+    {
+      "name": "tea-to-gallery",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 0, "do": "work 4"}],
+      "watch": {"from": 120, "to": 150, "regions": ["man"]},
+      "reads": ["after his tea the day's round takes him up: he goes in off the balcony behind the tower and comes out on the gallery, never at the door below"]
+    },
+    {
+      "name": "asking-in-rain",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 0, "to": 16, "regions": ["man"]},
+      "expect": [{"after": 0, "within": 14, "holds": ["at:lamp", "lit"]}],
+      "reads": ["in the rain he runs to the lantern; it is lit and sweeps"]
+    },
+    {
+      "name": "conjure-twelve",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 0, "do": "conjure"},
+        {"at": 0, "do": "commits 0"},
+        {"at": 4, "do": "commits 12"}
+      ],
+      "watch": {"from": 4, "to": 24, "regions": ["man", {"place": "plankFoot", "margin": 60}]},
+      "expect": [{"by": 20, "holds": ["pose:conjure"]}],
+      "reads": ["he walks down the jetty, throws his arms out, and twelve mushrooms come up; the klump glides up out of his cap as his arms go out, sits on it while he conjures and looks, and glides back in"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "gallery-to-tea",
+      "at": "2026-10-26T13:00",
+      "steps": [{"when": ["by:galleryRight"], "within": 70, "do": "work 4"}],
+      "watch": {"from": 60, "to": 74, "regions": ["man"]},
+      "expect": [{"after": 0, "within": 40, "holds": ["by:tea", "pose:cup"]}],
+      "reads": ["from the gallery he goes in at the hatch, comes out on the balcony from behind the tower, pours his tea at the table and leans on the railing"]
+    },
+    {
+      "name": "asking-at-dusk",
+      "at": "2026-10-26T16:30",
+      "steps": [{"at": 0, "do": "signal asking"}],
+      "watch": {"from": 0, "to": 16, "regions": ["man"]},
+      "expect": [{"by": 14, "holds": ["at:lamp", "lit"]}],
+      "reads": ["he runs to the lantern; it is lit and sweeps; the sky is at dusk"]
+    },
+    {
+      "name": "into-the-door",
+      "at": "2026-10-26T16:30",
+      "steps": [{"at": 0, "do": "signal asking"}],
+      "watch": {"from": 2, "to": 4, "regions": [{"place": "door", "margin": 16}]},
+      "expect": [{"by": 14, "holds": ["at:lamp", "lit"]}],
+      "reads": ["asked at dusk he runs to the door, turns to it as its two leaves swing open, walks in behind the right leaf and they shut; nothing of him shows over the wall"]
+    },
+    {
+      "name": "out-of-the-door",
+      "at": "2026-10-26T13:00",
+      "watch": {"from": 70, "to": 76, "regions": [{"place": "door", "margin": 16}]},
+      "expect": [{"by": 76, "holds": ["by:door"]}],
+      "reads": ["coming down on his round, the door's leaves swing open, he walks out from behind the right leaf and stands as they shut"]
+    },
+    {
+      "name": "launched-at-dusk",
+      "at": "2026-10-26T16:30",
+      "steps": [{"at": 0, "do": "signal asking"}],
+      "watch": {"from": 9, "to": 13, "regions": ["man"]},
+      "expect": [{"by": 14, "holds": ["at:lamp", "lit"]}],
+      "reads": ["the two leaves fly open, he shoots up over the deck, hangs, and lands; the leaves are shut when he lands"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "down-the-hatch",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {"at": 1, "do": "signal asking"},
+        {"when": ["at:lamp", "lit"], "within": 20, "do": "signal off"}
+      ],
+      "watch": {"from": 12, "to": 16, "regions": ["man"]},
+      "expect": [{"after": 1, "within": 20, "holds": ["at:fish"]}],
+      "reads": ["he hops, the leaves open, he drops through, they shut"]
+    },
+    {
+      "name": "done-at-night",
+      "at": "2026-10-26T23:00",
+      "steps": [{"at": 0, "do": "signal done"}],
+      "watch": {"from": 0, "to": 16, "regions": ["man"]},
+      "expect": [{"by": 14, "holds": ["lit"]}],
+      "reads": ["the lantern shows done, steady, at night"]
+    },
+    {
+      "name": "catch-the-fourth",
+      "about": "he fishes with three tenths on the line and a fourth comes: he hauls it up, swings it to the line and casts again, the catch's three steps drawn at the scene's rate",
+      "at": "2026-10-26T13:00",
+      "start": {"place": "fish", "pose": "fish", "facingRight": false, "tenths": 3},
+      "steps": [{"at": 1, "do": "fish 4"}],
+      "watch": {"from": 0, "to": 9, "regions": ["man", {"place": "fish", "margin": 60}]},
+      "expect": [
+        {"after": 0, "within": 2, "holds": ["script:catch"]},
+        {"by": 4.5, "holds": ["shown:swing4"]},
+        {"by": 9, "holds": ["not-script:catch", "tenths:4"]}
+      ],
+      "reads": ["he hauls the fish up, swings it to the line and casts again, the fish hanging as the fourth"]
+    },
+    {
+      "name": "storm-day",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "watch": {"from": 0, "to": 4, "regions": ["man"]},
+      "expect": [{"by": 2, "holds": ["storm"]}],
+      "reads": ["whitecaps and rain; he braces"],
+      "sets": ["tour"]
+    },
+    {
+      "name": "gust-in-storm",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "steps": [{"at": 1, "do": "event gust-14"}],
+      "watch": {"from": 0, "to": 12, "regions": ["man"]},
+      "expect": [
+        {"by": 2, "holds": ["storm"]},
+        {"by": 3, "holds": ["event:gust-14"]}
+      ],
+      "reads": ["a gust takes him; he hangs on to the rail and climbs back"]
+    },
+    {
+      "name": "stars-pointing",
+      "at": "2026-11-12T23:00",
+      "watch": {"from": 26, "to": 32, "regions": ["man"]},
+      "expect": [{"by": 26, "holds": ["at:lamp", "pose:gaze"]}],
+      "reads": ["a dark night: he stands at the lantern's railing with both hands on the rail, looking up at the stars, and from 28 s points at one for a moment"]
+    },
+    {
+      "name": "alarm",
+      "about": "the alarm by day, in the tool only: the app's alarm motion comes from a tab's agent waiting, not signal urgent; reach it with an agent moment",
+      "at": "2026-10-26T13:00",
+      "steps": [{"at": 1, "do": "signal urgent"}],
+      "watch": {"from": 1, "to": 9},
+      "expect": [{"by": 13, "holds": ["at:lamp", "lit"]}]
+    }
+  ]
+}

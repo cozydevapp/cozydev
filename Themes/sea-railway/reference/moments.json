@@ -1,0 +1,14 @@
+{
+  "moments": [
+    {"name": "ref-noon", "flags": ["--at", "2026-10-26T13:00"]},
+    {"name": "ref-dusk", "flags": ["--at", "2026-10-26T16:45"]},
+    {"name": "ref-evening", "flags": ["--at", "2026-10-26T20:00", "--time", "30"]},
+    {"name": "ref-night-asleep", "flags": ["--at", "2026-10-26T04:00", "--time", "2"]},
+    {"name": "ref-night-asking", "flags": ["--at", "2026-10-26T21:00", "--signals", "asking", "--time", "15"]},
+    {"name": "ref-rain", "flags": ["--at", "2026-10-26T13:00", "--weather", "63,8,4,100", "--text-right", "720", "--time", "4"], "layers": ["weather"]},
+    {"name": "ref-train-standing", "flags": ["--at", "2026-07-10T15:30", "--weather", "1,15,3,20", "--event", "train", "--event-age", "0.4", "--time", "40", "--text-right", "720"]},
+    {"name": "ref-train-fading", "flags": ["--at", "2026-07-10T15:30", "--weather", "1,15,3,20", "--event", "train", "--event-age", "0.6095", "--time", "60.95", "--still", "--text-right", "720"]},
+    {"name": "ref-goods-9", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=9"]},
+    {"name": "ref-cast", "flags": ["--at", "2026-10-26T13:00", "--time", "1"]}
+  ]
+}

@@ -1,0 +1,292 @@
+# Building a theme
+
+How a theme goes from the vision the person whose theme it is chose to a theme in `Themes/<name>/` that they have
+seen and that is done: the order of the tasks, what every task carries, what holds the theme, who does what, where
+the work stops for them, and how the cost is measured on the way. Read it once a vision is chosen (`process.md`,
+step 2), before the plan is written. It is how Deepwood's first pass was built (2026-11-14 to 11-15, ten tasks, two
+checkpoints), from its plan and its write-up of those days.
+
+## Before the first task
+
+- **The design decides what his day is**, not the build: which of cozydev's own doings the theme gives him (the tea
+  and where, the garden and the conjuring, where he is in rain, in a storm and asleep, the rain's lands), each
+  checked against what the format can do (below). A first pass gives him a whole day; what waits for a later pass is
+  named.
+- **A theme has its own events, and takes none of Lighthouse's** [the owner, 2026-11-18: "Jag tänker att alla teman har sina
+  egna unika events … att saker från fyr temat inte påverkar nya teman"]. The engine's sky events (the kite, the
+  balloon, the plane, the UFO, the birds, the comet and the rest, `eventsBehind`/`eventsFront`) are Lighthouse's: a new
+  theme leaves both layers out, and the design names the theme's own events instead (Sea Railway's train, Mountain Hut's
+  skiers), each a schedule with its own items. Whatever else a sketch carries over from Lighthouse (its weather's lands, its
+  flag, its ways of doing a thing) is weighed the same way: kept only where the new theme's design asks for it.
+
+## The order of the tasks
+
+| # | Task | Why here |
+|---|---|---|
+| 1 | **Move.** The vision's source into `Themes/<name>/`, split into part files, the sketch's switches folded in as constants, the kit's unused functions dropped, what goes to a later pass taken out. Count what the sketch already uses: layers, each palette's inks (31 a palette; a full one takes no new ink, so a new thing gets a palette of its own), frames, places, and which layers lie after the man's (a rail or a cot's lip in front of him needs a plates layer there). | Everything after it is held against this picture. `diff` against the sketch's own bake shows no region but what was taken out. A sketch at 16 layers has none left for a door: a door's sprite shares a sprites layer at cadence 1 with the small books. |
+| 2 | **Cost**, by night and by day, against Lighthouse, before anything is added. | A theme's sketch can already be over; finding it after the details costs the details. A miss stops the work (below). |
+| 3 | **Places.** Measure the places from the baked scene, then draw what they need (a seat, a table, a rail, room under a roof, a hatch). | `perspective.md`: nothing that touches the ground is drawn before its rows are measured. |
+| 4 | **Ways and day.** The graph, the doors, the routine, the alarm, the spots, a moment for each part of his day, each with its `expect`, held by `check --moment`. | The ways are a build's biggest unknown, and the checkpoint after it is about them. |
+| 5 | **Checkpoint B.** A page, and the moments staged in the app. Stop for the person whose theme it is. | `process.md` step 3: a no now costs an hour. |
+| 6 | **Detail.** The reads-as lines that fail, `check`'s FAILs, and what the person whose theme it is said at B. Nothing else. | A detail round corrects; it does not improve what reads. |
+| 7… | **The theme's own life**, one thing a task (a neighbour, a creature, a pile that grows). | Each is a new drawing they have not seen: a `review.md` each. |
+| n−1 | **Weather, night, references, baseline.** Moments for snow, rain, storm, dawn and still motion; `sheet`; the reference frames recorded; the cost baseline. | The references freeze the look, so they come last. |
+| n | **Checkpoint C.** The whole `check`, `reference`, a page, the stagings. Stop for the person whose theme it is; the theme is done on their word, and `export --add` hands it to cozydev. | The checks see the whole theme once it is whole. |
+
+## What every task carries
+
+- **The regions it may change**, named. Keep the theme as it was before the task as a folder (a copy made then,
+  `cp -R Themes/<name> <folder>`; `git archive <commit> Themes/<name> | tar -x -C <folder>` where the folder is a git
+  repository; or a copy of the scene file with `moments.json` beside it: `diff` finds the moment among its first
+  argument's), and keep such a copy at every checkpoint too, for the page of before and after; and `diff` it against
+  the new one at a day and a night moment; a region outside the named ones is fixed or explained in the report. A correction of one thing is held with `diff --inside
+  item:<id>` (exit 0).
+- **Its moments first**, each with `reads` lines from the design and an `expect` for what must hold (`eyes.md`). Then
+  the drawing or the ways.
+- **A look to be chosen is a value from the start**, `cozy.value("tea.pot", 3)` at the one call it changes, never a
+  copy of the theme: every command takes `--value`, a page's column takes `"values"`, and the chosen one becomes the
+  theme's own with `value keep <theme> tea.pot=5`. The theme is tested, measured and costed at its defaults.
+- **The pictures, in order**: `measure --pops` (no `appears`, no `jump`), `look` (the whole frame before any zoom),
+  `clip` for what moves, all at 2 px a point, described before they are judged. A way is clipped tick by tick
+  (`--every 1 --around <tick>`) where he crosses its edge.
+- **`check` exits 0.** A FAIL the plan leaves to a later task is named with that task (Deepwood's M2 waited for the
+  detail round); any other FAIL is this task's.
+- **A bake says the caps the theme stands at.** After its bytes line, `bake` (and `watch`) print
+  `caps: shapes 15843 of 16384, frames in a flipbook 64 of 128 (wash), …`: each counted cap of the reader at 90 % or
+  more, the whole scene's caps first and then each container's, the fullest first, at most six, with the fullest
+  container's name. Read it before you draw more: a cap
+  reached is refused at the next frame, colour or shape, in the middle of a task. No line means none is near. `check`'s
+  `budget` note lists all of them, and the three largest flipbooks' bytes.
+- **A refactor is proven byte for byte**: bake, then `cmp` the scene file with the one before. A cleanup that changes
+  no pixel but the file (an ink removed shifts every ink's index) is not a cleanup.
+- **A report** with the measured numbers, each tool's line as it printed it, the pictures' paths, and a list of what
+  changed that the person whose theme it is has already seen, for the next checkpoint's before and after.
+
+## What holds the theme
+
+The tool holds a theme from the first task on; nothing else does.
+
+- **A moment's `expect`** is held by `cozydev-theme check Themes/<name> --moment <a>,<b>`, and every moment's by the
+  whole `check`. Run the moments a task touched when it ends, and the whole `check` at each checkpoint. A task that
+  adds a part of his day adds its moments with their `expect` (task 4 on), and a moment that passes through a door
+  is measured with `measure --pops` for `appears` and `jump`.
+- **A finished look** is held by `cozydev-theme reference Themes/<name>`: record the frames when the look is finished
+  (task n−1), run it after every change from then on, and record again only for a change that is meant.
+- **The scene file is the bake of its sources** only when the last bake worked: a bake that fails leaves the old file
+  in place, so read the bake's last line every time. A folder given to `check` is baked first.
+
+What Deepwood's second pass found, as it holds for the tool:
+
+- **An expectation that cannot fail.** `at:<place>` in a moment staged at that place holds on any scene, since `at`
+  compares the place's name; `not-day` or `dark` in a moment set at a fixed time checks only the clock. Leave such
+  a moment for the look, with no expectation, rather than count it.
+- **No atom sees an item.** An armful, a basket, smoke or a glow shown and hidden by a script is held only by
+  pictures. Give that behaviour a reference frame of its held state (the stove lit, the basket full) in task n−1.
+- **A moment runs at least its watch**, so a moment watched 45 s for an expectation by 2 s costs 45 s of every
+  `check`. Keep each watch to what its look needs.
+
+What the skis pass added, as it holds for the tool:
+
+- **A hand-over is seen in pixels.** Where a plate stands in for what he holds (the pair at the wall, on the snow, his
+  poles), compare the window's pixels over the plate's box on the tick before and after each hand-over (`look
+  --tick`, then `pixels --diff --box`); no atom sees it, and a plate one pixel off shows there. Do it again after
+  every change to the plate or to his sheet (the plate is a copy of his frame, so it breaks silently when either
+  changes): write the two ticks, the box and the commands beside the theme, so it is the same commands each time. A
+  reference frame will not do it: its perceptual tolerance passes one pixel.
+- **A judge's count is held, not remembered.** What a judge counted in motion (ticks of the deepest lean at each
+  gate, a drawing that comes back within 12 ticks) becomes an `expect` where an atom can hold it, else a `measure`
+  run with the judge's threshold written beside it, seen failing on the bake it judged and run again after each fix.
+  One the theme cannot reach yet is named in the report, not dropped.
+- **A ride at every height.** Look at a rigid ride at every size from 360 × 200 to full (a moment's `sizes`): a ride
+  on places alone drifts up to 55 pt between them.
+
+A reference's name is not one of the theme's own moments' (`reference` refuses it): `ref-asleep`, not `asleep`.
+
+- **A moment can wait.** `"pending": "<why, and which task rewrites it>"` on a moment that a later task rewrites keeps
+  it out of the whole `check` and `moments --lint` (listed as `waits: …`, not run, not red); asked for by name it is
+  run and drawn and says it waits. Take the mark away before the theme is done.
+
+## Who does what
+
+One agent runs the tasks in order, and before each checkpoint a fresh agent that did not build it reads the work,
+never told your own opinion of it. It looks hardest at: a region changed outside the named ones; a drawing the
+person whose theme it is has seen redrawn without a reads-as line that asks for it; a walk line that crosses
+something raised in the whole frame; a claim made against the plan's own text (an expected atom that cannot hold, a
+"before sunrise" that is not `dark`); and how a cost was measured.
+
+- **The plan's text can be wrong**: an expectation that the spots make impossible, a time of day that is not what the
+  plan says. Use the nearest form that holds and say so; the reader judges it from the theme's sources.
+- **The one who made it does not judge a "limit of the engine".** Ask the fresh reader to check such a claim against
+  the code (`reading/Director.swift`), not the one who made it: twice in Lagoon most of it was the theme's choice.
+
+## Where the work stops for the person whose theme it is
+
+- **The cost passes what the design names** (task 2): the table, the layer that carries the difference and why, and
+  the choices, each with what it costs. Deepwood's night was 1.14 × Lighthouse's against its design's 1.05; the owner chose to
+  set the gate at the theme's own night.
+- **Checkpoints B and C**: the page opened in their browser, their words written into the design under the
+  checkpoint's heading, verbatim, marked with their name. What they change is built in the session, then the next
+  task starts.
+- **The engine or the format would have to change.** Neither can, in a theme of your own: the engine is the one in
+  cozydev. Say what the format lacks, and take the nearest form it gives.
+- **A change to what they chose that no reads-as line asks for**, such as the layers' order (Deepwood's moon was laid
+  over the far ranks, so that their dots no longer cross its disc): build it if it is the smallest way, keep it apart
+  in the report, and show it at the next checkpoint with before and after; if they say no, it is taken out.
+
+Everything else the agent decides, writes down with what it costs if wrong, and goes on.
+
+### Staging in the app
+
+Start the app on the theme with `cozydev-theme app start Themes/<name> --app <short name>`; it bakes into the app's
+own state folder, which a bake in `Themes/` never reloads, so run it again after each change. Stage with
+`cozydev-theme stage … --app <short name>` (the MCP tool `stage` takes `app` too), and `cozydev-theme app stop --app
+<short name>` when done. A fault only the agent's path shows is a moment with `agent` steps, played in the same app by
+`stage`; a fault no state atom sees is read from `stage --shots` (`eyes.md`). Show a new drawing of his, or anything
+he holds, staged in the app with the page beside it: at the skis pass's stop the owner looked at the page, then asked
+for the app, and changed two things the four judges had not named. Show it before any task builds on it: a judge on
+the board cannot see what a thing he holds looks like in use (Mountain Hut's skis passed three judges' rounds and were
+the first thing the owner changed on seeing them move).
+
+## Measuring the cost on the way
+
+- **The guides are the design's**: by day 1.25 × `Themes/lighthouse/lighthouse.cost.json` (Lighthouse measured on the Mac you draw on
+  first: `SKILL.md`, "The tools") unless it says less; by night a ratio to Lighthouse's night that it names (Deepwood's design
+  said 1.05; the owner then set the gate at the theme's own night, about 1.11). A design that names no night guide gets
+  one before the plan is written. For a theme of your own they are guides to hold it to, not gates.
+- **A ratio is measured in one sitting**: the theme's runs and Lighthouse's alternated, five each the first time, three after.
+  Sittings drift by about 2 ms/s, so a theme held to an absolute number from another day is held to the day. By day
+  the theme is run with `--everyday --text-right 720 --against Themes/lighthouse/lighthouse.cost.json`; at night both with `--at <a
+  night> --text-right 720`.
+- **A sitting counts only on a quiet machine**: no page in a browser playing clips (with a checkpoint page open in
+  Safari, Deepwood's night came out 1.07, 1.19 and 1.26 × Lighthouse's in one sitting's three pairs), no cozydev running, no
+  build, under `caffeinate -d`, started within a minute of input (cozydev's measuring notes: an untouched Mac locks its
+  screen and stills the scene). So the tool is run from Terminal by its full path, with cozydev quit (`SKILL.md`,
+  "The tools"); a run from a cozydev tab, with its scene drawing behind the text, is indicative. That needs someone
+  at the machine; a sitting without anyone is called indicative where its numbers are written.
+- **Where the night goes**: the compositor lays every layer that drew onto the frame, within the layer's box (the
+  union of its items), every frame. At night the stars move at cadence 1 near the stack's bottom, so nothing above
+  them is cached, and a plates layer whose box is the whole window costs its whole box every frame. Ranks of forest
+  that run in under the text do that.
+- **Cutting a plate to what it draws** shrinks its box without changing a pixel only when the plate has no screen: a
+  screen's dots are laid from the plate's own corner, so moving the corner moves the dots (prove it with `diff`). A
+  cut by a whole number of the screen's repeat keeps them (3√2 for pitch 3 at 45°, so 594 pt is 140 repeats).
+  Deepwood's cut of its unscreened plates saved nothing measurable.
+- **A sprites layer at cadence 1** with doors and small books in it costs only when a drawing changes; Deepwood's
+  `props` measured the same at cadence 1 as at 4.
+- **The baseline** is recorded last, as Lighthouse's was: `cost <scene> --everyday --at 2026-10-26T13:00 --json >
+  Themes/<name>/<name>.cost.json`, without `--text-right`, on a quiet machine. A baseline over the 2 ms frame budget
+  is recorded as it is and said where the baselines are listed. In `cost --json`, each run's `live.msPerSecond` is
+  the ms/s the table writes, its overhead included (`run`, and at full also `coarseRun`).
+
+## What his day can and cannot do
+
+The format's rules that decide a build's ways (`vocabulary.md` has each in full):
+
+- **No place hides him.** He is out of sight only on a door edge, a hidden edge, or a hidden step of at most 60 s. A
+  home he would go into in rain is a shelter in sight (Deepwood: a seat under the balcony).
+- **The tea** starts only when he stands in a calm pose (`stand`, `look`, `gaze`, `fish`), after work; storm and
+  sleep end it, rain does not. A routine that has him sit from dusk has no tea in the evening; one that has him stand
+  in the rain sends him out to the rail in it. `by:tea` with `pose:cup` holds only if `tea` is one of `spots.rail`.
+- **The rail's floor is closed**: no routine place, track key, alarm or conjure place on the places walk-joined to
+  `tea`. A balcony that is the tea's is not also his day's.
+- **`dark` is the night's share over 0.6.** At six on a late-October morning it is about 0.5: not dark, though the
+  sun is down. Work out a time's state before an expectation leans on it.
+- **A walk is a straight line** between two contact points. Look at what it crosses in the whole frame; where it
+  would go through a raised root or a stone, route it through a place of its own in front.
+- **The engine draws some things one way**: a `when` turns at once (smoke stops on the second it is told to), `lands`
+  place splashes but every streak still falls over everything, and no atom tells snow on the ground. Write these down
+  as the engine's; they are not the build's to work round.
+- **A script's items** (Deepwood's chop and carrying, pass 2):
+  - Every step that shows or hides something names its place. With the window's motion still, a step at a place
+    goes unseen while a step without one plays where he stands, so a placeless `show` left the armful in his arms
+    at the door for a whole compaction.
+  - When the alarm drops a script, the engine puts back what it showed and hid on one tick, but for the items
+    marked `playsOut`: the round on the block vanishes, the log returns to the pile. A compaction never takes him
+    from a script of the theme's: `grill` is owed, starts from its first step once he is free, and is let go only
+    when its steps have gone and the compaction and its embers are over, so a short compaction holds him for the
+    grill's whole length (time a compaction moment by the grill's steps, not by the compaction). Where the alarm
+    has no script it does not end `grill`, so he lights the lantern with whatever the step showed still in his
+    arms; an alarm's script lets `grill` go, and it plays again from its first step afterwards.
+  - A `followsMan` item is never mirrored, and no atom tells which way he faces: a thing carried both ways is two
+    books, one shown by the step that turns him.
+  - A book on a schedule only adds pixels. A head that lifts over a plate that already has a head gives two heads;
+    draw the body without the head and give the head as `variants` of two books.
+  - No pose reaches the ground. What he takes up from the ground goes into his arms 7–11 rows higher on the tick
+    he straightens; say so on the sketch page.
+- **What he uses away from home is kept at home and carried there.** Mountain Hut's skis first stood in the snow at
+  the crest; the owner moved them: "skidorna och skidstavarna borde stå lutade mellan dörren och fönstret, samt att det
+  borde vara kanske 30% kortare", and "låt han bära skidorna till toppet av backen (stavarna kan sitta där han ska
+  börja åka ifrån)". Ask where a person would keep a thing and what he would leave where he starts. The skis lean on
+  the wall, he takes them (`hide` the plate, `show` the carried book), carries them under his arm to the crest
+  (`carry: "skis"`, below), lays them on the snow, steps in, and carries them home.
+- **A script's seconds count no walking.** The bake refuses a script whose steps last longer than its shortest
+  schedule's event (`script "ski" lasts 55.38 s, longer than its shortest schedule's event, 53 s`), but his walks
+  between steps are not in those seconds. Give the schedule the real length, walks included, and widen its slot to
+  keep the share: Mountain Hut's run with the carrying is about 85 s, once in 25 minutes, 5.7 %.
+- **A step without a place right after a ride** was skipped in Mountain Hut's probe: he went from the ride straight to
+  `stand`. Give every step after a ride a place.
+- **A ride that keeps its shape: `t.carve` on a rigid track** (the skis pass, 2026-11-17). A
+  ride whose keys name places is pulled out of shape between window heights, since the engine holds every place
+  inside the window. `t.track(name, loop, keys, {rigid: true})` clamps only the first key's place and lays the rest
+  from it, so the ride may go under the lower edge and keeps its line at every height; `t.carve` writes such a track
+  from control points, one point a tick, his drawing from the curve's heading and lean; a point's `fly` has him leave
+  the ground there, the ground under him going on at a pixel a tick or slower (falling away only on the tick he
+  leaves an edge) while he is drawn falling as a thing does, at most 6 a tick, and he lands on the ground again (`vocabulary.md`). Lay a place exactly on the
+  first point, declare `t.carve`'s `places` and the doc's `t.place` from one object, and time sprays, tracks and the
+  lift to the `feet`, `frames` and `marks` it returns. The alarm while he is under the edge sets
+  him down inside the window on one tick (`reading/Walker.swift`): a known `appears`, said in a moment with no `expect`; a
+  compaction waits for the ride's script instead.
+- **What he carries is a pose of his, not a book beside him.** `carry: "skis"` on a step shows `skiCarry` while the
+  step is in charge; a plate he takes or lays (the wall pair, the pair on the snow, his poles) is copied from his
+  sheet's frame at the hand-over, so nothing jumps on that tick. Copy it again whenever the sheet is baked again.
+- **An "or" is items of its own.** A condition is at most 8 atoms, all of which hold. The raven's perch on the
+  snowman's cap at nine or ten tenths is two entries, one `tenths:9` and one `tenths:10`, not one of nine `not-`
+  atoms.
+- **`by` holds from the first time.** An expectation `{"by": t, "holds": […]}` is met by any sample up to t, so a
+  second `by` at a place he has already been is true without testing anything (six of the round's ten were). Give a
+  place one `by`, and test a later visit with `after` and `within`.
+- **A place named in the plan has one definition.** Deepwood's plan gave `stack` both a coordinate and "before the
+  woodpile's middle"; the builder took the second and the walk grazed the garden bed. Name it once, with its numbers.
+
+## The checkpoint's page
+
+- Look at every picture yourself before the page is opened.
+- `page` works on a theme's moments. Copy the theme folder to a folder of its own outside `Themes/` and add
+  `page-<name>` moments there: narrow windows out of long moments (a 600 s round as three walks of about 12 s; a clip has at most 48 cells,
+  so a longer span takes `--every`).
+- `page` takes at most 16 rows of one picture each. Deepwood's pass 2 needed a close clip beside each whole one, so a
+  script added them after `page` ran, and the page grew to 400 MB of moving pictures; keep that script with the page
+  and rebuild with it, not with `page` alone.
+- A second page of before and after: two columns, the scene at the last checkpoint (the copy made then, or `git
+  archive <commit> Themes/<name>` into the folder where it is a git repository) and now, rows the two share. Everything they have seen that changed is on it.
+- Under the page, each question that is theirs, with your recommendation and its reason. Their answer goes into the
+  design verbatim before anything is built from it.
+- **He must be found on the page.** "Jag kan inte se när han åker skidorna?" [the owner, Mountain Hut]: the run's whole
+  window showed him 22 pt in 960, under the lower edge a third of the time, his skis in his own blue. Every activity
+  gets a close view that follows him the whole way: the `man` region loses him where he leaves the frame, so watch a
+  place on his route (`place:<name>:<margin>`), and say beside the view where he is out of sight and for how long.
+- **A choice of look is shown in use**, in clips of him doing the thing in the scene (the four ski colours), not on
+  the board or a still alone.
+- **A look they are to choose is rendered by the studio.** Draw each alternative in the theme's own drawing language,
+  in a copy of the theme (or as a `cozy.value` variant), and render it with the studio in every light it will be
+  seen in: day, dusk and night, and the alarm's light where it falls on it. A sketch drawn by hand, a canvas laid over
+  a still, is only for finding out whether an idea holds at all, or for what the engine cannot draw yet (a pose it
+  does not have); the page then says what on it is drawn by hand. Mountain Hut's three jumps were first drawn by hand
+  on a flat patch of snow, which showed nothing of the theme's inks, of dusk and night, or of its caps.
+- **Staging** in the app (`stage --compare`) needs a Mac in use: an idle Mac draws a window once a minute, and
+  `stage` begins with `reset`, which undoes `remote motion full`. `stage` refuses a Mac untouched past the app's limit
+  and brings its window front and to the moment's size itself. Stage while they are there.
+
+## Learned in Sea Railway
+
+- **The first theme built straight through with the studio's tools** (Sea Railway's write-up, 2026-11-18): two judges
+  and two rounds each were enough for 19 of 20 lines; every fault a judge or reviewer found that an `expect` could
+  hold got one, seen red, before it was fixed. Write the friction with the tools as it comes, in a file of its own
+  beside the theme, to send to cozydev's maker for the pass that fixes them.
+
+## Learned in Lagoon
+
+- **Sixteen tasks straight through, two judges, two rounds each** (Lagoon's write-up, 2026-11-21): what still failed
+  after the rounds was all the engine's or a new pose, so the end's list was short and named its fix.
+- **A fix in a round can regress what it fixed** (the crown lines no longer met): read the fix's own diff again
+  before the round is closed.

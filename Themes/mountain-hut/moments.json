@@ -1,0 +1,2883 @@
+{
+  "moments": [
+    {
+      "name": "noon",
+      "about": "the day at 13:00, as the whole frame shows it",
+      "at": "2026-10-26T13:00",
+      "reads": [
+        "R1: the subject stands right of the text, and under the text there is only the sky and pale peaks",
+        "Hans dag: by day he is on his round, out on the terrace or the snow, in sight"
+      ],
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          "man"
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ]
+    },
+    {
+      "name": "dusk",
+      "about": "dusk at 17:20, asked: the window lit in the falling light",
+      "at": "2026-10-26T17:20",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man",
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "R5: the window is the alarm and the strongest light in the frame when it is lit",
+        "R21: the text keeps its contrast over all that lies under it"
+      ]
+    },
+    {
+      "name": "night",
+      "about": "the night at 23:30, clear, as the whole frame shows it",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "dark"
+          ]
+        }
+      ],
+      "reads": [
+        "R20: the night is dark and calm, the snow, the cliff and the hut three darknesses apart, and nothing competes with the window",
+        "Ljusen: the door's pane glows and its warmth lies on the terrace and the snow under it; the snow lantern burns by the snowman; the lamp on the lift's wheel stand glows; the big window is dark"
+      ],
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          {
+            "place": "pane",
+            "margin": 30
+          },
+          {
+            "place": "snowLantern",
+            "margin": 30
+          },
+          {
+            "place": "snowLantern",
+            "margin": 20
+          }
+        ]
+      }
+    },
+    {
+      "name": "night-asking",
+      "about": "asked at 23:30 while he reads on the bench: the window lit by the alarm is the strongest light, over the pane, the lantern and the lift's lamp",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          {
+            "place": "glass",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "R5: the window is the alarm and the strongest light in the frame when it is lit",
+        "R20: nothing competes with the window: the pane, the lantern and the lift's lamp stay well under it"
+      ]
+    },
+    {
+      "name": "night-asleep",
+      "about": "04:00, he sleeps on the bench: only the snow lantern burns, the hut and the lift are dark and no smoke rises",
+      "at": "2026-10-26T04:00",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          {
+            "place": "pane",
+            "margin": 30
+          },
+          {
+            "place": "snowLantern",
+            "margin": 30
+          },
+          {
+            "place": "snowLantern",
+            "margin": 20
+          }
+        ]
+      },
+      "reads": [
+        "R22: when he sleeps the hut is dark and no smoke rises",
+        "Ljusen: while he sleeps only the snow lantern burns"
+      ]
+    },
+    {
+      "name": "round",
+      "about": "his day's round, from the door through every stop to the bench, at the day's own pace",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 240,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 5,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 105,
+          "holds": [
+            "at:snowman"
+          ]
+        },
+        {
+          "by": 175,
+          "holds": [
+            "at:skis"
+          ]
+        },
+        {
+          "by": 235,
+          "holds": [
+            "at:bench"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: he stands at the door and looks out, walks down to the snowman's spot and looks at it, goes up to the crest by the skis and looks down the slope, and sits a while on the bench; twice a loop",
+        "R4: he steps down off the terrace in front of it and walks the snow as a plane, before the skis, the sled and the terrace, never through them"
+      ]
+    },
+    {
+      "name": "tea-break",
+      "about": "his tea on the bench by the door, the table at his left",
+      "at": "2026-10-26T13:00",
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 60,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 60,
+          "holds": [
+            "by:bench",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "R6: he sits on the bench by the door with his tea, the little table at his left"
+      ]
+    },
+    {
+      "name": "tea-then-asking",
+      "about": "asked while he drinks his tea on the bench",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "work 4"
+        },
+        {
+          "when": [
+            "by:bench",
+            "pose:sit"
+          ],
+          "within": 60,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "R5: asked at his tea, he gets up from the bench and lights the window from before it"
+      ]
+    },
+    {
+      "name": "evening",
+      "about": "the evening at 20:00: he reads on the bench",
+      "at": "2026-10-26T20:00",
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "at:bench",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: in the dark he sits on the bench by the door and reads in the light from the door's pane"
+      ]
+    },
+    {
+      "name": "to-bed",
+      "about": "three in the night: from the bench up onto it to sleep on the fell",
+      "at": "2026-10-26T02:59:30",
+      "watch": {
+        "from": 25,
+        "to": 45,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 60,
+          "holds": [
+            "at:bed",
+            "pose:sleep"
+          ]
+        }
+      ],
+      "reads": [
+        "R7, by the fallback: at three he steps up onto the bench and lies down on the fell; the hut is dark and no smoke rises (R22)"
+      ]
+    },
+    {
+      "name": "up-at-six",
+      "about": "six in the morning, in the twilight before sunrise (not yet dark by the format's measure): up off the bench to his round",
+      "at": "2026-10-26T05:59:30",
+      "watch": {
+        "from": 28,
+        "to": 50,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 90,
+          "holds": [
+            "at:door"
+          ]
+        }
+      ],
+      "reads": [
+        "at six he gets up off the bench and stands at the door on his round"
+      ]
+    },
+    {
+      "name": "asking-from-bed",
+      "about": "asked while he sleeps on the bench",
+      "at": "2026-10-26T04:00",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 17,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "R5: asked at night he gets up off the bench and lights the window within 15 s"
+      ]
+    },
+    {
+      "name": "snowfall",
+      "about": "rain by the weather, snow by the theme, by day: he keeps to his round",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "watch": {
+        "from": 0,
+        "to": 105,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 105,
+          "holds": [
+            "at:snowman"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: he seeks no shelter from the snow; he keeps to his round while it falls"
+      ]
+    },
+    {
+      "name": "storm",
+      "about": "a storm by day: he braces before the door",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "at:door",
+            "pose:brace"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: in a storm he stands by the door, in the lee under the cliff, bracing, in sight"
+      ]
+    },
+    {
+      "name": "dusk-fast",
+      "about": "twenty scene minutes before dark on 2026-10-26, the day at 1800 times",
+      "at": "2026-10-26T17:01",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "speed 1800"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 20,
+          "holds": [
+            "at:bench"
+          ]
+        }
+      ],
+      "reads": [
+        "the day turns while he is on his round: he walks to the bench by the door and sits; he never vanishes on a spot"
+      ]
+    },
+    {
+      "name": "conjure",
+      "about": "he conjures twelve mushrooms at the bare patch's right end",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "conjure"
+        },
+        {
+          "at": 0,
+          "do": "commits 0"
+        },
+        {
+          "at": 4,
+          "do": "commits 12"
+        }
+      ],
+      "watch": {
+        "from": 4,
+        "to": 25,
+        "regions": [
+          "man",
+          {
+            "place": "conjure",
+            "margin": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 25,
+          "holds": [
+            "by:conjure",
+            "pose:conjure"
+          ]
+        }
+      ],
+      "reads": [
+        "Trädgården: he walks down the snow to the bare patch's right end, throws his arms out, and twelve mushrooms come up in the dry grass"
+      ]
+    },
+    {
+      "name": "at-the-bench",
+      "about": "he reads on the bench by the door at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "bench",
+        "pose": "sit",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "bench",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R6: the bench by the door is a place to sit on, with a small table for the tea"
+      ]
+    },
+    {
+      "name": "in-bed",
+      "about": "he sleeps on the bench with the fell at 04:00, staged there",
+      "at": "2026-10-26T04:00",
+      "start": {
+        "place": "bed",
+        "pose": "sleep",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "bed",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R7, by the fallback: he sleeps on the bench by the door, lying on the fell on its seat"
+      ]
+    },
+    {
+      "name": "at-the-door",
+      "about": "he braces before the door in a storm at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "weather": "95 14 95",
+      "start": {
+        "place": "door",
+        "pose": "brace",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "door",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "Hans dag: in a storm he stands by the door, in the lee under the cliff, bracing, in sight"
+      ]
+    },
+    {
+      "name": "at-the-skis",
+      "about": "he stands at the slope's crest beside his skis and looks down the slope to his left, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "skis",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "skis",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R8: the skis at the gable are his skis: they are gone while he skis"
+      ]
+    },
+    {
+      "name": "at-the-snowman",
+      "about": "he stands beside the snowman's spot, the snowman at his left, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "snowman",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "Snögubben: it stands on the snow below the terrace, in the strip, where he can stand beside it without hiding it"
+      ]
+    },
+    {
+      "name": "at-the-garden",
+      "about": "he looks at the bare patch from where he conjures, at its right end, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "conjure",
+        "pose": "look",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "conjure",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "Hans dag, Trädgården: a bare patch with dry grass in the snow below the terrace, at most 56 long, and where he conjures 16 pt of clear sky over his cap"
+      ]
+    },
+    {
+      "name": "run",
+      "about": "a run at 13:00: he takes his skis off the wall and carries them to the crest, lays them down and steps in, skis the slalom under the lower edge, rides the lift up, and carries them home",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 80,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 50
+          },
+          {
+            "place": "run3",
+            "margin": 120
+          }
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 22,
+          "holds": [
+            "pose:ski",
+            "script:ski"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 84,
+          "holds": [
+            "at:skisWall",
+            "pose:skiCarry",
+            "script:ski"
+          ]
+        }
+      ],
+      "reads": [
+        "R9: he skis: skis under his feet, poles in his hands, and he leans into each turn; it does not read as surf",
+        "R10: he skis down and comes up with the lift; he is in sight or under the window's lower edge, never gone in the middle of the picture",
+        "R11: slalom: he turns round the trail's crosses, in turn to the left and to the right, each cross on the inside of its turn",
+        "R12: over the large bump he lifts off and lands again",
+        "R14, spec 14: he carries the pair under his arm, lays it on the snow and steps in, and after the lift does it the other way round; the skis are in one place at a time"
+      ]
+    },
+    {
+      "name": "lift",
+      "about": "the run's way up: from under the lower edge up the cable from behind, the rod between his legs, to the wheel where he lets go on the crest's row and glides off",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 32.5,
+        "to": 53.5,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 50
+          },
+          {
+            "fromRight": 300,
+            "up": 60,
+            "width": 90,
+            "height": 110
+          }
+        ]
+      },
+      "reads": [
+        "R15: the lift reads as a small button lift: two pylons, a line, a wheel's stand at the top by the cairn",
+        "R15a: he rides seen from behind, the button between his legs and the rod going up from it to its grip on the cable, all the way up",
+        "R15b: up top he lets go, the rod springs up and goes on round the wheel, and he glides off onto the crest without climbing",
+        "R10: he comes up through the window's lower edge on the lift's line, never set down in sight"
+      ]
+    },
+    {
+      "name": "spray",
+      "about": "the run's turns and its landing, close: the snow sprays from his outer ski at the end of each turn and round his skis where he lands, and his tracks grow behind him",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 15.0,
+        "to": 25.5,
+        "regions": [
+          {
+            "place": "run1",
+            "margin": 40
+          },
+          {
+            "place": "run3",
+            "margin": 50
+          }
+        ]
+      },
+      "reads": [
+        "R13: his tracks grow behind him in short pieces, never ahead of him, and lie in the old groove",
+        "R12, spec line 12: the snow sprays from his outer ski at the end of each turn, to the outside of it, a fan off his ski that rides with him a moment and breaks up; where he lands a ring and low clumps"
+      ]
+    },
+    {
+      "name": "run-heights",
+      "about": "the run at six window heights from the app's smallest: he skis the same line through the gates at every one, and the rod hangs on the cable all the way up",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 13.25,
+        "to": 52.25,
+        "regions": [
+          {
+            "place": "run2",
+            "margin": 80
+          },
+          {
+            "place": "lift3",
+            "margin": 60
+          }
+        ]
+      },
+      "sizes": [
+        "360x200",
+        "480x300",
+        "640x400",
+        "960x700",
+        "960x600",
+        "full"
+      ],
+      "reads": [
+        "spec line 23: the ride lies right at every window height: he skis the same line through the gates, and the rod hangs on the cable",
+        "R10: he leaves by the lower edge and comes back by it at every height, never set down in sight"
+      ]
+    },
+    {
+      "name": "lift-top",
+      "about": "the lift's top, close: he lets go on the crest's row under the wheel, the rod springs up and goes round the wheel, and he glides off and stops",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 49.25,
+        "to": 52.25,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 36
+          }
+        ]
+      },
+      "reads": [
+        "R15b: he lets go of the rod at the cable's top, on the crest's row, and glides off with no climbing",
+        "R15b: the rod springs up as he lets go and goes on round the wheel, and is gone within two seconds",
+        "the stop: the lift's top as it was moved for the carved ride; its picture before is on main"
+      ]
+    },
+    {
+      "name": "carry",
+      "about": "he takes the pair off the wall, his hand on it where it leans, and carries it under his arm, level and tips forward, down the doorstep and along the snow to the crest",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 12.5,
+        "regions": [
+          "man",
+          {
+            "place": "skisWall",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "spec 14: the skis are carried under his arm, together and level, the tips forward the way he walks",
+        "spec 14a: the pair leaves the wall on the tick his hand takes it, and does not jump"
+      ]
+    },
+    {
+      "name": "lay-down",
+      "about": "at the crest he crouches and lays the pair on the snow pointing down the slope, and stands with it at his feet, his poles standing beside him",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 11.25,
+        "to": 13.5,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 30
+          }
+        ]
+      },
+      "reads": [
+        "spec 14: he lays the pair on the snow at the crest with its tips down the slope, as one does",
+        "spec 14a: the pair on the snow shows from the tick he lets go of it"
+      ]
+    },
+    {
+      "name": "step-in",
+      "about": "he takes his poles from the snow, sets his boots into the bindings toe first and then heel, one foot at a time, and pushes off",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 12.75,
+        "to": 16.0,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 30
+          }
+        ]
+      },
+      "reads": [
+        "spec 14: he steps into the bindings toe first and then heel, one foot at a time",
+        "spec 14a: the pair on the snow and the pair on his feet are one: nothing moves as his heel steps in"
+      ]
+    },
+    {
+      "name": "step-out",
+      "about": "off the lift he glides to a stop where he set off, steps out heel first and then toe, sets his poles back in the snow, picks the pair up and carries it home",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 52.75,
+        "to": 58.75,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 30
+          }
+        ]
+      },
+      "reads": [
+        "spec 14: up top he does the same the other way round: out of the bindings, the poles back in the snow, the pair under his arm",
+        "spec 14a: nothing moves as his toe steps out and the pair lies on the snow again"
+      ]
+    },
+    {
+      "name": "roof-round",
+      "about": "the first roof round at 13:00: skis and poles on his back up the ladder, in on the ridge, off the eave with a grab, over the jump with a backflip, up the lift and home",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "when": [
+            "pose:skiBack",
+            "script:skiRoof"
+          ],
+          "within": 40,
+          "do": "mark back"
+        },
+        {
+          "when": [
+            "pose:ladderCarry"
+          ],
+          "within": 40,
+          "do": "mark ladder"
+        },
+        {
+          "when": [
+            "at:roofStart"
+          ],
+          "within": 30,
+          "do": "mark ridge"
+        },
+        {
+          "when": [
+            "pose:ski",
+            "script:skiRoof"
+          ],
+          "within": 30,
+          "do": "mark skis"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 90,
+        "regions": [
+          {
+            "place": "roofStart",
+            "margin": 60
+          },
+          {
+            "place": "jumpTop",
+            "margin": 60
+          }
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "pose:skiBack",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 40,
+          "holds": [
+            "pose:ladderCarry",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 30,
+          "holds": [
+            "at:roofStart",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 30,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "after": 4,
+          "within": 60,
+          "holds": [
+            "at:skisWall",
+            "pose:skiCarry",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "Spec 14 and 14a: the pair and the poles are in one place at a time, and change place by his hand or foot",
+        "He carries the pair and the poles on his back to the ladder, climbs it seen from behind, and takes them off on the ridge",
+        "Off the eave he falls as a thing falls, with a grab in the middle of the fall, and lands on deep knees with snow round his skis",
+        "Over the jump a backflip, upside down at the top, and a landing in the snow; out under the lower edge and up the lift as on the slalom"
+      ]
+    },
+    {
+      "name": "roof-climb",
+      "about": "the way up in the first roof round: the poles from the crest, the pair swung onto his back, the walk to the ladder, the climb, the ridge and the pair taken down there",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        }
+      ],
+      "watch": {
+        "from": 24,
+        "to": 35.5,
+        "regions": [
+          {
+            "place": "ladderFoot",
+            "margin": 40
+          },
+          {
+            "place": "roofStart",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 35.5,
+          "holds": [
+            "pose:ladderCarry",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 45.5,
+          "holds": [
+            "at:roofStart",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "He climbs seen from behind, a hand and the other foot together, the pair and the poles on his back, and steps off onto the roof",
+        "On the ridge he takes the load down, plants the poles at his back side, lays the pair and steps in"
+      ]
+    },
+    {
+      "name": "roof-drop",
+      "about": "the first roof round's drop: down the pitch, sunk at the eave, the push, the grab with crossed skis held in the middle of the fall, and the landing on deep knees under the eave",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        }
+      ],
+      "watch": {
+        "from": 38.5,
+        "to": 42,
+        "regions": [
+          {
+            "place": "roofEave",
+            "margin": 50
+          },
+          {
+            "place": "roofLand",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 40,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "He falls as a thing falls, the grab held where he hangs, the shadow on the snow under him, snow and an icicle falling from the eave as he leaves it",
+        "He lands on deep knees with snow round his skis, and rides on"
+      ]
+    },
+    {
+      "name": "roof-jump",
+      "about": "the first roof round's jump: straight down from the landing under the eave to the lip, a backflip upside down at the top, the landing, and the way out between the fourth cross and the slab",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        }
+      ],
+      "watch": {
+        "from": 44,
+        "to": 48,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "run4",
+            "margin": 50
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 45.5,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "The backflip turns him all the way round in the picture's plane, his cap under his boots at the top",
+        "His shadow lies on the snow under him; he lands with snow round his skis and skis out under the lower edge"
+      ]
+    },
+    {
+      "name": "roof-spread",
+      "about": "the second roof round (slot 3): off the eave with a spread eagle, a star held in the middle of the fall",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 3"
+        }
+      ],
+      "watch": {
+        "from": 38.5,
+        "to": 42,
+        "regions": [
+          {
+            "place": "roofEave",
+            "margin": 50
+          },
+          {
+            "place": "roofLand",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 40,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "Off the eave a star: legs and skis out wide to his sides, arms and poles up and out, held where he hangs",
+        "He lands on deep knees under the eave as after the grab"
+      ]
+    },
+    {
+      "name": "roof-360",
+      "about": "the third roof round (slot 5): off the eave with a 360, eight steps of 45 degrees, his back to us for half of it",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 5"
+        }
+      ],
+      "watch": {
+        "from": 38.5,
+        "to": 42,
+        "regions": [
+          {
+            "place": "roofEave",
+            "margin": 50
+          },
+          {
+            "place": "roofLand",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 40,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "His skis go round under him like a propeller, his back to us for half the turn, and he faces us again before he lands"
+      ]
+    },
+    {
+      "name": "jump-720",
+      "about": "the second roof round (slot 3): over the jump with a 720 and a grab between its two turns",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 3"
+        }
+      ],
+      "watch": {
+        "from": 44,
+        "to": 48,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "run4",
+            "margin": 50
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 45.5,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "Two turns of his skis under him, a mute grab with crossed skis at the top between them, and a landing on deep knees"
+      ]
+    },
+    {
+      "name": "jump-cork",
+      "about": "the third roof round (slot 5): over the jump with a cork 720, his body laid on its side while his skis sweep round",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 5"
+        }
+      ],
+      "watch": {
+        "from": 44,
+        "to": 48,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "run4",
+            "margin": 50
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 45.5,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "He lies on his side in the air while his skis sweep past at his body's height, twice, and comes up to land"
+      ]
+    },
+    {
+      "name": "jump-hold",
+      "about": "the fourth roof round (slot 7): over the jump with the big grab, his skis brought up steep across his front and held long",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 7"
+        }
+      ],
+      "watch": {
+        "from": 44,
+        "to": 48,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "run4",
+            "margin": 50
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 45.5,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "The tails up by his shoulder in his front hand, held over the top, let go to land on deep knees"
+      ]
+    },
+    {
+      "name": "jump-wobble",
+      "about": "the eighth roof round (slot 15): over the jump with the big grab, landed in a wobble",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 15"
+        }
+      ],
+      "watch": {
+        "from": 44,
+        "to": 48,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "run4",
+            "margin": 50
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 45.5,
+          "holds": [
+            "pose:ski",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "The same held grab, and on landing he wobbles before he rides out"
+      ]
+    },
+    {
+      "name": "asking-on-the-ladder",
+      "about": "asked half way up the ladder in the roof round: he climbs to its top, as a way is played to its end, then comes down it and runs to the window",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 27.2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 25,
+        "to": 55,
+        "regions": [
+          {
+            "place": "ladderFoot",
+            "margin": 40
+          },
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: he climbs on to the ladder's top, comes down it and runs to the window; the pair is at the wall, the poles at the crest, and the window lit within 20 s",
+        "Kända gränser: he passes the ladder's top without stopping, so no atom can say he was there (at: and by: hold only where he stands); the Swift test follows his rows"
+      ]
+    },
+    {
+      "name": "asking-on-the-roof",
+      "about": "asked on the ridge while he lays the pair down, before he has stepped in: he climbs down the ladder and runs to the window",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 36.0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 34,
+        "to": 64,
+        "regions": [
+          {
+            "place": "roofStart",
+            "margin": 50
+          },
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: he walks down to the ladder, climbs down and runs to the window; the pair and the poles are back, nothing is left on the ridge, the window lit within 20 s"
+      ]
+    },
+    {
+      "name": "asking-in-the-air",
+      "about": "asked in the air off the eave: he lands first, then runs to the window from where he landed",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 40.0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 38,
+        "to": 68,
+        "regions": [
+          {
+            "place": "roofLand",
+            "margin": 50
+          },
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: nothing takes him from the ride in the air; he lands under the eave and runs from there to the window, and it is lit within 20 s"
+      ]
+    },
+    {
+      "name": "asking-over-the-jump",
+      "about": "asked in the air over the jump: he lands first, then runs round the jump's side and up to the window",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 45.3,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 43,
+        "to": 73,
+        "regions": [
+          {
+            "place": "jumpTop",
+            "margin": 50
+          },
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: nothing takes him from the ride in the air; he lands under the jump, walks round its side and runs up to the window, and it is lit within 20 s"
+      ]
+    },
+    {
+      "name": "tenth-on-the-roof-round",
+      "about": "a new tenth while he is on the roof: the engine drops it, he goes on with the round, and the part simply stands on the snowman",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 33.0,
+          "do": "fish 5"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 110,
+        "regions": [
+          {
+            "place": "roofStart",
+            "margin": 50
+          },
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "script:build"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: a tenth that comes during the roof round is dropped; the fifth part stands on the snowman when the round ends"
+      ]
+    },
+    {
+      "name": "compact-on-the-roof-round",
+      "about": "a compaction while he is on the roof: the round plays out, the pair stands at the gable again, no hanger, puff or trail is left, and then he topples the snowman",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "at": 0.5,
+          "do": "fish 5"
+        },
+        {
+          "at": 34.0,
+          "do": "compact on"
+        },
+        {
+          "at": 112,
+          "do": "fish 0"
+        },
+        {
+          "at": 115,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 115,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 80
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 70,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 80,
+          "holds": [
+            "at:skis",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: a compaction on the roof waits for the round; the pair stands at the gable, no hanger, puff or trail is left, and he topples the snowman"
+      ]
+    },
+    {
+      "name": "roof-round-in-snowfall",
+      "about": "the roof round while rain by the weather falls as snow by the theme: snowfall does not keep him from the roof",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "when": [
+            "pose:ski",
+            "script:skiRoof"
+          ],
+          "within": 60,
+          "do": "mark skis"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 95,
+        "regions": [
+          {
+            "place": "roofStart",
+            "margin": 60
+          },
+          {
+            "place": "jumpTop",
+            "margin": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "at:skisWall",
+            "pose:skiCarry",
+            "script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 4: snow falls, he does not shelter, and he still climbs, skis off the roof and over the jump, and comes home to the wall"
+      ]
+    },
+    {
+      "name": "roof-round-from-afar",
+      "about": "the roof round started while he stands at the conjuring spot, the farthest from the wall: it plays whole and he is home at the wall within the schedule's 110 s",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "conjure",
+        "pose": "stand",
+        "facingRight": false
+      },
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski 1"
+        },
+        {
+          "when": [
+            "pose:ski",
+            "script:skiRoof"
+          ],
+          "within": 60,
+          "do": "mark skis"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 110,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "at:skisWall",
+            "pose:skiCarry",
+            "script:skiRoof"
+          ]
+        },
+        {
+          "at": 110,
+          "holds": [
+            "not-script:skiRoof"
+          ]
+        }
+      ],
+      "reads": [
+        "the round's length from the farthest spot, measured rather than estimated: home at the wall before the schedule's showing ends"
+      ]
+    },
+    {
+      "name": "asking-mid-carry",
+      "about": "asked while he carries his skis down the snow to the crest: he runs to the window, and the skis stand at the wall again",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "at": 8.0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 4.0,
+        "to": 30.0,
+        "regions": [
+          "man",
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "Kända gränser: the alarm mid-carry takes the skis from his arm back to the wall on one tick; laying them down when the alarm takes him belongs to the handoff's engine pass (Nästa 3)",
+        "he runs to the window and it is lit within 20 s"
+      ]
+    },
+    {
+      "name": "run-in-snowfall",
+      "about": "the same run while rain by the weather falls as snow by the theme: snowfall does not keep him from skiing",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 80,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 50
+          },
+          {
+            "place": "run3",
+            "margin": 120
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 22,
+          "holds": [
+            "pose:ski",
+            "script:ski"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 84,
+          "holds": [
+            "at:skisWall",
+            "pose:skiCarry",
+            "script:ski"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 4: snow falls, nothing splashes, there is no lightning, he does not shelter, and he still skis"
+      ]
+    },
+    {
+      "name": "asking-mid-run",
+      "about": "asked 8 s down the course: he is set down where the ride left him, the skis stand at the gable again, and he runs to the window",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "at": 21.5,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 16.5,
+        "to": 44.5,
+        "regions": [
+          "man",
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: he is set down where the ride left him and runs to the window; the skis stand at the gable, and the window is lit within 20 s"
+      ]
+    },
+    {
+      "name": "asking-on-the-way-up",
+      "about": "asked half way up the lift's line, in sight: he is set down there and runs to the window",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "at": 47.0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 42.0,
+        "to": 69.0,
+        "regions": [
+          {
+            "place": "skis",
+            "margin": 80
+          },
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 1: he is set down on the lift's line and runs to the window; the skis stand at the gable, and the window is lit within 20 s"
+      ]
+    },
+    {
+      "name": "asking-under-the-edge",
+      "about": "asked while he is under the window's lower edge at 960 x 600, on the way across to the lift",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "at": 34.5,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 29.5,
+        "to": 54.5,
+        "regions": [
+          "man",
+          {
+            "place": "window",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "Kända gränser: the engine sets him down inside the window (Walker.swift:259), whole on its last row for a tick, and he runs up from there; the director is not changed, so this claims nothing"
+      ]
+    },
+    {
+      "name": "snowman-0",
+      "about": "the context shows 0 tenths at 13:00: no snowman yet, only the snow lantern beside its spot; he stands there, staged",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "snowman",
+        "pose": "look",
+        "facingRight": false
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 0"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          {
+            "place": "snowman",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "Snögubben: at no tenths the spot below the door is empty snow, and the snow lantern stands beside it"
+      ]
+    },
+    {
+      "name": "snowman-4",
+      "about": "the context shows 4 tenths at 13:00: the base, the middle ball and the head, the snowman whole to the head; staged at the door, he has walked down and laid the head by 16 s",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "look",
+        "facingRight": false
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 16,
+        "regions": [
+          {
+            "place": "snowman",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the snowman reads as a snowman from the head on, and each part is laid there by him",
+        "R17: the parts come in an order one can follow: the balls, the head, the eyes, the carrot, the arms, the scarf, the cap"
+      ]
+    },
+    {
+      "name": "snowman-9",
+      "about": "the context shows 9 tenths at 13:00: the snowman with everything up to the cap like his own, laid by 8 s; he stands beside it, staged, and does not cover it",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "snowman",
+        "pose": "look",
+        "facingRight": false
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 9"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          {
+            "place": "snowman",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the snowman reads as a snowman from the head on, and each part is laid there by him",
+        "R17: the parts come in an order one can follow: the balls, the head, the eyes, the carrot, the arms, the scarf, the cap",
+        "Snögubben: he stands beside it without hiding it"
+      ]
+    },
+    {
+      "name": "build",
+      "about": "a new tenth at 13:00, the fourth: he walks to the snowman, works at it and lays the head on it, then looks at it",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 3"
+        },
+        {
+          "at": 2,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "after": 1,
+          "within": 30,
+          "holds": [
+            "at:snowman",
+            "script:build"
+          ]
+        }
+      ],
+      "reads": [
+        "R16: the snowman reads as a snowman from the head on, and each part is laid there by him",
+        "R16: the head is not on the snowman until he lays it there"
+      ]
+    },
+    {
+      "name": "build-night",
+      "about": "a new tenth at four in the night: he gets up from the bench, goes down to the snowman and lays the head on it by the snow lantern",
+      "at": "2026-10-26T04:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 3"
+        },
+        {
+          "at": 2,
+          "do": "fish 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 45,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 45,
+          "holds": [
+            "at:snowman",
+            "script:build"
+          ]
+        }
+      ],
+      "reads": [
+        "Snögubben: a tenth in the night gets him out of bed; the snow lantern is for that",
+        "R16: the head reads at night"
+      ]
+    },
+    {
+      "name": "asking-mid-build",
+      "about": "asked while he works at the snowman: the alarm ends the build, he runs to the window, and once the alarm is off he builds again",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 3"
+        },
+        {
+          "at": 2,
+          "do": "fish 4"
+        },
+        {
+          "when": [
+            "pose:light"
+          ],
+          "within": 30,
+          "do": "signal asking"
+        },
+        {
+          "at": 30,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 80,
+        "regions": [
+          "man",
+          {
+            "place": "window",
+            "margin": 40
+          },
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:window",
+            "lit"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 60,
+          "holds": [
+            "at:snowman",
+            "script:build"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: when the alarm takes him the head stands on the snowman; within 20 s he is at the window with it lit"
+      ]
+    },
+    {
+      "name": "tenth-mid-run",
+      "about": "a new tenth while he skis: the engine drops it, he skis on, and the part simply stands on the snowman",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "within": 15,
+          "do": "fish 5",
+          "at": 26.75
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 95,
+        "regions": [
+          {
+            "place": "skisBind",
+            "margin": 50
+          },
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "script:build"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: a tenth that comes while he skis is dropped; the fifth part stands on the snowman when the run ends"
+      ]
+    },
+    {
+      "name": "topple",
+      "about": "a compaction at 13:00 begun while he is free, five tenths a moment after: he pushes the snowman over, its three balls roll down the slope and out under the lower edge, and he looks down from the crest",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 1,
+          "do": "fish 5"
+        },
+        {
+          "at": 20,
+          "do": "fish 0"
+        },
+        {
+          "at": 45,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 50,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 120
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 20,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 20,
+          "holds": [
+            "at:snowmanPush",
+            "pose:look",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 40,
+          "holds": [
+            "at:skis",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "R18: when the conversation compacts he topples the snowman, and its balls roll down the slope",
+        "R18: his braced hand is on the snowman's base as he pushes, and he stays and watches the balls start before he walks up after them",
+        "Only what stood rolls: a ball for the base, one for the middle ball, one for the head; the other parts go with the push",
+        "The balls roll down the slope toward us and out under the lower edge, each at its own pace, never through a rock or a gate's cross"
+      ]
+    },
+    {
+      "name": "topple-cut-short",
+      "about": "the compaction ends, and the tenths fall to none, just as the balls start to roll: they roll on down the slope and out under the lower edge, as when it lasts",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 1,
+          "do": "fish 5"
+        },
+        {
+          "when": [
+            "at:snowmanPush",
+            "pose:look"
+          ],
+          "within": 20,
+          "do": "fish 0"
+        },
+        {
+          "when": [
+            "at:snowmanPush",
+            "pose:look"
+          ],
+          "within": 20,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 120
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 20,
+          "holds": [
+            "at:snowmanPush",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "R22: the compaction ends and the tenths fall as he watches the balls start, and they still roll on",
+        "the balls run their course (runsItsCourse): their condition was read as the push showed them, and they go on after the grill is let go",
+        "each ball rolls down the slope and out under the lower edge; none vanishes mid-slope"
+      ]
+    },
+    {
+      "name": "topple-empty",
+      "about": "a compaction at 13:00 with no tenths: no snowman stands, he goes to its empty spot and pushes at nothing, and goes up to the crest",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 0"
+        },
+        {
+          "at": 1,
+          "do": "compact on"
+        },
+        {
+          "at": 40,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 20,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 38,
+          "holds": [
+            "at:skis",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "ruling: with no snowman he pushes at its empty spot; no ball rolls"
+      ]
+    },
+    {
+      "name": "compact-mid-run",
+      "about": "a compaction 6 s down the course: the run plays out, the skis stand at the gable again, no hanger, puff or trail is left, and then he topples the snowman",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "event ski"
+        },
+        {
+          "at": 0.5,
+          "do": "fish 5"
+        },
+        {
+          "at": 21.5,
+          "do": "compact on"
+        },
+        {
+          "at": 92,
+          "do": "fish 0"
+        },
+        {
+          "at": 95,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 12.5,
+        "to": 95,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 80
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 55,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 70,
+          "holds": [
+            "at:skis",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: a compaction mid-run waits for the run; the skis stand at the gable, no hanger, puff or trail is left, and he topples the snowman"
+      ]
+    },
+    {
+      "name": "compact-mid-build",
+      "about": "a compaction while he works at the snowman: the build plays out, then he topples the snowman with the parts it has, and no part or ball comes back after",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 3"
+        },
+        {
+          "at": 2,
+          "do": "fish 4"
+        },
+        {
+          "when": [
+            "pose:light"
+          ],
+          "within": 30,
+          "do": "compact on"
+        },
+        {
+          "at": 35,
+          "do": "fish 0"
+        },
+        {
+          "at": 55,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 60,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 80
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 20,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: after a compaction no part and no ball is left, and none comes back"
+      ]
+    },
+    {
+      "name": "compact-short",
+      "about": "a compaction at 13:00 that ends 1.5 s after it began, its embers out before he reaches the snowman: the toppling is not dropped, he pushes it over and looks down from the crest",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "look",
+        "facingRight": false
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "compact on"
+        },
+        {
+          "at": 1,
+          "do": "fish 5"
+        },
+        {
+          "at": 2.5,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 20,
+          "holds": [
+            "at:snowman",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 38,
+          "holds": [
+            "at:skis",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 3: the compaction ends before he reaches the snowman; the toppling plays all its steps, the balls roll, and he looks down from the crest"
+      ]
+    },
+    {
+      "name": "raven",
+      "about": "the raven's mate at 13:00 with five tenths: out from behind the crag's edge over the ledge, down to the snowman's head, a while there calling to the ledge, and back up behind the crag",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "fish 5"
+        },
+        {
+          "at": 0.5,
+          "do": "event raven"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 31,
+        "regions": [
+          {
+            "item": "ravenHead"
+          },
+          {
+            "fromRight": 280,
+            "up": 150,
+            "width": 270,
+            "height": 175
+          }
+        ]
+      },
+      "reads": [
+        "Grannarna: a second raven comes out from behind the crag over the one on the ledge, which stays where it is",
+        "it flies down and sits on the snowman's head, its feet on the snow of the head, not in the air over it",
+        "it flies, it does not slide: its wings beat and it glides by turns, and it faces the way it goes",
+        "it comes and goes behind the crag's edge, never appearing or vanishing in the open sky"
+      ]
+    },
+    {
+      "name": "raven-cairn",
+      "about": "the raven's mate visits at 13:00 with no tenths: no snowman has a head, so it sits on the cairn at the brow",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "event raven"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 31,
+        "regions": [
+          {
+            "item": "ravenCairn"
+          },
+          {
+            "fromRight": 280,
+            "up": 150,
+            "width": 270,
+            "height": 175
+          }
+        ]
+      },
+      "reads": [
+        "with no snowman's head to sit on it sits on the cairn's top stone",
+        "it comes and goes behind the crag's edge, never appearing or vanishing in the open sky"
+      ]
+    },
+    {
+      "name": "raven-cap",
+      "about": "the raven's mate visits at 13:00 with nine tenths: it sits on the snowman's cap like his own",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "fish 9"
+        },
+        {
+          "at": 0.5,
+          "do": "event raven"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 31,
+        "regions": [
+          {
+            "item": "ravenCap"
+          },
+          {
+            "fromRight": 280,
+            "up": 150,
+            "width": 270,
+            "height": 175
+          }
+        ]
+      },
+      "reads": [
+        "it sits on the snowman's cap, its feet on the cap's top, not inside it"
+      ]
+    },
+    {
+      "name": "fox",
+      "about": "a fox far off at 15:30, the sun low: it comes out from behind the nearest far range's shoulder, trots across the snow on the range behind, stops to sniff and look, and goes behind the next shoulder",
+      "at": "2026-10-26T15:30",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "event fox"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 21,
+        "regions": [
+          {
+            "place": "foxStop",
+            "margin": 50
+          }
+        ]
+      },
+      "reads": [
+        "Grannarna: a fox far off, in the mist's tone, small and pale as the far snow is",
+        "it comes out from behind a shoulder of the far range and goes behind the next one; it never appears or vanishes in the open",
+        "it trots, stops to sniff and look, and trots on"
+      ]
+    },
+    {
+      "name": "snow-light",
+      "about": "drizzle by the weather at 13:00, light snow by the theme",
+      "at": "2026-10-26T13:00",
+      "weather": "51 3 100",
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R19: a few flakes fall slowly, in depth, swaying, never as streaks; nothing splashes",
+        "R21: the text keeps its contrast over the grey sky"
+      ]
+    },
+    {
+      "name": "snow-day",
+      "about": "rain by the weather at 13:00, snow by the theme, as the whole frame shows it",
+      "at": "2026-10-26T13:00",
+      "weather": "63 4 100",
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R19: snow falls right of the text, slowly and in depth, never as streaks; no drop lands on his cap",
+        "R21: the text keeps its contrast over the falling snow and the far peaks"
+      ]
+    },
+    {
+      "name": "snow-heavy",
+      "about": "thunder by the weather at 13:00, the wind low: heavy snow by the theme and no lightning",
+      "at": "2026-10-26T13:00",
+      "weather": "95 4 100",
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R19: the heaviest snow still falls as flakes, never as streaks or a white wall",
+        "review focus 4: no lightning and no splashes; the hut and the slope still read through it"
+      ]
+    },
+    {
+      "name": "snow-night",
+      "about": "snow at 23:30: he reads on the bench in the pane's light",
+      "at": "2026-10-26T23:30",
+      "weather": "63 4 100",
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R19: the flakes fall in the dark, dim beside the lights",
+        "R20: the night is dark and calm, the snow, the cliff and the hut three darknesses apart, and no light competes with the window"
+      ]
+    },
+    {
+      "name": "storm-night",
+      "about": "a storm at 23:30: snow on a hard wind, no lightning",
+      "at": "2026-10-26T23:30",
+      "weather": "95 14 95",
+      "watch": {
+        "from": 0,
+        "to": 40,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "R19: the snow drives on the wind but falls as flakes, never as streaks",
+        "review focus 4: no lightning and no splash; he stands by the door in the lee",
+        "R20: the hut is still the calm thing in the storm"
+      ]
+    },
+    {
+      "name": "dawn",
+      "about": "sunrise at 07:20, clear, as the sky turns over the fells",
+      "at": "2026-10-26T07:20",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 24,
+        "regions": [
+          "man"
+        ]
+      },
+      "reads": [
+        "the fells' first light: the far peaks take the dawn's colour, the hut's lights are out"
+      ]
+    },
+    {
+      "name": "still",
+      "about": "noon with the window's motion still and five tenths of context: the picture holds whole",
+      "at": "2026-10-26T13:00",
+      "motion": "still",
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "review focus 5: with still motion he stands at a place, and the snowman shows the parts already laid; the newest waits, since a still window plays his building unseen"
+      ],
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "fish 5"
+        }
+      ]
+    },
+    {
+      "name": "agent-compaction-ends-while-they-roll",
+      "about": "R22: PostCompact at 13 s while the balls roll; they roll on out under the lower edge, past the grill's end at 16 s. The state cannot see them: the shots at 12 to 19 s are the verdict",
+      "hours": "00-24",
+      "motion": "full",
+      "agent": [
+        {
+          "at": 0.2,
+          "hook": "SessionStart"
+        },
+        {
+          "at": 0.5,
+          "context": 55
+        },
+        {
+          "at": 1,
+          "hook": "PreCompact"
+        },
+        {
+          "at": 13,
+          "hook": "PostCompact"
+        }
+      ],
+      "expect": [
+        {
+          "by": 16,
+          "holds": [
+            "at:snowmanPush",
+            "script:grill"
+          ]
+        }
+      ],
+      "watch": {
+        "from": 8,
+        "to": 26,
+        "regions": [
+          "man",
+          {
+            "place": "snowman",
+            "margin": 120
+          }
+        ]
+      },
+      "reads": [
+        "R22: the balls used to vanish if the compaction ended, or the tenths fell, while they rolled",
+        "the status line at 55 % at 0.5 s, PreCompact at 1 s; he pushes the snowman over at about 7 s by day, 10 s from bed",
+        "PostCompact at 13 s: the tenths read 0 at once, but each ball's condition was read as the push set it going (runsItsCourse), and the grill ends at 16",
+        "right: the balls roll on and out under the lower edge, the head about 12.6 s after the push, after the grill has let him go",
+        "no atom of the state sees the balls (shown is a sight atom, the tool's alone), so the shots are the verdict"
+      ]
+    }
+  ]
+}

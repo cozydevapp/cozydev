@@ -1,0 +1,50 @@
+<!doctype html>
+<!-- One second of the opening's sheet over a picture, for stills to hold against Blender's frames. A tool: build.py
+     ships nothing from tools/. Served over http from a folder that has site/'s src/js and tools/ beside each other
+     (the face and the picture must come from the same place, or WebGL may not read them):
+       sheet-still.html?t=<s>&w=<points>&h=<points>&under=<picture>&face=<picture>[&dpr=2]
+     The timeline is read from sheet-vectors.json beside this page; window.ready turns true once the sheet is drawn. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Sheet still</title>
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  #under, #sheet { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<img id="under" alt="">
+<canvas id="sheet"></canvas>
+<script src="../src/js/view.js"></script>
+<script src="../src/js/sheet.js"></script>
+<script>
+(function () {
+  "use strict";
+  window.ready = false;
+  var q = new URLSearchParams(location.search);
+  var t = +q.get("t"), view = { w: +q.get("w") || 1440, h: +q.get("h") || 810 }, dpr = +q.get("dpr") || 2;
+  var under = document.getElementById("under"), canvas = document.getElementById("sheet");
+  [under, canvas].forEach(function (e) { e.style.width = view.w + "px"; e.style.height = view.h + "px"; });
+  function picture(src) {
+    return new Promise(function (ok, no) {
+      if (!src) return ok(null);
+      var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = src;
+    });
+  }
+  Promise.all([fetch("sheet-vectors.json").then(function (r) { return r.json(); }), picture(q.get("under")), picture(q.get("face"))])
+    .then(function (got) {
+      var tl = got[0].timeline;
+      if (got[1]) under.src = got[1].src;
+      var sheet = SHEET.mount(canvas, tl.turn);
+      if (!sheet) { document.title = "no WebGL"; return; }
+      sheet.size(view, dpr, VIEW.pixel(view));
+      if (got[2]) sheet.face(got[2]);
+      sheet.draw(SHEET.corner(t, view, tl));
+      window.ready = true;
+    })
+    .catch(function (e) { document.title = "failed: " + e; });
+})();
+</script>
+</body>
+</html>

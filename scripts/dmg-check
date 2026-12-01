@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""dmg-check: refuses a volume, or the stage folder it is made from, that is not the described window.
+
+  dmg-check <root> [--window <dir>] [--volume-name <name>]
+
+<root> is a mounted volume or a stage folder; <dir> holds window.json, window.dsstore and background.tiff (by default
+App/dmg beside this script's parent). The root must hold exactly
+  - .DS_Store, byte for byte window.dsstore,
+  - the background's file (window.json's "background"), byte for byte background.tiff,
+  - every item of window.json's "items": Applications a symbolic link to /Applications, cozydev.app a folder,
+and nothing else. A mounted HFS+ root, read only, lists nothing but these (measured 2026-12-01: .background.tiff,
+.DS_Store, Applications, cozydev.app); what HFS+ keeps of its own (its private directory, its journal) is not in a
+listing, and .fseventsd and .Trashes are written by a volume that was mounted writable or opened with an indexer,
+so they are named here as strays, not allowed. With --volume-name, the volume's name must be window.json's "volume".
+
+Exit 0 and "dmg-check: ok" when clean, 1 with one finding a line on stderr beginning "dmg-check:", 2 for a usage error.
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LINKS = {"Applications": "/Applications"}
+
+
+def read(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def check(root, window, volume_name):
+    faults = []
+    try:
+        with open(os.path.join(window, "window.json")) as fh:
+            spec = json.load(fh)
+        layout = read(os.path.join(window, "window.dsstore"))
+        picture = read(os.path.join(window, "background.tiff"))
+    except (OSError, ValueError) as err:
+        return [f"dmg-check: the window files in {window} cannot be read: {err}"]
+    background = spec["background"]
+    items = list(spec["items"])
+
+    if volume_name is not None and volume_name != spec["volume"]:
+        faults.append(f"dmg-check: the volume is named '{volume_name}', not '{spec['volume']}', the name its layout was made for")
+
+    for name, wanted, what in ((".DS_Store", layout, "window.dsstore"), (background, picture, "background.tiff")):
+        path = os.path.join(root, name)
+        if not os.path.isfile(path) or os.path.islink(path):
+            faults.append(f"dmg-check: {name} is missing (it is {what} of the checked-in window)")
+        elif read(path) != wanted:
+            faults.append(f"dmg-check: {name} is not {what} of the checked-in window, byte for byte")
+
+    for name in items:
+        path = os.path.join(root, name)
+        if not os.path.lexists(path):
+            faults.append(f"dmg-check: {name} is missing")
+        elif name in LINKS:
+            if not os.path.islink(path) or os.readlink(path) != LINKS[name]:
+                faults.append(f"dmg-check: {name} is not a link to {LINKS[name]}")
+        elif os.path.islink(path) or not os.path.isdir(path):
+            faults.append(f"dmg-check: {name} is not a folder")
+
+    known = {".DS_Store", background, *items}
+    for name in sorted(os.listdir(root)):
+        if name not in known:
+            faults.append(f"dmg-check: {name} is in the volume's root and nobody put it there")
+    return faults
+
+
+def main(argv):
+    root = None
+    window = os.path.join(HERE, "..", "App", "dmg")
+    volume_name = None
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg in ("--window", "--volume-name") and args:
+            value = args.pop(0)
+            if arg == "--window":
+                window = value
+            else:
+                volume_name = value
+        elif not arg.startswith("--") and root is None:
+            root = arg
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    if root is None:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if not os.path.isdir(root):
+        print(f"dmg-check: {root} is not a folder", file=sys.stderr)
+        return 1
+    faults = check(root, window, volume_name)
+    for fault in faults:
+        print(fault, file=sys.stderr)
+    if faults:
+        return 1
+    print("dmg-check: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,513 @@
+import Foundation
+import Testing
+@testable import CozyCore
+
+@Suite struct TabAgentHookTests {
+    let t = Date(timeIntervalSince1970: 1_000_000)
+
+    func at(_ s: TimeInterval) -> Date { t.addingTimeInterval(s) }
+
+    /// A tab whose program says it is working, as Claude Code does through OSC 7501.
+    func working() -> TabAgent {
+        var a = TabAgent()
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: t)
+        return a
+    }
+
+    @Test func toolHeldAtLeastOneAndAHalfSeconds() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .read), at: at(0))
+        a.apply(.toolEnded(call: "c1"), at: at(0.2))
+        #expect(a.dot(at: at(1)) == .working(.read))
+        #expect(a.signals(at: at(1)).tool == .read)
+        #expect(a.dot(at: at(1.6)) == .working(.none))
+        #expect(a.signals(at: at(1.6)).tool == .none)
+        // The hold's end is a moment the store wakes for.
+        #expect(a.nextChange(after: at(0.2)) == at(1.5))
+    }
+
+    @Test func newestOpenCallWins() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .read), at: at(0))
+        a.apply(.toolStarted(call: "c2", kind: .edit), at: at(2))
+        #expect(a.dot(at: at(2.1)) == .working(.edit))
+        a.apply(.toolEnded(call: "c2"), at: at(3))
+        // Read is still open: it shows again once edit has been up its hold.
+        #expect(a.dot(at: at(3.1)) == .working(.edit))
+        #expect(a.dot(at: at(3.6)) == .working(.read))
+        a.apply(.toolEnded(call: "c1"), at: at(6))
+        #expect(a.dot(at: at(8)) == .working(.none))
+    }
+
+    @Test func aCallWithoutAKindOpensNothing() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .command), at: at(0))
+        a.apply(.toolStarted(call: "c2", kind: .none), at: at(2))
+        #expect(a.dot(at: at(4)) == .working(.command))
+    }
+
+    @Test func anEndHeardBeforeItsStartClosesTheCall() {
+        // Async hooks may arrive out of order.
+        var a = working()
+        a.apply(.toolEnded(call: "c1"), at: at(0))
+        a.apply(.toolStarted(call: "c1", kind: .web), at: at(0.01))
+        #expect(a.dot(at: at(0.02)) == .working(.none))
+    }
+
+    @Test func aCommitsEndIsAnEndLikeAnyOther() {
+        // The flag is the garden's: the tab's agent is the same with it and without it.
+        var flagged = working(), plain = working()
+        for (call, time) in [("c1", 0.0), ("c2", 2.0)] {
+            flagged.apply(.toolStarted(call: call, kind: .command), at: at(time))
+            plain.apply(.toolStarted(call: call, kind: .command), at: at(time))
+            flagged.apply(.toolEnded(call: call, commit: true), at: at(time + 0.2))
+            plain.apply(.toolEnded(call: call), at: at(time + 0.2))
+            #expect(flagged == plain)
+        }
+        #expect(flagged.dot(at: at(4)) == .working(.none))
+    }
+
+    @Test func openCallsClearWhenNotWorking() {
+        // Esc during a tool: no PostToolUse comes, only the program's idle.
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .command), at: at(0))
+        a.apply(.agentStarted("ag"), at: at(0))
+        a.apply(ProgramStatusReport(state: .idle, app: "claude-code"), at: at(5))
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(6))
+        #expect(a.dot(at: at(6)) == .working(.none))
+        #expect(a.signals(at: at(6)).tool == .none)
+        #expect(a.signals(at: at(6)).agents == 0)
+        // A new prompt and the program's exit clear them too.
+        let ends: [(inout TabAgent) -> Void] = [{ $0.promptStarted(at: at(8)) }, { $0.programExited(at: at(8)) }]
+        for end in ends {
+            var b = working()
+            b.apply(.toolStarted(call: "c1", kind: .edit), at: at(7))
+            end(&b)
+            b.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(9))
+            #expect(b.dot(at: at(10)) == .working(.none))
+        }
+    }
+
+    @Test func aSubRecordsReportLeavesTheCallsOpen() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .command), at: at(0))
+        a.apply(ProgramStatusReport(state: .idle, id: "sub"), at: at(1))
+        #expect(a.dot(at: at(2)) == .working(.command))
+    }
+
+    @Test func openCallExpiresAfterTenMinutes() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .web), at: at(0))
+        #expect(a.dot(at: at(599)) == .working(.web))
+        #expect(a.dot(at: at(600)) == .working(.none))
+        #expect(a.nextChange(after: at(1)) == at(600))
+    }
+
+    @Test func agentsCountAndCap() {
+        var a = working()
+        for i in 0..<9 { a.apply(.agentStarted("ag\(i)"), at: at(Double(i))) }
+        #expect(a.hookAgents.count == 9)
+        #expect(a.signals(at: at(10)).agents == 7)
+        a.apply(.agentStopped("ag0"), at: at(11))
+        a.apply(.agentStopped("ag1"), at: at(11))
+        a.apply(.agentStopped("ag2"), at: at(11))
+        #expect(a.signals(at: at(12)).agents == 6)
+    }
+
+    @Test func aStopHeardBeforeItsStartEndsTheAgent() {
+        var a = working()
+        a.apply(.agentStopped("ag"), at: at(0))
+        a.apply(.agentStarted("ag"), at: at(0.01))
+        #expect(a.signals(at: at(1)).agents == 0)
+    }
+
+    @Test func silentAgentsPrunedAfterTenMinutes() {
+        var a = working()
+        a.apply(.agentStarted("quiet"), at: at(0))
+        a.apply(.agentStarted("busy"), at: at(0))
+        // A call of its own is a sign of life; one never heard starting counts from its first call.
+        a.apply(.toolStarted(call: "c1", kind: .read, agent: "busy"), at: at(300))
+        a.apply(.toolStarted(call: "c2", kind: .read, agent: "unheard"), at: at(300))
+        #expect(a.signals(at: at(599)).agents == 3)
+        #expect(a.signals(at: at(600)).agents == 2)
+        #expect(a.signals(at: at(900)).agents == 0)
+        #expect(a.nextChange(after: at(300)) == at(600))
+    }
+
+    @Test func aChildRecordIsNoSubagentWithoutHooks() {
+        // Since Claude Code 2.1.326 a background shell is a child record too, and nothing documented tells the two
+        // apart: a development server stood in the scene as a klump for the whole session.
+        var a = working()
+        a.apply(ProgramStatusReport(state: .working, id: "bdu9jzj10", title: "Sleep for 150 seconds in the background"), at: t)
+        a.apply(ProgramStatusReport(state: .working, id: "ae5f5f137513c6e75"), at: t)
+        #expect(a.signals(at: at(1)).agents == 0)
+        a.apply(.agentStarted("ae5f5f137513c6e75"), at: at(2))
+        #expect(a.signals(at: at(3)).agents == 1)
+    }
+
+    @Test func compaction() {
+        var a = working()
+        a.apply(.compactStarted, at: at(10))
+        #expect(a.compactingSince == at(10))
+        #expect(a.signals(at: at(11)).compactingSince == at(10))
+        #expect(a.signals(at: at(11)).compactedAt == nil)
+        a.apply(.compactEnded, at: at(40))
+        #expect(a.compactingSince == nil)
+        #expect(a.compactedAt == at(40))
+        let s = a.signals(at: at(41))
+        #expect(s.compactingSince == nil)
+        #expect(s.compactedAt == at(40))
+    }
+
+    @Test func aCompactionWithoutAnEndStopsAfterTenMinutes() {
+        var a = working()
+        a.apply(.compactStarted, at: at(0))
+        #expect(a.signals(at: at(599)).compactingSince == at(0))
+        #expect(a.signals(at: at(600)).compactingSince == nil)
+    }
+
+    @Test func sessionEndForgetsHookState() {
+        var a = working()
+        a.apply(.sessionStart(session: "s1"), at: at(0))
+        a.apply(.toolStarted(call: "c1", kind: .edit), at: at(1))
+        a.apply(.agentStarted("ag"), at: at(1))
+        a.apply(.compactStarted, at: at(2))
+        a.apply(ProgramStatusReport(state: .working, id: "x"), at: at(2))
+        // An end of another session, heard late, is not this one's.
+        a.apply(.sessionEnd(session: "s0"), at: at(3))
+        #expect(a.hookAgents == ["ag"])
+        a.apply(.sessionEnd(session: "s1"), at: at(4))
+        #expect(a.hookAgents.isEmpty)
+        #expect(a.hookTool == .none)
+        #expect(a.compactingSince == nil)
+        #expect(a.compactedAt == nil)
+        #expect(a.dot(at: at(10)) == .working(.none))
+        // What the hooks started is gone with them, and a child record is still no subagent.
+        #expect(a.signals(at: at(10)).agents == 0)
+    }
+
+    @Test func aStartOfTheSameSessionKeepsWhatItSaid() {
+        // Claude Code starts the session again, with the same id, after a compaction.
+        var a = working()
+        a.apply(.sessionStart(session: "s1"), at: at(0))
+        a.apply(.agentStarted("ag"), at: at(1))
+        a.apply(.compactStarted, at: at(2))
+        a.apply(.sessionStart(session: "s1"), at: at(3))
+        a.apply(.compactEnded, at: at(4))
+        #expect(a.hookAgents == ["ag"])
+        #expect(a.compactedAt == at(4))
+        // Another session is a fresh start.
+        a.apply(.sessionStart(session: "s2"), at: at(5))
+        #expect(a.hookAgents.isEmpty)
+        #expect(a.compactedAt == nil)
+    }
+
+    @Test func aNewPromptClosesCallsLeftOpen() {
+        // A start heard after its turn ended, as async hooks may be, does not linger into the next turn.
+        var a = working()
+        a.apply(.toolStarted(call: "late", kind: .web), at: at(0))
+        a.apply(.promptSubmitted, at: at(10))
+        #expect(a.dot(at: at(10)) == .working(.none))
+    }
+
+    @Test func hookStateIsBounded() {
+        var a = working()
+        for i in 0..<1000 {
+            a.apply(.toolStarted(call: "c\(i)", kind: .read), at: at(Double(i) * 0.01))
+            a.apply(.agentStarted("ag\(i)"), at: at(Double(i) * 0.01))
+            a.apply(.toolEnded(call: "e\(i)"), at: at(Double(i) * 0.01))
+        }
+        #expect(a.hookAgents.count == TabAgent.recordCap)
+        #expect(a.hookCallCount == TabAgent.recordCap)
+        #expect(a.hookAgents.contains("ag999") && !a.hookAgents.contains("ag0"))
+        #expect(a.signals(at: at(11)).agents == 7)
+    }
+
+    // MARK: The rest behind a turn
+
+    /// A tab whose Claude has answered with only a shell or a monitor left behind the turn.
+    func resting(at seconds: TimeInterval = 10) -> TabAgent {
+        var a = working()
+        a.apply(.turnEnded(rests: true), at: at(seconds))
+        return a
+    }
+
+    func isWorking(_ a: TabAgent, at seconds: TimeInterval) -> Bool {
+        if case .working = a.dot(at: at(seconds)) { return true }
+        return false
+    }
+
+    @Test func aTurnThatEndsOnBackgroundWorkShowsTheTabDone() {
+        let a = resting()
+        #expect(a.waiting(at: at(11)) == .done && a.dot(at: at(11)) == .done)
+        #expect(a.waitingSince == at(10) && a.alarm(at: at(11)) == .moving)
+        #expect(a.signals(at: at(11)).waiting == .done && a.signals(at: at(11)).workingSince == nil)
+        #expect(a.notice?.waiting == .done && a.notice?.since == at(10))
+        // The alarm's own moments are a rest's too, so the store wakes for them.
+        #expect(a.nextChange(after: at(11)) == at(10 + Director.sweep))
+        // A turn with nothing behind it leaves the tab to the program's own word, as before.
+        var plain = working()
+        plain.apply(.turnEnded(), at: at(10))
+        #expect(plain.waiting(at: at(11)) == .none && isWorking(plain, at: 11))
+    }
+
+    @Test func theProgramsStillRunningReportLeavesTheRest() {
+        // The Stop hook came before the root's report in one run of the probe and after it in another.
+        var a = resting()
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code", msg: "1 shell still running"), at: at(10.4))
+        #expect(a.waiting(at: at(11)) == .done && a.waitingSince == at(10))
+        #expect(a.signals(at: at(11)).workingSince == nil)
+        #expect(a.notice?.msg == "1 shell still running")
+    }
+
+    @Test func theProgramsOwnWordWinsOverTheRest() {
+        var a = resting()
+        a.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(20))
+        #expect(a.waiting(at: at(21)) == .done && a.waitingSince == at(20))
+        var asked = resting()
+        asked.apply(ProgramStatusReport(state: .blocked, kind: .question, app: "claude-code"), at: at(20))
+        #expect(asked.waiting(at: at(21)) == .asking)
+        // After it, the rest is over: the next work shows as work.
+        var idle = resting()
+        idle.apply(ProgramStatusReport(state: .idle, app: "claude-code"), at: at(20))
+        idle.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(30))
+        #expect(idle.waiting(at: at(31)) == .none && isWorking(idle, at: 31))
+    }
+
+    @Test func workEndsTheRest() {
+        let wakes: [HookEvent] = [.promptSubmitted, .toolStarted(call: "c", kind: .read), .agentStarted("ag")]
+        for event in wakes {
+            var a = resting()
+            a.apply(event, at: at(30))
+            // Past the wake's bridge the work shows as work.
+            let past = 30 + TabAgent.wakeBridge + 1
+            #expect(a.waiting(at: at(past)) == .none && isWorking(a, at: past), "\(event)")
+            // The root already says working and sends nothing new, so the unbroken work is counted from here.
+            #expect(a.signals(at: at(past)).workingSince == at(30), "\(event)")
+        }
+        // A call heard late from a subagent is not the conversation's work.
+        var a = resting()
+        a.apply(.toolStarted(call: "c", kind: .read, agent: "late"), at: at(30))
+        #expect(a.waiting(at: at(30 + TabAgent.wakeBridge + 1)) == .done)
+    }
+
+    @Test func aWakeNobodyTypedBlinksNothing() {
+        // A monitor wakes Claude for a second: the scene's lights and alarm must not see the wait go and come back,
+        // or the man flies a new swarm to the tab at every tick.
+        var a = resting(at: 10)
+        a.apply(.promptSubmitted, at: at(29))
+        a.apply(.toolStarted(call: "c", kind: .read), at: at(29.2))
+        #expect(a.waiting(at: at(29.5)) == .done && a.dot(at: at(29.5)) == .done && a.waitingSince == at(10))
+        #expect(a.signals(at: at(29.5)).waiting == .done && a.signals(at: at(29.5)).workingSince == nil)
+        #expect(a.nextChange(after: at(29.5)) == at(29 + TabAgent.wakeBridge))
+        a.apply(.turnEnded(rests: true), at: at(30))
+        #expect(a.waiting(at: at(30.5)) == .done && a.waitingSince == at(10))
+        // A wake that works longer than the bridge shows its work, counted from the wake.
+        a.apply(.promptSubmitted, at: at(49))
+        let past = 49 + TabAgent.wakeBridge + 1
+        #expect(a.waiting(at: at(past)) == .none && isWorking(a, at: past))
+        #expect(a.signals(at: at(past)).workingSince == at(49))
+    }
+
+    @Test func aStartHeardAfterItsEndWakesNothing() {
+        // Each hook is its own helper process, so a call's start can reach the app after its end and the turn's.
+        var a = working()
+        a.apply(.toolEnded(call: "c"), at: at(9))
+        a.apply(.agentStopped("ag"), at: at(9))
+        a.apply(.turnEnded(rests: true), at: at(10))
+        a.apply(.toolStarted(call: "c", kind: .read), at: at(10.2))
+        a.apply(.agentStarted("ag"), at: at(10.3))
+        #expect(a.waiting(at: at(30)) == .done && a.waitingSince == at(10))
+    }
+
+    @Test func aWakeThatShowedItsWorkEndsInANewWait() {
+        // Past the bridge the scene has shown work: the answer after it is new, and its alarm moves from its own end.
+        var a = resting(at: 10)
+        a.apply(.promptSubmitted, at: at(1200))
+        a.apply(.turnEnded(rests: true), at: at(1320))
+        #expect(a.waitingSince == at(1320) && a.alarm(at: at(1321)) == .moving)
+    }
+
+    @Test func aRestAfterAnUnseenRestIsTheSameWait() {
+        // A monitor wakes Claude for a second at a time: one alarm, not one a tick.
+        var a = resting(at: 10)
+        for wake in [29.0, 49.0] {
+            a.apply(.promptSubmitted, at: at(wake))
+            a.apply(.turnEnded(rests: true), at: at(wake + 1))
+        }
+        #expect(a.waiting(at: at(51)) == .done && a.waitingSince == at(10) && a.notice?.since == at(10))
+    }
+
+    @Test func aKeyPressMakesTheRestSeenAndTheNextOneNew() {
+        var a = resting(at: 10)
+        a.userInput(at: at(12))
+        #expect(a.waiting(at: at(13)) == .none && a.dot(at: at(13)) == .none && a.waitingSince == nil)
+        // The person's own prompt while the monitor lives: its answer is a wait of its own.
+        a.apply(.promptSubmitted, at: at(29))
+        // Its work shows at once: only a wake nobody typed is bridged.
+        #expect(a.waiting(at: at(29.5)) == .none && isWorking(a, at: 29.5))
+        a.apply(.turnEnded(rests: true), at: at(30))
+        #expect(a.waiting(at: at(31)) == .done && a.waitingSince == at(30))
+    }
+
+    @Test func aKeyPressDuringTheWakeBreaksTheChain() {
+        var a = resting(at: 10)
+        a.apply(.promptSubmitted, at: at(29))
+        a.userInput(at: at(29.5))
+        a.apply(.turnEnded(rests: true), at: at(30))
+        #expect(a.waitingSince == at(30))
+    }
+
+    @Test func aTurnWithNothingBehindItEndsTheChain() {
+        var a = resting(at: 10)
+        a.apply(.promptSubmitted, at: at(29))
+        a.apply(.turnEnded(), at: at(30))
+        #expect(a.waiting(at: at(31)) == .none)
+        a.apply(.promptSubmitted, at: at(49))
+        a.apply(.turnEnded(rests: true), at: at(50))
+        #expect(a.waitingSince == at(50))
+    }
+
+    @Test func aRestBeginsOnlyWhileTheProgramWorks() {
+        // The root said done although a shell runs (Claude Code's issue 110902), and the Stop came after it.
+        var a = TabAgent()
+        a.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: t)
+        a.apply(.turnEnded(rests: true), at: at(1))
+        a.userInput(at: at(2))
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(3))
+        #expect(a.waiting(at: at(4)) == .none && isWorking(a, at: 4))
+        // Hooks alone, with no report from the program, show nothing.
+        var bare = TabAgent()
+        bare.apply(.turnEnded(rests: true), at: at(1))
+        #expect(bare.waiting(at: at(2)) == .none && bare.dot(at: at(2)) == .none)
+    }
+
+    @Test func theProgramsEndAndAnotherSessionEndTheRest() {
+        // What ended must not come back as done when the next program, or the next session, works.
+        var ended = resting()
+        #expect(ended.waiting(at: at(11)) == .done)
+        ended.programExited(at: at(20))
+        ended.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(25))
+        #expect(ended.waiting(at: at(26)) == .none && isWorking(ended, at: 26))
+        var other = working()
+        other.apply(.sessionStart(session: "a"), at: at(1))
+        other.apply(.turnEnded(rests: true), at: at(10))
+        #expect(other.waiting(at: at(11)) == .done)
+        other.apply(.sessionStart(session: "b"), at: at(20))
+        #expect(other.waiting(at: at(21)) == .none && isWorking(other, at: 21))
+    }
+
+    // MARK: The context's tenths
+
+    /// A status line's reading of the context, at that many seconds since 1970.
+    func fill(_ a: inout TabAgent, _ percent: Int, _ session: String = "s", at seconds: TimeInterval) {
+        a.apply(.contextFill(session: session, percent: percent), at: Date(timeIntervalSince1970: seconds))
+    }
+
+    func moment(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
+
+    @Test func theFirstReadingShowsItsTenthsAndStartsNothing() {
+        var a = working()
+        fill(&a, 43, at: 1)
+        #expect(a.contextTenths == 4)
+        #expect(a.lastTenthAt == nil)
+        let s = a.signals(at: moment(2))
+        #expect(s.contextTenths == 4)
+        #expect(s.lastTenthAt == nil)
+    }
+
+    @Test func aTenthOverThePeakIsANewTenthOnce() {
+        var a = working()
+        fill(&a, 43, at: 1)
+        fill(&a, 49, at: 2)
+        #expect(a.contextTenths == 4 && a.lastTenthAt == nil)
+        fill(&a, 51, at: 3)
+        #expect(a.contextTenths == 5 && a.lastTenthAt == moment(3))
+        // Two tenths at once are one moment.
+        fill(&a, 78, at: 4)
+        #expect(a.contextTenths == 7 && a.lastTenthAt == moment(4))
+        #expect(a.signals(at: moment(5)).lastTenthAt == moment(4))
+    }
+
+    @Test func aPercentThatWobblesAtAGapStartsNothingTwice() {
+        var a = working()
+        fill(&a, 38, at: 1)
+        fill(&a, 40, at: 2)
+        #expect(a.contextTenths == 4 && a.lastTenthAt == moment(2))
+        fill(&a, 39, at: 3)
+        #expect(a.contextTenths == 3 && a.lastTenthAt == moment(2))
+        fill(&a, 40, at: 4)
+        #expect(a.contextTenths == 4 && a.lastTenthAt == moment(2))
+        fill(&a, 50, at: 5)
+        #expect(a.contextTenths == 5 && a.lastTenthAt == moment(5))
+    }
+
+    @Test func aCompactionLowersThePeak() {
+        var a = working()
+        fill(&a, 80, at: 1)
+        a.apply(.compactStarted, at: moment(2))
+        a.apply(.compactEnded, at: moment(3))
+        #expect(a.contextTenths == nil)
+        #expect(a.signals(at: moment(3)).contextTenths == nil)
+        fill(&a, 12, at: 4)
+        #expect(a.contextTenths == 1 && a.lastTenthAt == nil)
+        fill(&a, 21, at: 5)
+        #expect(a.contextTenths == 2 && a.lastTenthAt == moment(5))
+    }
+
+    @Test func aReadingOverThePeakAfterACompactionIsANewTenth() {
+        var a = working()
+        fill(&a, 80, at: 1)
+        a.apply(.compactEnded, at: moment(2))
+        fill(&a, 92, at: 3)
+        #expect(a.contextTenths == 9 && a.lastTenthAt == moment(3))
+    }
+
+    @Test func aFallOfTwoTenthsLowersThePeakWithoutACompaction() {
+        var a = working()
+        fill(&a, 62, at: 1)
+        // A rewind.
+        fill(&a, 31, at: 2)
+        #expect(a.contextTenths == 3)
+        fill(&a, 41, at: 3)
+        #expect(a.contextTenths == 4 && a.lastTenthAt == moment(3))
+    }
+
+    @Test func anotherSessionBeginsAgain() {
+        var a = working()
+        a.apply(.sessionStart(session: "a"), at: moment(0))
+        a.apply(.agentStarted("ag"), at: moment(0))
+        fill(&a, 62, "a", at: 1)
+        fill(&a, 71, "a", at: 2)
+        #expect(a.contextTenths == 7 && a.lastTenthAt == moment(2))
+        fill(&a, 8, "b", at: 3)
+        #expect(a.contextTenths == 0)
+        #expect(a.lastTenthAt == nil)
+        #expect(a.hookAgents.isEmpty)
+        fill(&a, 12, "b", at: 4)
+        #expect(a.contextTenths == 1 && a.lastTenthAt == moment(4))
+        // And through the hook.
+        a.apply(.sessionStart(session: "c"), at: moment(5))
+        #expect(a.contextTenths == nil)
+        #expect(a.lastTenthAt == nil)
+    }
+
+    @Test func theProgramsEndEmptiesTheTenths() {
+        var a = working()
+        fill(&a, 62, at: 1)
+        a.apply(.sessionEnd(session: "s"), at: moment(2))
+        #expect(a.contextTenths == nil)
+        fill(&a, 62, at: 1)
+        a.programExited(at: moment(2))
+        #expect(a.contextTenths == nil)
+        fill(&a, 62, at: 1)
+        a.promptStarted(at: moment(2))
+        #expect(a.contextTenths == nil)
+    }
+
+    @Test func aFullPercentIsTenTenths() {
+        var a = working()
+        fill(&a, 100, at: 1)
+        #expect(a.contextTenths == 10)
+    }
+}

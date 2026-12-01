@@ -1,0 +1,228 @@
+import CozyCore
+import Foundation
+import Testing
+@testable import ThemeKit
+
+@Suite struct AppGatesTests {
+    let caseA = GateCase.builtIn.first { $0.name == "a" }!
+    let caseD0 = GateCase.builtIn.first { $0.name == "d0" }!
+    let this = URL(fileURLWithPath: "/checkouts/this", isDirectory: true)
+    let other = URL(fileURLWithPath: "/checkouts/main", isDirectory: true)
+    let quiet = Quiet(builds: [], apps: [], tools: [], idleSeconds: 5)
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gates-\(UUID().uuidString)")
+
+    func calm(gpu: Double) -> GateRun {
+        GateRun(appGPU: gpu, appCPU: 3, windowServerGPU: 4, sceneGPU: nil, fps: nil, front: ["cozydev", "cozydev"], disturbed: false)
+    }
+    var calm: GateRun { calm(gpu: 22) }
+    func disturbed(gpu: Double) -> GateRun {
+        GateRun(appGPU: gpu, appCPU: 3, windowServerGPU: 4, sceneGPU: nil, fps: nil, front: ["cozydev", "Safari"], disturbed: true)
+    }
+
+    @Test func theAppsGPUIsCountedFromItsOwnClientsAlone() throws {
+        let text = """
+            +-o AGXDeviceUserClient  <class AGXDeviceUserClient>
+                "IOUserClientCreator" = "pid 501, cozydev"
+                "AppUsage" = ({"accumulatedGPUTime"=100},{"accumulatedGPUTime"=50})
+            +-o AGXDeviceUserClient  <class AGXDeviceUserClient>
+                "IOUserClientCreator" = "pid 77, WindowServer"
+                "AppUsage" = ({"accumulatedGPUTime"=9})
+            +-o AGXDeviceUserClient  <class AGXDeviceUserClient>
+                "AppUsage" = ({"accumulatedGPUTime"=1000})
+            """
+        #expect(AppGates.gpu(ioreg: text) == [501: 150, 77: 9])
+    }
+
+    @Test func aSittingAlternatesTheTwoAppsCaseByCase() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var order: [String] = []
+        let report = try AppGates.sitting(
+            cases: [caseA, caseD0], this: this, against: other, runs: 2, anyway: false, quiet: quiet, out: dir
+        ) {
+            order.append("\($0.name) \($1 == this ? "this" : "against")")
+            return calm
+        }
+        #expect(order == ["a this", "a against", "a this", "a against", "d0 this", "d0 against", "d0 this", "d0 against"])
+        #expect(!report.guiding)
+        let written = try JSONDecoder().decode(GatesReport.self, from: Data(contentsOf: dir.appendingPathComponent("gates.json")))
+        #expect(written == report)
+    }
+
+    @Test func aSittingOnAMacThatIsNotQuietMeasuresNothing() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var called = false
+        let busy = Quiet(builds: ["swift-build"], apps: [], tools: [], idleSeconds: 0)
+        let error = #expect(throws: (any Error).self) {
+            try AppGates.sitting(cases: [caseA], this: this, against: nil, runs: 1, anyway: false, quiet: busy, out: dir) { _, _ in
+                called = true
+                return calm
+            }
+        }
+        #expect("\(error!)".contains("swift-build") && !called)
+        #expect(try AppGates.sitting(cases: [caseA], this: this, against: nil, runs: 1, anyway: true, quiet: busy, out: dir) { _, _ in calm }.guiding)
+    }
+
+    @Test func aCaseWithAWordTheRemoteDoesNotKnowIsRefusedBeforeAnyRun() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var bad = caseD0
+        bad.remote = ["5:agents 9"]
+        var called = false
+        let error = #expect(throws: (any Error).self) {
+            try AppGates.sitting(cases: [caseA, bad], this: this, against: nil, runs: 1, anyway: true, quiet: quiet, out: dir) { _, _ in
+                called = true
+                return calm
+            }
+        }
+        #expect("\(error!)".contains("agents 9") && !called)
+    }
+
+    @Test func aCaseWithAnAgentStepTheLintRefusesIsRefusedBeforeAnyRun() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var bad = caseA
+        bad.agent = [.init(at: 2, hook: "SessionStart"), .init(at: 1, hook: "Stop")]
+        var called = false
+        let error = #expect(throws: (any Error).self) {
+            try AppGates.sitting(cases: [bad], this: this, against: nil, runs: 1, anyway: true, quiet: quiet, out: dir) { _, _ in
+                called = true
+                return calm
+            }
+        }
+        #expect("\(error!)".contains("before the step before it") && !called)
+    }
+
+    @Test func aDisturbedRunIsRunAgainAndKeptOutOfTheMedian() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var calls = 0
+        let report = try AppGates.sitting(cases: [caseA], this: this, against: nil, runs: 2, anyway: true, quiet: quiet, out: dir) { _, _ in
+            calls += 1
+            return calls == 1 ? disturbed(gpu: 90) : calm(gpu: 20)
+        }
+        #expect(calls == 3 && report.cases[0].this.runs.count == 3 && report.cases[0].this.median == 20)
+    }
+
+    /// Sea Railway's end stop: every run after the Mac was left alone went still, and each was run again for nothing.
+    /// A run that went still while nobody had touched the Mac past the app's limit ends the sitting with the reason,
+    /// what was measured so far kept; a run that went still on a Mac in use is run again once, as before.
+    @Test func gatesEndWhenTheSceneStoodStillBecauseNobodyTouchedTheMac() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let away = MotionPolicy.awayInFull + 100
+        let still = GateRun(
+            appGPU: 1.4, appCPU: 1, windowServerGPU: 1, sceneGPU: nil, fps: nil, front: ["cozydev", "cozydev"],
+            disturbed: true, why: [AppGates.wentStill])
+        var calls = 0
+        let report = try AppGates.sitting(
+            cases: [caseA, caseD0], this: this, against: nil, runs: 2, anyway: true, quiet: quiet, out: dir, idle: { away }
+        ) { _, _ in
+            calls += 1
+            return calls == 2 ? still : calm
+        }
+        #expect(calls == 2)
+        #expect(report.stopped?.contains("untouched for \(Int(away / 60)) min") == true)
+        #expect(report.cases.map(\.name) == ["a"] && report.cases[0].this.runs == [calm, still])
+        let written = try JSONDecoder().decode(GatesReport.self, from: Data(contentsOf: dir.appendingPathComponent("gates.json")))
+        #expect(written == report)
+
+        calls = 0
+        let inUse = try AppGates.sitting(
+            cases: [caseA], this: this, against: nil, runs: 2, anyway: true, quiet: quiet, out: dir, idle: { 30 }
+        ) { _, _ in
+            calls += 1
+            return calls == 2 ? still : calm
+        }
+        #expect(calls == 3 && inUse.stopped == nil && inUse.cases[0].this.runs.count == 3)
+    }
+
+    @Test func aRunWithoutTheRegistrysNumberIsNoMeasure() {
+        #expect(AppGates.gpuPerSecond(pid: 501, before: [77: 9], after: [77: 12], span: 20) == nil)
+        #expect(AppGates.gpuPerSecond(pid: 501, before: [501: 100], after: [:], span: 20) == nil)
+        #expect(AppGates.gpuPerSecond(pid: 501, before: [501: 0], after: [501: 40_000_000], span: 20) == 2)
+    }
+
+    /// A run the registry did not count was read as 0 ms/s and passed every gate. It is disturbed, run again once,
+    /// and a second miss ends the sitting with the reason.
+    @Test func gatesEndWhenTheRegistryGivesNoNumberTwice() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let missing = GateRun(
+            appGPU: 0, appCPU: 1, windowServerGPU: 1, sceneGPU: 3, fps: 24, front: ["cozydev", "cozydev"],
+            disturbed: true, why: ["\(AppGates.noRegistryNumber) (pid 501)"])
+        var calls = 0
+        let report = try AppGates.sitting(
+            cases: [caseA, caseD0], this: this, against: nil, runs: 2, anyway: true, quiet: quiet, out: dir, idle: { 30 }
+        ) { _, _ in
+            calls += 1
+            return missing
+        }
+        #expect(calls == 2)
+        #expect(report.stopped?.contains("run 1 of a") == true && report.stopped?.contains(AppGates.noRegistryNumber) == true)
+        #expect(report.cases.map(\.name) == ["a"] && report.cases[0].this.median == nil)
+    }
+
+    @Test func aCaseForThisCheckoutAloneIsNotRunAgainstTheOther() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var f = caseD0
+        f.name = "f"
+        f.thisOnly = true
+        var order: [String] = []
+        let report = try AppGates.sitting(cases: [f], this: this, against: other, runs: 2, anyway: true, quiet: quiet, out: dir) {
+            order.append("\($0.name) \($1 == this ? "this" : "against")")
+            return calm
+        }
+        #expect(order == ["f this", "f this"])
+        #expect(report.cases[0].against == nil)
+    }
+
+    @Test func aGateCaseCanNameItsThemeAndItsSaving() throws {
+        let json = """
+            [{"name": "alarm", "about": "x", "date": "2026-11-07T20:00:00+01:00", "from": 1, "seconds": 2, "end": 4,
+              "theme": "themes/lighthouse/lighthouse.scene.json", "saving": "saver"},
+             {"name": "abs", "about": "x", "date": "2026-11-07T20:00:00+01:00", "from": 1, "seconds": 2, "end": 4,
+              "theme": "/elsewhere/own.scene.json"}]
+            """
+        let cases = try JSONDecoder().decode([GateCase].self, from: Data(json.utf8))
+        let named = try AppGates.launchSettings(for: cases[0], checkout: this)
+        #expect(named.set["COZYDEV_THEME"] == "/checkouts/this/themes/lighthouse/lighthouse.scene.json" && named.saving == "saver")
+        #expect(try AppGates.launchSettings(for: cases[1], checkout: this).set["COZYDEV_THEME"] == "/elsewhere/own.scene.json")
+        let plain = try AppGates.launchSettings(for: caseA, checkout: this)
+        // A case that names no saving launches as one that names full motion: no theme, and the same mode.
+        var full = caseA
+        full.saving = "full"
+        let asFull = try AppGates.launchSettings(for: full, checkout: this)
+        #expect(plain.set["COZYDEV_THEME"] == nil && plain.saving == asFull.saving && plain.set == asFull.set)
+        #expect(plain.set["COZYDEV_DEV"] == nil && plain.set["COZYDEV_SCENE_DATE"] == caseA.date)
+        #expect(try AppGates.launchSettings(for: caseD0, checkout: this).set["COZYDEV_DEV"] == "1")
+    }
+
+    @Test func aSavingThatIsNeitherIsRefused() throws {
+        var bad = caseA
+        bad.saving = "eco"
+        let error = #expect(throws: (any Error).self) { try AppGates.launchSettings(for: bad, checkout: this) }
+        #expect("\(error!)".contains("full") && "\(error!)".contains("saver"))
+        #expect(AppGates.problems([bad]).contains { $0.contains("full") && $0.contains("saver") })
+    }
+
+    @Test func aSaversAlarmSecondWithoutAFrameIsNotStill() {
+        func line(_ t: Double, _ motion: String) -> String { "{\"t\": \(t), \"frames\": 0, \"gpu_ms\": 0.1, \"motion\": \"\(motion)\"}" }
+        let text = [line(4, "alarm"), line(5, "alarm")].joined(separator: "\n")
+        #expect(AppGates.summarize(stats: text, from: 3, seconds: 8, saving: "saver").why.isEmpty)
+        #expect(AppGates.summarize(stats: text, from: 3, seconds: 8).why == [AppGates.wentStill])
+    }
+
+    /// The bug that happened in the first trial: an idle Mac stilled the scene and the run counted 1.4 ms/s as its cost.
+    @Test func aWindowWhoseSceneWentStillOrWroteNoStatsIsDisturbed() throws {
+        func line(_ t: Double, _ frames: Int, _ motion: String) -> String {
+            "{\"t\":\(t),\"window\":1,\"frames\":\(frames),\"gpu_ms\":\(Double(frames) * 0.4),\"motion\":\"\(motion)\",\"level\":\"full\"}"
+        }
+        let moving = (1...12).map { line(Double($0) + 0.16, 24, "moving") }
+        let calm = AppGates.summarize(stats: moving.joined(separator: "\n"), from: 3, seconds: 8)
+        #expect(calm.why.isEmpty && calm.fps == 24)
+
+        var stilled = moving
+        stilled[7] = line(8.16, 24, "still")
+        #expect(AppGates.summarize(stats: stilled.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
+
+        let idle = (1...12).map { line(Double($0) + 0.16, 0, "still") }
+        #expect(AppGates.summarize(stats: idle.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
+
+        #expect(AppGates.summarize(stats: "", from: 3, seconds: 8).why == ["no scene stats"])
+    }
+}

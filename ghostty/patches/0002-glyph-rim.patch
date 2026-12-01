@@ -1,0 +1,519 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: cozydev <cozydev@localhost>
+Date: Wed, 4 Nov 2026 17:10:48 +0100
+Subject: [PATCH] glyph-rim
+
+A dark rim round every text glyph, in its own pass and set at runtime.
+
+glyph-rim-alpha (0 to 1, default 0 = off) and glyph-rim-radius (0.5 to 3
+points, default 1.5) draw a rim in the background colour round every text
+glyph, so text stays readable over whatever shows through a transparent
+window. The colour is the renderer's background, so it follows OSC 11.
+
+The rim has a Metal pipeline of its own, cell_text_rim, which draws the
+same text instances just before cell_text, and only while the alpha is
+above 0. The text pass is unchanged and paints over every rim, so no rim
+darkens a neighbouring glyph and box-drawing joins stay whole. The
+fragment shader takes the largest coverage(p + d) * clamp(radius + 0.5 -
+|d|, 0, 1) over every whole-pixel offset d, so each sample lands on a
+pixel centre, and reads coverage only inside the glyph's own atlas
+rectangle. It visits the offsets nearest first and stops once no weight
+left can raise the result. The rim's alpha is scaled by
+the text's, so faint text gets a matching rim. Colour glyphs and the
+cursor get none.
+
+ghostty_surface_set_glyph_rim_alpha sets the alpha at runtime. It reaches
+the renderer thread as a message, as occlusion does, sets the uniform and
+redraws, and leaves the config, the shaper cache and key sequences alone.
+Once set, it wins over the config's value.
+
+The radius is in points: the renderer multiplies it by the surface's
+content scale, which it reads at start and is sent again whenever the
+scale changes (a window moved to another screen), and hands the shader
+at most 3 pixels, as far as its offsets reach.
+
+Only the Metal renderer draws the rim; the OpenGL renderer compiles
+without it.
+---
+ include/ghostty.h                  |   1 +
+ src/Surface.zig                    |  17 ++++
+ src/apprt/embedded.zig             |  13 +++
+ src/config/Config.zig              |  24 ++++++
+ src/renderer/Thread.zig            |   5 ++
+ src/renderer/generic.zig           |  87 ++++++++++++++++++++
+ src/renderer/message.zig           |   9 +++
+ src/renderer/metal/shaders.zig     |  12 +++
+ src/renderer/shaders/shaders.metal | 126 +++++++++++++++++++++++++++++
+ 9 files changed, 294 insertions(+)
+
+diff --git a/include/ghostty.h b/include/ghostty.h
+index 9a12b9c..eb8091f 100644
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -1189,6 +1189,7 @@ GHOSTTY_API void ghostty_surface_draw(ghostty_surface_t);
+ GHOSTTY_API void ghostty_surface_set_content_scale(ghostty_surface_t, double, double);
+ GHOSTTY_API void ghostty_surface_set_focus(ghostty_surface_t, bool);
+ GHOSTTY_API void ghostty_surface_set_occlusion(ghostty_surface_t, bool);
++GHOSTTY_API void ghostty_surface_set_glyph_rim_alpha(ghostty_surface_t, double);
+ GHOSTTY_API void ghostty_surface_set_size(ghostty_surface_t, uint32_t, uint32_t);
+ GHOSTTY_API ghostty_surface_size_s ghostty_surface_size(ghostty_surface_t);
+ GHOSTTY_API uint64_t ghostty_surface_foreground_pid(ghostty_surface_t);
+diff --git a/src/Surface.zig b/src/Surface.zig
+index 369bb23..d649d4c 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -3463,6 +3463,17 @@ pub fn occlusionCallback(self: *Surface, visible: bool) !void {
+     try self.queueRender();
+ }
+ 
++/// Set the glyph rim's alpha, from 0 (no rim) to 1, at runtime. It goes
++/// to the renderer alone: the config, the font shaper and key sequences
++/// stay as they are, as they would not with a config update.
++pub fn glyphRimAlphaCallback(self: *Surface, alpha: f32) !void {
++    _ = self.renderer_thread.mailbox.push(global.io(), .{
++        .glyph_rim_alpha = alpha,
++    }, .{ .forever = {} });
++
++    try self.queueRender();
++}
++
+ pub fn focusCallback(self: *Surface, focused: bool) !void {
+     // Crash metadata in case we crash in here
+     crash.sentry.thread_state = self.crashThreadState();
+@@ -3784,6 +3795,12 @@ pub fn contentScaleCallback(self: *Surface, content_scale: apprt.ContentScale) !
+         return;
+     }
+ 
++    // The glyph rim's radius is in points, so the renderer needs the scale
++    // too. The resize below redraws the screen with it.
++    _ = self.renderer_thread.mailbox.push(global.io(), .{
++        .glyph_rim_scale = @max(content_scale.x, content_scale.y),
++    }, .{ .forever = {} });
++
+     try self.setFontSize(size);
+ 
+     // Update our padding which is dependent on DPI. We only do this for
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+index 697f0a7..16637d9 100644
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -1181,6 +1181,13 @@ pub const Surface = struct {
+         };
+     }
+ 
++    pub fn glyphRimAlphaCallback(self: *Surface, alpha: f32) void {
++        self.core_surface.glyphRimAlphaCallback(alpha) catch |err| {
++            log.err("error in glyph rim callback err={}", .{err});
++            return;
++        };
++    }
++
+     fn queueInspectorRender(self: *Surface) void {
+         _ = self.app.performAction(
+             .{ .surface = &self.core_surface },
+@@ -2048,6 +2055,12 @@ pub const CAPI = struct {
+         surface.occlusionCallback(visible);
+     }
+ 
++    /// Set the alpha of the rim drawn round every glyph, from 0 (no rim)
++    /// to 1. It changes what the renderer draws, not the config.
++    export fn ghostty_surface_set_glyph_rim_alpha(surface: *Surface, alpha: f64) void {
++        surface.glyphRimAlphaCallback(@floatCast(alpha));
++    }
++
+     /// Filter the mods if necessary. This handles settings such as
+     /// `macos-option-as-alt`. The filtered mods should be used for
+     /// key translation but should NOT be sent back via the `_key`
+diff --git a/src/config/Config.zig b/src/config/Config.zig
+index 49bbe05..e5d45cb 100644
+--- a/src/config/Config.zig
++++ b/src/config/Config.zig
+@@ -783,6 +783,26 @@ foreground: Color = .{ .r = 0xFF, .g = 0xFF, .b = 0xFF },
+ /// This value does not apply to Emoji or images.
+ @"minimum-contrast": f64 = 1,
+ 
++/// The alpha of a dark rim drawn round every text glyph, in the background
++/// colour, so text stays readable over whatever shows through a transparent
++/// window. From 0 (no rim, the default) to 1. It is scaled by the text's own
++/// alpha, so faint text gets a matching rim. Colour glyphs (emoji) and the
++/// cursor get none.
++///
++/// The rim is drawn in a pass of its own before the text, so it never paints
++/// over a neighbouring glyph. An embedding app can also set the alpha at
++/// runtime with `ghostty_surface_set_glyph_rim_alpha`, which then wins over
++/// this value.
++///
++/// Only the Metal renderer draws the rim.
++@"glyph-rim-alpha": f64 = 0,
++
++/// How far the glyph rim reaches beyond the glyph, in points, from 0.5 to 3.
++/// It is multiplied by the screen's scale, so a radius of 1 is one pixel on
++/// a 1x screen and two on a 2x one, but never more than 3 pixels.
++/// See `glyph-rim-alpha`.
++@"glyph-rim-radius": f64 = 1.5,
++
+ /// Color palette for the 256 color form that many terminal applications use.
+ /// The syntax of this configuration is `N=COLOR` where `N` is 0 to 255 (for
+ /// the 256 colors in the terminal color table) and `COLOR` is a typical RGB
+@@ -4940,6 +4960,10 @@ pub fn finalize(self: *Config) !void {
+     // Clamp our contrast
+     self.@"minimum-contrast" = @min(21, @max(1, self.@"minimum-contrast"));
+ 
++    // Clamp the glyph rim
++    self.@"glyph-rim-alpha" = std.math.clamp(self.@"glyph-rim-alpha", 0.0, 1.0);
++    self.@"glyph-rim-radius" = std.math.clamp(self.@"glyph-rim-radius", 0.5, 3.0);
++
+     // Minimum window size
+     if (self.@"window-width" > 0) self.@"window-width" = @max(10, self.@"window-width");
+     if (self.@"window-height" > 0) self.@"window-height" = @max(4, self.@"window-height");
+diff --git a/src/renderer/Thread.zig b/src/renderer/Thread.zig
+index 19d43f5..197ef7a 100644
+--- a/src/renderer/Thread.zig
++++ b/src/renderer/Thread.zig
+@@ -331,6 +331,11 @@ fn drainMailbox(self: *Thread) !void {
+                 // check the visible state themselves to control their behavior.
+             },
+ 
++            // The renderer marks the screen dirty, so the render that
++            // follows draining the mailbox draws it with the new rim.
++            .glyph_rim_alpha => |v| self.renderer.setGlyphRimAlpha(v),
++            .glyph_rim_scale => |v| self.renderer.setGlyphRimScale(v),
++
+             .focus => |v| focus: {
+                 // If our state didn't change we do nothing.
+                 if (self.flags.focused == v) break :focus;
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index b3705d9..27aba96 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -188,6 +188,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+         /// The current GPU uniform values.
+         uniforms: shaderpkg.Uniforms,
+ 
++        /// The glyph rim's alpha as the embedding app last set it at
++        /// runtime. Once set, it wins over `glyph-rim-alpha` in the config.
++        glyph_rim_alpha_runtime: ?f32 = null,
++
++        /// The surface's content scale, pixels to a point: the glyph rim's
++        /// radius is in points, and the shader takes it in pixels.
++        glyph_rim_scale: f32 = 1,
++
+         /// Custom shader uniform values.
+         custom_shader_uniforms: shadertoy.Uniforms,
+ 
+@@ -611,6 +619,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             bold_color: ?terminal.Style.BoldColor,
+             faint_opacity: u8,
+             min_contrast: f32,
++            glyph_rim_alpha: f32,
++            glyph_rim_radius: f32,
+             padding_color: configpkg.WindowPaddingColor,
+             custom_shaders: configpkg.RepeatablePath,
+             bg_image: ?configpkg.Path,
+@@ -680,6 +690,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     .faint_opacity = @intFromFloat(@ceil(config.@"faint-opacity" * 255)),
+ 
+                     .min_contrast = @floatCast(config.@"minimum-contrast"),
++                    .glyph_rim_alpha = @floatCast(config.@"glyph-rim-alpha"),
++                    .glyph_rim_radius = @floatCast(config.@"glyph-rim-radius"),
+                     .padding_color = config.@"window-padding-color",
+ 
+                     .selection_background = config.@"selection-background",
+@@ -833,7 +845,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                 .shaders = .uninit,
+             };
+ 
++            // The scale the surface starts at; the surface sends a new one
++            // when it changes.
++            const content_scale = options.rt_surface.getContentScale() catch
++                apprt.ContentScale{ .x = 1, .y = 1 };
++            result.glyph_rim_scale = @max(content_scale.x, content_scale.y);
++
+             // Ensure our undefined values above are correctly initialized.
++            result.updateGlyphRimUniforms();
+             result.updateFontGridUniforms();
+             result.updateScreenSizeUniforms();
+             result.updateBgImageBuffer();
+@@ -1207,6 +1226,54 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             self.syncDisplayLink(null, null);
+         }
+ 
++        /// Set the glyph rim's alpha, from 0 (no rim) to 1, at runtime.
++        /// It wins over `glyph-rim-alpha` in the config from now on. Only
++        /// the uniform changes, so the font shaper and its cache stay as
++        /// they are; the screen is redrawn.
++        ///
++        /// Must be called on the render thread.
++        pub fn setGlyphRimAlpha(self: *Self, alpha: f32) void {
++            self.draw_mutex.lockUncancelable(global.io());
++            defer self.draw_mutex.unlock(global.io());
++
++            // NaN counts as off.
++            self.glyph_rim_alpha_runtime = if (std.math.isNan(alpha))
++                0
++            else
++                std.math.clamp(alpha, 0, 1);
++            self.updateGlyphRimUniforms();
++            self.markDirty();
++        }
++
++        /// Set the surface's content scale, which the glyph rim's radius
++        /// (in points) is multiplied by. Anything but a positive finite
++        /// number counts as 1.
++        ///
++        /// Must be called on the render thread.
++        pub fn setGlyphRimScale(self: *Self, scale: f32) void {
++            self.draw_mutex.lockUncancelable(global.io());
++            defer self.draw_mutex.unlock(global.io());
++
++            self.glyph_rim_scale = if (std.math.isFinite(scale) and scale > 0) scale else 1;
++            self.updateGlyphRimUniforms();
++            self.markDirty();
++        }
++
++        /// Set the glyph rim uniforms from the config, the runtime alpha
++        /// and the content scale. Only renderers whose shaders draw the rim
++        /// have them.
++        fn updateGlyphRimUniforms(self: *Self) void {
++            if (comptime !@hasField(shaderpkg.Uniforms, "glyph_rim_alpha")) return;
++            self.uniforms.glyph_rim_alpha =
++                self.glyph_rim_alpha_runtime orelse self.config.glyph_rim_alpha;
++            // The radius in pixels, at most 3: the shader reaches no
++            // further (its offsets end at 3.5 pixels).
++            self.uniforms.glyph_rim_radius = @min(
++                3.0,
++                self.config.glyph_rim_radius * self.glyph_rim_scale,
++            );
++        }
++
+         /// Called when the apprt reports a change in how well
+         /// frames can be presented.
+         pub fn setPresentationHealth(self: *Self, health: Health) void {
+@@ -1976,6 +2043,22 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     .kitty_below_text,
+                 );
+ 
++                // The glyph rim, under all the text, so that no glyph's
++                // rim covers part of its neighbour.
++                if (comptime @hasField(@TypeOf(self.shaders.pipelines), "cell_text_rim")) {
++                    if (self.uniforms.glyph_rim_alpha > 0) pass.step(.{
++                        .pipeline = self.shaders.pipelines.cell_text_rim,
++                        .uniforms = frame.uniforms.buffer,
++                        .buffers = &.{frame.cells.buffer},
++                        .textures = &.{frame.grayscale},
++                        .draw = .{
++                            .type = .triangle_strip,
++                            .vertex_count = 4,
++                            .instance_count = fg_count,
++                        },
++                    });
++                }
++
+                 // Text.
+                 pass.step(.{
+                     .pipeline = self.shaders.pipelines.cell_text,
+@@ -2223,6 +2306,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             self.config.deinit();
+             self.config = config.*;
+ 
++            // The glyph rim's radius, and its alpha unless the app has
++            // set one at runtime.
++            self.updateGlyphRimUniforms();
++
+             // If our background image path changed, prepare the new bg image.
+             if (bg_image_changed) try self.prepBackgroundImage();
+ 
+diff --git a/src/renderer/message.zig b/src/renderer/message.zig
+index 16d3b32..932fb80 100644
+--- a/src/renderer/message.zig
++++ b/src/renderer/message.zig
+@@ -22,6 +22,15 @@ pub const Message = union(enum) {
+     /// and still have focus.
+     visible: bool,
+ 
++    /// The glyph rim's alpha, from 0 (no rim) to 1, set at runtime by the
++    /// embedding app. It changes the uniform only, never the config.
++    glyph_rim_alpha: f32,
++
++    /// The surface's content scale, pixels to a point, which the glyph
++    /// rim's radius (in points) is multiplied by. Sent when it changes, as
++    /// when a window moves to another screen.
++    glyph_rim_scale: f32,
++
+     /// Reset the cursor blink by immediately showing the cursor then
+     /// restarting the timer.
+     reset_cursor_blink,
+diff --git a/src/renderer/metal/shaders.zig b/src/renderer/metal/shaders.zig
+index b14068f..7b26bbe 100644
+--- a/src/renderer/metal/shaders.zig
++++ b/src/renderer/metal/shaders.zig
+@@ -22,6 +22,13 @@ const pipeline_descs: []const struct { [:0]const u8, PipelineDescription } =
+             .fragment_fn = "cell_bg_fragment",
+             .blending_enabled = true,
+         } },
++        .{ "cell_text_rim", .{
++            .vertex_attributes = CellText,
++            .vertex_fn = "cell_text_rim_vertex",
++            .fragment_fn = "cell_text_rim_fragment",
++            .step_fn = .per_instance,
++            .blending_enabled = true,
++        } },
+         .{ "cell_text", .{
+             .vertex_attributes = CellText,
+             .vertex_fn = "cell_text_vertex",
+@@ -254,6 +261,11 @@ pub const Uniforms = extern struct {
+         use_linear_correction: bool align(1) = false,
+     },
+ 
++    /// The rim drawn round every text glyph, in the background colour:
++    /// its alpha (0 is no rim) and its radius in pixels.
++    glyph_rim_alpha: f32 align(4) = 0,
++    glyph_rim_radius: f32 align(4) = 1.5,
++
+     const PaddingExtend = packed struct(u8) {
+         left: bool = false,
+         right: bool = false,
+diff --git a/src/renderer/shaders/shaders.metal b/src/renderer/shaders/shaders.metal
+index 4e02b63..bba27fc 100644
+--- a/src/renderer/shaders/shaders.metal
++++ b/src/renderer/shaders/shaders.metal
+@@ -24,6 +24,8 @@ struct Uniforms {
+   bool use_display_p3;
+   bool use_linear_blending;
+   bool use_linear_correction;
++  float glyph_rim_alpha;
++  float glyph_rim_radius;
+ };
+ 
+ //-------------------------------------------------------------------
+@@ -759,6 +761,130 @@ fragment float4 cell_text_fragment(
+     }
+   }
+ }
++//-------------------------------------------------------------------
++// Cell Text Rim Shader
++//-------------------------------------------------------------------
++#pragma mark - Cell Text Rim Shader
++
++// A dark rim round every text glyph, in the background colour, so text
++// stays readable over whatever shows through a transparent window. It draws
++// the same instances as the cell text shader, in a pass of its own just
++// before it, and only while the rim's alpha is above 0. The text pass then
++// paints over every rim, its neighbours' too, so no rim darkens another
++// glyph and box-drawing joins stay whole.
++
++struct CellTextRimVertexOut {
++  float4 position [[position]];
++  // The rim's colour at full coverage, premultiplied.
++  float4 color [[flat]];
++  // The glyph's own rectangle in the atlas (min x, min y, max x, max y).
++  // The quad is grown for the rim, and nothing outside this is sampled.
++  float4 glyph_rect [[flat]];
++  float2 tex_coord;
++};
++
++vertex CellTextRimVertexOut cell_text_rim_vertex(
++  uint vid [[vertex_id]],
++  CellTextVertexIn in [[stage_in]],
++  constant Uniforms& uniforms [[buffer(1)]]
++) {
++  CellTextRimVertexOut out;
++
++  // Colour glyphs (emoji) and the cursor get no rim: their quad collapses
++  // to a point.
++  if (in.atlas == ATLAS_COLOR || (in.bools & IS_CURSOR_GLYPH) != 0) {
++    out.position = float4(0.0f, 0.0f, 0.0f, 1.0f);
++    out.color = float4(0.0f);
++    out.glyph_rect = float4(0.0f);
++    out.tex_coord = float2(0.0f);
++    return out;
++  }
++
++  // The corner of the quad this vertex is, as in cell_text_vertex.
++  float2 corner;
++  corner.x = float(vid == 1 || vid == 3);
++  corner.y = float(vid == 2 || vid == 3);
++
++  // The glyph's quad, placed as in cell_text_vertex and grown by the rim's
++  // radius, rounded up to whole pixels, on every side.
++  float grow = ceil(uniforms.glyph_rim_radius);
++  float2 size = float2(in.glyph_size) + 2.0f * grow;
++  float2 offset = float2(in.bearings);
++  offset.y = uniforms.cell_size.y - offset.y;
++  float2 cell_pos =
++      uniforms.cell_size * float2(in.grid_pos) + offset - grow + size * corner;
++  out.position =
++      uniforms.projection_matrix * float4(cell_pos.x, cell_pos.y, 0.0f, 1.0f);
++
++  // Texture coordinates in pixels, grown the same way.
++  out.tex_coord = float2(in.glyph_pos) - grow + size * corner;
++  out.glyph_rect = float4(
++    float2(in.glyph_pos),
++    float2(in.glyph_pos) + float2(in.glyph_size)
++  );
++
++  // The colour is the background's, which follows OSC 11, at full opacity
++  // and in the encoding the text pass blends in. Its alpha is the rim's,
++  // scaled by the text's own, so faint text gets a matching rim.
++  float4 rim = load_color(
++    uchar4(uniforms.bg_color.rgb, 255),
++    uniforms.use_display_p3,
++    uniforms.use_linear_blending
++  );
++  out.color = rim * (uniforms.glyph_rim_alpha * float(in.color.a) / 255.0f);
++
++  return out;
++}
++
++// Every whole-pixel offset within 3.5 pixels, the largest radius plus half
++// a pixel, but the pixel itself, nearest first.
++constant int2 rim_offsets[36] = {
++  int2(0, -1), int2(-1, 0), int2(1, 0), int2(0, 1), int2(-1, -1),
++  int2(1, -1), int2(-1, 1), int2(1, 1), int2(0, -2), int2(-2, 0), int2(2, 0),
++  int2(0, 2), int2(-1, -2), int2(1, -2), int2(-2, -1), int2(2, -1),
++  int2(-2, 1), int2(2, 1), int2(-1, 2), int2(1, 2), int2(-2, -2),
++  int2(2, -2), int2(-2, 2), int2(2, 2), int2(0, -3), int2(-3, 0), int2(3, 0),
++  int2(0, 3), int2(-1, -3), int2(1, -3), int2(-3, -1), int2(3, -1),
++  int2(-3, 1), int2(3, 1), int2(-1, 3), int2(1, 3)
++};
++
++fragment float4 cell_text_rim_fragment(
++  CellTextRimVertexOut in [[stage_in]],
++  texture2d<float> textureGrayscale [[texture(0)]],
++  constant Uniforms& uniforms [[buffer(1)]]
++) {
++  // The glyph's coverage spread by the radius: the largest of
++  // coverage(p + d) * clamp(radius + 0.5 - length(d), 0, 1) over every
++  // whole-pixel offset d. Each sample is a whole pixel away, so it lands on
++  // a pixel centre. At a radius of 1.5 the four neighbours count fully, the
++  // diagonals by 0.59, and nothing further out. Coverage is read only inside
++  // the glyph's own rectangle in the atlas.
++  int2 p = int2(floor(in.tex_coord));
++  int4 rect = int4(in.glyph_rect);
++  float radius = uniforms.glyph_rim_radius;
++
++  // The pixel itself counts fully.
++  float spread = 0.0f;
++  if (all(p >= rect.xy) && all(p < rect.zw)) {
++    spread = textureGrayscale.read(uint2(p)).r;
++  }
++
++  // The offsets go nearest first, so their weights only fall: once a weight
++  // is no more than what the spread already is, no later offset can raise
++  // it. That ends the loop early everywhere near the glyph, and at the
++  // radius everywhere else.
++  for (int i = 0; i < 36; i++) {
++    int2 d = rim_offsets[i];
++    float weight = clamp(radius + 0.5f - length(float2(d)), 0.0f, 1.0f);
++    if (weight <= spread) break;
++    int2 q = p + d;
++    if (any(q < rect.xy) || any(q >= rect.zw)) continue;
++    spread = max(spread, textureGrayscale.read(uint2(q)).r * weight);
++  }
++
++  return in.color * spread;
++}
++
+ //-------------------------------------------------------------------
+ // Image Shader
+ //-------------------------------------------------------------------

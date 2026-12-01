@@ -1,0 +1,1 @@
+{"moments": [{"name": "site-first-log", "about": "for the site: the pile at nought tenths and the first log, which he chops and lays on it at 13:00", "at": "2026-10-26T13:00", "steps": [{"at": 0.3, "do": "fish 0"}, {"at": 1, "do": "fish 1"}], "watch": {"from": 0, "to": 38, "regions": ["man"]}}]}

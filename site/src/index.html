@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cozydev: a cozy terminal for your coding agents</title>
+<meta name="description" content="A small living scene behind the text shows what Claude Code is doing.">
+<meta name="theme-color" content="#3886e0">
+<meta name="color-scheme" content="dark light">
+<link rel="canonical" href="https://cozydev.io/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="cozydev: a cozy terminal for your coding agents">
+<meta property="og:description" content="A small living scene behind the text shows what Claude Code is doing.">
+<meta property="og:url" content="https://cozydev.io/">
+<meta property="og:image" content="https://cozydev.io/img/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The cozydev window: a small pixel-art harbor under a blue sky, beside the headline.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.ico" sizes="16x16 32x32">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="icon" href="img/icon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" href="fonts/fraunces.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin>
+<script src="js/handoff.js"></script>
+<script src="js/gate.js"></script>
+<script src="js/opening-data.js"></script>
+<script>
+if (HANDOFF.handheld(navigator.userAgent, navigator.maxTouchPoints)) document.documentElement.classList.add("handheld");
+// How the first sheet meets the second: its scene fades into the page's sky, or ends on a straight edge (?seam=edge).
+document.documentElement.classList.add(/[?&]seam=edge(&|$)/.test(location.search) ? "seam-edge" : "seam-fade");
+// The first highlight's still is laid by script only when the visit gets no opening. Without script the copy in
+// <noscript> stands.
+window.FIRST = {
+  still: true,
+  lay: function (picture) {
+    if (!this.still) return;
+    [].forEach.call(picture.querySelectorAll("[data-srcset]"), function (s) { s.srcset = s.getAttribute("data-srcset"); });
+    var img = picture.querySelector("img");
+    img.src = img.getAttribute("data-src");
+  },
+};
+// Whether this visit opens on the plain terminal (gate.js). With the opening, the terminal locks the page until the
+// opening ends, and the watch gives the page back if it has not begun within four seconds of being shown, whatever
+// has or has not loaded.
+(function () {
+  var root = document.documentElement, nav = null;
+  try { nav = (performance.getEntriesByType("navigation")[0] || {}).type || null; } catch (e) { nav = null; }
+  if (!nav && performance.navigation) nav = ["navigate", "reload", "back_forward"][performance.navigation.type] || null;
+  var on = GATE.wants({
+    query: GATE.query(location.search),
+    reduced: !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches),
+    seen: GATE.seen(GATE.store()),
+    hash: location.hash.length > 1,
+    nav: nav,
+    webgl: !!window.WebGLRenderingContext,
+    frames: !!(window.HTMLVideoElement && "requestVideoFrameCallback" in HTMLVideoElement.prototype),
+    film: !!(window.OPENING_DATA && OPENING_DATA.film),
+  });
+  if (!on) return;
+  root.classList.add("opening");
+  FIRST.still = false;
+  GATE.watching = GATE.watch({
+    root: root, limit: 4000,
+    now: function () { return performance.now(); },
+    hidden: function () { return document.hidden; },
+    // A tick every tenth of a second and at each hiding and showing, until the watch ends (it stops both).
+    every: function (fn) {
+      var id = setInterval(fn, 100);
+      document.addEventListener("visibilitychange", fn);
+      return function () { clearInterval(id); document.removeEventListener("visibilitychange", fn); };
+    },
+  });
+})();
+</script>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/page.css">
+</head>
+<body>
+<div id="opening" aria-hidden="true"><pre><span>Last login</span>
+you@mac ~ % <i></i></pre></div>
+<script>if (window.GATE) { GATE.when = Date.now(); document.querySelector("#opening span").textContent = GATE.login(GATE.when); }</script>
+<div class="sky" aria-hidden="true"></div>
+<div id="stars" aria-hidden="true"></div>
+<div id="clouds" aria-hidden="true"></div>
+
+<main>
+<section class="first" id="window">
+  <picture class="still">
+    <source media="(max-width: 599px)" data-srcset="media/another-tab-phone.jpg" width="800" height="1560">
+    <img data-src="media/another-tab.jpg" width="2880" height="1620" fetchpriority="high" alt="cozydev over the whole view: a small pixel-art scene with the little companion, the tab row and a few lines of terminal text.">
+  </picture>
+  <script>FIRST.lay(document.currentScript.previousElementSibling);</script>
+  <noscript><picture class="still">
+    <source media="(max-width: 599px)" srcset="media/another-tab-phone.jpg" width="800" height="1560">
+    <img src="media/another-tab.jpg" width="2880" height="1620" alt="cozydev over the whole view: a small pixel-art scene with the little companion, the tab row and a few lines of terminal text.">
+  </picture></noscript>
+  <video class="scene" width="2880" height="1620" muted playsinline preload="none" aria-hidden="true"></video>
+  <video class="scene" width="2880" height="1620" muted playsinline preload="none" aria-hidden="true"></video>
+
+  <header class="top">
+    <a class="word" href="./"><img src="img/wordmark.svg" width="22" height="22" alt="">cozydev</a>
+    <div class="tabrow" aria-hidden="true">
+      <span class="tab sel"><span class="dot" data-state="work"></span><span>harbor</span><span class="hint">⌘1</span></span>
+      <span class="tab"><span class="dot" data-state="work"></span><span>api</span><span class="hint">⌘2</span></span>
+      <span class="tab"><span class="dot" data-state="idle"></span><span>~</span><span class="hint">⌘3</span></span>
+      <span class="plus">+</span>
+    </div>
+    <a class="download small" data-words="Send to your Mac" href="https://github.com/cozydevapp/cozydev/releases/latest/download/cozydev.dmg"><span>Download<span class="os"> for macOS</span></span><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 2v8.2M4.4 7 8 10.6 11.6 7M3 13.4h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <a class="gh" href="https://github.com/cozydevapp/cozydev"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span class="name">GitHub</span> <span class="arrow" aria-hidden="true">↗</span></a>
+  </header>
+
+  <h1 class="sr">A cozy terminal for your coding agents.</h1>
+  <div class="greeting" id="greeting" aria-hidden="true"></div>
+  <div id="text" aria-hidden="true"></div>
+
+  <div class="choices" id="choices" role="group" aria-label="What the window shows, and its motion">
+    <div class="track">
+    <button type="button" aria-pressed="true">Another tab</button>
+    <button type="button" aria-pressed="false">The context</button>
+    <button type="button" aria-pressed="false">A question</button>
+    <button type="button" aria-pressed="false">A day of their own</button>
+    <button type="button" aria-pressed="false">A question at night</button>
+    <button type="button" aria-pressed="false">Commits</button>
+    </div>
+    <button type="button" id="pause" aria-label="Pause the motion"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3.5 2.5v7M8.5 2.5v7" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <p id="caption" class="sr" aria-live="polite" aria-atomic="true"></p>
+</section>
+
+<section class="sheet" id="how">
+  <h2>The scene shows what your agents are doing.</h2>
+  <p class="lead">You don’t have to watch the terminal. A little companion lives in the scene, in the five themes that come with cozydev, and answers what Claude does.</p>
+  <div class="get">
+    <a class="download" href="https://github.com/cozydevapp/cozydev/releases/latest/download/cozydev.dmg"><span>Download for macOS</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8.2M4.4 7 8 10.6 11.6 7M3 13.4h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <p class="needs">Free and open source · Apple silicon · macOS&nbsp;15 or later</p>
+  </div>
+
+  <div class="group">
+    <h3>Your agents</h3>
+    <div class="row">
+      <div class="card" data-clip="claude-asks">
+        <div class="pic"><img loading="lazy" src="media/claude-asks.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4><span class="swatch asking" aria-hidden="true"></span>Claude asks</h4>
+        <p>Your companion runs to the light and lights it orange. In every theme it is a different light.</p>
+      </div>
+      <div class="card" data-clip="claude-is-done">
+        <div class="pic"><img loading="lazy" src="media/claude-is-done.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4><span class="swatch done" aria-hidden="true"></span>Claude is done</h4>
+        <p>The light turns warm white and stays until you are back.</p>
+      </div>
+      <div class="card" data-clip="two-minutes">
+        <div class="pic"><img loading="lazy" src="media/two-minutes.jpg" width="600" height="780" alt=""><video width="600" height="780" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4><span class="swatch urgent" aria-hidden="true"></span>Two minutes without an answer</h4>
+        <p>The light turns red, and it pulses once a second. In the lighthouse theme the beam sweeps twice as fast.</p>
+      </div>
+      <div class="card">
+        <div class="pic" id="tabsdemo" aria-hidden="true">
+          <span class="tab sel"><span class="dot" data-state="work"></span><span>harbor</span></span>
+          <span class="tab"><span class="dot" data-state="work"></span><span>api</span></span>
+          <span class="tab"><span class="dot" data-state="work"></span><span>docs</span></span>
+        </div>
+        <h4>Another tab needs you</h4>
+        <p>When Claude waits in a background tab, your companion sends fireflies up to it. The tab glows until you switch to it.</p>
+      </div>
+    </div>
+    <div class="row few">
+      <div class="card" data-clip="commits-grow-a-garden">
+        <div class="pic"><img loading="lazy" src="media/commits-grow-a-garden.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Commits grow a garden</h4>
+        <p>Each commit Claude Code makes plants a mushroom, up to twelve a day. The next twelve make the oldest grow.</p>
+      </div>
+      <div class="card" data-clip="the-context-fills">
+        <div class="pic"><img loading="lazy" src="media/the-context-fills.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>The context fills</h4>
+        <p>Every tenth adds to something: a woodpile, a snowman, a sandcastle, goods on the jetty, a line of fish.</p>
+      </div>
+      <div class="card" data-clip="the-conversation-compacts">
+        <div class="pic"><img loading="lazy" src="media/the-conversation-compacts.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>The conversation compacts</h4>
+        <p>A wave takes the sandcastle, the snowman rolls down the slope, the fish go on the grill.</p>
+      </div>
+    </div>
+    <div class="row few">
+      <div class="card" data-clip="a-long-stretch-of-work">
+        <div class="pic"><img loading="lazy" src="media/a-long-stretch-of-work.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>A long stretch of work</h4>
+        <p>After three minutes of unbroken work your companion has a cup of tea.</p>
+      </div>
+      <div class="card" data-clip="subagents">
+        <div class="pic"><img loading="lazy" src="media/subagents.jpg" width="400" height="400" alt=""><video width="400" height="400" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Subagents</h4>
+        <p>Subagents Claude starts hop out of your companion’s cap as small copies, up to seven, and go home when they are done.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>Your sky</h3>
+    <div class="row">
+      <div class="card">
+        <div class="pic hours"><img loading="lazy" src="media/sky-0710.png" width="480" height="700" alt=""><img loading="lazy" src="media/sky-1300.png" width="480" height="700" alt=""><img loading="lazy" src="media/sky-1630.png" width="480" height="700" alt=""><img loading="lazy" src="media/sky-2330.png" width="480" height="700" alt=""></div>
+        <h4>Your sun and moon</h4>
+        <p>The sun rises and sets when yours does. The moon has its phase, and the stars are the real ones.</p>
+      </div>
+      <div class="card" data-clip="your-weather">
+        <div class="pic"><img loading="lazy" src="media/your-weather.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Your weather</h4>
+        <p>When it rains where you are, the scene gets its weather too, and here your companion walks in under the shelter.</p>
+      </div>
+      <div class="card" data-clip="wind">
+        <div class="pic"><img loading="lazy" src="media/wind.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Wind</h4>
+        <p>In a storm the gusts nearly blow your companion off the lighthouse.</p>
+      </div>
+      <div class="card" data-clip="night">
+        <div class="pic"><img loading="lazy" src="media/night.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Night</h4>
+        <p>The windows are lit, and at three your companion goes to bed.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="group">
+    <h3>A life of their own</h3>
+    <div class="row">
+      <div class="card" data-clip="a-ski-run">
+        <div class="pic"><img loading="lazy" src="media/a-ski-run.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>A ski run</h4>
+        <p>Skis off the wall, down the slope, and the lift back up.</p>
+      </div>
+      <div class="card" data-clip="fishing">
+        <div class="pic"><img loading="lazy" src="media/fishing.jpg" width="600" height="600" alt=""><video width="600" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>Fishing</h4>
+        <p>Your companion casts from the jetty, waits, and strikes when it bites.</p>
+      </div>
+      <div class="card" data-clip="the-train-stops-by">
+        <div class="pic"><img loading="lazy" src="media/the-train-stops-by.jpg" width="840" height="600" alt=""><video width="840" height="600" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>The train stops by</h4>
+        <p>Twice an hour it comes over the sea, and your companion waves it in.</p>
+      </div>
+      <div class="card" data-clip="and-more">
+        <div class="pic"><img loading="lazy" src="media/and-more.jpg" width="800" height="800" alt=""><video width="800" height="800" preload="none" muted playsinline loop aria-hidden="true"></video></div>
+        <h4>And more</h4>
+        <p>The northern lights when they really are out, a fox, a turtle, an owl, fireflies, a hammock.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sheet" id="make">
+  <h2>Make your own theme.</h2>
+  <p class="lead">cozydev comes with a studio, a set of tools Claude&nbsp;Code uses to look at what it drew, and a skill that teaches it how. You say what you want to see.</p>
+  <div class="get">
+    <a class="download" href="https://github.com/cozydevapp/cozydev/releases/latest/download/cozydev.dmg"><span>Download for macOS</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8.2M4.4 7 8 10.6 11.6 7M3 13.4h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <p class="needs">Free and open source · Apple silicon · macOS&nbsp;15 or later</p>
+  </div>
+  <div class="make">
+    <ol class="steps">
+      <li><b>Themes ▸ Make Your Own Theme…</b> opens Claude Code in your themes folder, with the skill and the sources of the five themes that come with the app.</li>
+      <li><b>Say what you want to see.</b> A harbor, a balcony in the rain, your own desk. Claude writes the scene: the place, the light, what your companion does there.</li>
+      <li><b>The studio shows it.</b> Any moment of the day as a still or a clip, checked for jumps, and staged in a real window: a question, done, night, a storm.</li>
+      <li><b>Share it.</b> Share Your Theme… packs it into one file that you post on GitHub for review. Accepted themes come to everyone in a later version, under Community, with your name.</li>
+    </ol>
+    <div class="studio" aria-hidden="true"><div class="shot"><img src="img/studio-map.png" width="920" height="575" alt="" loading="lazy" decoding="async"></div><div class="shot"><img src="img/studio-sheet.png" width="1280" height="1032" alt="" loading="lazy" decoding="async"></div></div>
+  </div>
+</section>
+</main>
+
+<footer id="get">
+  <div class="more">
+    <div class="card">
+      <h2>What leaves your Mac</h2>
+      <p>Your location is sent to Open-Meteo for the weather, and a city’s name as you type it. NOAA and CelesTrak are asked about the aurora and the space station, updates.cozydev.io once a day about a newer version, and github.com when you install one. Nothing about your work leaves it.</p>
+      <p class="links"><a href="https://github.com/cozydevapp/cozydev/blob/main/LICENSE">Licence (MIT)</a><a href="https://github.com/cozydevapp/cozydev/blob/main/SECURITY.md">Security</a><a href="https://github.com/cozydevapp/cozydev/releases">Release notes</a></p>
+    </div>
+    <div class="card">
+      <h2>Get it</h2>
+      <code>brew install --cask cozydevapp/tap/cozydev</code>
+      <a class="download" href="https://github.com/cozydevapp/cozydev/releases/latest/download/cozydev.dmg"><span>Download for macOS</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8.2M4.4 7 8 10.6 11.6 7M3 13.4h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    </div>
+  </div>
+  <div class="fine">
+    <p>With Claude Code the scene follows everything above, once you have said yes to its hooks. Other agents run as in any terminal.</p>
+    <p>cozydev is an independent project and is not affiliated with Anthropic.</p>
+    <p><a id="again" href="?opening=1">Play the opening again</a></p>
+  </div>
+<svg id="ground" viewBox="0 0 2400 240" preserveAspectRatio="xMidYMax slice" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+<path class="far" d="M0 240V150H132V144H210V138H306V132H756V126H816V120H864V114H906V108H948V102H990V96H1038V90H1110V84H1248V90H1326V96H1392V102H1452V108H1530V114H1908V120H1992V126H2046V132H2094V138H2142V144H2190V150H2256V156H2400V240Z"/>
+<g class="cabin"><path class="wall" d="M1440 66h6v6h-6zM1446 66h6v6h-6zM1434 72h6v6h-6zM1440 72h6v6h-6zM1446 72h6v6h-6zM1452 72h6v6h-6zM1470 72h6v6h-6zM1476 72h6v6h-6zM1428 78h6v6h-6zM1434 78h6v6h-6zM1440 78h6v6h-6zM1446 78h6v6h-6zM1452 78h6v6h-6zM1458 78h6v6h-6zM1470 78h6v6h-6zM1476 78h6v6h-6zM1422 84h6v6h-6zM1428 84h6v6h-6zM1434 84h6v6h-6zM1440 84h6v6h-6zM1446 84h6v6h-6zM1452 84h6v6h-6zM1458 84h6v6h-6zM1464 84h6v6h-6zM1470 84h6v6h-6zM1476 84h6v6h-6zM1416 90h6v6h-6zM1422 90h6v6h-6zM1428 90h6v6h-6zM1434 90h6v6h-6zM1440 90h6v6h-6zM1446 90h6v6h-6zM1452 90h6v6h-6zM1458 90h6v6h-6zM1464 90h6v6h-6zM1470 90h6v6h-6zM1476 90h6v6h-6zM1410 96h6v6h-6zM1416 96h6v6h-6zM1422 96h6v6h-6zM1428 96h6v6h-6zM1434 96h6v6h-6zM1440 96h6v6h-6zM1446 96h6v6h-6zM1452 96h6v6h-6zM1458 96h6v6h-6zM1464 96h6v6h-6zM1470 96h6v6h-6zM1476 96h6v6h-6zM1404 102h6v6h-6zM1410 102h6v6h-6zM1416 102h6v6h-6zM1422 102h6v6h-6zM1428 102h6v6h-6zM1434 102h6v6h-6zM1440 102h6v6h-6zM1446 102h6v6h-6zM1452 102h6v6h-6zM1458 102h6v6h-6zM1464 102h6v6h-6zM1470 102h6v6h-6zM1476 102h6v6h-6zM1482 102h6v6h-6zM1398 108h6v6h-6zM1404 108h6v6h-6zM1410 108h6v6h-6zM1416 108h6v6h-6zM1422 108h6v6h-6zM1428 108h6v6h-6zM1434 108h6v6h-6zM1440 108h6v6h-6zM1446 108h6v6h-6zM1452 108h6v6h-6zM1458 108h6v6h-6zM1464 108h6v6h-6zM1470 108h6v6h-6zM1476 108h6v6h-6zM1482 108h6v6h-6zM1488 108h6v6h-6zM1392 114h6v6h-6zM1398 114h6v6h-6zM1404 114h6v6h-6zM1410 114h6v6h-6zM1416 114h6v6h-6zM1422 114h6v6h-6zM1428 114h6v6h-6zM1434 114h6v6h-6zM1440 114h6v6h-6zM1446 114h6v6h-6zM1452 114h6v6h-6zM1458 114h6v6h-6zM1464 114h6v6h-6zM1470 114h6v6h-6zM1476 114h6v6h-6zM1482 114h6v6h-6zM1488 114h6v6h-6zM1494 114h6v6h-6zM1386 120h6v6h-6zM1392 120h6v6h-6zM1398 120h6v6h-6zM1404 120h6v6h-6zM1410 120h6v6h-6zM1416 120h6v6h-6zM1422 120h6v6h-6zM1428 120h6v6h-6zM1434 120h6v6h-6zM1440 120h6v6h-6zM1446 120h6v6h-6zM1452 120h6v6h-6zM1458 120h6v6h-6zM1464 120h6v6h-6zM1470 120h6v6h-6zM1476 120h6v6h-6zM1482 120h6v6h-6zM1488 120h6v6h-6zM1494 120h6v6h-6zM1500 120h6v6h-6zM1398 126h6v6h-6zM1404 126h6v6h-6zM1422 126h6v6h-6zM1428 126h6v6h-6zM1434 126h6v6h-6zM1440 126h6v6h-6zM1446 126h6v6h-6zM1452 126h6v6h-6zM1458 126h6v6h-6zM1464 126h6v6h-6zM1470 126h6v6h-6zM1476 126h6v6h-6zM1482 126h6v6h-6zM1488 126h6v6h-6zM1398 132h6v6h-6zM1404 132h6v6h-6zM1410 132h6v6h-6zM1428 132h6v6h-6zM1434 132h6v6h-6zM1440 132h6v6h-6zM1446 132h6v6h-6zM1452 132h6v6h-6zM1458 132h6v6h-6zM1464 132h6v6h-6zM1470 132h6v6h-6zM1476 132h6v6h-6zM1482 132h6v6h-6zM1488 132h6v6h-6zM1398 138h6v6h-6zM1404 138h6v6h-6zM1410 138h6v6h-6zM1416 138h6v6h-6zM1434 138h6v6h-6zM1440 138h6v6h-6zM1446 138h6v6h-6zM1452 138h6v6h-6zM1458 138h6v6h-6zM1464 138h6v6h-6zM1470 138h6v6h-6zM1476 138h6v6h-6zM1482 138h6v6h-6zM1488 138h6v6h-6zM1398 144h6v6h-6zM1404 144h6v6h-6zM1410 144h6v6h-6zM1416 144h6v6h-6zM1422 144h6v6h-6zM1440 144h6v6h-6zM1446 144h6v6h-6zM1452 144h6v6h-6zM1458 144h6v6h-6zM1464 144h6v6h-6zM1470 144h6v6h-6zM1476 144h6v6h-6zM1482 144h6v6h-6zM1488 144h6v6h-6zM1398 150h6v6h-6zM1404 150h6v6h-6zM1410 150h6v6h-6zM1416 150h6v6h-6zM1434 150h6v6h-6zM1440 150h6v6h-6zM1446 150h6v6h-6zM1452 150h6v6h-6zM1458 150h6v6h-6zM1464 150h6v6h-6zM1470 150h6v6h-6zM1476 150h6v6h-6zM1482 150h6v6h-6zM1488 150h6v6h-6zM1398 156h6v6h-6zM1404 156h6v6h-6zM1410 156h6v6h-6zM1428 156h6v6h-6zM1434 156h6v6h-6zM1440 156h6v6h-6zM1446 156h6v6h-6zM1482 156h6v6h-6zM1488 156h6v6h-6zM1398 162h6v6h-6zM1404 162h6v6h-6zM1422 162h6v6h-6zM1428 162h6v6h-6zM1434 162h6v6h-6zM1440 162h6v6h-6zM1446 162h6v6h-6zM1482 162h6v6h-6zM1488 162h6v6h-6zM1398 168h6v6h-6zM1404 168h6v6h-6zM1410 168h6v6h-6zM1416 168h6v6h-6zM1422 168h6v6h-6zM1428 168h6v6h-6zM1434 168h6v6h-6zM1440 168h6v6h-6zM1446 168h6v6h-6zM1452 168h6v6h-6zM1458 168h6v6h-6zM1464 168h6v6h-6zM1470 168h6v6h-6zM1476 168h6v6h-6zM1482 168h6v6h-6zM1488 168h6v6h-6zM1398 174h6v6h-6zM1404 174h6v6h-6zM1410 174h6v6h-6zM1416 174h6v6h-6zM1422 174h6v6h-6zM1428 174h6v6h-6zM1434 174h6v6h-6zM1440 174h6v6h-6zM1446 174h6v6h-6zM1452 174h6v6h-6zM1458 174h6v6h-6zM1464 174h6v6h-6zM1470 174h6v6h-6zM1476 174h6v6h-6zM1482 174h6v6h-6zM1488 174h6v6h-6z"/><path class="cut" d="M1410 126h6v6h-6zM1416 126h6v6h-6zM1416 132h6v6h-6zM1422 132h6v6h-6zM1422 138h6v6h-6zM1428 138h6v6h-6zM1428 144h6v6h-6zM1434 144h6v6h-6zM1422 150h6v6h-6zM1428 150h6v6h-6zM1416 156h6v6h-6zM1422 156h6v6h-6zM1452 156h6v6h-6zM1458 156h6v6h-6zM1464 156h6v6h-6zM1470 156h6v6h-6zM1476 156h6v6h-6zM1410 162h6v6h-6zM1416 162h6v6h-6zM1452 162h6v6h-6zM1458 162h6v6h-6zM1464 162h6v6h-6zM1470 162h6v6h-6zM1476 162h6v6h-6z"/></g>
+<path class="near" d="M0 240V168H438V162H576V156H726V150H1020V156H1164V162H1278V168H1392V174H2082V180H2262V186H2400V240Z"/>
+</svg>
+</footer>
+<script src="js/clips.js"></script>
+<script src="js/clouds.js"></script>
+<script src="js/sky.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/highlights.js"></script>
+<script src="js/view.js"></script>
+<script src="js/window.js"></script>
+<script src="js/sheet.js"></script>
+<script src="js/opening.js"></script>
+<script src="js/main.js"></script>
+<script src="js/cards.js"></script>
+</body>
+</html>

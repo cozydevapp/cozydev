@@ -1,0 +1,2 @@
+seed 20261124, index 57, digest 643ad2db9b67ac94
+the text cut at byte 825 of 2345

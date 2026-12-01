@@ -1,0 +1,16 @@
+{
+  "moments": [
+    {"name": "day", "flags": ["--at", "2026-10-26T13:00"]},
+    {"name": "dusk-asking", "flags": ["--at", "2026-10-26T16:30", "--signals", "asking"]},
+    {"name": "night-done", "flags": ["--at", "2026-10-24T22:00", "--signals", "done"]},
+    {"name": "ref-asleep", "flags": ["--at", "2026-10-26T04:00"]},
+    {"name": "ref-evening", "flags": ["--at", "2026-10-26T20:00", "--time", "30"]},
+    {"name": "ref-snow", "flags": ["--at", "2026-10-26T13:00", "--weather", "63,-2,4,100", "--text-right", "720"], "layers": ["weather"]},
+    {"name": "ref-run", "flags": ["--at", "2026-10-26T13:00", "--event", "ski", "--event-age", "0.1182763636", "--time", "9"]},
+    {"name": "ref-lift", "flags": ["--at", "2026-10-26T13:00", "--event", "ski", "--event-age", "0.3447409091", "--time", "12"]},
+    {"name": "ref-snowman", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=9"]},
+    {"name": "ref-topple", "flags": ["--at", "2026-10-26T13:00", "--signals", "fish=5,grill", "--time", "4"]},
+    {"name": "tea", "flags": ["--at", "2026-10-26T13:00", "--everyday", "--signals", "work=4", "--time", "20"]},
+    {"name": "night-coarse", "flags": ["--at", "2026-10-26T23:30", "--coarse"]}
+  ]
+}

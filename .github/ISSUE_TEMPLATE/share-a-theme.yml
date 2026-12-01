@@ -1,0 +1,24 @@
+name: Share a theme
+description: Share a cozydev theme you made, as the file cozydev's Share Your Theme… wrote.
+title: "Theme: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write your theme's title after `Theme: ` above. The file says everything else: its name, its author and its sources. What is asked of a shared theme is in `Themes/SHARING.md` in this repository.
+  - type: textarea
+    id: file
+    attributes:
+      label: Drop the .share.json file here
+      description: The file lies in the share folder of your themes folder, and the Finder shows it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Your word
+      options:
+        - label: I made this theme myself, and it does not draw anyone else's characters, pictures or brands.
+          required: true
+        - label: It may come with cozydev under the MIT licence, with my name.
+          required: true

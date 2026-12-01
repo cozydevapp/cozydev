@@ -1,0 +1,3434 @@
+{
+  "moments": [
+    {
+      "name": "noon",
+      "about": "the day at 13:00, as the whole frame shows it",
+      "at": "2026-10-26T13:00",
+      "reads": [
+        "1: the subject stands right of the text; under the text only the sky, the pale clouds and the rails' last lengths",
+        "2: a house in a shallow, still sea: the water reads as a mirror, the islet as an islet",
+        "3: the house C is a home with air round its windows: three windows and a door, wall between, the upper floor clear of the eaves",
+        "4: the halt reads as a halt: deck, shelter, name board, rails"
+      ],
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          "man"
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ]
+    },
+    {
+      "name": "dusk",
+      "about": "dusk at 17:20, asked: he goes from the bench to the lamp, which lights in the falling light",
+      "at": "2026-10-26T17:20",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 20,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp on its post is the alarm and the strongest light when it is lit",
+        "20: the text keeps its contrast over all that lies under it"
+      ]
+    },
+    {
+      "name": "night",
+      "about": "the night at 23:30, clear, as the whole frame shows it",
+      "at": "2026-10-26T23:30",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 8,
+        "regions": [
+          {
+            "place": "pane",
+            "margin": 30
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "19: the night is dark and calm; the house is found by its wall and its pane, and no glow competes with the lamp"
+      ]
+    },
+    {
+      "name": "still",
+      "about": "noon with the window's motion still and five tenths: he stays at his rod, the four things set down stand on the deck, and the newest comes at the still window's first draw after its script",
+      "at": "2026-10-26T13:00",
+      "motion": "still",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "fish 5"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 8,
+          "holds": [
+            "at:rod",
+            "shown:goods4",
+            "not-shown:goods5"
+          ]
+        },
+        {
+          "by": 61,
+          "holds": [
+            "at:rod",
+            "shown:goods5"
+          ]
+        }
+      ],
+      "reads": [
+        "review focus 5: with still motion he stands at a place and the goods show their count; the newest at the window's first draw after his setting it down ran unseen"
+      ]
+    },
+    {
+      "name": "sunset",
+      "about": "the lights come on at sunset, 15:45 to 16:15 in late October at 60 times: the window, the door's pane, their light on the grass and the window's mirror",
+      "at": "2026-10-26T15:45",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "speed 60"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          {
+            "place": "pane",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "day",
+            "not-shown:paneLit",
+            "not-shown:doorLit",
+            "not-shown:paneMirror"
+          ]
+        },
+        {
+          "by": 30,
+          "holds": [
+            "not-day",
+            "shown:paneLit",
+            "shown:doorLit",
+            "shown:paneMirror"
+          ]
+        }
+      ],
+      "reads": [
+        "18: the window and the door's pane are lit from sunset, with light on the grass and a mirror in the water; it looks like light out of a window, not things that glow"
+      ]
+    },
+    {
+      "name": "dawn",
+      "about": "sunrise at 07:20 in late October, clear: the sky turns over the islet, and he is up, at his rod",
+      "at": "2026-10-26T07:20",
+      "weather": "0 2 0",
+      "watch": {
+        "from": 0,
+        "to": 24,
+        "regions": [
+          "man",
+          {
+            "place": "pane",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "day",
+            "at:rod",
+            "not-shown:paneLit",
+            "not-shown:doorLit"
+          ]
+        }
+      ],
+      "reads": [
+        "the sea's first light: the sky turns over the islet, the house's lights are out once the sun is up"
+      ]
+    },
+    {
+      "name": "night-asking",
+      "about": "asked at 21:00 in late October while he reads on the bench in the dark: he goes to the lamp, which is the strongest light when lit",
+      "at": "2026-10-26T21:00",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 1,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 16,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          },
+          {
+            "place": "pane",
+            "margin": 30
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit",
+            "shown:paneLit"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp on its post is the alarm and the strongest light when it is lit",
+        "19: no glow competes with the lamp"
+      ]
+    },
+    {
+      "name": "night-done",
+      "about": "done at 21:00 in late October while he reads on the bench in the dark: he goes to the lamp, which glows in done's colour over the lit house",
+      "at": "2026-10-26T21:00",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 1,
+          "do": "signal done"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 16,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          },
+          {
+            "place": "pane",
+            "margin": 30
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp on its post is the alarm and the strongest light when it is lit",
+        "A1: asking and done read apart"
+      ]
+    },
+    {
+      "name": "asked",
+      "about": "asked on the bench under the tree, he goes over the grass, down the boardwalk and along the deck to the lamp, which lights when he stands there",
+      "at": "2026-07-10T21:40",
+      "weather": "1 2 20",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1,
+        "to": 11,
+        "regions": [
+          {
+            "fromRight": 250,
+            "up": 30,
+            "width": 250,
+            "height": 100
+          }
+        ]
+      },
+      "reads": [
+        "he leaves the bench and goes the whole way in sight: over the grass to the boardwalk, down it to the deck and along the deck; the lamp lights when he stands under it",
+        "13: the lamp on its post is the alarm and the strongest light when it is lit"
+      ]
+    },
+    {
+      "name": "train",
+      "about": "the train's whole visit by day: the train comes in, stands while he waves from mid-deck, and goes on left over the water, fading nose first toward the text",
+      "at": "2026-07-10T15:30",
+      "weather": "1 3 20",
+      "steps": [
+        {
+          "at": 3,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 3,
+        "to": 103,
+        "regions": [
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          },
+          "man",
+          {
+            "place": "windsock",
+            "margin": 24
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 2.5,
+          "holds": [
+            "at:rod",
+            "pose:fish"
+          ]
+        },
+        {
+          "by": 25,
+          "holds": [
+            "by:wave",
+            "pose:wave"
+          ]
+        },
+        {
+          "by": 45,
+          "holds": [
+            "by:wave",
+            "pose:stand",
+            "shown:carA"
+          ]
+        },
+        {
+          "by": 75,
+          "holds": [
+            "by:wave",
+            "pose:look"
+          ]
+        },
+        {
+          "at": 102.9,
+          "holds": [
+            "not-shown:carA"
+          ]
+        }
+      ],
+      "reads": [
+        "5: a train at the deck: opaque, its wheels on the rails, its mirror under it",
+        "6: as it goes on it grows fainter and fainter, nose first, and is wholly gone 10 % into the text; no frame has a whole train under the text",
+        "7: it comes and goes in motion: in from the right edge, away through the fade; never on one frame",
+        "the windsock at the deck's end blows out in the wind",
+        "10: he waves to it"
+      ]
+    },
+    {
+      "name": "train-dusk",
+      "about": "the train's visit at dusk, 16:15 in late October: its panes and their mirror lit warm",
+      "at": "2026-10-26T16:15",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 1,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 1,
+        "to": 101,
+        "regions": [
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          },
+          {
+            "fromRight": 200,
+            "up": -40,
+            "width": 120,
+            "height": 60
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 40,
+          "holds": [
+            "shown:carA"
+          ]
+        }
+      ],
+      "reads": [
+        "9: at dusk the train has lit panes, and their mirror is in the water",
+        "6: it fades nose first toward the text's edge"
+      ]
+    },
+    {
+      "name": "train-full",
+      "about": "the train's visit at full screen: the fade starts further right of the text's edge (about 1120) and the train is gone before its track ends",
+      "at": "2026-07-10T15:30",
+      "weather": "1 3 20",
+      "sizes": [
+        "full"
+      ],
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 130,
+        "regions": [
+          {
+            "fromRight": 700,
+            "up": -30,
+            "width": 490,
+            "height": 75
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 60,
+          "holds": [
+            "shown:carA"
+          ]
+        },
+        {
+          "at": 129.9,
+          "holds": [
+            "not-shown:carA"
+          ]
+        }
+      ],
+      "reads": [
+        "6: at full screen it is opaque past him and the deck, and fades away from about 1120 to 909, before the text",
+        "7: never on one frame"
+      ]
+    },
+    {
+      "name": "train-no-strip",
+      "about": "the train in a window of 640 x 400, which has no strip: nothing fades, and the train goes on opaque under the text and out at the left edge before its track ends",
+      "at": "2026-07-10T15:30",
+      "weather": "1 3 20",
+      "sizes": [
+        "640x400"
+      ],
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 130,
+        "regions": [
+          {
+            "fromRight": 640,
+            "up": -30,
+            "width": 480,
+            "height": 75
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 100,
+          "holds": [
+            "shown:carA"
+          ]
+        }
+      ],
+      "reads": [
+        "Utan remsa tonar inget: the train is opaque the whole way and leaves at the left edge, not on one frame"
+      ]
+    },
+    {
+      "name": "known-train-wide-no-strip",
+      "about": "known limit, for the end: 1200 wide with the strip off, nothing fades and the track ends with the train's tail in the window, so it goes on one frame",
+      "at": "2026-07-10T15:30",
+      "weather": "1 3 20",
+      "sizes": [
+        "1200x750"
+      ],
+      "textRight": 1200,
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 118,
+        "to": 130,
+        "regions": [
+          {
+            "fromRight": 1200,
+            "up": -30,
+            "width": 400,
+            "height": 75
+          }
+        ]
+      },
+      "reads": [
+        "a known limit: the train stands opaque at the left edge until the event ends"
+      ]
+    },
+    {
+      "name": "train-as-he-fishes",
+      "about": "13:00: the train comes 30 s into his fishing: he leaves the rod leaning on the post, waves to it from mid-deck, and looks after it as it goes",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 28,
+        "to": 100,
+        "regions": [
+          "man",
+          {
+            "place": "rod",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 29,
+          "holds": [
+            "at:rod",
+            "pose:fish"
+          ]
+        },
+        {
+          "by": 45,
+          "holds": [
+            "by:wave",
+            "pose:wave"
+          ]
+        },
+        {
+          "by": 100,
+          "holds": [
+            "by:wave",
+            "pose:look"
+          ]
+        }
+      ],
+      "reads": [
+        "10: he waves to it, and goes back to his rod after",
+        "Fisket: the rod leans on the lamp's post while he is away"
+      ]
+    },
+    {
+      "name": "asking-as-the-train-stands",
+      "about": "13:00: asked as he waves to the standing train: he goes to the lamp, which is lit within 15 s, and the train goes on its way",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        },
+        {
+          "at": 58,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 56,
+        "to": 90,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          },
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 57,
+          "holds": [
+            "by:wave",
+            "pose:wave"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet: asked as he waves, he leaves the train and lights the lamp within 15 s",
+        "the train goes on its way, fading toward the text"
+      ]
+    },
+    {
+      "name": "train-fading",
+      "about": "the nose 60 pt left of the text's edge at 960 x 600: scene second 91, the train's event (forced at scene second 30) 61 s old; the nose all but gone, the tail opaque",
+      "at": "2026-07-10T15:30",
+      "weather": "1 3 20",
+      "steps": [
+        {
+          "at": 30,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 90.9,
+        "to": 91.5,
+        "regions": [
+          {
+            "fromRight": 420,
+            "up": -40,
+            "width": 420,
+            "height": 60
+          }
+        ]
+      },
+      "reads": [
+        "6: nose first: the nose under the text's edge all but gone, the tail opaque"
+      ]
+    },
+    {
+      "name": "at-shore",
+      "about": "he stands at the boardwalk's top on the islet's shore at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "shore",
+        "pose": "stand",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "shore",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "his boots on the boardwalk's top where it meets the shore"
+      ]
+    },
+    {
+      "name": "at-deck",
+      "about": "he stands at the boardwalk's foot on the deck at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "deck",
+        "pose": "stand",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "deck",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "his boots on the deck's walk row, the boardwalk rising behind him"
+      ]
+    },
+    {
+      "name": "at-post",
+      "about": "he stands at the lamp's post in the alarm's pose at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "post",
+        "pose": "lantern",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 0.5,
+          "holds": [
+            "at:post",
+            "pose:lantern",
+            "meets:man:lampPost"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp's glass over him and clear of him; he lights it at the post, a raised hand at its shaft"
+      ]
+    },
+    {
+      "name": "at-rod",
+      "about": "he stands at the deck's left end facing the water, as he will fish, at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "rod",
+        "pose": "fish",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "rod",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "11: he stands at the halt's left end facing the water, before the lamp's foot; the glass is clear over him"
+      ]
+    },
+    {
+      "name": "at-wave",
+      "about": "he waves on the deck right of the name board at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "wave",
+        "pose": "wave",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "wave",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "10: he stands mid-deck left of where the train's nose will stand, nothing of the name board or the train behind his hand"
+      ]
+    },
+    {
+      "name": "at-goods",
+      "about": "he stands where he sets the goods down, between the lamp and the name board, at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "goods",
+        "pose": "stand",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "16: he stands beside the goods' ground under the name board, not before it"
+      ]
+    },
+    {
+      "name": "at-door",
+      "about": "he stands on the house's step before the door at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "door",
+        "pose": "stand",
+        "facingRight": false
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "door",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "3: he stands on the step, the door behind him"
+      ]
+    },
+    {
+      "name": "at-conjure",
+      "about": "he conjures at the garden's left end at 13:00, staged there",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "conjure",
+        "pose": "conjure",
+        "facingRight": true
+      },
+      "watch": {
+        "from": 0,
+        "to": 1,
+        "regions": [
+          "man",
+          {
+            "place": "conjure",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "the garden's bed under the clothesline lies at his right, he stands on the grass before the house's corner"
+      ]
+    },
+    {
+      "name": "round-a",
+      "about": "the first half of his round from 13:00, at the day's own pace: he fishes in stance A, walks to the house, goes in at the door and comes out again, and sits on the bench",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 210,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "at": 5,
+          "holds": [
+            "at:rod",
+            "pose:fish"
+          ]
+        },
+        {
+          "by": 175,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 195,
+          "holds": [
+            "at:doorstep"
+          ]
+        },
+        {
+          "by": 210,
+          "holds": [
+            "at:bench",
+            "pose:sit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "at:seat"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: he fishes at the halt's left end for about half the round, walks along the deck, up the boardwalk and over the grass, and reads on the bench under the tree",
+        "Dörren: once a round he goes in at the door as it swings open and comes out again a few seconds later, seen only in its opening",
+        "he never pops up on a spot: he walks the whole way in sight but for the door"
+      ]
+    },
+    {
+      "name": "round-b",
+      "about": "the second half of his round from 13:00: back from the bench to the rod, in stance B, and to the bench again past the house, without the door",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 280,
+        "to": 480,
+        "regions": [
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 180,
+          "holds": [
+            "at:bench",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: the two halves take turns; he goes back to his rod, fishes in the other stance, and in this half walks straight to the bench past the house"
+      ],
+      "steps": [
+        {
+          "when": [
+            "at:doorstep"
+          ],
+          "within": 200,
+          "do": "work off"
+        },
+        {
+          "when": [
+            "at:rod",
+            "pose:fish"
+          ],
+          "within": 130,
+          "do": "work off"
+        }
+      ]
+    },
+    {
+      "name": "asked-at-the-rod",
+      "about": "asked while he fishes at the deck's left end at 13:01",
+      "at": "2026-10-26T13:01",
+      "steps": [
+        {
+          "at": 3,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 12,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 2,
+          "holds": [
+            "at:rod",
+            "pose:fish"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet medan han fiskar: he fishes at the lamp's foot, steps to the post's right side and lights it at once, a hand at its shaft"
+      ]
+    },
+    {
+      "name": "asked-on-the-bench",
+      "about": "asked while he reads on the bench in his round, the first half's stop there",
+      "at": "2026-10-26T13:00",
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "steps": [
+        {
+          "when": [
+            "at:bench",
+            "pose:sit"
+          ],
+          "within": 215,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 204,
+        "to": 222,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet: from the bench he goes over the grass, down the boardwalk and along the deck to the lamp, which is lit within 15 s"
+      ]
+    },
+    {
+      "name": "rain",
+      "about": "rain comes 12 s into his fishing while he fishes: he walks along the deck into the shelter and sits on its seat",
+      "at": "2026-10-26T13:00",
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "steps": [
+        {
+          "at": 12,
+          "do": "weather 63 4 100"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 28,
+        "regions": [
+          "man",
+          {
+            "place": "seat",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: in rain he walks along the deck into the shelter and sits on its seat, in sight, under its roof; from the rod the walk is about 12 s"
+      ]
+    },
+    {
+      "name": "storm",
+      "about": "a storm comes 12 s into his fishing, at 13:21: he braces in the shelter, and the timetable's train due at 13:21:09 does not come (the schedule runs below a storm's wind)",
+      "at": "2026-10-26T13:20:50",
+      "steps": [
+        {
+          "at": 12,
+          "do": "weather 95 14 95"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 70,
+        "regions": [
+          "man",
+          {
+            "place": "seat",
+            "margin": 40
+          },
+          {
+            "place": "windsock",
+            "margin": 24
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "pose:brace"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:carA"
+          ]
+        },
+        {
+          "by": 70,
+          "holds": [
+            "at:seat",
+            "pose:brace"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: in a storm he stands braced in the shelter, in sight",
+        "Vädret: storm: no train, the windsock straight out"
+      ]
+    },
+    {
+      "name": "drizzle",
+      "about": "drizzle comes 12 s into his fishing while he fishes: he walks along the deck into the shelter and sits on its seat; the drizzle splashes thinly on the roofs and the deck",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 12,
+          "do": "weather 53 3 90"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 28,
+        "regions": [
+          "man",
+          {
+            "place": "seat",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "pose:sit"
+          ]
+        }
+      ],
+      "siblings": [
+        "rain",
+        "thunder",
+        "storm"
+      ],
+      "reads": [
+        "Vädret: drizzle falls as thin rain, with few splashes on the house's roof, the shelter's roof and the deck",
+        "Hans dag: in drizzle as in rain he sits in the shelter, in sight, under its roof"
+      ]
+    },
+    {
+      "name": "thunder",
+      "about": "thunder with little wind comes 12 s into his fishing: wet but no storm, so he sits in the shelter; the lightning is off, as in the sketch",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 12,
+          "do": "weather 95 6 95"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 28,
+        "regions": [
+          "man",
+          {
+            "place": "seat",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:seat",
+            "pose:sit",
+            "not-storm"
+          ]
+        }
+      ],
+      "siblings": [
+        "drizzle",
+        "rain",
+        "storm"
+      ],
+      "reads": [
+        "Vädret: thunder's heavy rain splashes hard on the house's roof, the shelter's roof and the deck; no lightning",
+        "Hans dag: wet without a storm's wind he sits in the shelter, not braced"
+      ]
+    },
+    {
+      "name": "asleep",
+      "about": "four in the night: he sleeps on the bench under the tree, the house dark (night-asleep)",
+      "at": "2026-10-26T04:00",
+      "watch": {
+        "from": 0,
+        "to": 2,
+        "regions": [
+          "man",
+          {
+            "place": "bed",
+            "margin": 40
+          },
+          {
+            "place": "pane",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:bed",
+            "pose:sleep",
+            "meets:man:@seatTop"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:paneLit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:doorLit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:paneMirror"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: asleep he lies on the bench under the tree",
+        "19: the house is dark and no smoke rises; it is found by its wall, and no glow competes with the lamp"
+      ]
+    },
+    {
+      "name": "tea",
+      "about": "his tea while he fishes at 13:01: he walks to the bench and drinks it sitting, facing the table at its left end",
+      "at": "2026-10-26T13:01",
+      "steps": [
+        {
+          "at": 1,
+          "do": "work 4"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man",
+          {
+            "place": "tea",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "by": 30,
+          "holds": [
+            "by:tea",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "Teet: the tea is drunk sitting on the bench, the small table with its pot at his front side"
+      ]
+    },
+    {
+      "name": "dusk-reading",
+      "about": "he fishes at 16:45, after the dusk's last train, as the day runs at 600 times: when it is dark he walks to the bench and reads by the lit window (evening)",
+      "at": "2026-10-26T16:45",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 0.04,
+          "do": "speed 600"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          "man",
+          {
+            "place": "pane",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "at:rod"
+          ]
+        },
+        {
+          "by": 30,
+          "holds": [
+            "at:bench",
+            "pose:sit",
+            "dark",
+            "shown:paneLit",
+            "shown:doorLit",
+            "shown:paneMirror"
+          ]
+        }
+      ],
+      "reads": [
+        "Hans dag: in the dark he sits on the bench under the tree and reads in the light from the window; the day turns while he is on his round and he walks there, never vanishing on a spot",
+        "18: the evening's light comes out of the house: the window and the door's pane lit, their light on the grass and the window's mirror in the water"
+      ]
+    },
+    {
+      "name": "in-and-out",
+      "about": "in the first half of his round he walks from the rod to the house's step, goes in at the door and comes out again, and walks on to the bench",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 160,
+        "to": 208,
+        "regions": [
+          {
+            "place": "door",
+            "margin": 30
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 175,
+          "holds": [
+            "at:door"
+          ]
+        },
+        {
+          "by": 193,
+          "holds": [
+            "at:doorstep"
+          ]
+        },
+        {
+          "by": 208,
+          "holds": [
+            "at:bench",
+            "pose:sit"
+          ]
+        }
+      ],
+      "reads": [
+        "Dörren: he turns to the door as it swings open and walks in to the left behind its jamb; it shuts",
+        "after a few seconds it opens again, he walks out to the right and turns; he is seen only in the opening"
+      ]
+    },
+    {
+      "name": "asked-at-the-door",
+      "about": "asked just as he turns to go in at the house's door: he goes through the house and out again, and runs to the lamp",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "when": [
+            "at:door"
+          ],
+          "within": 200,
+          "do": "work off"
+        },
+        {
+          "when": [
+            "pose:turn"
+          ],
+          "within": 30,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 178,
+        "to": 202,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet: asked as he goes in, he cannot turn back inside the door; he comes out at once and the lamp is lit within 15 s"
+      ]
+    },
+    {
+      "name": "cast",
+      "about": "13:00: the round begins at his rod and he casts: the rod in both hands, the float flying out to the water left of the deck's end",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 3,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "shown:casting"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:casting:lamp"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:casting:track"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:casting",
+            "shown:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:casting",
+            "shown:rodLean"
+          ]
+        }
+      ],
+      "reads": [
+        "11: he fishes at the halt's left end: the rod in his hands, the line, the float in the water by the deck; the cast reads as lighthouse's",
+        "13: nothing of his, rod or line, crosses the lamp's glass"
+      ]
+    },
+    {
+      "name": "bite",
+      "about": "13:00, half A: a bite at 24 s: the float dips and goes under, he strikes too late, the float jumps and falls back",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 23,
+        "to": 28,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 25,
+          "holds": [
+            "shown:biting"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:biting:lamp"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:biting:track"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:biting",
+            "shown:rod"
+          ]
+        }
+      ],
+      "reads": [
+        "11: the bite reads as lighthouse's: the float under, the strike, the float back on the water",
+        "13: nothing of his, rod or line, crosses the lamp's glass"
+      ]
+    },
+    {
+      "name": "reel-with-a-fish",
+      "about": "13:00, half A: at 45 s he reels in a fish and holds it up; the gull flies from its pile to the deck beside him, he swings it the fish, eats it and is back on its pile before the script's last step",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 44,
+        "to": 61,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          {
+            "place": "gull2",
+            "margin": 75
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 46,
+          "holds": [
+            "shown:reelFish",
+            "shown:gullFly",
+            "not-shown:gull"
+          ]
+        },
+        {
+          "by": 50,
+          "holds": [
+            "shown:holdFish",
+            "pose:land"
+          ]
+        },
+        {
+          "by": 51.5,
+          "holds": [
+            "meets:gullFly:@gullDeck"
+          ]
+        },
+        {
+          "by": 52.3,
+          "holds": [
+            "meets:fling:gullFly"
+          ]
+        },
+        {
+          "by": 59.9,
+          "holds": [
+            "meets:gullFly:@gullPile",
+            "shown:rodHeld"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "shown:gull",
+            "not-shown:gullFly",
+            "shown:rod",
+            "pose:fish"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:gull",
+            "shown:gullFly"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:reelFish:lamp"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:holdFish:lamp"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:fling:lamp"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "meets:reelFish:track"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:holdFish",
+            "shown:rod"
+          ]
+        }
+      ],
+      "reads": [
+        "12: the catch is not kept: the gull gets it",
+        "11: reeling in reads as lighthouse's",
+        "the gull flies all the way there and back; it never changes place on one tick"
+      ]
+    },
+    {
+      "name": "away-from-the-rod",
+      "about": "13:00, half A: he reels up, sets the rod against the lamp's post and sets off for the door at about 161 s; the rod leans on the post, nothing in his hands",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 158,
+        "to": 166,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "by": 160,
+          "holds": [
+            "shown:reeling"
+          ]
+        },
+        {
+          "by": 166,
+          "holds": [
+            "shown:rodLean",
+            "not-shown:rod",
+            "not-shown:reeling",
+            "not-at:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodLean",
+            "shown:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodLean",
+            "shown:reeling"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodSetBy",
+            "shown:rodLean"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodSetBy",
+            "shown:rod"
+          ]
+        }
+      ],
+      "reads": [
+        "11: away from it, the rod leans on the lamp's post; he holds nothing"
+      ]
+    },
+    {
+      "name": "asking-mid-cast",
+      "about": "13:00: asked as he casts: he puts the rod by and goes to the lamp, which is lit within 15 s; the rod leans on its post",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 16,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit",
+            "shown:rodLean",
+            "not-shown:casting",
+            "not-shown:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodLean",
+            "shown:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodLean",
+            "shown:casting"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp is the alarm and lit within 15 s; the rod leans on its post, nothing of his crosses the glass"
+      ]
+    },
+    {
+      "name": "asking-mid-reel",
+      "about": "13:00, half A: asked at 51 s while he holds up the fish he reeled in: he puts the rod by and goes to the lamp, lit within 15 s; the rod leans on its post, and the gull flies home on the reel's clock",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 51,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 50,
+        "to": 63,
+        "regions": [
+          "man",
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          {
+            "place": "gull2",
+            "margin": 75
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit",
+            "shown:rodLean",
+            "not-shown:rod",
+            "not-shown:holdFish",
+            "not-shown:release"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodLean",
+            "shown:rod"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "shown:gullFly",
+            "not-shown:gull",
+            "not-script:reel"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 11,
+          "holds": [
+            "shown:gull",
+            "not-shown:gullFly"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "not-script:reel",
+            "shown:gullFish"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "not-script:reel",
+            "shown:gullFishUnder"
+          ]
+        }
+      ],
+      "reads": [
+        "13: the lamp is lit within 15 s; what he held is put by and the rod leans on its post",
+        "the fish he never threw is not on the deck: the gull bends to an empty deck",
+        "the gull goes on flying on the reel's clock without him and lands on its pile as the reel would have ended"
+      ]
+    },
+    {
+      "name": "send-as-he-fishes",
+      "about": "13:00: a swarm for a tab that is done starts at 8 s as he fishes: he flicks the float in and stands the rod against the lamp's post, lifts his cap for the fireflies, takes the rod again and casts",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 8,
+          "do": "swarm 300 done"
+        }
+      ],
+      "watch": {
+        "from": 7,
+        "to": 16,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "script:sendLight"
+          ]
+        },
+        {
+          "by": 9.5,
+          "holds": [
+            "pose:stand",
+            "shown:rodFlickedBy"
+          ]
+        },
+        {
+          "at": 16,
+          "holds": [
+            "pose:fish",
+            "not-script:sendLight"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodFlickedBy",
+            "shown:rod"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rodTaken",
+            "shown:rodLean"
+          ]
+        }
+      ],
+      "reads": [
+        "the sending: the rod is set against the post before he lifts his cap and taken again after; it is never in two places and never in his hands as he makes the gesture"
+      ]
+    },
+    {
+      "name": "send-as-he-holds-the-fish",
+      "about": "13:00, half A: a swarm starts at 49 s while he holds up the fish he reeled in: the catch goes on to its end and he makes no gesture (the known limit: no gesture while another script has him)",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 49,
+          "do": "swarm 300 done"
+        }
+      ],
+      "watch": {
+        "from": 48,
+        "to": 62,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "at": 50,
+          "holds": [
+            "script:reel"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "script:sendLight"
+          ]
+        },
+        {
+          "at": 62,
+          "holds": [
+            "pose:fish"
+          ]
+        }
+      ],
+      "reads": [
+        "the swarm does not take him from his catch: no gesture, the fish goes to the gull as it would"
+      ]
+    },
+    {
+      "name": "asked-as-he-sends",
+      "about": "13:00: a swarm for a tab that is done starts at 8 s, and Claude asks at 9 s in the middle of the sending: the question weighs more, the alarm takes him from it and the lamp is lit",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 8,
+          "do": "swarm 300 done"
+        },
+        {
+          "at": 9,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 7,
+        "to": 16,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "script:sendLight"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 0.5,
+          "holds": [
+            "not-script:sendLight"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "lit"
+          ]
+        }
+      ],
+      "reads": [
+        "the question goes before the swarm: he leaves the sending for the lamp, the rod leaning on its post"
+      ]
+    },
+    {
+      "name": "known-asked-mid-throw",
+      "about": "known limit, for the end: asked at 51.5 s as he swings the fish to the gull on the deck; the alarm drops the reel and the engine puts the gull back on its pile on one tick (the spec's Kända gränser)",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 51.5,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 51,
+        "to": 53,
+        "regions": [
+          {
+            "place": "gull2",
+            "margin": 75
+          }
+        ]
+      },
+      "reads": [
+        "known limit: the gull goes back to its pile on the tick he is asked; he goes to the lamp and the rod leans on its post"
+      ]
+    },
+    {
+      "name": "known-train-summer-dawn",
+      "about": "known limit, for the end: at 03:30 on midsummer the sun is over -6 while he sleeps; the train's greet takes him off the bench to wave, and back to bed after",
+      "at": "2026-06-21T03:30",
+      "weather": "0 2 0",
+      "steps": [
+        {
+          "at": 2,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 102,
+        "regions": [
+          "man",
+          {
+            "place": "bed",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "a known limit: a schedule's script starts while he sleeps (Director.swift:1366-1374); he walks, never appears on a spot"
+      ]
+    },
+    {
+      "name": "train-during-reel",
+      "about": "13:00, half A: the train's event at 50 s as the gull is on the deck for his catch: the greeting waits, he reels in, throws the fish and casts to the end, then goes to wave late",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 50,
+          "do": "event train"
+        }
+      ],
+      "watch": {
+        "from": 49,
+        "to": 80,
+        "regions": [
+          {
+            "place": "rod",
+            "margin": 40
+          },
+          {
+            "place": "gull2",
+            "margin": 75
+          },
+          "man"
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "script:greet",
+            "shown:gullFly"
+          ]
+        },
+        {
+          "by": 59,
+          "holds": [
+            "script:reel",
+            "shown:gullFly"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 25,
+          "holds": [
+            "by:wave",
+            "script:greet"
+          ]
+        }
+      ],
+      "reads": [
+        "the train does not take him from his catch: the gull, the fish and the rod follow the reel to its end, and he waves after"
+      ]
+    },
+    {
+      "name": "tenths-0",
+      "about": "the context shows 0 tenths at 13:00: no goods on the deck yet; staged at the goods, he fetches the newest and sets it down",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "goods",
+        "pose": "look",
+        "facingRight": true
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 0"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          {
+            "place": "goods",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the goods on the deck read as goods waiting, and the pile grows with the context: few, half, full",
+        "Godset: he stands beside the pile without hiding it, and no thing hides another wholly"
+      ]
+    },
+    {
+      "name": "carry-one",
+      "about": "13:00: the first tenth; he goes from his fishing to the house's door, in and out again with a milk churn in his arms, carries it down to the deck and sets it down by the name board",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        }
+      ],
+      "watch": {
+        "from": 12,
+        "to": 34,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "laid:0",
+            "not-shown:goods1"
+          ]
+        },
+        {
+          "by": 25,
+          "holds": [
+            "script:load",
+            "laid:0",
+            "not-shown:goods1"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods1",
+            "laid:0"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 34,
+          "holds": [
+            "at:setDownChurn",
+            "script:load",
+            "pose:light",
+            "laid:1",
+            "shown:goods1"
+          ]
+        },
+        {
+          "by": 31.5,
+          "holds": [
+            "at:pileView",
+            "pose:look",
+            "shown:goods1",
+            "clear:man:goods1"
+          ]
+        }
+      ],
+      "reads": [
+        "Bärandet: he goes in at the door empty-handed and comes out with the churn in his arms, carries it down to the deck and sets it down; the churn stands on the deck only from when he sets it down"
+      ]
+    },
+    {
+      "name": "two-tenths-close",
+      "about": "13:00: two tenths 3 s apart: two trips out of the house one after the other, the deck gaining one thing at each set-down",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        },
+        {
+          "at": 3.5,
+          "do": "fish 2"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 75,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "at": 4,
+          "holds": [
+            "laid:0",
+            "not-shown:goods1"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 40,
+          "holds": [
+            "at:setDownChurn",
+            "pose:light",
+            "laid:1",
+            "shown:goods1",
+            "not-shown:goods2"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 75,
+          "holds": [
+            "at:setDownChurn2",
+            "pose:light",
+            "laid:2",
+            "shown:goods2"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods2",
+            "laid:1"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rod",
+            "laid:1",
+            "tenths:2"
+          ]
+        }
+      ],
+      "reads": [
+        "Bärandet: a tenth while he carries is the next trip; he carries the churns out one at a time"
+      ]
+    },
+    {
+      "name": "compact-mid-carry",
+      "about": "13:00: a compaction while he carries the first churn out of the house: he sets it down first, then waves the train in, and it takes it",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        },
+        {
+          "when": [
+            "pose:hold"
+          ],
+          "within": 40,
+          "do": "compact on"
+        },
+        {
+          "at": 85,
+          "do": "fish 0"
+        },
+        {
+          "at": 90,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 100,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "script:grill",
+            "laid:0"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "script:load",
+            "pose:light",
+            "laid:1",
+            "shown:goods1"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 45,
+          "holds": [
+            "script:grill",
+            "pose:light",
+            "not-shown:goods1"
+          ]
+        }
+      ],
+      "reads": [
+        "Review focus 4: the compaction waits for the thing in his arms to be set down, and the train loads it"
+      ]
+    },
+    {
+      "name": "asking-carrying",
+      "about": "13:00: asked as he comes out of the house's door with the first churn in his arms: he sets it down, runs to the lamp, lit within 15 s, and after the answer fetches it and sets it down at its place",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        },
+        {
+          "when": [
+            "by:doorstep",
+            "pose:hold"
+          ],
+          "within": 40,
+          "do": "signal asking"
+        },
+        {
+          "at": 50,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 95,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          },
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 30,
+          "holds": [
+            "by:doorstep",
+            "pose:hold",
+            "carries:carryChurn",
+            "laid:0",
+            "not-lit"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 1,
+          "holds": [
+            "down:carryChurn"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 20,
+          "holds": [
+            "carries:carryChurn"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 45,
+          "holds": [
+            "at:setDownChurn",
+            "pose:light",
+            "laid:1",
+            "shown:goods1"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "down:carryChurn",
+            "carries:carryChurn"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "lit",
+            "pose:hold"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "down:carryChurn",
+            "shown:goods1"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet: from the doorstep with the churn in his arms he sets it down where he stands within a second and lights the lamp within 15 s; the churn stands there, not on the deck, until he is back",
+        "answered, he walks back to the churn, takes it up and carries it down to the deck, where he sets it down at its place"
+      ]
+    },
+    {
+      "name": "nine-trips",
+      "about": "13:00: nine tenths one after another, each as the thing before is set down: he carries each out of the house's door and sets it down at its own place",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        },
+        {
+          "when": [
+            "laid:1"
+          ],
+          "within": 60,
+          "do": "fish 2"
+        },
+        {
+          "when": [
+            "laid:2"
+          ],
+          "within": 60,
+          "do": "fish 3"
+        },
+        {
+          "when": [
+            "laid:3"
+          ],
+          "within": 60,
+          "do": "fish 4"
+        },
+        {
+          "when": [
+            "laid:4"
+          ],
+          "within": 60,
+          "do": "fish 5"
+        },
+        {
+          "when": [
+            "laid:5"
+          ],
+          "within": 60,
+          "do": "fish 6"
+        },
+        {
+          "when": [
+            "laid:6"
+          ],
+          "within": 60,
+          "do": "fish 7"
+        },
+        {
+          "when": [
+            "laid:7"
+          ],
+          "within": 60,
+          "do": "fish 8"
+        },
+        {
+          "when": [
+            "laid:8"
+          ],
+          "within": 60,
+          "do": "fish 9"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 330,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 60,
+          "holds": [
+            "at:setDownChurn",
+            "pose:light",
+            "laid:1",
+            "shown:goods1"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 60,
+          "holds": [
+            "at:setDownChurn2",
+            "pose:light",
+            "laid:2",
+            "shown:goods2"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 60,
+          "holds": [
+            "at:setDownCrate",
+            "pose:light",
+            "laid:3",
+            "shown:goods3"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 60,
+          "holds": [
+            "at:setDownSack",
+            "pose:light",
+            "laid:4",
+            "shown:goods4"
+          ]
+        },
+        {
+          "after": 4,
+          "within": 60,
+          "holds": [
+            "at:setDownBasket",
+            "pose:light",
+            "laid:5",
+            "shown:goods5"
+          ]
+        },
+        {
+          "after": 5,
+          "within": 60,
+          "holds": [
+            "at:setDownBarrel",
+            "pose:light",
+            "laid:6",
+            "shown:goods6"
+          ]
+        },
+        {
+          "after": 6,
+          "within": 60,
+          "holds": [
+            "at:setDownCrate",
+            "pose:light",
+            "laid:7",
+            "shown:goods7"
+          ]
+        },
+        {
+          "after": 7,
+          "within": 60,
+          "holds": [
+            "at:setDownParcel",
+            "pose:light",
+            "laid:8",
+            "shown:goods8"
+          ]
+        },
+        {
+          "after": 8,
+          "within": 60,
+          "holds": [
+            "at:setDownBicycle",
+            "pose:light",
+            "laid:9",
+            "shown:goods9"
+          ]
+        }
+      ],
+      "reads": [
+        "Bärandet: each of the nine things comes out of the house in his hands and lands where it then stands"
+      ]
+    },
+    {
+      "name": "tenths-6",
+      "about": "the context shows 6 tenths at 13:00: 6 things on the deck, the newest a barrel; staged at the goods, he fetches the newest and sets it down",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "goods",
+        "pose": "look",
+        "facingRight": true
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 6"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          {
+            "place": "goods",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the goods on the deck read as goods waiting, and the pile grows with the context: few, half, full",
+        "Godset: he stands beside the pile without hiding it, and no thing hides another wholly"
+      ],
+      "expect": [
+        {
+          "by": 30,
+          "holds": [
+            "shown:goods6",
+            "at:goods"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tenths-7",
+      "about": "the context shows 7 tenths at 13:00: 7 things on the deck, the newest a suitcase; staged at the goods, he fetches the newest and sets it down",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "goods",
+        "pose": "look",
+        "facingRight": true
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 7"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          {
+            "place": "goods",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the goods on the deck read as goods waiting, and the pile grows with the context: few, half, full",
+        "Godset: he stands beside the pile without hiding it, and no thing hides another wholly"
+      ],
+      "expect": [
+        {
+          "by": 30,
+          "holds": [
+            "shown:goods7",
+            "at:goods"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tenths-8",
+      "about": "the context shows 8 tenths at 13:00: 8 things on the deck, the newest a parcel tied with string, on the crate; staged at the goods, he fetches the newest and sets it down",
+      "at": "2026-10-26T13:00",
+      "start": {
+        "place": "goods",
+        "pose": "look",
+        "facingRight": true
+      },
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 8"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30,
+        "regions": [
+          {
+            "place": "goods",
+            "margin": 40
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "R16: the goods on the deck read as goods waiting, and the pile grows with the context: few, half, full",
+        "Godset: he stands beside the pile without hiding it, and no thing hides another wholly"
+      ],
+      "expect": [
+        {
+          "by": 30,
+          "holds": [
+            "shown:goods8",
+            "at:goods"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "lead-bicycle",
+      "about": "13:00: the ninth tenth; he goes from his fishing to the house's door, in and out again leading the bicycle by its handlebar, down to the deck, and leans it by the name board",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 9"
+        }
+      ],
+      "watch": {
+        "from": 12,
+        "to": 34,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "by": 1,
+          "holds": [
+            "laid:8",
+            "not-shown:goods9"
+          ]
+        },
+        {
+          "by": 25,
+          "holds": [
+            "script:load",
+            "laid:8",
+            "not-shown:goods9"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods9",
+            "laid:8"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 34,
+          "holds": [
+            "at:setDownBicycle",
+            "script:load",
+            "pose:light",
+            "laid:9",
+            "shown:goods9"
+          ]
+        },
+        {
+          "by": 31.5,
+          "holds": [
+            "at:pileView",
+            "pose:look",
+            "shown:goods9",
+            "clear:man:goods9"
+          ]
+        }
+      ],
+      "reads": [
+        "Bärandet: he comes out of the door leading the bicycle beside him, its wheels on the ground, and sets it down at the pile; the bicycle stands on the deck only from when he sets it down"
+      ]
+    },
+    {
+      "name": "asking-leading",
+      "about": "13:00, the ninth tenth: asked as he comes out of the house's door leading the bicycle: he lets it stand, runs to the lamp, lit within 15 s, and after the answer fetches it and leans it at its place",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 9"
+        },
+        {
+          "when": [
+            "by:doorstep",
+            "carries:carryBicycle"
+          ],
+          "within": 40,
+          "do": "signal asking"
+        },
+        {
+          "at": 50,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 95,
+        "regions": [
+          "man",
+          {
+            "place": "post",
+            "margin": 40
+          },
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 30,
+          "holds": [
+            "by:doorstep",
+            "pose:lead",
+            "carries:carryBicycle",
+            "laid:8",
+            "not-lit"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 1,
+          "holds": [
+            "down:carryBicycle"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "at:post",
+            "lit"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 20,
+          "holds": [
+            "carries:carryBicycle"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 45,
+          "holds": [
+            "at:setDownBicycle",
+            "pose:light",
+            "laid:9",
+            "shown:goods9"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "down:carryBicycle",
+            "carries:carryBicycle"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "lit",
+            "pose:lead"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "down:carryBicycle",
+            "shown:goods9"
+          ]
+        }
+      ],
+      "reads": [
+        "Larmet: from the doorstep leading the bicycle he lets it stand where he is within a second and lights the lamp within 15 s; the bicycle stands on its wheels, not at the pile, until he is back",
+        "answered, he walks back to the bicycle, takes it by the handlebar again and leads it down to the deck, where he leans it at its place"
+      ]
+    },
+    {
+      "name": "load-3",
+      "about": "two tenths at 13:00, the second and the third 1.5 s apart: two trips, and the crate is not on the deck until he has carried it out of the house on the second and set it down by the churns",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 2"
+        },
+        {
+          "at": 2,
+          "do": "fish 3"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 70,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "sizes": [
+        "960x600",
+        "full",
+        "640x400"
+      ],
+      "expect": [
+        {
+          "after": 1,
+          "within": 70,
+          "holds": [
+            "at:setDownCrate",
+            "script:load",
+            "pose:light",
+            "laid:3",
+            "shown:goods3"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods3",
+            "laid:2"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "pose:hold",
+            "laid:2",
+            "at:setDownChurn2"
+          ]
+        }
+      ],
+      "reads": [
+        "R16: each thing is set down there by him, one trip a tenth",
+        "R16: the crate is not on the deck until he sets it down"
+      ]
+    },
+    {
+      "name": "tenth-as-he-waves",
+      "about": "13:00: two churns carried out one by one, the train called once he is back at his rod, and a third tenth as he waves to it: he waves on; the crate is on the deck only once he has carried it out",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 1"
+        },
+        {
+          "when": [
+            "laid:1"
+          ],
+          "do": "fish 2"
+        },
+        {
+          "when": [
+            "laid:2",
+            "pose:look"
+          ],
+          "do": "event train"
+        },
+        {
+          "when": [
+            "pose:wave"
+          ],
+          "do": "fish 3"
+        }
+      ],
+      "watch": {
+        "from": 60,
+        "to": 175,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 10,
+          "holds": [
+            "by:wave",
+            "pose:wave"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 2,
+          "holds": [
+            "script:greet",
+            "laid:2",
+            "shown:goods2",
+            "not-shown:goods3"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods3",
+            "laid:2"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:goods2",
+            "laid:1"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rod",
+            "laid:2",
+            "tenths:2"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 75,
+          "holds": [
+            "script:greet",
+            "pose:look",
+            "laid:2"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shown:rod",
+            "laid:2",
+            "tenths:3"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 100,
+          "holds": [
+            "at:setDownCrate",
+            "script:load",
+            "pose:light",
+            "laid:3",
+            "shown:goods3"
+          ]
+        }
+      ],
+      "reads": [
+        "Review focus 4: a tenth while a script has him; the goods on the deck match what he has set down",
+        "the crate waits for him: he carries it out of the house once the greeting is over"
+      ]
+    },
+    {
+      "name": "tenth-at-night",
+      "about": "a new tenth at four in the night: he gets up from the bench, goes to the house's door, down to the deck and sets the third thing down",
+      "at": "2026-10-26T04:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 2"
+        },
+        {
+          "at": 2,
+          "do": "fish 3"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 92,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 90,
+          "holds": [
+            "at:setDownCrate",
+            "script:load"
+          ]
+        }
+      ],
+      "reads": [
+        "R16: a tenth in the night gets him out of bed; the goods read at night"
+      ]
+    },
+    {
+      "name": "compact",
+      "about": "a 90 s compaction at 13:00 with seven tenths: the train comes for the goods, stands while he loads them, and fades away left; he looks after it; the tenths fall to nought and no goods come back",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 7"
+        },
+        {
+          "at": 1,
+          "do": "compact on"
+        },
+        {
+          "at": 85,
+          "do": "fish 0"
+        },
+        {
+          "at": 91,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 101,
+        "regions": [
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          },
+          "man",
+          {
+            "place": "windsock",
+            "margin": 24
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "by:wave",
+            "pose:wave",
+            "script:grill"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 30,
+          "holds": [
+            "script:grill",
+            "pose:light",
+            "not-shown:goods6"
+          ]
+        },
+        {
+          "by": 90,
+          "holds": [
+            "by:wave",
+            "pose:look",
+            "script:grill"
+          ]
+        }
+      ],
+      "reads": [
+        "R17: at a compaction the train comes for the goods: it comes in, stands while the goods go, and goes on through the fade",
+        "he waves as it comes in, stands while it stands, and looks after it; that step is held while the compaction lasts",
+        "he loads the goods one at a time, newest first, as the train stands; all are gone while the tenths still say seven, and none come back after",
+        "the fetching train fades away under the text and does not come back"
+      ]
+    },
+    {
+      "name": "compact-mid-load",
+      "about": "a compaction at 13:00 as he walks to the door for the second thing: he carries it out and sets it down first, then waves the train in, and it takes all three; no goods are left after",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 2"
+        },
+        {
+          "at": 2,
+          "do": "fish 3"
+        },
+        {
+          "at": 8,
+          "do": "compact on"
+        },
+        {
+          "at": 82,
+          "do": "fish 0"
+        },
+        {
+          "at": 88,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 98,
+        "regions": [
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 40,
+          "holds": [
+            "by:wave",
+            "script:grill"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "script:grill",
+            "laid:1"
+          ]
+        },
+        {
+          "after": 2,
+          "within": 30,
+          "holds": [
+            "script:load",
+            "pose:light",
+            "laid:2"
+          ]
+        }
+      ],
+      "reads": [
+        "Review focus 4: a compaction while he carries: the trip under way ends with the thing set down, the grill waits for it, and after it no goods are left and none come back"
+      ]
+    },
+    {
+      "name": "compact-as-the-train-stands",
+      "about": "a compaction at 13:00 while the timetable's train stands at the deck: it and its arm go on one tick (not-compacting) and the compaction's train comes in (known limit)",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 3,
+          "do": "event train"
+        },
+        {
+          "at": 35,
+          "do": "compact on"
+        },
+        {
+          "at": 125,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 95,
+        "regions": [
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          },
+          "man"
+        ]
+      },
+      "reads": [
+        "Kända gränser: a compaction that begins while the timetable's train is up drops it on one tick"
+      ]
+    },
+    {
+      "name": "compact-cut-short",
+      "about": "a 20 s compaction at 13:00 with five tenths, shorter than the visit: the grill runs its steps to the end, the train is loaded and runs out through the fade, and nothing goes on one tick",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0.5,
+          "do": "fish 5"
+        },
+        {
+          "at": 1,
+          "do": "compact on"
+        },
+        {
+          "at": 20,
+          "do": "fish 0"
+        },
+        {
+          "at": 21,
+          "do": "compact off"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 85,
+        "regions": [
+          {
+            "fromRight": 460,
+            "up": -30,
+            "width": 460,
+            "height": 75
+          },
+          "man",
+          {
+            "place": "goods",
+            "margin": 40
+          }
+        ]
+      },
+      "reads": [
+        "R17: a short compaction's train comes in, takes the goods and runs out through the fade, as a long one's does",
+        "no train, arm or goods go on one tick when the compaction ends"
+      ],
+      "expect": [
+        {
+          "after": 1,
+          "within": 15,
+          "holds": [
+            "by:wave",
+            "pose:wave",
+            "script:grill",
+            "shown:fetchA"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 20,
+          "holds": [
+            "script:grill",
+            "pose:look",
+            "shown:fetchA",
+            "not-compacting"
+          ]
+        },
+        {
+          "after": 3,
+          "within": 64,
+          "holds": [
+            "not-script:grill",
+            "not-shown:fetchA",
+            "not-shown:fetchB",
+            "not-shown:fetchMirror",
+            "laid:0"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,289 @@
+# The eyes
+
+How to see a theme before the person whose theme it is does: a moment for what it should show, numbers for how it
+moves, pictures by fixed rules, and a reviewer who did not draw it. The design behind it is the studio's foundation
+of 2026-11-11; the commands' flags are in `reading/theme-tools.md`.
+
+Of the 32 things the owner found over all the passes, the agents already had the picture for 15, and 3 more were one
+command away. Eyes are half of it; the other half is how a picture is read. So follow the order, every time.
+
+## The order
+
+1. **Stage.** Write the moment: a recipe in the theme's `moments.json` that pins the day, the weather and the place
+   and gives the remote's own words at their seconds (`reading/theme-tools.md` has its form). For the live app,
+   `stage` plays it there.
+2. **Measure.** `measure` the moment before you look: it tells you where to look and which tick.
+3. **Look.** `look` for the whole frame and its zooms, `clip` for motion, `diff` for a change. A closer look at any
+   picture is `look --zoom`, or `sips` (part of macOS) for a crop of a still: never an imaging library to install,
+   which a fresh Mac does not have.
+4. **Describe.** Say what is in each picture, where the man is and what he does, before any verdict.
+5. **Judge.** Hold what you described against the moment's `reads` lines, one by one. Then hand a packet to a
+   reviewer who did not draw it (below).
+6. **Show.** The person whose theme it is gets a page from `page` and a walkthrough by `stage`, never a folder of PNGs.
+
+**A moment for every new thing the theme does**, and **an `expect` for every fault that was found**, so the fault
+cannot come back unseen: `check` holds the theme's moments to their expectations, and `stage` holds the app to them.
+
+## The commands, one example each
+
+Run them as `cozydev-theme`, from the folder that holds `Themes/`. A theme folder given to any of them
+is baked first; a `.scene.json` is read as it is. The first line says whose engine drew and whether it baked
+(`engine cozydev @ bundle <stamp>; baked <file>` from the app's bundle, `engine <checkout> @ <commit>` from a checkout,
+or `the bake was already the sources'`); read it before the rest: an engine you did not mean, or a bake you did not
+expect, makes everything after it about another engine or scene.
+
+```sh
+# every moment's name, or what is wrong with the theme's own
+cozydev-theme moments Themes/lighthouse --lint
+# when each schedule shows, Stockholm time, and what it needs of the sky (the real sun at Stockholm decides which
+# come, from when and until when; one the sun never holds stands apart with why): pin a moment's at to a listed start
+cozydev-theme events Themes/sea-railway --at 2026-10-26T13:00 --days 2
+# the theme's moments held to their expect, only those named; --out keeps the printout
+cozydev-theme check Themes/lighthouse --moment tea-break,tea-then-asking --out <file>
+# his route, the layers' rates, the jumps; exit 1 on a fail
+cozydev-theme measure Themes/lighthouse --moment tea-then-asking --pops
+# a long moment's pops, pixels or contact read only from --from to --to; the route stays the whole moment's
+cozydev-theme measure Themes/sea-railway --moment round-b --pops --from 100 --to 120
+# whole.png, a ruled zoom a region, --map for the map
+cozydev-theme look Themes/lighthouse --moment tea-break --out <folder>
+# numbered sheets, a slice, a moving PNG (an mp4 over 30 s); --around <tick> for a strip
+cozydev-theme clip Themes/lighthouse --moment tea-then-asking --out <folder>
+# any box of the window as the region, in its pixels as --zoom counts them: here the strip right of the text
+cozydev-theme clip Themes/lighthouse --moment tea-then-asking --region 710,0,250,600 --out <folder>
+# which thing lies at a pixel, front to back, with the rows that made it; --row <file>:<line> for what a row draws
+cozydev-theme what Themes/lighthouse --moment noon --at 640,420
+# what lies under each column of his lowest pixels (or an item's: --rests item:<id>), front to back
+cozydev-theme what Themes/sea-railway --moment at-deck --rests man
+# a thing's own pixels on a tick as a grid, a sign a colour, its box and lightest pixel: man (with his hand point),
+# item:<id> or carried; --tick as look takes it
+cozydev-theme what Themes/lagoon --moment stock --tick 960 --pixels carried
+# a PNG read as text: points (--at again for more), a box (--grid for a sign a colour, --stats for its lightest and
+# darkest pixel), a colour's count; --stats alone reads the whole picture
+cozydev-theme pixels <folder>/whole.png --at 640,420 --at 700,420
+cozydev-theme pixels <folder>/whole.png --box 845,384,34,26 --grid
+# two PNGs of one size compared: how many pixels differ and their box, exit 1 when any does; --out lays them side by side
+cozydev-theme pixels --diff <a.png> <b.png> --out <file>
+# who covers him, what appears in the open, what stands on nothing; the runs table is always there
+cozydev-theme measure Themes/mountain-hut --moment run --contact
+# a variant without a copy: any command takes --value; diff takes --value-a and --value-b
+cozydev-theme look Themes/lighthouse --moment noon --value tea.pot=3 --out <folder>
+# what changed, and where; exit 1 for a change outside --inside
+cozydev-theme diff Themes/lighthouse <variant folder> --moment noon --inside place:tea:40 --out <folder>
+# variants by moments, a page for the person whose theme it is, opened in their browser
+cozydev-theme page <spec.json> --out <folder>
+# a packet for a reviewer
+cozydev-theme review Themes/lighthouse --set tour --out <folder>
+# the live app on the theme, under a name (reloads the scene when run again); stop it when done
+cozydev-theme app start Themes/lighthouse [--app <name>] [--saving saver]
+cozydev-theme app stop [--app <name>]
+# the moment played in the live app, held to its expect; --shots sets the app's picture beside the tool's
+cozydev-theme stage Themes/lighthouse tea-break --compare --shots 2,6.5 --out <folder>
+# the next n frames the app shows, as pictures
+cozydev-theme remote frames 48 && cozydev-theme frames <folder the reply names> --out <folder>
+# what the app shows now, written as a moment
+cozydev-theme moment save Themes/lighthouse balcony-evening
+```
+
+- `stage` needs a cozydev started with `app start` (`COZYDEV_DEV=1`); `--app <name>` picks one of several. After `app start`, `cozydev-theme stage` reaches that app without `--app`. It refuses a moment that stands him (`start`), which exists
+  only in the tool, and a moment of the contact sheet or the references whose flags the remote has no word for. It
+  refuses an app that does not answer `state` (an older build), an app with no window, a Mac nobody has touched for
+  longer than the app's saving mode allows ("the Mac has been untouched for N min …"; a recipe with its own `motion`
+  is played, and `--anyway` plays as guiding only), and a window that is still hidden after it sent `front` (a locked
+  screen: "window <k> draws nothing …"); in `saver` a still window is sent `front` too. A window of another size than the moment's is sent `size`; its first line
+  says the window's size beside the moment's, and why when the app could not size it. It stops when the window stops drawing during the play,
+  when the app reloads its scene file during it, and when the scene's seconds stand still for 10 s of polls; a window
+  held still is said in a note. It checks the digest of the scene the app shows against the theme it bakes and says
+  "run app start again" when they differ, and it holds the scene while its window is hidden. `--compare` runs the
+  moment in the tool too and says where his routes differ; a difference is something only the app has. `--end` sends
+  `reset` after any play that ended, a failed one too.
+- `stage --shots 2,6.5` gives the app's own picture of the tick the app's director stood at (floor of seconds × 24)
+  beside the tool's picture of the same tick, with the outline of what differs; the reply to a word says "taken at
+  <s> s · after tick <N>", and the tool's picture is of tick N + 1, since the app computes a frame about one link
+  period before it shows it. **What the app's picture lacks**: the terminal's text, and what Core Animation draws
+  (the fireflies, the tab's glow, the caption); judge those in the window. Studio pass 2 part 2 compared the two
+  after two alignment faults in the tool were found and fixed: noon 4 of 4, tea-break 4 of 4, 48 consecutive frames
+  48 of 48 and tea-then-asking with a word in the middle 5 of 5 within tolerance. So a difference in a shot is a
+  difference in what is drawn, not in the tool's way of drawing; the run is the app's.
+- `remote frames <n>` (1 to 720; 720 are about 30 s and 152 MB at 960 × 600) keeps the next frames the app shows in
+  a folder under its state folder, a row of numbers and a picture of each, and `frames <folder> --out <dir>` makes
+  them whole frames: a ride or a hand-over seen tick by tick in the app, where `clip` is the tool's. It costs about
+  0.04 ms of scene GPU a frame and the app's CPU from 12 % to 35 % while it runs.
+- `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
+  the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
+  refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before
+  (or commit it, in a git folder), so the diff shows what the save changed.
+- The remote's `restart` zeroes the scene's seconds and forgets a forced event; `reset` takes every override off.
+  `stage` uses both. A `caption` with a control or format character in it is refused.
+
+In a Claude Code session started in the folder that holds `Themes/`, its MCP server `cozydev-theme` (`.mcp.json`) gives
+`look`, `clip`, `measure`, `diff`, `stage` and `state` as tools that take the same flags as an object, without the
+`--` (`{"scene": "Themes/lighthouse", "moment": "tea-break"}`). They return the command's JSON and, for `look`, `clip` and
+`diff`, the first picture straight into the conversation: the whole frame, the first sheet, the first pair. The
+tools `stage` (with `shots`) and `state` take `app`, the name of an app started with `app start --app <name>`, and
+reach the default one without it. The
+other pictures are named by their paths. A path is read under the project's root; one that leaves it is refused.
+Without an `out` the pictures go to a fresh folder in the system's temporary directory, and the text says where; an
+`out` may lie there too. The answer's first line names the engine that drew, and whether the call baked.
+
+Which door to take: in the main session and for a judge, `look` and `diff` through the tools, since the picture
+comes straight into the conversation. An answer over 32 kB (a `clip` of many cells, a `measure` of a long moment) is a
+file: the text is its start and the path of `answer.json` beside the pictures, and the lists in it are cut to four and a
+count but for the findings. Ask `measure` for `findings` first (`--findings` on the command line): the findings alone,
+then the whole report only for what they point at. A relative `scene` or `out` is read from the folder the server
+was started in. A page's moving clip is a moving PNG up to 30 s and an
+mp4 up to 300 s, at most 256 MB; one it could not make, the page says so at its cell. A ride is still seen best whole
+in the app (`stage`).
+
+## The rules of a picture
+
+- PNG, at most 2000 px on its longest side, so nothing scales it on the way to you. A frame over that gives no whole
+  picture and says so; give a smaller `--size`.
+- Magnified by a whole number, nearest neighbour, never smoothed.
+- Rulers and labels outside the picture: a tick every 10 of the window's pixels, numbered from the frame's left edge
+  and its top, the same numbers `--zoom` and a box take. A place's `fromRight` and a height over the horizon are
+  counted from the frame's right edge and the horizon's row (`look --map` draws the horizon).
+- One line of text with every picture: the moment, the tick, the region's corner and the scale. A picture whose
+  moment stands him says it is staged.
+
+**The grid when a few pixels decide.** A hand zone (where his front hand is on a pose and what of the thing it
+covers), a hand-over's edge (which pixels the book takes over from the carried thing), a thing's lightest pixel, the
+row a thing meets him on: read them as a grid, not from a zoom. `what --pixels man|item:<id>|carried` gives the thing's
+own pixels on the tick with nothing behind them, its box in the window's pixels and its lightest pixel, and for `man`
+the hand point a carried thing's grip is laid on; `pixels <png> --box … --grid` reads the same of a frame, what lies
+behind included, and `--stats` the lightest and darkest pixel of a box or the whole picture. They replace a PNG reader
+or a probe in the scratchpad: do not write one. A grid is at most 64 a side and refuses more colours than it has
+signs (66): take a smaller box, or `--stats`. A zoom is still the eye for how it reads.
+
+**The whole frame before any crop.** `look` writes `whole.png` first: describe it before you open a zoom. A crop
+shows a part true and the whole false; Lighthouse's jetty was drawn level twice while only crops were looked at.
+
+## Conditions in a recipe
+
+A step may wait for atoms of the format (`at:<place>`, `by:<place>`, `lit`, `day`, `storm` and the rest of
+`StateCondition`), his pose (`pose:sit`) and `event:<name>`. **`at:` is false while one of cozydev's own scripts has
+him** (the tea, the welcome, the packing, the conjuring, the yawn): the director then says he is on his way from
+there. So a recipe asks `by:<place>` with a pose: `{"when": ["by:tea", "pose:sit"], "do": "signal asking"}`.
+
+An `expect` may also promise what is drawn: `shown:<item>`, `over:<front>:<behind>`, `clear:<a>:<b>`,
+`meets:<a>:<b>`, `rests:<a>` and `rests:<a>:<b>`, a side `man`, `down` (the thing he set down when the alarm found him carrying it), an item id or `@<place>` (no place in a `rests`). They are read from what each layer drew at
+the tick, by the engine one thing at a time; `check` draws the moment for them. `clear` is false when either side is
+not drawn, so `not-clear:flag:man` holds while the flag is hidden. `rests:<a>` holds on any item in the row under a's
+lowest pixels, also what is drawn behind what it stands on; `rests:<a>:<b>` holds only where b is the front-most
+there, so write that one when it matters what he stands on (`rests:man:deck`), and read the row with `what --rests`. The app cannot see them: `stage` says "not judged
+in the app" for each and does not count it. A step's `when` may wait on one in the tool's run, which draws for it,
+and `stage` refuses that moment. Write a fault of contact (a mug in
+the air, him drawn over what should cover him, boots on nothing) as one of these, not as a picture to look at.
+
+**Which form an `expect` takes.** A moment's run starts at the scene's second 0, and so does every track's clock (an
+item on a schedule's track runs from its event's start): a track's key at `t: 102` is at the run's 102 s. `by` means
+"held on some tick up to and including that second", so a `by` whose atoms already hold at 0 (`not-shown:carA` before
+the train comes, `at:rod` where he starts) passes from the first frame and never tells you whether the second was
+right; `check` names every such `by` over 0 in a note. Write `at` when the moment says a thing stands so at a second
+(the train gone at 102.9 s, him at his rod at 1 s): it is judged on that one tick, the one `look --time`
+lands on, so the expectation and its picture show the same frame. Keep `by` for what he gets to, from somewhere else,
+by a deadline, and `after` for what a step brings within a while. The dear one is a `never` with a sight atom: it
+asks the drawing on every tick of the run, so keep it to the fault it guards (a mug in the air, boots on nothing).
+
+## What the measures cannot see and the run cannot draw
+
+The tool runs the scene as the app would draw it, tick by tick, but not in the app's window. It cannot show:
+
+- what Core Animation draws in the window: the overlays and where they sit, and when a frame actually reached the
+  screen;
+- the alarm's way of drawing (`SceneMotion.alarm`), where the picture stands still and only he moves: his run and
+  the lantern are in the state, not how the window draws them;
+- what goes wrong only on an agent's own path is not in a recipe that goes the remote's way: a real agent's signals
+  come through the hooks, the tab's agent and the window. An **agent moment** (`agent` steps `{at, hook|context|report,
+  tool?}`, `hours`; `reading/theme-tools.md`) is played as an agent by the player in the app's tab, on the wall clock
+  (no day pin, no sight atoms), and the tool refuses to draw it; `stage --shots` of one gives the app's pictures
+  only. Hooks alone never make a tab wait: the app's waiting and the alarm come only from an OSC 7501 report
+  (`state=blocked:kind=question:app=claude-code`), and with `--saving saver` and another app in front the alarm
+  reached `motion alarm`; `motion: full` keeps an idle Mac's scene moving. It reached Deepwood's
+  `agent-tenth-mid-chop` and `agent-compaction-without-its-end`, which fail as meant, and Mountain Hut's
+  `agent-compaction-ends-while-they-roll`, which passes on its atoms while only its shots say what the balls do (no
+  state atom sees them): for what no atom sees, read the shots. One fault of the agent's path (R14) has no moment:
+  its grill starts midway only after a switch of tab or window during a compaction, which one tab cannot play.
+- a window being dragged or resized;
+- where the terminal's text is: `shot --text` lays its paragraphs across the whole window whatever `--text-right`
+  says, and the app's text ends at its column, 720 pt of a window 960 wide (`visions.md`). A picture that is to show
+  how a scene sits beside the text gets the text from the visions' page (`sketch/page.html`). `shot` and `sheet`
+  without `--text-right` have no text strip at all, so nothing fades under the text and the rain falls everywhere:
+  give `--text-right 720` (1010 at full) to see the app's window. A moment's `"textRight": "none"` is the same
+  window without a strip; a moment that says nothing has 720 at 960 × 600.
+
+`clip`'s `man` region leaves out the cells where he is wholly outside the frame and lists them; `review` follows him,
+and `look` says when he is outside and shows his last place in it. A clip holds 4 sheets of 12 cells unless
+`--sheets` asks for up to 16 (a refusal names the `--sheets` it needs), `--around` needs `--from` and `--to`. The moving
+picture is `clip.png` up to 30 s and `clip.mp4` up to 300 s; a longer clip, or one whose file passes 256 MB, gets
+none, and its first sheet's line says why and what fits. A
+clip shorter than its subject's period says so: watch at least one round.
+
+`measure --pops` judges only him and the frame, not an item. It also prints `light steps (no threshold yet)`: the three
+largest changes in mean light in a 12 × 12 point cell from one tick to the next, with second and cell. It is for the one
+thing the pops miss, a small fleck of light that lights in a tick (Lagoon's lantern) and changes too few pixels to pop.
+It has no threshold and is no finding: read the figure, look at the cell with `clip`, and do not take a large number alone
+for a fault (a fade over several ticks is a small step each). Calibrated only when a second theme gives known cases. `measure --contact` sees items: who covers him, what is
+shown or hidden in the open, and what is set down on nothing. It judges him only standing or sitting; still in another
+pose its `rests` row says `not judged`. A showing is judged on the frame's pixels: of the thing's own pixels (this
+tick's when it begins, the tick before's when it stops) not under things in front, the only ones the frame can show,
+it counts those whose colour changed since the tick before. Over the floor (more than 0.69 of them, set on known
+cases) it is an `item-pop`; at or under it, a
+hand-over on the same pixels (a lantern's book taking over from the one before, a book whose last drawing is empty),
+it stays in the `showings` as `handover` with no note. Its own pixels include where his drawing changes over the
+thing, so a hand-over in his hands as he changes pose counts some changed pixels; and a carried thing is rasterised
+by the pixels' centres while plates and books are antialiased, so a hand-over between them changes edge pixels. Read
+the note's numbers (changed, share, light step) before calling a pop a fault. It still notes what a script shows in
+the open on new pixels, so a ride or a chop gives spray, chips and flies by the ten; read past them to the ones that
+matter, and promise the ones that matter in `expect`. It draws every tick and is slow.
+
+The `runs` section in `measure` is motion as numbers for an agent that cannot play a moving picture, but in the eye
+trial of studio pass 2 judges found no planted motion fault from it and two of three from `clip`'s sheets, so judge
+motion from the sheets and use the runs to count what you saw. It lists the first 24 runs from tick 0, so on a long
+moment it ends before the watch, and it counts drawings, not places, so a layer held at the wrong cadence does not
+show in it (the layers' rates do). his drawings and
+each changing item's as runs (`ski/3 × 4, ski/4 × 2`), the longest hold, changes a second, returns and the period. A
+drawing held four ticks in a ride, or one that comes straight back, shows there as a number. `review --runs` puts it
+in the packet; it is left out by default.
+
+For these, the person whose theme it is looks at the live app, and `stage` sets it up for them. A layer held for several ticks shows in no
+picture either (below): there the measure's rates are the only eye.
+
+## A `fail` and a `note`
+
+A finding of `measure` is a **note** until it has a floor. A note says where to look: open its tick and say what
+you see there; it is not a verdict either way. A **fail** breaks a floor: the format's own rules (he moves at most a
+pixel a tick as drawn, or 12 pt on a way, and his drawn row 6 while he is in the air on a ride, so a jump is a fail; his klump in sight while he is inside, `klump-alone`, or more
+than 16 pt from his cap's top on a way, `klump-far`; him showing or going whole on a spot with no door open and no way,
+`appears`, which the table's `klump in sight alone` section and the man's state (`onWay`, `wayPlace`, `inside`, `door`)
+help you see; a layer whose colour in a fast day drifts from its colour at the day's own pace
+by more than ΔE 1, `--drift`; an item that does not keep its distance to the edge and the horizon when the window
+grows to full screen, `--sizes`) or the moment's `expect`. A fail is fixed, or the person whose theme it is is told why it stays. Floors
+for "too choppy" are the owner's to set, later.
+
+## The reviewer
+
+A fresh agent that did not draw the theme, given the packet `review` writes, never your own opinion of the theme or
+what you hope it shows. Give it `PACKET.md` and the pictures beside it, not `review.json`: that file says which pair
+is the unchanged control and in which order the variants stand. `PACKET.md` tells it to describe first and judge
+after, to judge each of a pair's two showings (left and right swapped) on its own, and to say "I cannot tell" where
+it cannot. A difference it finds in the control pair is a false alarm, and tells you how far to trust the rest.
+
+## What the eye chart found
+
+Five planted faults, each shown in every kind of picture, with and without the fault, to one fresh agent a packet
+(34 packets, 2026-11-12; the studio foundation's write-up). Found, and false alarms in the clean ones:
+
+| Fault | sheet | cells | small cells | path | slice | pair |
+|---|---|---|---|---|---|---|
+| uneven steps | found | found | found | missed | missed | |
+| a layer held | missed | missed | | | missed | |
+| a stepped blink | found | missed | | | found | |
+| a jump | found | found | found | missed | found | |
+| a change outside the meant region | | | | | | found |
+| **found** | 3 of 4 | 2 of 4 | 2 of 2 | 0 of 2 | 2 of 4 | 1 of 1 |
+| **false alarms** | 1 weak | 1 weak | 0 | 2 of 2 | 0 | 1 weak |
+
+So `clip` gives the sheet first, keeps the slice (as good as the best other kind for the jump and the blink, with no
+false alarm) and has no path picture (nothing found, two false alarms). A layer held for several ticks was seen by no
+picture: every answer described the hold exactly and called it meant. For that, read `measure`'s rates. The numbers
+are small, one agent a packet: trust the measures first and the pictures second.

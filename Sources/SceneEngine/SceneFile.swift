@@ -1,0 +1,218 @@
+import Foundation
+import CozyCore
+
+/// The scene file the app shows, and how it loads it: Lighthouse from the bundle's `themes` folder, or the doc that
+/// `COZYDEV_THEME=<path>` names. A file that does not load leaves the windows in plain ink, with one line saying
+/// which file and why.
+public enum SceneFile {
+    /// The theme the app ships, `<name>.scene.json` in `Contents/Resources/themes`.
+    public static let bundledTheme = "lighthouse"
+
+    /// The file to load: `COZYDEV_THEME` when it is set and not empty, else the bundled theme under `resources`;
+    /// nil when there is neither.
+    public static func url(environment: [String: String], resources: URL?) -> URL? {
+        if let path = environment["COZYDEV_THEME"], !path.isEmpty {
+            return URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        }
+        return resources?.appendingPathComponent("themes", isDirectory: true)
+            .appendingPathComponent("\(bundledTheme).scene.json")
+    }
+
+    /// The scene from `url(environment:resources:)`, or nil after one line to `log` naming the file and the
+    /// first thing wrong with it. `world` is asked once a tick; `pinnedDate` fixes the clock the world is seen at.
+    public static func load(
+        environment: [String: String], resources: URL?, world: @escaping () -> WorldInputs,
+        pinnedDate: (() -> Date)? = nil, log: (String) -> Void
+    ) -> DocScene? {
+        guard let url = url(environment: environment, resources: resources) else {
+            log("cozydev: no scene, the windows show plain ink: no theme to load (no resources folder)")
+            return nil
+        }
+        do {
+            return try DocScene.load(url, world: world, pinnedDate: pinnedDate)
+        } catch let error as DocSceneError {
+            log("cozydev: no scene, the windows show plain ink: \(Self.oneLine(error.description))")
+        } catch {
+            log("cozydev: no scene, the windows show plain ink: \(url.path): \(Self.oneLine("\(error)"))")
+        }
+        return nil
+    }
+
+    /// For the developer tools, which watch the doc `COZYDEV_THEME` names: the scene as `load` gives it, or, when it
+    /// does not load, `InkContent` in its place after one more line saying the scene waits for a good doc, which
+    /// the reload then brings in.
+    public static func loadOrWait(
+        environment: [String: String], resources: URL?, world: @escaping () -> WorldInputs,
+        pinnedDate: (() -> Date)? = nil, log: (String) -> Void
+    ) -> SceneContent {
+        if let doc = load(environment: environment, resources: resources, world: world, pinnedDate: pinnedDate, log: log) {
+            return doc
+        }
+        let path = url(environment: environment, resources: resources)?.path ?? "the theme"
+        log("cozydev: the scene waits for a good doc at \(path): plain ink until then")
+        return InkContent()
+    }
+
+    /// The scene file at `url` read again for the developer tools' reload, through the same reader and validation as
+    /// `load`, or nil after one line to `log` saying the last good scene stays and why.
+    public static func reload(
+        _ url: URL, world: @escaping () -> WorldInputs, pinnedDate: (() -> Date)? = nil, log: (String) -> Void
+    ) -> DocScene? {
+        let data: Data
+        do {
+            data = try DocScene.read(url)
+        } catch {
+            log("cozydev: reload: kept the last scene: \(Self.oneLine("\(error)"))")
+            return nil
+        }
+        return reload(data, from: url, world: world, pinnedDate: pinnedDate, log: log)
+    }
+
+    /// The same for bytes already read with `DocScene.read`, so the developer tools read the doc once a change and
+    /// the bytes they compare with the last shown are the bytes the reader is given.
+    public static func reload(
+        _ data: Data, from url: URL, world: @escaping () -> WorldInputs, pinnedDate: (() -> Date)? = nil,
+        log: (String) -> Void
+    ) -> DocScene? {
+        reloadDoc(data, from: url, log: log).map { DocScene(doc: $0, world: world, pinnedDate: pinnedDate) }
+    }
+
+    /// The doc in bytes already read, decoded for a reload through the same reader and validation, or nil after the
+    /// same one line `reload` logs: for the app, which makes every scene from a doc in one place.
+    public static func reloadDoc(_ data: Data, from url: URL, log: (String) -> Void) -> SceneDoc? {
+        do {
+            return try DocScene.decode(data, from: url)
+        } catch let error as DocSceneError {
+            log("cozydev: reload: kept the last scene: \(Self.oneLine(error.description))")
+        } catch {
+            log("cozydev: reload: kept the last scene: \(url.path): \(Self.oneLine("\(error)"))")
+        }
+        return nil
+    }
+
+    /// What a launch shows.
+    public struct Launch {
+        /// A `DocScene`, or `InkContent` when nothing loads.
+        public let content: SceneContent
+        /// The catalogue id shown; nil for `COZYDEV_THEME`'s doc and for ink.
+        public let shown: String?
+        /// The file shown, and its bytes as read; nil for ink.
+        public let file: URL?
+        public let bytes: Data?
+        /// The stored choice, when it is on the list but did not load.
+        public let missed: ThemeEntry?
+        /// The user's own theme shown, with the title its file gives; nil otherwise.
+        public let own: ThemeEntry?
+        /// The stored choice names no theme that is there: the caller clears it.
+        public let forget: Bool
+    }
+
+    /// An entry's bytes by the way its kind is read: an own theme's never through a link, a bundled one's as before.
+    public static func read(_ entry: ThemeEntry) throws -> Data {
+        entry.own ? try DocScene.read(entry.file, followsLinks: false) : try DocScene.read(entry.file)
+    }
+
+    /// Decides the scene a launch shows: `COZYDEV_THEME`'s doc when it is set (and only it: a doc that does not
+    /// load gives ink), else the bundled entry `chosen` names, else the user's own theme of that id whose file is there,
+    /// else lighthouse. `make` turns a decoded doc into a scene, so this
+    /// builds nothing itself. With `waitsForDoc`, the developer tools' `watchesDoc`, a bad environment doc also
+    /// logs the line `loadOrWait` does.
+    public static func launch(
+        environment: [String: String], resources: URL?, catalog: ThemeCatalog, chosen: String?,
+        own: ThemeFolder?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent, log: (String) -> Void
+    ) -> Launch {
+        let inkLine = "cozydev: no scene, the windows show plain ink: "
+        func ink(missed: ThemeEntry? = nil, forget: Bool = false) -> Launch {
+            Launch(content: InkContent(), shown: nil, file: nil, bytes: nil, missed: missed, own: nil, forget: forget)
+        }
+        var failure = ""
+        /// The file read and decoded, or nil with the one-line reason in `failure`.
+        func attempt(_ url: URL) -> (doc: SceneDoc, bytes: Data)? {
+            do {
+                let bytes = try DocScene.read(url)
+                return (try DocScene.decode(bytes, from: url), bytes)
+            } catch let error as DocSceneError {
+                failure = oneLine(error.description)
+            } catch {
+                failure = "\(url.path): \(oneLine("\(error)"))"
+            }
+            return nil
+        }
+
+        if let named = environment["COZYDEV_THEME"], !named.isEmpty {
+            let file = URL(fileURLWithPath: (named as NSString).expandingTildeInPath)
+            if let read = attempt(file) {
+                return Launch(content: make(read.doc), shown: nil, file: file, bytes: read.bytes, missed: nil,
+                              own: nil, forget: false)
+            }
+            log(inkLine + failure)
+            if waitsForDoc { log("cozydev: the scene waits for a good doc at \(file.path): plain ink until then") }
+            return ink()
+        }
+
+        var order: [ThemeEntry] = []
+        var missed: ThemeEntry?
+        var forget = false
+        if let chosen {
+            if let bundled = catalog.entries.first(where: { $0.id == chosen }) {
+                order.append(bundled)
+            } else if let own, let file = own.file(chosen), Self.isPlainFile(file) {
+                do {
+                    let bytes = try DocScene.read(file, followsLinks: false)
+                    let doc = try DocScene.decode(bytes, from: file)
+                    if let entry = own.entry(chosen, title: doc.title) {
+                        return Launch(content: make(doc), shown: chosen, file: file, bytes: bytes, missed: nil,
+                                      own: entry, forget: false)
+                    }
+                } catch let error as DocSceneError {
+                    failure = oneLine(error.description)
+                } catch {
+                    failure = "\(file.path): \(oneLine("\(error)"))"
+                }
+                missed = own.entry(chosen, title: chosen)
+                log("cozydev: the chosen theme \(chosen) did not load, \(ThemeCatalog.fallback) is tried: "
+                    + ThemeCatalog.said(failure))
+            } else {
+                // Nothing there; with no list at all the bundle is what is missing, not the user's choice.
+                forget = !catalog.entries.isEmpty
+            }
+        }
+        if let lighthouse = catalog.entry(ThemeCatalog.fallback), !order.contains(lighthouse) { order.append(lighthouse) }
+        var candidates: [(id: String?, file: URL)] = order.map { ($0.id, $0.file) }
+        if catalog.entries.isEmpty, let resources {
+            candidates.append((nil, resources.appendingPathComponent("themes", isDirectory: true)
+                .appendingPathComponent("\(bundledTheme).scene.json")))
+        }
+        guard !candidates.isEmpty else {
+            log(inkLine + (resources == nil ? "no theme to load (no resources folder)"
+                : "no theme to load (\(ThemeCatalog.fallback) is not on the theme list)"))
+            return ink(forget: forget)
+        }
+
+        for (index, candidate) in candidates.enumerated() {
+            if let read = attempt(candidate.file) {
+                return Launch(content: make(read.doc), shown: candidate.id, file: candidate.file, bytes: read.bytes,
+                              missed: missed, own: nil, forget: forget)
+            }
+            if index == 0, let chosen, candidate.id == chosen {
+                missed = order.first
+                if candidates.count > 1 {
+                    log("cozydev: the chosen theme \(chosen) did not load, \(ThemeCatalog.fallback) is tried: \(failure)")
+                }
+            }
+        }
+        log(inkLine + failure)
+        return ink(missed: missed, forget: forget)
+    }
+
+    /// Whether `lstat` says the path is a plain file: a link, a folder or a pipe is not.
+    private static func isPlainFile(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+    }
+
+    /// The text on one line: a reader's message may quote JSON with its newlines.
+    static func oneLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
+}

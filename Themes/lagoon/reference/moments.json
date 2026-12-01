@@ -1,0 +1,15 @@
+{
+  "moments": [
+    {"name": "ref-noon", "flags": ["--at", "2026-07-10T13:00"]},
+    {"name": "ref-dusk", "flags": ["--at", "2026-07-10T21:40"]},
+    {"name": "ref-evening", "flags": ["--at", "2026-10-26T20:30", "--time", "8"]},
+    {"name": "ref-night-asleep", "flags": ["--at", "2026-10-27T03:30", "--time", "2"]},
+    {"name": "ref-night-asking", "flags": ["--at", "2026-10-26T23:30", "--signals", "asking", "--time", "40"]},
+    {"name": "ref-done", "flags": ["--at", "2026-07-10T21:40", "--signals", "done", "--time", "14"]},
+    {"name": "ref-still-asking", "flags": ["--at", "2026-07-10T21:40", "--signals", "asking", "--still"]},
+    {"name": "ref-rain", "flags": ["--at", "2026-07-10T13:00", "--weather", "63,22,4,100", "--text-right", "720", "--time", "4"], "layers": ["weather"]},
+    {"name": "ref-hammock", "flags": ["--at", "2026-07-10T13:00", "--time", "90"]},
+    {"name": "ref-castle-7", "flags": ["--at", "2026-07-10T13:00", "--signals", "fish=7"]},
+    {"name": "ref-wave", "flags": ["--at", "2026-07-10T13:00", "--signals", "fish=7,grill", "--time", "2"]}
+  ]
+}

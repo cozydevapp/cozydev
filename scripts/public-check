@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""public-check: refuses the words of a private list in what goes public.
+
+  public-check tree <dir> [--signed] [--words <file>]
+      every file under <dir> and every symlink's target; an entry at a private path is refused. With --signed, the
+      bytes a Mach-O file's LC_CODE_SIGNATURE names (each slice of a universal one) are left unread, and each such
+      file is said on a line; every other byte is read as before
+  public-check head [--allow-private] [--words <file>]
+      the files tracked at HEAD; private paths are refused unless --allow-private skips them
+  public-check push <remote-name> <remote-url> [--hook] [--words <file>]
+      git's pre-push form, ref lines on stdin: every pushed commit's author, committer and message, every blob and
+      path the push brings, an annotated tag's tagger and message, and the tip's tree for private paths and links
+  public-check --install
+      writes the pre-push hook, which runs `push --hook`
+
+The words are matched without regard to case, as parts of words. By default they are read from docs/public-check.words
+of the checkout; under --hook from the main checkout's, also in a worktree, and a missing list is a refusal there.
+Run by hand without a list, it says so and passes, as on a machine that has no private notes.
+
+A PNG is read only in its text and Exif chunks: its compressed pixels spell words by chance. Every other file is
+read as raw bytes, which covers a binary's strings.
+
+Exit 0 when clean, 1 with one finding a line, 2 for a usage error.
+"""
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ZEROS = "0" * 40
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+HOOK = """#!/bin/sh
+# Installed by scripts/public-check --install: refuses a push that carries a word of the private list.
+exec "$(git rev-parse --show-toplevel)/scripts/public-check" push --hook "$@"
+"""
+
+
+class Refusal(Exception):
+    pass
+
+
+def usage():
+    sys.stderr.write(__doc__)
+    sys.exit(2)
+
+
+def git(*args, cwd=None, data=None):
+    result = subprocess.run(["git", *args], cwd=cwd, input=data, capture_output=True)
+    if result.returncode != 0:
+        raise Refusal(f"git {' '.join(args)}: {result.stderr.decode(errors='replace').strip()}")
+    return result.stdout
+
+
+def private_paths():
+    with open(os.path.join(HERE, "private-paths")) as fh:
+        return [line.strip().strip("/") for line in fh if line.strip() and not line.startswith("#")]
+
+
+def private_of(path, privates):
+    """The private path a repository path lies at or under, or None."""
+    path = path.strip("/")
+    for p in ["private"] + privates:
+        if path == p or path.startswith(p + "/"):
+            return p
+    return None
+
+
+def is_private(path, privates):
+    return private_of(path, privates) is not None
+
+
+def png_text(data):
+    """The bytes of a PNG's tEXt, zTXt, iTXt and eXIf chunks, inflated where compressed; None if it is no PNG."""
+    if not data.startswith(PNG_SIGNATURE):
+        return None
+    out, at = [], len(PNG_SIGNATURE)
+    while at + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + length]
+        at += 12 + length
+        try:
+            if kind in (b"tEXt", b"eXIf"):
+                out.append(body)
+            elif kind == b"zTXt":
+                key, _, rest = body.partition(b"\0")
+                out += [key, zlib.decompress(rest[1:])]
+            elif kind == b"iTXt":
+                key, _, rest = body.partition(b"\0")
+                compressed, rest = rest[0], rest[2:]
+                lang, _, rest = rest.partition(b"\0")
+                translated, _, text = rest.partition(b"\0")
+                out += [key, lang, translated, zlib.decompress(text) if compressed else text]
+        except (zlib.error, IndexError):
+            out.append(body)
+        if kind == b"IEND":
+            break
+    return b"\n".join(out)
+
+
+def findings_in_bytes(data, words, is_png):
+    """The words found in a file's bytes: for a PNG only in its metadata chunks."""
+    if is_png:
+        data = png_text(data) or b""
+    low = data.lower()
+    return [w for w in words if w.encode() in low]
+
+
+def file_findings(where, data, words):
+    """One finding a line for text, one a word for a binary or a PNG."""
+    is_png = data.startswith(PNG_SIGNATURE)
+    found = findings_in_bytes(data, words, is_png)
+    if not found:
+        return []
+    if is_png or b"\0" in data[:8000]:
+        return [f"{where}: {w}" for w in found]
+    out = []
+    for n, line in enumerate(data.split(b"\n"), 1):
+        low = line.lower()
+        out += [f"{where}:{n}: {w}" for w in words if w.encode() in low]
+    return out
+
+
+def text_findings(where, text, words):
+    low = text.lower()
+    return [f"{where}: {w}" for w in words if w in low]
+
+
+def macho_signatures(data):
+    """The (start, end) byte ranges of the code signatures of a thin 64-bit or universal Mach-O file.
+
+    A range counts only when it lies wholly inside its slice and the file; a slice or a header that does not parse
+    gives none, so that file is read whole."""
+    LC_CODE_SIGNATURE, thin_magic = 0x1D, b"\xcf\xfa\xed\xfe"
+
+    def thin(start, end):
+        if end - start < 32 or data[start:start + 4] != thin_magic:
+            return []
+        ncmds, sizeofcmds = struct.unpack_from("<II", data, start + 16)
+        at, limit = start + 32, min(start + 32 + sizeofcmds, end)
+        for _ in range(ncmds):
+            if at + 8 > limit:
+                return []
+            cmd, size = struct.unpack_from("<II", data, at)
+            if size < 8 or at + size > limit:
+                return []
+            if cmd == LC_CODE_SIGNATURE:
+                if size < 16:
+                    return []
+                off, length = struct.unpack_from("<II", data, at + 8)
+                # A signature lies after the load commands and opens with the embedded-signature SuperBlob magic,
+                # whose own length fits in the range; anything else may be code, and is read.
+                first = start + off
+                if length >= 8 and off >= 32 + sizeofcmds and first + length <= end \
+                        and data[first:first + 4] == b"\xfa\xde\x0c\xc0" \
+                        and struct.unpack_from(">I", data, first + 4)[0] <= length:
+                    return [(first, first + length)]
+                return []
+            at += size
+        return []
+
+    if data[:4] == b"\xca\xfe\xba\xbe" and len(data) >= 8:
+        count = struct.unpack_from(">I", data, 4)[0]
+        if count == 0 or count > 16 or 8 + 20 * count > len(data):
+            return []
+        out = []
+        for i in range(count):
+            _, _, off, size, _ = struct.unpack_from(">5I", data, 8 + 20 * i)
+            if off + size <= len(data):
+                out += thin(off, off + size)
+        return out
+    return thin(0, len(data))
+
+
+def without_ranges(data, ranges):
+    """The data with each range's bytes zeroed, so that no word spans a gap that was left unread."""
+    out = bytearray(data)
+    for start, end in ranges:
+        out[start:end] = bytes(end - start)
+    return bytes(out)
+
+
+def name_findings(path, words, seen):
+    """A word in a name, once at the folder that carries it and not again for every file under it."""
+    out, parts = [], path.strip("/").split("/")
+    for i, part in enumerate(parts):
+        here = "/".join(parts[:i + 1])
+        if here not in seen:
+            seen.add(here)
+            out += text_findings(here, part.lower(), words)
+    return out
+
+
+def read_words(path, hook):
+    if not os.path.isfile(path):
+        if hook:
+            raise Refusal(f"no word list at {path}; the push is refused, since nothing could be checked")
+        print(f"public-check: no word list at {path}; nothing checked")
+        return None
+    with open(path) as fh:
+        stripped = (line.strip().lower() for line in fh)
+        words = [line for line in stripped if line and not line.startswith("#")]
+    if not words and hook:
+        raise Refusal(f"the word list at {path} has no words; the push is refused, since nothing could be checked")
+    return words
+
+
+def check_tree(root, words, privates, signed=False):
+    out = []
+    root = os.path.abspath(root)
+    for base, dirs, files in os.walk(root):
+        rel_base = os.path.relpath(base, root)
+        if rel_base == ".":
+            dirs[:] = [d for d in dirs if d != ".git"]
+            files[:] = [f for f in files if f != ".git"]
+        for name in sorted(dirs + files):
+            full = os.path.join(base, name)
+            rel = os.path.normpath(os.path.join(rel_base, name))
+            out += text_findings(rel, name.lower(), words)
+            if is_private(rel, privates):
+                out.append(f"private path {private_of(rel, privates)}")
+                if name in dirs:
+                    dirs.remove(name)
+                continue
+            if os.path.islink(full):
+                target = os.readlink(full)
+                out += text_findings(f"{rel} -> {target}", target.lower(), words)
+                landed = os.path.normpath(os.path.join(os.path.dirname(rel), target))
+                if is_private(landed, privates):
+                    out.append(f"private path {rel} -> {target}")
+                if name in dirs:
+                    dirs.remove(name)
+                continue
+            if name in files:
+                with open(full, "rb") as fh:
+                    data = fh.read()
+                ranges = macho_signatures(data) if signed else []
+                if ranges:
+                    print(f"public-check: skipped the code signature of {rel}")
+                    data = without_ranges(data, ranges)
+                out += file_findings(rel, data, words)
+    return out
+
+
+def blobs(shas, cwd):
+    """The contents of the given blob shas, in order, through one git cat-file."""
+    if not shas:
+        return []
+    raw = git("cat-file", "--batch", cwd=cwd, data="".join(s + "\n" for s in shas).encode())
+    out, at = [], 0
+    for _ in shas:
+        header_end = raw.index(b"\n", at)
+        size = int(raw[at:header_end].split()[2])
+        out.append(raw[header_end + 1:header_end + 1 + size])
+        at = header_end + 1 + size + 1
+    return out
+
+
+def check_commit_tree(rev, words, privates, allow_private, cwd):
+    """The tree of a commit: private paths, links into the private part, and every file's words."""
+    out, wanted, seen = [], [], set()
+    listing = git("ls-tree", "-r", "-z", rev, cwd=cwd).split(b"\0")
+    for entry in filter(None, listing):
+        meta, path = entry.split(b"\t", 1)
+        mode, _, sha = meta.decode().split()
+        path = path.decode(errors="replace")
+        if is_private(path, privates):
+            if not allow_private:
+                out.append(f"private path {private_of(path, privates)}")
+            continue
+        if mode == "160000":  # a submodule's commit: not this repository's content
+            out += name_findings(path, words, seen)
+            continue
+        out += name_findings(path, words, seen)
+        wanted.append((mode, path, sha))
+    contents = blobs([sha for _, _, sha in wanted], cwd)
+    for (mode, path, _), data in zip(wanted, contents):
+        if mode == "120000":
+            target = data.decode(errors="replace")
+            landed = os.path.normpath(os.path.join(os.path.dirname(path), target))
+            if is_private(landed, privates):
+                out.append(f"private path {path} -> {target}")
+            out += text_findings(f"{path} -> {target}", target.lower(), words)
+        else:
+            out += file_findings(path, data, words)
+    return sorted(set(out), key=out.index)
+
+
+def check_push(remote, lines, words, privates, cwd):
+    out, seen = [], set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 4:
+            continue
+        local_ref, local_sha, _, remote_sha = parts
+        if local_sha == ZEROS:
+            continue
+        kind = git("cat-file", "-t", local_sha, cwd=cwd).decode().strip()
+        peeled = git("cat-file", "-t", f"{local_sha}^{{}}", cwd=cwd).decode().strip()
+        if peeled != "commit":
+            raise Refusal(f"{local_ref} is a {peeled}, not a commit; the push is refused, since a push of it cannot be read")
+        if kind == "tag":
+            tag = git("cat-file", "tag", local_sha, cwd=cwd).decode(errors="replace")
+            head, _, message = tag.partition("\n\n")
+            tagger = next((l for l in head.splitlines() if l.startswith("tagger ")), "")
+            out += text_findings(f"tag {local_ref} tagger", tagger.lower(), words)
+            out += text_findings(f"tag {local_ref} message", message.lower(), words)
+        span = [local_sha, f"^{remote_sha}"] if remote_sha != ZEROS else [local_sha, "--not", f"--remotes={remote}"]
+        log = git("log", "--format=%H%x00%an <%ae>%x00%cn <%ce>%x00%B%x01", *span, cwd=cwd).decode(errors="replace")
+        for record in filter(str.strip, log.split("\x01")):
+            sha, author, committer, message = record.strip("\n").split("\x00", 3)
+            out += text_findings(f"commit {sha[:7]} author", author.lower(), words)
+            out += text_findings(f"commit {sha[:7]} committer", committer.lower(), words)
+            out += text_findings(f"commit {sha[:7]} message", message.lower(), words)
+        objects = git("rev-list", "--objects", *span, cwd=cwd).decode(errors="replace").splitlines()
+        named = [(o.split(" ", 1)[0], o.split(" ", 1)[1]) for o in objects if " " in o]
+        types = git("cat-file", "--batch-check=%(objecttype)", cwd=cwd,
+                    data="".join(s + "\n" for s, _ in named).encode()).decode().split()
+        wanted = [(s, p) for (s, p), t in zip(named, types) if t == "blob" and not is_private(p, privates)]
+        for s, p in named:
+            out += name_findings(p, words, seen)
+            if is_private(p, privates):
+                out.append(f"private path {private_of(p, privates)}")
+        for (s, p), data in zip(wanted, blobs([s for s, _ in wanted], cwd)):
+            out += file_findings(f"{p} ({s[:7]})", data, words)
+        out += check_commit_tree(f"{local_sha}^{{commit}}", words, privates, False, cwd)
+    return sorted(set(out), key=out.index)
+
+
+def install():
+    hooks = git("rev-parse", "--git-path", "hooks").decode().strip()
+    os.makedirs(hooks, exist_ok=True)
+    path = os.path.join(hooks, "pre-push")
+    with open(path, "w") as fh:
+        fh.write(HOOK)
+    os.chmod(path, 0o755)
+    print(path)
+
+
+def main(argv):
+    if not argv:
+        usage()
+    if argv == ["--install"]:
+        install()
+        return 0
+    words_file, hook, allow_private, signed, rest = None, False, False, False, []
+    it = iter(argv)
+    for arg in it:
+        if arg == "--words":
+            words_file = next(it, None) or usage()
+        elif arg == "--hook":
+            hook = True
+        elif arg == "--allow-private":
+            allow_private = True
+        elif arg == "--signed":
+            signed = True
+        else:
+            rest.append(arg)
+    if not rest or (signed and rest[0] != "tree"):
+        usage()
+    command, args = rest[0], rest[1:]
+    if command not in ("tree", "head", "push") or (command == "tree" and len(args) != 1) \
+            or (command == "head" and args) or (command == "push" and len(args) != 2):
+        usage()
+    if words_file is None:
+        if hook:
+            common = os.path.abspath(git("rev-parse", "--git-common-dir").decode().strip())
+            words_file = os.path.join(os.path.dirname(common), "docs", "public-check.words")
+        else:
+            top = git("rev-parse", "--show-toplevel").decode().strip() if command != "tree" else os.getcwd()
+            words_file = os.path.join(top, "docs", "public-check.words")
+    words = read_words(words_file, hook)
+    if words is None:
+        return 0
+    privates = private_paths()
+    if command == "tree":
+        found = check_tree(args[0], words, privates, signed)
+    elif command == "head":
+        found = check_commit_tree("HEAD", words, privates, allow_private, None)
+    else:
+        found = check_push(args[0], sys.stdin.read().splitlines(), words, privates, None)
+    for line in found:
+        print(line)
+    if found and hook:
+        sys.stderr.write("public-check: the push carries words of the private list; nothing was sent\n")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refusal as refusal:
+        print(f"public-check: {refusal}")
+        sys.stderr.write(f"public-check: {refusal}\n")
+        sys.exit(1)

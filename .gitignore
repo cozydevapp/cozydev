@@ -1,0 +1,26 @@
+spike/build/
+.DS_Store
+.superpowers/
+__pycache__/
+.worktrees/
+build/
+.build/
+.swiftpm/
+.claude/worktrees/
+.obsidian/
+*.scene.map.json
+*.cozytheme
+*.share.json
+
+# The private notes: their own repository (cozydev-private), cloned at private/ and reached through these links.
+/private/
+/docs
+/CLAUDE.md
+/.claude/skills/brainstorming
+/.claude/skills/writing-plans
+/.claude/skills/executing-plans
+/.claude/skills/subagent-driven-development
+/.claude/skills/SUPERPOWERS-LICENSE
+/.claude/skills/cozydev-theme/in-the-repo.md
+/.claude/settings.local.json
+/cozydev inspo/
