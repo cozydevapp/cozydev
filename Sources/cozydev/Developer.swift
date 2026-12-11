@@ -175,7 +175,15 @@ final class DeveloperTools {
                 environment: environment, home: FileManager.default.homeDirectoryForCurrentUser))
         push()
         if let docURL {
-            shownBytes = try? DocScene.read(docURL)
+            // A glyph theme may be over format 1's cap, so its bytes are read under its own.
+            // Only when the launch showed it: a glyph file that failed to read leaves the app on ink.
+            if let head = PlainFile.head(docURL, count: GlyphFile.magic.count, followsLinks: true),
+               GlyphFile.isGlyphFile(head) {
+                shownBytes = ((engine.content as? LoadedScene)?.content ?? engine.content) is GlyphScene
+                    ? try? PlainFile.read(docURL, limit: GlyphCaps.fileBytes, followsLinks: true) : nil
+            } else {
+                shownBytes = try? DocScene.read(docURL)
+            }
             shownDigest = shownBytes.map(Self.digest)
             watch = FileWatch(url: docURL) { [weak self] in self?.reload() }
             Self.log("cozydev: developer switch on: reloading \(docURL.path) on every change")
@@ -282,6 +290,16 @@ final class DeveloperTools {
         guard let engine else {
             overrides.apply(.restart, at: RemoteMoment(real: now, live: liveDate(now), engine: 0), calendar: calendar)
             return "ok restarted (no scene: the windows show plain ink)"
+        }
+        // A glyph theme is read once, when the app starts, and its file is no doc: the scene stays, and the clock's
+        // restart sends its ticks back to 0, which starts each view's player and each field's flow again.
+        let shown = (engine.content as? LoadedScene)?.content ?? engine.content
+        if shown is GlyphScene {
+            let said = overrides.apply(
+                .restart, at: RemoteMoment(real: now, live: liveDate(now), engine: engine.now()), calendar: calendar)
+            push()
+            engine.refresh()
+            return "ok \(said)"
         }
         let bytes: Data
         let url: URL

@@ -156,6 +156,9 @@ public final class SceneView: NSView {
     private var stillHoldTimer: Timer?
     /// The man's layers, which alone move in the alarm, read from the content at each `update()`.
     private var alarmLayers: Set<Int> = []
+    /// What a self-drawing content's `alarmMoves` said when the motion was last decided: a frame after which it
+    /// says otherwise decides again.
+    private var alarmRead = false
     /// The layers that follow the man, looked at with each of his frames in the alarm.
     private var alarmFollowers: Set<Int> = []
     /// The layers that read the lantern, and what it was at the last alarm frame.
@@ -288,6 +291,7 @@ public final class SceneView: NSView {
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         metalLayer.contentsScale = window?.backingScaleFactor ?? 2
+        syncDrawableSize()
         invalidateAll()
         update()
     }
@@ -308,6 +312,7 @@ public final class SceneView: NSView {
                 flyLink = link
             }
             metalLayer.contentsScale = window?.backingScaleFactor ?? 2
+            syncDrawableSize()
         } else {
             // The link holds the view; letting it go lets the view go.
             link?.invalidate()
@@ -344,9 +349,22 @@ public final class SceneView: NSView {
         guard newBase != base || newCoarse != coarse else { return }
         base = newBase
         coarse = newCoarse
-        metalLayer.drawableSize = CGSize(width: newBase.width, height: newBase.height)
+        syncDrawableSize()
         invalidateAll()
         update()
+    }
+
+    /// The drawable: the base grid, a texel a point, or for a content that draws itself its own pixels a point, at
+    /// most the screen's.
+    private func syncDrawableSize() {
+        var scale: CGFloat = 1
+        if let drawing = engine.content as? SceneSelfDrawing {
+            let screen = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            scale = min(CGFloat(drawing.pixelsPerPoint), screen)
+        }
+        let size = CGSize(
+            width: (CGFloat(base.width) * scale).rounded(.up), height: (CGFloat(base.height) * scale).rounded(.up))
+        if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
     }
 
     /// Textures for the grids and the guard's level. Every layer is redrawn
@@ -355,7 +373,10 @@ public final class SceneView: NSView {
     /// scene uses the coarse grid: a still image costs a frame a minute.
     private func syncTextures() {
         let useCoarse = engine.level.coarsens && isMoving
-        if textures.resize(base: base, coarse: coarse, specs: engine.content.layers, useCoarse: useCoarse) {
+        if textures.resize(
+            base: base, coarse: coarse, specs: engine.content.layers, useCoarse: useCoarse,
+            drawsItself: engine.content is SceneSelfDrawing)
+        {
             invalidateAll()
         }
     }
@@ -386,6 +407,7 @@ public final class SceneView: NSView {
         // The new scene's lantern is never compared with the old one's: its readers are all looked at once.
         lanternWatch = LanternWatch()
         look = nil
+        syncDrawableSize()
         invalidateAll()
         update()
     }
@@ -423,7 +445,8 @@ public final class SceneView: NSView {
         // the window in front.
         everydayCanReturn = MotionPolicy.everydayCanReturn(
             inputs, reduceMotion: FireflyLayer.reduceMotion(), forced: engine.forcedMotion, level: engine.level)
-        alarmLayers = engine.manLayers
+        // A content that draws itself moves whole in the alarm, as its one layer.
+        alarmLayers = engine.content is SceneSelfDrawing ? Set(engine.content.layers.indices) : engine.manLayers
         alarmFollowers = engine.manFollowers
         lanternReaders = engine.lanternReaders
         let alarmMoving = readAlarm(visible: inputs.windowVisible)
@@ -503,14 +526,25 @@ public final class SceneView: NSView {
     /// frame reads them; the wait is timed on the scene's day, as the remote
     /// sets it, and a beckon and a cue on the wall clock. A timer decides again when `AlarmMotion` says, so nothing is
     /// checked each frame. A hidden window, or a content without a man, has no
-    /// alarm to move.
+    /// alarm to move. A content that draws itself says so itself (`alarmMoves`), from the question in its last
+    /// frame; the decision is asked again when the wait's sweep ends, and after a frame in which its answer changed.
     private func readAlarm(visible: Bool) -> Bool {
         guard visible, !alarmLayers.isEmpty else {
             scheduleAlarmEnd(nil, now: Date())
+            alarmRead = false
             return false
         }
         let signals = engine.adjustSignals?(self.signals()) ?? self.signals()
         let now = Date()
+        if let drawing = engine.content as? SceneSelfDrawing {
+            let moving = drawing.alarmMoves(view: number, now: now, day: engine.sceneDate?(now) ?? now)
+            let wait = AlarmMotion.read(
+                signals: signals, tail: nil, canMove: false, now: now, day: engine.sceneDate?(now) ?? now)
+            // The wait's sweep ends when the signals say; should they say nothing, it is asked again in a while.
+            scheduleAlarmEnd(moving ? wait.again ?? now.addingTimeInterval(AlarmMotion.tailCheck) : nil, now: now)
+            alarmRead = moving
+            return moving
+        }
         let read = AlarmMotion.read(
             signals: signals, tail: engine.content.alarmTail(view: number), canMove: alarmCanMove, now: now,
             day: engine.sceneDate?(now) ?? now)
@@ -691,13 +725,23 @@ public final class SceneView: NSView {
         let everyday = motion.movesEveryLayer && !still && !FireflyLayer.reduceMotion()
         let everydayCanReturn = everydayCanReturn
         let textRight = textRight
-        let frame = { [textures] (layer: Int) -> SceneFrame in
-            let texture = textures.texture(layer)
+        // A content that draws itself is coarse at the guard's coarse level, where it draws every second tick, and
+        // in the alarm it moves in light, which keeps its pace and drops what light mode drops (a glyph scene's
+        // particles).
+        let drawsItself = engine.content is SceneSelfDrawing
+        let selfCoarse = drawsItself && engine.level.coarsens
+        let frame = { [textures, base] (layer: Int) -> SceneFrame in
+            // A content that draws itself has no layer textures: its frame is the base grid, the view in points.
+            let size = layer < textures.count
+                ? (width: textures.texture(layer).width, height: textures.texture(layer).height) : base
+            let movesInAlarm = moving?.contains(layer) == true
             // The director goes by the frame, whichever layer asks first: in the alarm he walks while the rest
             // is drawn still.
-            return SceneFrame(width: texture.width, height: texture.height, time: time, date: date,
-                              still: still && moving?.contains(layer) != true, light: light, view: view,
-                              signals: signals, coarse: textures.isCoarse(layer), directorStill: directorStill,
+            return SceneFrame(width: size.width, height: size.height, time: time, date: date,
+                              still: still && !movesInAlarm, light: light || (drawsItself && movesInAlarm),
+                              view: view, signals: signals,
+                              coarse: selfCoarse || (layer < textures.count && textures.isCoarse(layer)),
+                              directorStill: directorStill,
                               everyday: everyday, textRight: textRight, everydayCanReturn: everydayCanReturn)
         }
         var marks = due.map { engine.content.revision(layer: $0, frame: frame($0)) }
@@ -792,6 +836,11 @@ public final class SceneView: NSView {
             if let man = figures?.man, moving.contains(man) { movedInStill.insert(man) }
         }
         redrawingAll = false
+        // A content that draws itself reads the question from its frames: when this one changed what it says of the
+        // alarm (a question came in a still scene), the motion is decided again.
+        if let drawing = engine.content as? SceneSelfDrawing, drawing.alarmMoves(view: view, now: Date(), day: date) != alarmRead {
+            DispatchQueue.main.async { [weak self] in self?.update() }
+        }
         return true
     }
 
@@ -869,8 +918,16 @@ public final class SceneView: NSView {
     private func drawAtOnce() {
         guard let capturing, motion != .hidden, let next = metalLayer.nextDrawable() else { return }
         let drawn = drawnAt
-        // No layer is drawn, so no layer's frame is asked for.
-        let frame: (Int) -> SceneFrame = { _ in preconditionFailure("the frame drawn at once draws no layer") }
+        // No layer is drawn, so no layer's frame is asked for; a content that draws itself has no layers' textures to
+        // stack again, and draws its frame again at the seconds and the day last drawn.
+        var frame: (Int) -> SceneFrame = { _ in preconditionFailure("the frame drawn at once draws no layer") }
+        if engine.content is SceneSelfDrawing {
+            let again = SceneFrame(
+                width: base.width, height: base.height, time: drawn.seconds, date: drawn.date, still: !isMoving,
+                light: false, view: number, signals: engine.adjustSignals?(signals()) ?? signals(),
+                textRight: textRight)
+            frame = { _ in again }
+        }
         let buffer = engine.renderer.encodeFrame(
             content: engine.content, textures: textures, due: [], frame: frame, target: next.texture, stack: stack,
             tick: schedule.tick(at: drawn.t))
@@ -1186,13 +1243,14 @@ public final class SceneView: NSView {
     // MARK: State
 
     /// The window as the app's `state` tells it: its number, its base grid, its text's right edge, its motion, and
-    /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`).
+    /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`), or a glyph scene's
+    /// state when it is one.
     func windowState() -> AppState.WindowState {
         let content = engine.content
-        let doc = content as? DocScene ?? (content as? LoadedScene)?.content as? DocScene
+        let inner = (content as? LoadedScene)?.content ?? content
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
-            scene: doc?.state(view: number))
+            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number))
     }
 
     // MARK: Stats

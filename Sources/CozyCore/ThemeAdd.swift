@@ -67,6 +67,12 @@ extension ThemeFolder {
         // The user chose this file, so a link to a plain file is theirs to choose and is followed; but not one that
         // lies in the themes folder, whose files are never read through a link anywhere else.
         let inFolder = ownID(of: file)
+        // A glyph theme is a format this list does not take yet, told by its first bytes before format 1's cap,
+        // which a glyph file may well be over.
+        if let head = PlainFile.head(file, count: GlyphFile.magic.count, followsLinks: inFolder == nil),
+           GlyphFile.isGlyphFile(head) {
+            return refuse("needs a newer cozydev")
+        }
         let bytes: Data
         do {
             bytes = try PlainFile.read(file, limit: SceneDocReader.Caps.fileBytes, followsLinks: inFolder == nil)

@@ -137,6 +137,7 @@ t.track("sail", 120, [{t: 0, place: "shipA"}, {t: 60, place: "shipB"}]);
         // key at t: 60 is a moment's 60 s. A moment's expect says what should stand at a second with {"at": 60}
         // (judged on that tick, as look --time 60 lands); {"by": 60} holds on any tick up to 60, so one whose atoms
         // hold at 0 says nothing of 60. The dear form is a never with a sight atom: it draws and asks every tick.
+        // {"never": true, "from": 3.6} looks only from that second on, so a thing may show before it.
         // A step {"when": ["by:doorstep"], "wait": 2, "do": …} sends its word 2 s after its atoms held, not on the
         // tick after, whether they still hold or not.
         // {"after": 2, "within": 5} counts from step 2's word (the step's index), never from a second: to time an

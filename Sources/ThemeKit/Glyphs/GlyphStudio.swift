@@ -1,0 +1,347 @@
+import CozyCore
+import Foundation
+import SceneEngine
+
+/// The studio's commands for a glyph theme folder (a manifest whose kind is "glyphs"): `bake`, `shot`, `look`, `clip`,
+/// `check`, `export`, `moments`, `stage` and `app start` have a way for one; every other command is refused here, in
+/// one place, before it reads anything.
+public enum GlyphStudio {
+    /// The commands that take a glyph theme.
+    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app"]
+    /// Of those, the ones that take a glyph theme only as its folder, which they bake whole themselves or whose
+    /// moments they read.
+    static let folderOnly: Set<String> = ["check", "export", "moments", "stage"]
+
+    /// The refusal of a command that has no way for a glyph theme yet, when one of its arguments names a glyph theme
+    /// folder or a glyph scene file (`<name>.scene.bin`), or of one that takes only the folder, when one names such a
+    /// file; nil otherwise.
+    public static func refusal(command: String, arguments: [String]) -> String? {
+        guard !commands.contains(command) || folderOnly.contains(command) else { return nil }
+        let manager = FileManager.default
+        for argument in arguments where !argument.hasPrefix("--") {
+            var isFolder: ObjCBool = false
+            guard manager.fileExists(atPath: argument, isDirectory: &isFolder) else { continue }
+            let url = URL(fileURLWithPath: argument)
+            if isFolder.boolValue {
+                if !commands.contains(command), GlyphBake.isGlyphs(folder: url) { return "\(command): not for a glyph theme yet" }
+            } else if url.lastPathComponent.hasSuffix(".scene.bin") {
+                return folderOnly.contains(command)
+                    ? "\(command): give the glyph theme's folder, not its scene file"
+                    : "\(command): not for a glyph theme yet"
+            }
+        }
+        return nil
+    }
+
+    /// What a glyph `look` or `clip` writes into a folder of its own when no `--out` is given.
+    public static func freshFolder(_ command: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("cozydev-theme-\(command)-\(UUID().uuidString)")
+    }
+
+    /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, and a
+    /// ruled zoom of `region` (by default the core) at the largest whole scale that fits a picture. The rulers count the
+    /// frame's pixels, two a point. A frame over `Pictures.longestSide` a side is written at one pixel a point.
+    public static func look(
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, region: String = "core", out: URL
+    ) throws -> StudioOutput {
+        let tick = GlyphShot.tick(of: options.seconds)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
+        let image = try Shot.withRenderer { renderer in
+            try GlyphShot.shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
+        }
+        let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s), the world at \(stamp(options))"
+        return try looked(image, rect: rect, tick: tick, region: region, moment: "", landed: landed, out: out)
+    }
+
+    /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
+    /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's.
+    public static func look(
+        folder: URL, moment name: String, tick: Int? = nil, time: Double? = nil, region: String = "core", out: URL
+    ) throws -> StudioOutput {
+        let found = try GlyphMoments.find(name, folder: folder)
+        if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
+        let tick = tick ?? GlyphShot.tick(of: time ?? found.watch?.to ?? Expectations.seconds(found))
+        guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
+            throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
+        }
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let run = try GlyphMomentRun(moment: moment, theme: theme)
+        let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
+        let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        let state = run.samples.last?.state.filter { !$0.hasPrefix(GlyphScene.windPrefix) } ?? []
+        let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
+            + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
+        return try looked(image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, out: out)
+    }
+
+    /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`.
+    private static func looked(
+        _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, moment: String, landed: String, out: URL
+    ) throws -> StudioOutput {
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let frame = GlyphShot.raster(image)
+        func picture(_ name: String, _ kind: String, _ rect: PixelRect?, _ scale: Int, _ line: String) -> Picture {
+            Picture(
+                path: out.appendingPathComponent(name).path, kind: kind, moment: moment, ticks: [tick], hiddenTicks: [],
+                rect: rect, scale: scale, staged: false, line: line)
+        }
+        var pictures: [Picture] = []
+        let whole = frame.width <= Pictures.longestSide && frame.height <= Pictures.longestSide ? frame : halved(frame)
+        try whole.write(out.appendingPathComponent("whole.png"))
+        pictures.append(picture(
+            "whole.png", "whole", nil, 1,
+            "the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"))
+        let scale = try Pictures.scale(for: rect)
+        let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: rect, scale: scale), rect: rect, scale: scale)
+        try ruled.write(out.appendingPathComponent("zoom-1.png"))
+        pictures.append(picture(
+            "zoom-1.png", "zoom", rect, scale,
+            "\(region) at \(rect) px of the frame (two a point), × \(scale); the rulers count the frame's pixels"))
+        struct Output: Encodable { var landed: String, tick: Int, pictures: [Picture] }
+        let lines = [landed] + pictures.map { "\($0.path)  \($0.line)" }
+        return StudioOutput(
+            text: lines.joined(separator: "\n"),
+            json: try Studio.json(Output(landed: landed, tick: tick, pictures: pictures)), pictures: pictures,
+            origin: Origin(scenes: []))
+    }
+
+    /// `cozydev-theme clip <glyph theme folder> --from <s> --to <s>`: `region` (by default the core) on every `every`th
+    /// tick from `from` to `to`, as numbered cells on contact sheets of at most `Pictures.longestSide` a side; `every`
+    /// is by default the smallest that fits `sheets` sheets. The options' `--at` is the world's moment at `from`.
+    public static func clip(
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, from: Double, to: Double, every: Int? = nil,
+        region: String = "core", sheets: Int? = nil, out: URL
+    ) throws -> StudioOutput {
+        try clipBounds(from: from, to: to, every: every, sheets: sheets)
+        var options = options
+        options.seconds = from
+        let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last)
+        let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: first, scale: GlyphShot.scale)
+        return try contactSheets(
+            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: "",
+            head: "the world at \(stamp(options)) at \(Check.seconds(from)) s", out: out
+        ) { ticks in
+            try Shot.withRenderer { renderer in
+                try GlyphShot.frames(theme: theme, options: options, signalsAt: signalsAt, ticks: ticks, renderer: renderer)
+            }
+        }
+    }
+
+    /// `cozydev-theme clip <glyph theme folder> --moment <name>`: the moment's watch (or `from` to `to`, by default
+    /// the watch's) drawn as `clip` draws a shot's, the moment's steps played on the way as `GlyphMoments.run` plays
+    /// them.
+    public static func clip(
+        folder: URL, moment name: String, from: Double? = nil, to: Double? = nil, every: Int? = nil,
+        region: String = "core", sheets: Int? = nil, out: URL
+    ) throws -> StudioOutput {
+        let watch = try GlyphMoments.find(name, folder: folder).watch
+        guard let from = from ?? watch?.from, let to = to ?? watch?.to else {
+            throw StudioError("the moment \(Printable.name(name)) has no watch: give --from and --to")
+        }
+        try clipBounds(from: from, to: to, every: every, sheets: sheets)
+        let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last)
+        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let run = try GlyphMomentRun(moment: moment, theme: theme)
+        let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
+        return try contactSheets(
+            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: moment.name,
+            head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s", out: out
+        ) { ticks in
+            try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
+        }
+    }
+
+    /// Refuses a clip's seconds, its sheets and its every when they do not read.
+    private static func clipBounds(from: Double, to: Double, every: Int?, sheets: Int?) throws {
+        guard from.isFinite, to.isFinite, from >= 0, from < to, to <= ShotOptions.longest else {
+            throw StudioError(
+                "--from and --to are seconds with 0 ≤ from < to ≤ \(Int(ShotOptions.longest)), not \(from) and \(to)")
+        }
+        let sheetCount = sheets ?? Pictures.mostSheets
+        guard (1...Pictures.largestSheets).contains(sheetCount) else {
+            throw StudioError("--sheets is 1 to \(Pictures.largestSheets), not \(sheetCount)")
+        }
+        if let every, every < 1 { throw StudioError("--every is a number of ticks from 1, not \(every)") }
+    }
+
+    /// The region `rect` of the frames `draw` gives, on every `every`th tick from `first` to `last`, as numbered cells
+    /// on contact sheets written into `out`.
+    private static func contactSheets(
+        region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, moment: String, head: String,
+        out: URL, draw: ([Int]) throws -> [RGBAImage]
+    ) throws -> StudioOutput {
+        let sheetCount = sheets ?? Pictures.mostSheets
+        // A cell is the region at two pixels a point, or at one when two would not fit a sheet.
+        let fits = { (w: Int, h: Int) in w <= Pictures.longestSide && h + Pictures.labelBand <= Pictures.longestSide }
+        let halve = !fits(rect.w, rect.h)
+        let (cellW, cellH) = halve ? ((rect.w + 1) / 2, (rect.h + 1) / 2) : (rect.w, rect.h)
+        guard fits(cellW, cellH) else {
+            throw StudioError("\(region) is \(rect.w) × \(rect.h) px, too large for a sheet even at one pixel a point")
+        }
+        let across = max(1, Pictures.longestSide / cellW)
+        let down = max(1, Pictures.longestSide / (cellH + Pictures.labelBand))
+        let perSheet = min(Pictures.mostCells, across * down)
+        let span = last - first + 1
+        let step = every ?? max(1, (span + perSheet * sheetCount - 1) / (perSheet * sheetCount))
+        let ticks = Array(stride(from: first, through: last, by: step))
+        guard ticks.count <= perSheet * sheetCount else {
+            throw StudioError(
+                "\(ticks.count) cells would take more than \(sheetCount) sheets of \(perSheet); give a larger --every "
+                    + "or more --sheets")
+        }
+        let images = try draw(ticks)
+        let cells = zip(ticks, images).map { tick, image -> (tick: Int, picture: Raster) in
+            let cut = GlyphShot.raster(image).cropped(rect)
+            return (tick, halve ? halved(cut) : cut)
+        }
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var pictures: [Picture] = []
+        for (n, start) in stride(from: 0, to: cells.count, by: perSheet).enumerated() {
+            let on = Array(cells[start..<min(start + perSheet, cells.count)])
+            guard let sheet = try Pictures.sheets(on, columns: min(across, on.count)).first else { continue }
+            let name = "sheet-\(n + 1).png"
+            try sheet.write(out.appendingPathComponent(name))
+            pictures.append(Picture(
+                path: out.appendingPathComponent(name).path, kind: "sheet", moment: moment, ticks: on.map(\.tick),
+                hiddenTicks: [], rect: rect, scale: 1, staged: false,
+                line: "\(region), ticks \(on.first!.tick)–\(on.last!.tick) every \(step), "
+                    + "\(halve ? "one pixel" : "two pixels") a point"))
+        }
+        struct Output: Encodable { var ticks: [Int], every: Int, pictures: [Picture] }
+        let lines = [head] + pictures.map { "\($0.path)  \($0.line)" }
+        return StudioOutput(
+            text: lines.joined(separator: "\n"), json: try Studio.json(Output(ticks: ticks, every: step, pictures: pictures)),
+            pictures: pictures, origin: Origin(scenes: []))
+    }
+
+    /// `cozydev-theme moments <glyph theme folder> [--lint]`: the theme's own moments, a line each with its `about`;
+    /// with `--lint`, what is wrong with each for the theme (`GlyphMoments.lint`), which bakes the theme to know its
+    /// layers, fields and clips.
+    public static func moments(folder: URL, lint: Bool) throws -> StudioOutput {
+        let own = try GlyphMoments.load(folder: folder)
+        if lint {
+            let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
+            struct Problem: Encodable { var moment: String, problem: String }
+            let problems = own.flatMap { moment in
+                GlyphMoments.problems(moment, theme: theme).map { Problem(moment: moment.name, problem: $0) }
+            }
+            let lines = problems.isEmpty
+                ? ["moments: \(own.count) hold their form"]
+                : problems.map { "\(Printable.name($0.moment)): \($0.problem)" }
+            struct Lint: Encodable { var moments: Int, problems: [Problem] }
+            return StudioOutput(
+                text: lines.joined(separator: "\n"), json: try Studio.json(Lint(moments: own.count, problems: problems)),
+                exit: problems.isEmpty ? 0 : 1, origin: Origin(scenes: []))
+        }
+        struct Line: Encodable { var name: String, origin: Moments.Origin, about: String? }
+        let lines = own.map { moment -> String in
+            "\(Printable.name(moment.name))  theme" + (moment.about.map { "  " + Printable.quoted($0) } ?? "")
+        }
+        return StudioOutput(
+            text: lines.isEmpty ? "moments: the theme has none" : lines.joined(separator: "\n"),
+            json: try Studio.json(own.map { Line(name: $0.name, origin: .theme, about: $0.about) }), origin: Origin(scenes: []))
+    }
+
+    /// `cozydev-theme stage <glyph theme folder> <moment> [--app <name>]`: the moment played in the app through its
+    /// remote and judged on the glyph state the app's `state` gives (`GlyphMoments.play`). Nothing is baked: a glyph
+    /// theme is read once, when the app starts, so with `--app` the app is held to the scene its last start baked from
+    /// this folder, and the moment is linted against that bake's theme as the folder bakes it now. No pictures.
+    public static func stage(
+        folder: URL, moment name: String, socket: String, app: String?, window: Int?, end: Bool, anyway: Bool,
+        idle: @escaping () -> Double = { Quiet.idleSeconds() }
+    ) throws -> StudioOutput {
+        var digest: String?
+        var notes: [String] = []
+        if let app {
+            if let refusal = try stageRefusal(folder: folder, app: app) { throw StudioError(refusal) }
+            digest = AppCommands.read(try AppFolder(name: app))?.digest
+        } else {
+            notes.append("no --app: the scene the app shows is not checked against the theme's bake")
+        }
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
+        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        try Studio.waitForListener(socket)
+        let record: StageRecord
+        do {
+            var options = StageOptions()
+            options.window = window
+            options.digest = digest
+            options.end = end
+            options.anyway = anyway
+            options.idle = idle
+            record = try GlyphMoments.play(moment, transport: SocketTransport(socket: socket), options: options)
+        } catch let error as StageError {
+            throw StudioError(error.message)
+        }
+        let arranged = record.sent.prefix { $0 != "reset" }
+        var lines = [
+            "stage: \(Printable.name(moment.name)) in \(record.window)"
+                + (arranged.isEmpty ? "" : " (sent first: \(arranged.joined(separator: ", ")))")
+                + (record.guiding ? ", guiding only" : "") + ", the app showing \(Printable.quoted(record.doc))"
+        ]
+        lines += notes + record.notes
+        lines += record.sent.map { "sent \(Printable.quoted($0))" }
+        let steps = moment.steps ?? []
+        for (i, at) in record.applied.enumerated() {
+            guard let at else { continue }
+            lines.append("step \(i) sent at \(Expectations.plain(at)) s: \(Printable.quoted(steps[i].do))")
+        }
+        lines += Studio.gaveUpLines(record.gaveUp)
+        lines += record.unsent.map { "step \($0) was not sent: the play ended first" }
+        lines += record.expectations.map { "expect[\($0.index)] \($0.verdict): \($0.detail)" }
+        lines.append(end ? "stage: the remote is reset" : "stage: the scene stays as staged (--end resets it)")
+        struct Output: Encodable { var record: StageRecord, ended: Bool, notes: [String] }
+        let failed = record.expectations.contains { $0.judged && !$0.holds } || !record.gaveUp.isEmpty || !record.unsent.isEmpty
+        return StudioOutput(
+            text: lines.joined(separator: "\n"), json: try Studio.json(Output(record: record, ended: end, notes: notes)),
+            exit: failed ? 1 : 0, origin: Origin(scenes: []))
+    }
+
+    /// Why `stage` cannot play the folder's moments in the app `app` names, or nil when it can: no such app was
+    /// started, it shows another theme, or the theme's manifest and sources differ from what it was started with
+    /// (`AppRecord.sources`), so its scene is not the folder's. A glyph theme is read once, when the app starts, and the
+    /// stage bakes nothing, so only app start again brings an edit in.
+    public static func stageRefusal(folder: URL, app: String, root: URL = AppFolder.root) throws -> String? {
+        guard let record = AppCommands.read(try AppFolder(name: app, root: root)) else {
+            return "no app called \(Printable.name(app)) has been started: app start it first"
+        }
+        let theme = folder.standardizedFileURL.lastPathComponent
+        guard record.theme == theme else {
+            return "app \(Printable.name(app)) shows \(record.theme.isEmpty ? "the bundle's themes" : Printable.name(record.theme)), "
+                + "not \(Printable.name(theme)): app start it with this folder"
+        }
+        guard record.values.isEmpty else {
+            return "app \(Printable.name(app)) was started with --value, and a glyph stage plays the theme as it is: "
+                + "app start it without --value"
+        }
+        guard let started = record.sources else {
+            return "app \(Printable.name(app)) was started before app start kept a glyph theme's sources: run app start again"
+        }
+        guard try GlyphBake.sourcesDigest(folder: folder) == started else {
+            return "the theme changed since app start: run app start again"
+        }
+        return nil
+    }
+
+    /// The options' moment as `--at` takes it, in their zone.
+    static func stamp(_ options: ShotOptions) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = options.timeZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter.string(from: options.at)
+    }
+
+    /// Every second pixel of every second row: a picture drawn at two pixels a point, at one.
+    static func halved(_ picture: Raster) -> Raster {
+        var out = Raster(width: (picture.width + 1) / 2, height: (picture.height + 1) / 2)
+        for y in 0..<out.height {
+            for x in 0..<out.width { out[x, y] = picture[2 * x, 2 * y] }
+        }
+        return out
+    }
+}

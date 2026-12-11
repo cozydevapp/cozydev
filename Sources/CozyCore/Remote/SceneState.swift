@@ -404,10 +404,14 @@ extension AppState {
         /// The form the tab row's update mark takes, "full" or "compact"; nil while no mark shows, and from a build
         /// that does not say.
         public var mark: String?
+        /// A glyph scene's state as of its last frame (`GlyphScene.state(view:)`): the atoms of its conditions that
+        /// hold, the wind, and `shows:` and `playing:` for its layers. Nil for any other scene, before the first frame,
+        /// and from a build that does not say.
+        public var glyphs: [String]?
 
         public init(
             number: Int, width: Int, height: Int, textRight: Double?, motion: String, scene: SceneState?,
-            mark: String? = nil
+            mark: String? = nil, glyphs: [String]? = nil
         ) {
             self.number = number
             self.width = width
@@ -416,6 +420,7 @@ extension AppState {
             self.motion = motion
             self.scene = scene
             self.mark = mark
+            self.glyphs = glyphs
         }
     }
 }

@@ -11,8 +11,10 @@ import Foundation
 ///
 /// A pure value type: the engine feeds it the GPU time and scene tick of
 /// each finished command buffer (`record`) and calls `tick` about once a
-/// second. There is no step with a lower rate: the scene runs at 24 frames
-/// a second or stands still.
+/// second. For a layered scene there is no step with a lower rate: it runs
+/// at 24 frames a second or stands still. A scene that draws itself (a glyph
+/// scene) has no layers to coarsen, so its first step is half the frames
+/// instead (`FirstStep.halfFrames`), and the step back up is judged by it.
 ///
 /// The budget is what macOS charges the process (`ioreg`'s
 /// `accumulatedGPUTime`), which is more than a buffer's own
@@ -48,7 +50,8 @@ public struct GPUGuard {
     /// Two tripping seconds in a row step the level down [mitt].
     static let tripsToStepDown = 2
     /// A second is quiet when four times its measured time plus the overhead
-    /// of its ticks is at most this, and no frame is above `quietFrameMs`.
+    /// of its ticks is at most this, and no frame is above `quietFrameMs`
+    /// (with `FirstStep.halfFrames`, `isQuiet` says how).
     /// That is what the second would cost on the base grid, which has four
     /// times the pixels, if the cost were all in coarse layers; 40 leaves
     /// room under the old budget of 50, and 4 × 0.5 is the frame budget [mitt].
@@ -107,7 +110,19 @@ public struct GPUGuard {
     private var wait = GPUGuard.firstWait
     private var hasBeenStill = false
 
-    public init() {}
+    /// What the guard's first step down took away, which says what a second must leave room for to step back up.
+    public enum FirstStep: Sendable {
+        /// The 2-pt grid: a quarter of the pixels in the layers that coarsen.
+        case quarterPixels
+        /// Every second frame: a scene that draws itself (a glyph scene) at 12 frames a second.
+        case halfFrames
+    }
+
+    public let firstStep: FirstStep
+
+    public init(firstStep: FirstStep = .quarterPixels) {
+        self.firstStep = firstStep
+    }
 
     /// One command buffer of any window's scene, drawn on scene tick `tick`
     /// (`FrameSchedule.tick(at:)`) and finished at t.
@@ -158,12 +173,25 @@ public struct GPUGuard {
         }
         tripStreak = 0
         guard level == .coarse else { return }
-        if 4 * second.measuredMs + second.overheadMs <= GPUGuard.quietSecondMs
-            && second.maxMs <= GPUGuard.quietFrameMs {
+        if isQuiet(second) {
             quietSeconds += 1
             if quietSeconds >= GPUGuard.quietSecondsToStepUp { move(to: .full) }
         } else {
             quietSeconds = 0
+        }
+    }
+
+    /// Whether a second at `coarse` would fit at `full`. On the 2-pt grid a frame has a quarter of the pixels, so the
+    /// second is judged at four times its measured time and each frame at `quietFrameMs`. At half the frames, the
+    /// second comes back twice, overhead and all, and each frame as long as it was, held to the frame budget.
+    private func isQuiet(_ second: Second) -> Bool {
+        switch firstStep {
+        case .quarterPixels:
+            4 * second.measuredMs + second.overheadMs <= GPUGuard.quietSecondMs
+                && second.maxMs <= GPUGuard.quietFrameMs
+        case .halfFrames:
+            2 * (second.measuredMs + second.overheadMs) <= GPUGuard.quietSecondMs
+                && second.maxMs <= 4 * GPUGuard.quietFrameMs
         }
     }
 

@@ -80,11 +80,20 @@ public enum AppCommands {
                 "app start: app \(name) runs the build of \(Printable.name(previous.checkout)); "
                     + "stop it (app stop --app \(name)) or start this one under another name")
         }
+        // A glyph theme is baked to a file of its own, which the app reads once, at its start, and only under the
+        // developer's switch (`SceneFile.launch`): an app on one is started anew for every bake, and so is an app
+        // that showed one and is now to show a doc, since it watches the other file.
+        let glyphs = themeFolder.map(GlyphBake.isGlyphs) ?? false
+        let glyphScene = folder.url.appendingPathComponent("theme.scene.bin")
+        let showedGlyphs = FileManager.default.fileExists(atPath: glyphScene.path)
+        let sceneFile = glyphs ? glyphScene : folder.scene
         // The scene is baked in place whether the app runs or not: a running app follows the file.
         var origin: Origin?
+        // A glyph theme's sources as they are before the bake, so an edit made during it is not taken for the bake's.
+        let sources = glyphs ? try themeFolder.map(GlyphBake.sourcesDigest(folder:)) : nil
         if let themeFolder {
-            let (_, baked) = try Origin.baking(folder.scene) {
-                URL(fileURLWithPath: try Bake.bake(folder: themeFolder, values: values, out: folder.scene).outputPath)
+            let (_, baked) = try Origin.baking(sceneFile) {
+                URL(fileURLWithPath: try Bake.bake(folder: themeFolder, values: values, out: sceneFile).outputPath)
             }
             origin = Origin(scenes: [baked])
         }
@@ -95,7 +104,7 @@ public enum AppCommands {
         }
         // A bundled app watches no doc, so the reload below would wait for a digest it never shows: an app of the
         // other kind is started anew instead.
-        let sameKind = (previous?.bundled == true) == (themeFolder == nil)
+        let sameKind = (previous?.bundled == true) == (themeFolder == nil) && !glyphs && !showedGlyphs
 
         if let previous, running, !stale, sameKind {
             guard let themeFolder else {
@@ -141,7 +150,9 @@ public enum AppCommands {
             try rebuild(checkout)
         } else if let previous, running {
             terminate(previous)
-            if !sameKind {
+            if glyphs || showedGlyphs {
+                lines.append("app \(name): stopped, since a glyph theme is read only when the app starts")
+            } else if !sameKind {
                 lines.append("app \(name): stopped, it ran \(previous.bundled == true ? "the bundle's themes" : "a theme folder")")
             }
         }
@@ -150,13 +161,13 @@ public enum AppCommands {
         // is built: in a checkout the source list, whose bytes a bundle that is not stale has copied.
         let sceneDigest = themeFolder == nil
             ? try digest(of: home.bundledList)
-            : try digest(of: folder.scene)
+            : try digest(of: sceneFile)
         let state = folder.url.path
         // The tab runs this tool's own player, which plays an agent's moment into the app's hook helper: the bundle's
         // tool in a bundle, the running executable in a checkout.
         let player = home.toolProgram
             ?? (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).standardizedFileURL
-        let environment = environment(state: state, scene: themeFolder == nil ? nil : folder.scene.path, cut: cut)
+        let environment = environment(state: state, scene: themeFolder == nil ? nil : sceneFile.path, cut: cut)
         try? FileManager.default.removeItem(atPath: folder.socket)
         let pid = try AppLaunch.launch(
             binary: binary, state: folder.url, environment: environment, tabProgram: [player.path, "player", folder.url.path], saving: saving, size: size)
@@ -169,11 +180,18 @@ public enum AppCommands {
         try write(
             AppRecord(
                 pid: pid, binary: binary.path, checkout: home.path, theme: themeFolder?.lastPathComponent ?? "",
-                values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil),
+                values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil,
+                sources: sources),
             to: folder)
+        // The glyph file goes once an app showing a doc or the bundle's themes has started in its place, so the start
+        // after this one finds an app of the same kind again.
+        if !glyphs, showedGlyphs { try? FileManager.default.removeItem(at: glyphScene) }
         lines.append(
             "app \(name): pid \(pid), socket \(folder.socket), folder \(folder.url.path), "
                 + (themeFolder == nil ? "on the bundle's themes, list \(sceneDigest)" : "scene \(sceneDigest)"))
+        if glyphs {
+            lines.append("app \(name): a glyph theme is read once, when the app starts: a new bake is seen by app start again")
+        }
         return try output(
             Output(name: name, status: "started", pid: pid, socket: folder.socket, folder: folder.url.path, digest: sceneDigest),
             lines.joined(separator: "\n"), origin: origin)

@@ -111,6 +111,10 @@ public final class SceneRenderer {
                             stack: LayerStack? = nil, tick: Int = 0,
                             clear: MTLClearColor = SceneRenderer.ink,
                             timing: LayerTimer.Frame? = nil) -> MTLCommandBuffer {
+        // A content that draws itself draws the whole frame straight into the target: no layer textures, no stack.
+        if let drawing = content as? SceneSelfDrawing {
+            return drawing.encodeFrame(queue: queue, frame: frame(0), target: target, timing: timing)
+        }
         guard let buffer = queue.makeCommandBuffer() else {
             fatalError("SceneEngine: the queue gave no command buffer")
         }

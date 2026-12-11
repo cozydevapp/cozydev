@@ -75,7 +75,7 @@ public enum Expectations {
     /// it has none of the four. An `at` is decided by the first sample of its window alone. `judge` and the run's
     /// read-back of sight both ask this, so what is read back and what is judged cannot drift apart.
     static func window(_ expectation: Moment.Expectation, applied: [Double?], slack: Double) -> Window? {
-        if expectation.never == true { return Window(from: -.infinity, to: .infinity) }
+        if expectation.never == true { return Window(from: expectation.from ?? -.infinity, to: .infinity) }
         if let at = expectation.at { return Window(from: at, to: at + max(2 * slack, 1 / StudioRun.perSecond)) }
         if let by = expectation.by { return Window(from: -.infinity, to: by + slack) }
         if let after = expectation.after, let within = expectation.within {
@@ -179,7 +179,7 @@ public enum Expectations {
             let first = samples.indices.first(where: heldOn).map { samples[$0].seconds }
 
             if expectation.never == true {
-                let what = "never \(atoms)"
+                let what = "never \(atoms)" + (expectation.from.map { " from \(plain($0)) s" } ?? "")
                 if let broken = first {
                     return result(false, broken, "\(what) was broken; \(whereHeWas(at: broken, in: samples))")
                 }

@@ -82,10 +82,11 @@ public struct SourceMap: Codable, Equatable {
 
     public static let fileSuffix = ".scene.map.json"
 
-    /// The map beside a scene file: `<name>.scene.map.json` for `<name>.scene.json`.
+    /// The map beside a scene file: `<name>.scene.map.json` for `<name>.scene.json`, and for a glyph theme's
+    /// `<name>.scene.bin`.
     public static func url(forScene file: URL) -> URL {
         var name = file.lastPathComponent
-        if name.hasSuffix(".scene.json") { name.removeLast(".scene.json".count) }
+        for suffix in [".scene.json", ".scene.bin"] where name.hasSuffix(suffix) { name.removeLast(suffix.count) }
         return file.deletingLastPathComponent().appendingPathComponent(name + fileSuffix)
     }
 

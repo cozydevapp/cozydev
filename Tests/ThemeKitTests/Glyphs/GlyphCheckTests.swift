@@ -1,0 +1,183 @@
+import CozyCore
+import Foundation
+import Metal
+import Testing
+@testable import ThemeKit
+
+/// The rules a glyph theme must pass: each one failing a copy of the fixture `tiny` (Fixtures/glyphs/tiny) edited to
+/// break it, and the fixture itself passing them all.
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphCheckTests {
+    static let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
+    static let source = try! String(contentsOf: tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+
+    /// A copy of tiny in a temporary folder, each (old, new) pair replaced once in its source; a pair whose old text
+    /// the source does not hold fails the test.
+    static func edited(_ edits: [(String, String)]) throws -> ThemeFolder {
+        var text = source
+        for (old, new) in edits {
+            let range = try #require(text.range(of: old), "tiny.js has no \(old)")
+            text.replaceSubrange(range, with: new)
+        }
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": text])
+    }
+
+    static let lit = #"g.still("lit", (f) => { for (let r = 2; r <= 4; r++) for (let c = 0; c < 20; c++) f.put(c, r, {mark: "dot", size: 1, ink: white}); })"#
+    static let hotRows = "for (let r = 6; r <= 11; r++) for (let c = 0; c < 20; c++) f.put(c, r, {mark: \"dot\", size: 1, ink: white});"
+    static let fish = """
+          g.loop("fish", {seconds: 1, every: 1}, (f, k) => {
+            for (let c = k - 2; c <= k; c++) for (let r = 16; r <= 18; r++) {
+        """
+    static let whiteInk = ##"const white = g.ink("#ffffff");"##
+
+    static func names(_ findings: [Finding], failing: Bool = true) -> Set<String> {
+        Set(findings.filter { !failing || $0.severity == .fail }.map(\.rule))
+    }
+
+    @Test func aQuestionThatChangesThreeCellsFailsA1() throws {
+        let folder = try Self.edited([
+            (Self.lit, #"g.still("lit", (f) => { for (let c = 0; c < 3; c++) f.put(c, 2, {mark: "dot", size: 1, ink: white}); })"#)
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A1"])
+        #expect(Self.names(findings).contains("A1"), "\(findings)")
+    }
+
+    @Test func aThemeWhoseUrgencyLooksLikeItsQuestionFailsA1() throws {
+        let folder = try Self.edited([(Self.hotRows, Self.hotRows.replacingOccurrences(of: "r = 6; r <= 11", with: "r = 2; r <= 4"))])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A1"])
+        #expect(Self.names(findings).contains("A1"), "\(findings)")
+    }
+
+    @Test func aThemeWhoseUrgencyIsNoMoreThanItsQuestionFailsA2() throws {
+        let folder = try Self.edited([
+            (Self.whiteInk, Self.whiteInk + ##"\##n  const grey = g.ink("#404040");"##),
+            (Self.hotRows, Self.hotRows.replacingOccurrences(of: "r <= 11", with: "r <= 8").replacingOccurrences(of: "ink: white", with: "ink: grey")),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2"])
+        #expect(Self.names(findings).contains("A2"), "\(findings)")
+        #expect(!Self.names(findings).contains("A1"), "\(findings)")
+    }
+
+    @Test func aQuestionThatTakesFiveSecondsToShowFailsA3() throws {
+        let folder = try Self.edited([
+            ("""
+            g.clip("opens", {seconds: 0.5, every: 1}, (f, k) => {
+                for (let c = 0; c <= k; c++) f.put(c, 0, {mark: "dash", size: 1, ink: white});
+              });
+            """, #"g.clip("opens", {seconds: 5, every: 1}, (f, k) => {});"#)
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A3"])
+        #expect(Self.names(findings).contains("A3"), "\(findings)")
+    }
+
+    @Test func aLoopThatJumpsAtItsSeamFailsG1() throws {
+        // fish is the 3 × 3 block stepping one column a frame over frames 0...11 (neighbours differ in 6 cells), so its
+        // last frame has the block at columns 11 to 13 and the seam back to frame 0 differs in 18 cells.
+        let folder = try Self.edited([
+            (Self.fish, Self.fish.replacingOccurrences(of: "seconds: 1", with: "seconds: 0.5").replacingOccurrences(of: "c = k - 2; c <= k", with: "c = k; c <= k + 2"))
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["G1"])
+        #expect(Self.names(findings).contains("G1"), "\(findings)")
+    }
+
+    @Test func aDrawFunctionThatRemembersFailsPure() throws {
+        let folder = try Self.edited([
+            (Self.fish, "let calls = 0;\n" + Self.fish.replacingOccurrences(of: "c = k - 2; c <= k", with: "c = calls - 2; c <= calls") ),
+            ("f.put(c, r, {mark: \"dot\", size: 0.5, ink: fishInk, ground: 0.25});\n    }\n", "f.put(c, r, {mark: \"dot\", size: 0.5, ink: fishInk, ground: 0.25});\n    }\n    calls++;\n"),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["pure"])
+        #expect(Self.names(findings).contains("pure"), "\(findings)")
+    }
+
+    @Test func brightMarksUnderTheTextFailR1() throws {
+        let folder = try Self.edited([
+            ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 128, rows: 200, anchor: \"top\"}"),
+            ("  // The question:", """
+              g.still("glare", (f) => {
+                for (let r = 0; r < 200; r++) for (let c = 0; c < 128; c++) f.put(c, r, {mark: "dot", size: 1, ink: white, ground: 1});
+              });
+              // The question:
+            """),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["R1"])
+        #expect(Self.names(findings).contains("R1"), "\(findings)")
+    }
+
+    @Test func aThemeOverACapFailsBudgetByThatCapsName() throws {
+        let inks = try Self.edited([
+            (Self.whiteInk, Self.whiteInk + ##"\##n  for (let i = 0; i < 4097; i++) g.ink("#" + i.toString(16).padStart(6, "0"));"##)
+        ])
+        let refused = try GlyphCheck.run(folder: inks.url, only: [])
+        #expect(Self.names(refused).contains("schema"), "\(refused)")
+
+        // About 1.6 million cells of noise in a loop of 960 frames, which no packing makes smaller than 6 MiB.
+        let noise = try Self.edited([
+            ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 128, rows: 512, anchor: \"top\"}"),
+            ("  // The question:", """
+              const many = [];
+              for (let i = 0; i < 4000; i++) many.push(g.ink("#" + (i * 997 + 12345).toString(16).padStart(6, "0").slice(-6)));
+              let seed = 1;
+              const next = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
+              g.loop("noise", {seconds: 40, every: 1}, (f, k) => {
+                seed = k + 1;
+                for (let i = 0; i < 1700; i++) {
+                  f.put(next(128), next(512), {mark: "dot", size: next(64) / 63, ink: many[next(4000)], through: next(8) / 7, ground: next(8) / 7});
+                }
+              });
+              // The question:
+            """),
+        ])
+        let over = try GlyphCheck.run(folder: noise.url, only: [])
+        let budget = over.filter { $0.rule == "budget" && $0.severity == .fail }
+        #expect(budget.contains { $0.detail.contains("file bytes") }, "\(over)")
+    }
+
+    /// A checkout-shaped home whose Themes/bundled.json lists lighthouse, as export needs one.
+    static func home() throws -> (home: ToolHome, folder: URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Themes"), withIntermediateDirectories: true)
+        try Data(#"{"themes": [{"id": "lighthouse", "title": "Lighthouse"}]}"#.utf8)
+            .write(to: folder.appendingPathComponent("Themes/\(ThemeCatalog.listName)"))
+        return (.checkout(folder), folder)
+    }
+
+    @Test func aGlyphThemeThatFailsCheckGetsNoThemeFile() throws {
+        let folder = try Self.edited([
+            (Self.fish, Self.fish.replacingOccurrences(of: "seconds: 1", with: "seconds: 0.5").replacingOccurrences(of: "c = k - 2; c <= k", with: "c = k; c <= k + 2"))
+        ])
+        let (home, homeFolder) = try Self.home()
+        defer { try? FileManager.default.removeItem(at: homeFolder) }
+        let error = #expect(throws: StudioError.self) {
+            try ThemeExport.run(folder: folder.url, out: nil, add: false, home: home)
+        }
+        #expect(error?.message.contains("FAIL G1") == true, "\(error?.message ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("tiny.cozytheme").path))
+    }
+
+    @Test func aGlyphThemeThatPassesGetsTheFileTheAppReads() throws {
+        let folder = try Self.edited([])
+        let (home, homeFolder) = try Self.home()
+        defer { try? FileManager.default.removeItem(at: homeFolder) }
+        _ = try ThemeExport.run(folder: folder.url, out: nil, add: false, home: home)
+        let file = try Data(contentsOf: folder.url.resolvingSymlinksInPath().appendingPathComponent("tiny.cozytheme"))
+        #expect(try GlyphFile.read(file) == GlyphBake.theme(folder: Self.tiny))
+    }
+
+    /// The app adds only format 1's themes, so `--add` on a glyph theme would stop the studio's apps for a refusal:
+    /// it is refused before anything is baked, stopped or written.
+    @Test func addingAGlyphThemeIsRefusedBeforeAnythingIsStopped() throws {
+        let folder = try Self.edited([])
+        let (home, homeFolder) = try Self.home()
+        defer { try? FileManager.default.removeItem(at: homeFolder) }
+        let error = #expect(throws: StudioError.self) {
+            try ThemeExport.run(folder: folder.url, out: nil, add: true, home: home)
+        }
+        #expect(error?.message.contains("--add is not for a glyph theme") == true, "\(error?.message ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("tiny.cozytheme").path))
+    }
+
+    @Test func theTinyThemePasses() throws {
+        let findings = try GlyphCheck.run(folder: Self.tiny)
+        #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail })")
+    }
+}

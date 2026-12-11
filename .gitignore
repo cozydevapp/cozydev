@@ -9,6 +9,7 @@ build/
 .claude/worktrees/
 .obsidian/
 *.scene.map.json
+*.scene.bin
 *.cozytheme
 *.share.json
 

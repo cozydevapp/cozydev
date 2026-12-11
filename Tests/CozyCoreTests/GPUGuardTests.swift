@@ -6,8 +6,12 @@ import Testing
     /// Drives a guard one second at a time: `second` feeds frames into the
     /// current second and closes it.
     struct Rig {
-        var guardian = GPUGuard()
+        var guardian: GPUGuard
         var now = 0
+
+        init(firstStep: GPUGuard.FirstStep = .quarterPixels) {
+            guardian = GPUGuard(firstStep: firstStep)
+        }
 
         /// One window's n frames of ms each, spread evenly over the second,
         /// then a tick. A frame's scene tick is the 1/24 s it falls in, so
@@ -342,5 +346,26 @@ import Testing
         #expect(!GPUGuard.Level.full.coarsens)
         #expect(GPUGuard.Level.coarse.coarsens)
         #expect(GPUGuard.Level.still.coarsens)
+    }
+
+    // MARK: A glyph scene's first step: half the frames
+
+    @Test func aGuardThatHalvedTheFramesStepsUpWhenTwiceAsManyWouldFit() {
+        // 12 frames of 0.64 ms: 2 × (7.68 + 12 × 0.45) = 26.16 ms and a frame under 4 × 0.5 ms, so twice the frames
+        // fit; a quarter of the pixels would cost 4 × 7.68 + 5.4 = 36.12 ms, but each frame is over 0.5 ms.
+        for (step, comesBack) in [(GPUGuard.FirstStep.halfFrames, true), (.quarterPixels, false)] {
+            var rig = Rig(firstStep: step)
+            rig.slow(2)
+            #expect(rig.guardian.level == .coarse)
+            for _ in 0..<GPUGuard.quietSecondsToStepUp { rig.second(frames: 12, ms: 0.64) }
+            #expect(rig.guardian.level == (comesBack ? .full : .coarse), "\(step)")
+        }
+    }
+
+    @Test func aGuardThatHalvedTheFramesStaysDownWhenTwiceAsManyWouldNotFit() {
+        // 12 frames of 1.5 ms: 2 × (18 + 12 × 0.45) = 46.8 ms, over the quiet second.
+        var rig = Rig(firstStep: .halfFrames)
+        rig.slow(2)
+        for _ in 0..<(2 * GPUGuard.quietSecondsToStepUp) { #expect(rig.second(frames: 12, ms: 1.5) == .coarse) }
     }
 }

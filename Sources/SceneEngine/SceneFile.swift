@@ -96,7 +96,7 @@ public enum SceneFile {
         public let content: SceneContent
         /// The catalogue id shown; nil for `COZYDEV_THEME`'s doc and for ink.
         public let shown: String?
-        /// The file shown, and its bytes as read; nil for ink.
+        /// The file shown, and its bytes as read; nil for ink. A glyph theme's bytes are nil too, so nothing reloads it.
         public let file: URL?
         public let bytes: Data?
         /// The stored choice, when it is on the list but did not load.
@@ -113,13 +113,15 @@ public enum SceneFile {
     }
 
     /// Decides the scene a launch shows: `COZYDEV_THEME`'s doc when it is set (and only it: a doc that does not
-    /// load gives ink), else the bundled entry `chosen` names, else the user's own theme of that id whose file is there,
-    /// else lighthouse. `make` turns a decoded doc into a scene, so this
+    /// load gives ink; a glyph theme, told by its first bytes, is read under its own cap and shown by `makeGlyphs`
+    /// only with `COZYDEV_DEV=1`, and refused as needing a newer cozydev without it), else the bundled entry `chosen`
+    /// names, else the user's own theme of that id whose file is there, else lighthouse. `make` turns a decoded doc into a scene, so this
     /// builds nothing itself. With `waitsForDoc`, the developer tools' `watchesDoc`, a bad environment doc also
     /// logs the line `loadOrWait` does.
     public static func launch(
         environment: [String: String], resources: URL?, catalog: ThemeCatalog, chosen: String?,
-        own: ThemeFolder?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent, log: (String) -> Void
+        own: ThemeFolder?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent,
+        makeGlyphs: (GlyphTheme) -> SceneContent, log: (String) -> Void
     ) -> Launch {
         let inkLine = "cozydev: no scene, the windows show plain ink: "
         func ink(missed: ThemeEntry? = nil, forget: Bool = false) -> Launch {
@@ -141,6 +143,32 @@ public enum SceneFile {
 
         if let named = environment["COZYDEV_THEME"], !named.isEmpty {
             let file = URL(fileURLWithPath: (named as NSString).expandingTildeInPath)
+            // A glyph theme is told by its first bytes, before format 1's cap, which it may well be over.
+            if let head = PlainFile.head(file, count: GlyphFile.magic.count, followsLinks: true),
+               GlyphFile.isGlyphFile(head) {
+                if environment["COZYDEV_DEV"] == "1" {
+                    do {
+                        let bytes = try PlainFile.read(file, limit: GlyphCaps.fileBytes, followsLinks: true)
+                        let theme = try GlyphFile.read(bytes)
+                        // No bytes: the developer's reload is format 1's, so a rebaked glyph theme is seen by
+                        // starting the app again.
+                        return Launch(content: makeGlyphs(theme), shown: nil, file: file, bytes: nil, missed: nil,
+                                      own: nil, forget: false)
+                    } catch PlainFile.Refusal.tooLarge {
+                        failure = "\(file.path): the file is over \(GlyphCaps.fileBytes) bytes"
+                    } catch let error as GlyphFileError {
+                        failure = "\(file.path): \(oneLine(error.description))"
+                    } catch {
+                        failure = "\(file.path): cannot be read: \(oneLine("\(error)"))"
+                    }
+                } else {
+                    failure = "\(file.path): needs a newer cozydev"
+                }
+                log(inkLine + failure)
+                // The developer's reload reads format 1 only, so a glyph file mended is seen at the app's next start.
+                if waitsForDoc { log("cozydev: a glyph theme is read when the app starts: start it again once \(file.path) is baked") }
+                return ink()
+            }
             if let read = attempt(file) {
                 return Launch(content: make(read.doc), shown: nil, file: file, bytes: read.bytes, missed: nil,
                               own: nil, forget: false)

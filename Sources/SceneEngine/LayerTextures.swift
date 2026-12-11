@@ -21,9 +21,13 @@ public final class LayerTextures {
     /// caller redraws every layer (`FrameSchedule.invalidateAll()`) before
     /// the next frame is stacked: a new texture holds undefined bytes, and a
     /// layer that changed grids has to be drawn on its new one.
+    ///
+    /// With `drawsItself`, the content draws its whole frame itself (`SceneSelfDrawing`) and never into a layer's
+    /// texture, so none is made and `count` is 0.
     @discardableResult
     public func resize(base: (width: Int, height: Int), coarse coarseSize: (width: Int, height: Int),
-                       specs: [SceneLayerSpec], useCoarse: Bool) -> Bool {
+                       specs: [SceneLayerSpec], useCoarse: Bool, drawsItself: Bool = false) -> Bool {
+        let specs = drawsItself ? [] : specs
         var changed = specs.count != textures.count
         var newTextures: [MTLTexture] = []
         var newCoarse: [Bool] = []

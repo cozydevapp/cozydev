@@ -227,29 +227,8 @@ public enum Stage {
         if first.windows.count > 1, options.window == nil {
             notes.append("\(first.windows.count) windows: staged in all, judged in window \(judged)")
         }
-        // A Mac nobody has touched for longer than the app's saving mode allows holds the scene still, and the play
-        // would judge a frozen scene: also one that is not still yet but would go still before the play's end. A
-        // recipe that sets its own motion holds the policy off.
-        var guiding = false
-        let idle = options.idle()
-        let limit = first.saving == "saver" ? MotionPolicy.awayInSaver : MotionPolicy.awayInFull
-        // A play longer than the limit itself cannot be helped by a touch before it, and is held to the old rule.
-        let length = Expectations.seconds(moment)
-        if moment.motion == nil, idle >= limit || (length < limit && idle + length >= limit) {
-            let untouched =
-                idle >= limit
-                ? "the Mac has been untouched for \(Int(idle / 60)) min; the scene stands still until someone touches it"
-                : "the Mac has been untouched for \(Int(idle / 60)) min, and the scene would stand still \(Int(limit - idle)) s "
-                    + "into a play of \(Int(length)) s: touch it first"
-            guard options.anyway else { throw StageError(untouched + " (--anyway plays it as guiding only)") }
-            notes.append(untouched + ": played with --anyway, so what it shows guides only")
-            guiding = true
-        } else if moment.motion == nil, length >= limit {
-            // Not refused, since no touch before it could carry it to its end, but said: it needs one on the way.
-            notes.append(
-                "the play is \(Int(length)) s, longer than the \(Int(limit / 60)) min after which an untouched Mac holds the "
-                    + "scene still: touch the Mac during it, or what it shows after that is of a still scene")
-        }
+        let (said, guiding) = try untouched(moment, first: first, options: options)
+        notes += said
         let arranged = try arrange(moment, transport: transport, judged: judged, first: first, poll: options.poll)
         sent += arranged.words
         // The tool bakes the theme just before it stages, and an app that watches the baked file reloads it a moment
@@ -465,6 +444,33 @@ public enum Stage {
             textRight: textRight, afterTicks: afterTicks, shots: asked, agentSent: agentSent)
     }
 
+    /// A Mac nobody has touched for longer than the app's saving mode allows holds the scene still, and the play
+    /// would judge a frozen scene: also one that is not still yet but would go still before the play's end. Refused
+    /// unless `options.anyway`, which plays it as guiding; the notes say so. A recipe that sets its own motion holds
+    /// the policy off.
+    static func untouched(_ moment: Moment, first: AppState, options: StageOptions) throws -> (notes: [String], guiding: Bool) {
+        let idle = options.idle()
+        let limit = first.saving == "saver" ? MotionPolicy.awayInSaver : MotionPolicy.awayInFull
+        // A play longer than the limit itself cannot be helped by a touch before it, and is held to the old rule.
+        let length = Expectations.seconds(moment)
+        if moment.motion == nil, idle >= limit || (length < limit && idle + length >= limit) {
+            let untouched =
+                idle >= limit
+                ? "the Mac has been untouched for \(Int(idle / 60)) min; the scene stands still until someone touches it"
+                : "the Mac has been untouched for \(Int(idle / 60)) min, and the scene would stand still \(Int(limit - idle)) s "
+                    + "into a play of \(Int(length)) s: touch it first"
+            guard options.anyway else { throw StageError(untouched + " (--anyway plays it as guiding only)") }
+            return ([untouched + ": played with --anyway, so what it shows guides only"], true)
+        } else if moment.motion == nil, length >= limit {
+            // Not refused, since no touch before it could carry it to its end, but said: it needs one on the way.
+            return ([
+                "the play is \(Int(length)) s, longer than the \(Int(limit / 60)) min after which an untouched Mac holds the "
+                    + "scene still: touch the Mac during it, or what it shows after that is of a still scene"
+            ], false)
+        }
+        return ([], false)
+    }
+
     /// Wall seconds a window is waited for to draw after `front`.
     static let frontWait = 2.0
 
@@ -473,7 +479,7 @@ public enum Stage {
     /// words sent, and the window's line from the size the app then names, never from the one asked for. A window
     /// still hidden after `front` (a locked screen, a display asleep) is refused; one the app could not size is said
     /// in the line and played.
-    private static func arrange(
+    static func arrange(
         _ moment: Moment, transport: StageTransport, judged: Int, first: AppState, poll: Double
     ) throws -> (words: [String], line: String) {
         var words: [String] = []

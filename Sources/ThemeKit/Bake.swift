@@ -18,6 +18,8 @@ public enum BakeError: Error {
     case script(JSSandboxError)
     /// The reader refused what generate returned; nothing was written.
     case doc([SceneDocError])
+    /// A glyph theme (format 2) that cannot be baked: the line says why.
+    case glyphs(String)
 }
 
 /// Turns a theme folder into its scene file: runs the theme's JavaScript once in a locked QuickJS-ng and
@@ -100,24 +102,19 @@ public enum Bake {
     /// Reads <folder>/manifest.json {"name", "sources": [...]}, runs the library then the sources, calls generate({seed: 1}),
     /// lays its result out as cozy.text does (compact JSON, each object of a list and each entry of a map of objects on
     /// a line of its own), reads that text with SceneDocReader and writes it to <folder>/<name>.scene.json. `budget` is
-    /// the default one except in tests and cozydev-theme's own `--seconds`.
+    /// the default one (`JSBudget()`) except in tests and cozydev-theme's own `--seconds`. A folder whose manifest's
+    /// kind is "glyphs" is baked by `GlyphBake` instead, with `JSBudget.glyphs` unless a budget is given.
     public static func bake(
-        folder: URL, budget: JSBudget = JSBudget(), values: [String: String] = [:], out: URL? = nil
+        folder: URL, budget: JSBudget? = nil, values: [String: String] = [:], out: URL? = nil
     ) throws -> BakeReport {
         guard let library else { throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources") }
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try readManifest(in: folder)
-        // A bake with values writes a variant, never the theme's own scene file: its file is named and lies outside.
-        if !values.isEmpty {
-            guard let out else { throw BakeError.manifest("a bake with values needs --out, a file outside the theme folder") }
-            let parent = out.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
-            guard parent.path != folder.path, !parent.path.hasPrefix(folder.path + "/") else {
-                throw BakeError.manifest("a bake with values writes outside the theme folder, not to \(out.path)")
-            }
-            for name in values.keys where !ThemeValue.isName(name) {
-                throw BakeError.manifest("\(ThemeValue.printed(name)) is not a value's name: letters, digits, - _ and ., at most 64")
-            }
+        if manifest.kind == Manifest.glyphs {
+            return try GlyphBake.bake(folder: folder, budget: budget ?? .glyphs, values: values, out: out)
         }
+        let budget = budget ?? JSBudget()
+        try checkValues(values, out: out, folder: folder)
         let read = try manifest.sources.map { name in
             (name: name, bytes: try readData(try source(name, in: folder), cap: Caps.sourceBytes, label: name))
         }
@@ -125,7 +122,7 @@ public enum Bake {
         let overrides = try JSONSerialization.data(withJSONObject: values.sorted { $0.key < $1.key }.map { [$0.key, $0.value] })
         let given = (name: "values.js", source: constantScript("COZY_VALUES", String(decoding: overrides, as: UTF8.self)))
 
-        let result: (json: String, ticks: Int, heapPeak: Int, also: String?)
+        let result: (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data])
         do {
             result = try JSSandbox(budget: budget).run(
                 scripts: [library[0], given, library[1]] + sources, call: "generate", argument: #"{"seed": 1}"#,
@@ -162,14 +159,36 @@ public enum Bake {
             caps: CapUses.of(doc, fileBytes: data.count))
     }
 
-    /// The scene file a bake of the folder writes, <folder>/<name>.scene.json, by the name in its manifest.
+    /// The scene file a bake of the folder writes, by the name in its manifest: <folder>/<name>.scene.json, or for a
+    /// glyph theme <folder>/<name>.scene.bin.
     public static func sceneFile(in folder: URL) throws -> URL {
-        folder.appendingPathComponent("\(try readManifest(in: folder).name).scene.json")
+        let manifest = try readManifest(in: folder)
+        return folder.appendingPathComponent("\(manifest.name).scene.\(manifest.kind == Manifest.glyphs ? "bin" : "json")")
     }
 
-    private struct Manifest: Decodable {
+    /// A bake with values writes a variant, never the theme's own scene file: its file is named and lies outside.
+    static func checkValues(_ values: [String: String], out: URL?, folder: URL) throws {
+        guard !values.isEmpty else { return }
+        guard let out else { throw BakeError.manifest("a bake with values needs --out, a file outside the theme folder") }
+        let parent = out.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
+        guard parent.path != folder.path, !parent.path.hasPrefix(folder.path + "/") else {
+            throw BakeError.manifest("a bake with values writes outside the theme folder, not to \(out.path)")
+        }
+        try checkValueNames(values)
+    }
+
+    static func checkValueNames(_ values: [String: String]) throws {
+        for name in values.keys where !ThemeValue.isName(name) {
+            throw BakeError.manifest("\(ThemeValue.printed(name)) is not a value's name: letters, digits, - _ and ., at most 64")
+        }
+    }
+
+    /// A manifest: its name, its sources, and its kind, absent for a scene (format 1) or "glyphs" for a glyph theme.
+    struct Manifest: Decodable {
+        static let glyphs = "glyphs"
         var name: String
         var sources: [String]
+        var kind: String?
     }
 
     /// The sources the folder's manifest names, in its order.
@@ -177,7 +196,7 @@ public enum Bake {
         try readManifest(in: folder).sources
     }
 
-    private static func readManifest(in folder: URL) throws -> Manifest {
+    static func readManifest(in folder: URL) throws -> Manifest {
         let url = folder.appendingPathComponent("manifest.json")
         let text = try readText(url, cap: Caps.manifestBytes, label: "manifest.json")
         let manifest: Manifest
@@ -192,6 +211,9 @@ public enum Bake {
             throw BakeError.manifest("manifest.json's name \"\(manifest.name)\" should be lower-case letters, digits, - and _")
         }
         guard !manifest.sources.isEmpty else { throw BakeError.manifest("manifest.json names no sources") }
+        if let kind = manifest.kind, kind != Manifest.glyphs {
+            throw BakeError.glyphs("manifest.json's kind \"\(kind)\" is not one cozydev has: leave it out, or \"glyphs\"")
+        }
         return manifest
     }
 
@@ -245,6 +267,8 @@ extension Bake {
             case .exception(let message): return said(message)
             case .notAnObject: return said("generate did not return an object")
             }
+        case BakeError.glyphs(let message):
+            return said(message)
         case BakeError.doc(let errors):
             return said(errors.map { "\($0.path.isEmpty ? "(the file)" : $0.path): \($0.message)" }.joined(separator: "\n"))
                 + said("\(errors.count) error\(errors.count == 1 ? "" : "s"), nothing written")

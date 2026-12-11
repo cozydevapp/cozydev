@@ -1,0 +1,139 @@
+import Foundation
+import Metal
+import Testing
+import CozyCore
+@testable import SceneEngine
+
+/// The wave field, `waves@1`: water that fills the scene's area of a window of any size and stops at the fade, moves
+/// on the scene's clock and nothing else, shows only while its condition holds, and whose liveliness can follow the
+/// wind within the bounds the theme gives.
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphWavesTests {
+    static let black = RGB(r: 0, g: 0, b: 0)
+    /// 2026-12-12 at noon in Stockholm (CET), where the default world stands.
+    static let noon = Date(timeIntervalSince1970: 1_797_073_200)
+
+    let renderer: SceneRenderer
+
+    init() throws {
+        renderer = try SceneRenderer.make()
+    }
+
+    /// A pond's twelve waves, three long and nine short, as the probe laid them out.
+    static let waves: GlyphWaves = {
+        let waves = (0..<12).map { i -> GlyphWaves.Wave in
+            let length = i < 3 ? [0.62, 0.45, 0.34][i] : 0.05 + 0.012 * Double(i)
+            let direction = i < 3 ? [0.35, 1.31, 2.44][i] : 1.4 + 0.2 * Double(i)
+            let k = 2 * Double.pi / length
+            return GlyphWaves.Wave(
+                kx: cos(direction) * k, ky: sin(direction) * k, speed: 0.42 * k.squareRoot(), slope: i < 3 ? 0.3 : 0.16,
+                phase: 0.7 * Double(i))
+        }
+        return GlyphWaves(
+            waves: waves, caustic: [0.5, 0.45, 0.9, 1.3], live: 0.4, shallow: 1, middle: 2, deep: 3, glint: 4,
+            spark: 0.1, dashBelow: 0.24)
+    }()
+
+    /// A theme of one waves field; ink 0 is black, the water's four inks are not.
+    static func theme(when: [String] = [], waves: GlyphWaves = waves) -> GlyphTheme {
+        let colours = [
+            black, RGB(r: 70, g: 186, b: 156), RGB(r: 22, g: 112, b: 98), RGB(r: 8, g: 56, b: 62),
+            RGB(r: 236, g: 255, b: 236),
+        ]
+        return GlyphTheme(
+            name: "water", title: "Water", author: "test", license: "MIT", version: "1",
+            canvas: GlyphCanvas(columns: 80, rows: 200, anchor: .top), rim: [RimStop(elevation: 0, alpha: 0.5)],
+            inks: GlyphInks(stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: colours)]),
+            stack: [.field(name: "water", .waves(waves), when: when, follows: [])])
+    }
+
+    static func frame(_ width: Int, _ height: Int, textRight: Double, tick: Int = 0) -> SceneFrame {
+        SceneFrame(
+            width: width, height: height, time: Double(tick) / 24, date: noon, still: false, light: false, view: 1,
+            signals: SceneSignals(), textRight: textRight)
+    }
+
+    func render(_ scene: GlyphScene, _ frame: SceneFrame) throws -> RGBAImage {
+        try OffscreenRender.render(glyphs: scene, frame: frame, scale: 2, renderer: renderer)
+    }
+
+    static func isInk0(_ image: RGBAImage, _ x: Int, _ y: Int) -> Bool {
+        let i = (y * image.width + x) * 4
+        return image.pixels[i] == 0 && image.pixels[i + 1] == 0 && image.pixels[i + 2] == 0
+    }
+
+    /// Whether some pixel in the box (in pixels, clipped to the image) is not ink 0.
+    static func lit(_ image: RGBAImage, x: Range<Int>, y: Range<Int>) -> Bool {
+        let xs = x.clamped(to: 0..<image.width), ys = y.clamped(to: 0..<image.height)
+        return ys.contains { yy in xs.contains { xx in !isInk0(image, xx, yy) } }
+    }
+
+    static func world(code: Int) -> WorldInputs {
+        var inputs = WorldInputs()
+        inputs.weather = Weather(temperature: 8, code: code, cloudCover: 80, wind: 3)
+        inputs.weatherAt = noon
+        return inputs
+    }
+
+    // MARK: Tests
+
+    @Test func moreWindGivesLivelierWaterWithinTheThemesBounds() {
+        let f = [GlyphFollows(of: .wind, param: "live", from: 0.4, to: 0.6, low: 2, high: 12)]
+        #expect(GlyphFields.followed(f, wind: 0, cover: 0)["live"] == 0.4)
+        #expect(GlyphFields.followed(f, wind: 7, cover: 0)["live"] == 0.5)
+        #expect(GlyphFields.followed(f, wind: 30, cover: 0)["live"] == 0.6)
+    }
+
+    @Test func theWaterFillsAWindowOfAnySizeAndStopsAtTheFade() throws {
+        for (width, height, textRight) in [(960, 600, 720.0), (1512, 982, 1000.0)] {
+            let scene = GlyphScene(theme: Self.theme(), world: { WorldInputs() })
+            let image = try render(scene, Self.frame(width, height, textRight: textRight))
+            // Every 60 × 60 pt square of the scene's area, at 2 px/pt.
+            var squares = 0, dry: [String] = []
+            for top in stride(from: 0, to: height, by: 60) {
+                for left in stride(from: Int(textRight), to: width, by: 60) {
+                    squares += 1
+                    if !Self.lit(image, x: left * 2..<(left + 60) * 2, y: top * 2..<(top + 60) * 2) {
+                        dry.append("(\(left), \(top))")
+                    }
+                }
+            }
+            #expect(squares > 0)
+            #expect(dry.isEmpty, "\(width) × \(height): no water in \(dry.count) squares, from \(dry.first ?? "")")
+            // Left of the fade, which begins 160 pt left of the scene's area, every pixel is ink 0.
+            let fade = (Int(textRight) - 160) * 2
+            let beyond = Self.lit(image, x: 0..<fade, y: 0..<image.height)
+            #expect(!beyond, "\(width) × \(height): water left of the fade")
+        }
+    }
+
+    @Test func theWaterMovesBetweenTwoTicksAndIsTheSameOnTheSameTick() throws {
+        let scene = GlyphScene(theme: Self.theme(), world: { WorldInputs() })
+        let first = try render(scene, Self.frame(960, 600, textRight: 720, tick: 0))
+        let again = try render(scene, Self.frame(960, 600, textRight: 720, tick: 0))
+        let later = try render(scene, Self.frame(960, 600, textRight: 720, tick: 24))
+        let same = first.pixels == again.pixels, moved = first.pixels != later.pixels
+        #expect(same)
+        #expect(moved)
+    }
+
+    @Test func aWavesPhaseIsWhereItStarts() throws {
+        var shifted = Self.waves
+        shifted.waves[0].phase += 2
+        let a = try render(GlyphScene(theme: Self.theme(), world: { WorldInputs() }), Self.frame(960, 600, textRight: 720))
+        let b = try render(
+            GlyphScene(theme: Self.theme(waves: shifted), world: { WorldInputs() }), Self.frame(960, 600, textRight: 720))
+        let differ = a.pixels != b.pixels
+        #expect(differ)
+    }
+
+    @Test func aFieldShowsOnlyWhileItsConditionHolds() throws {
+        let clear = GlyphScene(theme: Self.theme(when: ["rain"]), world: { Self.world(code: 0) })
+        let dry = try render(clear, Self.frame(960, 600, textRight: 720))
+        let anyDry = Self.lit(dry, x: 0..<dry.width, y: 0..<dry.height)
+        #expect(!anyDry)
+        let rain = GlyphScene(theme: Self.theme(when: ["rain"]), world: { Self.world(code: 61) })
+        let wet = try render(rain, Self.frame(960, 600, textRight: 720))
+        let anyWet = Self.lit(wet, x: 1440..<1920, y: 0..<1200)
+        #expect(anyWet)
+    }
+}

@@ -60,6 +60,7 @@ public enum Usage {
                           [--place 59.33,18.07] [--weather code,°C,wind,cover] [--kp 7] [--signals asking,fish=6]
                           [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
                           [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
+                          a glyph theme folder takes --signals-at <s> too: no signal until that second of --time
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
@@ -67,7 +68,8 @@ public enum Usage {
         (name: "check", lines: """
                    cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]
                           --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
-                          a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too
+                          a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too;
+                          a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes only --out
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>
@@ -94,6 +96,7 @@ public enum Usage {
             """),
         (name: "moments", lines: """
                    cozydev-theme moments <theme folder> [--lint] [--value <name>=<value>]… [--json]
+                          a glyph theme folder takes no --value; its moments expect its conditions, shows:<layer> and playing:<clip>
             """),
         (name: "events", lines: """
                    cozydev-theme events <theme folder or scene file> --at 2026-10-26T13:00 [--days <1-14>] [--value <name>=<value>]… [--json]
@@ -107,11 +110,19 @@ public enum Usage {
         (name: "look", lines: """
                    cozydev-theme look <theme folder or scene file> --moment <name> [--size 960x600|full] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]
+                   cozydev-theme look <glyph theme folder> [--region canvas|strip|core|layer:<name>] [--signals-at <s>]
+                          [--out <folder>] [--json] [the shot's flags]      the frame and a ruled zoom of the region (core)
+                   cozydev-theme look <glyph theme folder> --moment <name> [--time <s> | --tick <n>] [--region …] [--out <folder>] [--json]
             """),
         (name: "clip", lines: """
                    cozydev-theme clip <theme folder or scene file> --moment <name> [--size 960x600|full] [--from <s>] [--to <s>]
                           [--every <ticks>] [--region <region>] [--around <tick>] [--sheets <n>] [--value <name>=<value>]… --out <folder> [--json]
                           a region is man, item:<id>, place:<name>:<margin>, right:<n>,up:<n>,<w>x<h> or a box <x>,<y>,<w>,<h> of the window's pixels
+                   cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>]
+                          [--region canvas|strip|core|layer:<name>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]
+                          the region (core) tick by tick as contact sheets; --at is the world's moment at --from
+                   cozydev-theme clip <glyph theme folder> <moment> [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
+                          [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
             """),
         (name: "diff", lines: """
                    cozydev-theme diff <theme folder or scene file> <theme folder or scene file> --moment <name>
@@ -139,6 +150,8 @@ public enum Usage {
         (name: "stage", lines: """
                    cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway]
                           [--shots <s>,<s>…] [--out <folder>] [--json]      with shots, the app's picture beside the tool's at each
+                   cozydev-theme stage <glyph theme folder> <moment> [--window <n>] [--app <name>] [--end] [--anyway] [--json]
+                          judged on the glyph state the app's state gives; nothing baked, no pictures
             """),
         (name: "frames", lines: """
                    cozydev-theme frames <folder> [--app <name>] --out <folder> [--json]      a capture of the app's (remote frames) as pictures

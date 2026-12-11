@@ -192,6 +192,40 @@ import Testing
         #expect(try AppGates.launchSettings(for: caseD0, checkout: this).set["COZYDEV_DEV"] == "1")
     }
 
+    /// The glyph cases launch with COZYDEV_DEV and go full screen through COZYDEV_MENU without a remote word: what a
+    /// case's env names reaches the launched app, and wins over what the case's other fields set.
+    @Test func aCasesEnvReachesTheAppAndWinsOverWhatTheCaseSet() throws {
+        let json = """
+            [{"name": "full", "about": "x", "date": "2026-11-07T13:00:00+01:00", "from": 7, "seconds": 8, "end": 17,
+              "theme": "Themes/pond/pond.scene.bin",
+              "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:", "COZYDEV_THEME": "/elsewhere/own.scene.bin"}}]
+            """
+        let full = try JSONDecoder().decode([GateCase].self, from: Data(json.utf8))[0]
+        let set = try AppGates.launchSettings(for: full, checkout: this).set
+        #expect(set["COZYDEV_DEV"] == "1" && set["COZYDEV_MENU"] == "toggleFullScreen:")
+        #expect(set["COZYDEV_THEME"] == "/elsewhere/own.scene.bin" && set["COZYDEV_SCENE_DATE"] == full.date)
+    }
+
+    /// The bug that happened in Task 17: a pond case whose baked file was missing launched the app on plain ink, measured
+    /// it, and blamed the idle Mac. A case whose theme file is missing is refused before anything is launched, and a
+    /// glyph folder's missing bake says how to make it.
+    @Test func aCaseWhoseThemeFileIsMissingIsRefusedWithHowToBakeIt() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let pond = dir.appendingPathComponent("Themes/pond", isDirectory: true)
+        try FileManager.default.createDirectory(at: pond, withIntermediateDirectories: true)
+        try Data(#"{"name": "pond", "kind": "glyphs", "sources": ["pond.js"]}"#.utf8)
+            .write(to: pond.appendingPathComponent("manifest.json"))
+        var glyph = caseD0, scene = caseD0, present = caseD0
+        glyph.name = "pond"; glyph.theme = "Themes/pond/pond.scene.bin"
+        scene.name = "gone"; scene.theme = "/elsewhere/gone.scene.json"
+        present.name = "here"; present.theme = "Themes/pond/manifest.json"
+        let lines = AppGates.missingThemes([glyph, scene, present, caseA], checkout: URL(fileURLWithPath: dir.path, isDirectory: true))
+        try #require(lines.count == 2)
+        #expect(lines[0].contains("pond") && lines[0].contains("pond.scene.bin")
+            && lines[0].contains("bake it first: scripts/theme bake \(pond.path)"))
+        #expect(lines[1].contains("gone") && lines[1].contains("/elsewhere/gone.scene.json") && !lines[1].contains("bake"))
+    }
+
     @Test func aSavingThatIsNeitherIsRefused() throws {
         var bad = caseA
         bad.saving = "eco"

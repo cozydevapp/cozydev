@@ -2770,10 +2770,524 @@
   const holdFrame = Object.freeze(Object.assign({}, HEADINGS.holdFrame));
   const leadFrame = Object.freeze(Object.assign({}, HEADINGS.leadFrame));
 
+  // A glyph theme (format 2): a grid of 3 pt cells, each holding one mark in one ink, counted from the window's right
+  // edge and the canvas's anchor. cozy.glyphs gives a builder; its layers' draw functions put marks and shades in cells,
+  // and g.doc() returns the head the reader takes (GlyphFile) with every layer's cells as bytes, which the bake checks
+  // and writes. Caps, signals and the rules that need the whole theme are the reader's: the bake reads its own output
+  // back and refuses with the reader's line.
+
+  // GlyphMark's raw values.
+  const GLYPH_MARKS = {dot: 1, dash: 2, bar: 3, long: 4, slash: 5, backslash: 6};
+  const GLYPH_SIDES = ["both", "rising", "setting"];
+  const GLYPH_ANCHORS = ["top", "middle", "bottom"];
+  // The ticks a second, one clock for every layer, and the most ticks a frame may be held.
+  const GLYPH_TICKS = 24, GLYPH_EVERY = 4;
+  // The canvas's caps (GlyphCaps.columns, .rows), which a cell's 7 and 9 bits hold.
+  const GLYPH_COLUMNS = 128, GLYPH_ROWS = 512;
+  // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
+  const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
+  // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
+  // those ticks show, and its others are empty. Never for a file that ships.
+  const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
+  const TWO_32 = 4294967296;
+
+  // A name as the reader takes one: 1 to 40 of a-z, 0-9 and -.
+  function glyphName(value, where, what) {
+    text(value, where, what);
+    let ok = value.length >= 1 && value.length <= 40;
+    for (const ch of value) if (!((ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch === "-")) ok = false;
+    if (!ok) fail(where, what + " " + show(value) + " is 1 to 40 of a-z, 0-9 and -");
+    return value;
+  }
+
+  // A share 0...1 as one of the cell's `steps` + 1 steps.
+  function steps(value, count, where, what) {
+    return Math.round(within(value, 0, 1, where, what) * count);
+  }
+
+  // A cell's 48 bits as the engine reads them, GlyphCell in CozyCore's GlyphTheme.swift, which this packing must match:
+  // from the lowest bit, column 7, row 9, the shade flag 1; then a put's mark 5, size 6, ink 12, through 3, ground 3,
+  // or a shade's factor 8; the rest clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds 48 bits
+  // exactly and a frame keeps one a place.
+  function packPut(column, row, mark, size, ink, through, ground) {
+    const lo = (column | row << 7 | mark << 17 | size << 22 | (ink & 0xf) << 28) >>> 0;
+    const hi = (ink >> 4 & 0xff) | through << 8 | ground << 11;
+    return hi * TWO_32 + lo;
+  }
+  function packShade(column, row, factor) {
+    return (column | row << 7 | 1 << 16 | factor << 17) >>> 0;
+  }
+  const isShadeCell = (cell) => (cell % TWO_32) >>> 16 & 1;
+
+  // One layer's cells, six bytes a cell, lowest first, in a buffer that grows as frames are drawn: a frame's cells are
+  // packed as soon as its draw has returned, so a bake never holds a cell as an object past its frame.
+  function cellBytes() {
+    let bytes = new Uint8Array(6 * 1024), length = 0;
+    return {
+      push(cell) {
+        if (length + 6 > bytes.length) {
+          const grown = new Uint8Array(bytes.length * 2);
+          grown.set(bytes);
+          bytes = grown;
+        }
+        const lo = cell % TWO_32, hi = (cell - lo) / TWO_32;
+        bytes[length] = lo & 0xff;
+        bytes[length + 1] = lo >>> 8 & 0xff;
+        bytes[length + 2] = lo >>> 16 & 0xff;
+        bytes[length + 3] = lo >>> 24 & 0xff;
+        bytes[length + 4] = hi & 0xff;
+        bytes[length + 5] = hi >>> 8 & 0xff;
+        length += 6;
+      },
+      buffer: () => bytes.slice(0, length).buffer,
+    };
+  }
+
+  function glyphs(options) {
+    const where = "cozy.glyphs";
+    fields(options, ["name", "title", "author", "version", "license", "canvas"], where, "a glyph theme");
+    fields(options.canvas, ["columns", "rows", "anchor"], where, "the canvas");
+    const head = {
+      format: 2,
+      name: glyphName(options.name, where, "the name"),
+      title: text(options.title, where, "title"),
+      author: text(options.author, where, "author"),
+      version: text(options.version, where, "version"),
+      license: text(options.license, where, "license"),
+      canvas: {
+        columns: wholeWithin(options.canvas.columns, 1, GLYPH_COLUMNS, where, "the canvas's columns"),
+        rows: wholeWithin(options.canvas.rows, 1, GLYPH_ROWS, where, "the canvas's rows"),
+        anchor: oneOf(options.canvas.anchor, GLYPH_ANCHORS, where, "the canvas's anchor"),
+      },
+    };
+    const columns = head.canvas.columns, rowCount = head.canvas.rows;
+    let rim = null, stops = null;
+    // Each ink's colours, one a stop, and the ink's number by its colours, so equal inks are one.
+    const inks = [], inkNumbers = new Map();
+    // The stack in the order it was declared: {head, bytes} for a layer, {head} for a field.
+    const stack = [], names = new Set();
+    // Each entry's rows, given by cozy.rows(): kept per theme, so the rows are those of the theme built last.
+    const thingRows = {things: dict(), plateShapes: dict()};
+    rows = thingRows;
+    // The layer whose draw is running, if one is: a draw makes no other layer.
+    let drawing = null;
+
+    function fresh(entryName, at) {
+      glyphName(entryName, at, "the name");
+      if (drawing !== null) fail(at, "called inside " + drawing + "'s draw; make layers one after another");
+      if (names.has(entryName)) fail(at, "there is already a layer or field " + show(entryName));
+    }
+
+    function hexOf(rgb) {
+      return "#" + rgb.map((c) => Math.min(255, Math.max(0, Math.round(c))).toString(16).padStart(2, "0")).join("");
+    }
+    const channels = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+
+    function inkOf(colours, at) {
+      if (stops === null) fail(at, "give the stops with g.stops before any ink");
+      const list = typeof colours === "string" ? stops.map(() => colours) : colours;
+      if (!Array.isArray(list) || list.length !== stops.length) {
+        fail(at, "an ink is one colour \"#rrggbb\" for every stop, or a list of " + stops.length + ", one a stop");
+      }
+      const made = list.map((c, k) => color(c, at + " colour " + (k + 1)).toLowerCase());
+      const key = made.join(",");
+      let number = inkNumbers.get(key);
+      if (number === undefined) {
+        // Past 4 096 inks the head holds more colours than the reader takes, so the bake refuses the theme.
+        number = inks.length;
+        inks.push(made);
+        inkNumbers.set(key, number);
+      }
+      return number;
+    }
+
+    function atoms(given, at) {
+      const flat = given.length === 1 && Array.isArray(given[0]) ? given[0] : given;
+      if (flat.length === 0) fail(at, "when names at least one atom");
+      return flat.map((atom) => name(atom, at, "an atom"));
+    }
+
+    // A frame's api: the last write to a place wins, a put or a shade, and a frame keeps one cell a place, since the
+    // engine draws a still from a plate that holds one cell a place.
+    function frameOf(owner) {
+      const placed = new Map();
+      let open = true;
+      const api = {
+        put(column, row, cell) {
+          const at = owner + ", put";
+          if (!open) fail(at, "a frame's f works only while its draw runs");
+          whole(column, at, "a column");
+          whole(row, at, "a row");
+          if (!isObject(cell)) throw new TypeError(at + ": a put is {mark, size, ink, through, ground}, not " + show(cell));
+          for (const key in cell) {
+            if (key !== "mark" && key !== "size" && key !== "ink" && key !== "through" && key !== "ground") {
+              fail(at, "unknown key " + show(key) + "; a put has mark, size, ink, through, ground");
+            }
+          }
+          const mark = GLYPH_MARKS[cell.mark];
+          if (typeof cell.mark !== "string" || mark === undefined) {
+            fail(at, show(cell.mark) + " is not a mark: " + Object.keys(GLYPH_MARKS).join(", "));
+          }
+          const ink = whole(cell.ink, at, "an ink");
+          if (ink < 0 || ink >= inks.length) fail(at, "ink " + ink + " is not one of the theme's; make it with g.ink");
+          const size = cell.size === undefined ? 63 : steps(cell.size, 63, at, "a size");
+          const through = cell.through === undefined ? 0 : steps(cell.through, 7, at, "through");
+          const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
+          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground));
+        },
+        shade(column, row, factor) {
+          const at = owner + ", shade";
+          if (!open) fail(at, "a frame's f works only while its draw runs");
+          whole(column, at, "a column");
+          whole(row, at, "a row");
+          const steps255 = steps(factor, 255, at, "a factor");
+          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          placed.set(row * GLYPH_COLUMNS + column, packShade(column, row, steps255));
+        },
+      };
+      return {
+        api: Object.freeze(api),
+        // Packs the frame's cells, shades before puts, and gives [shades, puts].
+        close(bytes) {
+          open = false;
+          let shades = 0;
+          for (const cell of placed.values()) if (isShadeCell(cell)) { bytes.push(cell); shades++; }
+          for (const cell of placed.values()) if (!isShadeCell(cell)) bytes.push(cell);
+          return [shades, placed.size - shades];
+        },
+      };
+    }
+
+    // A layer of `count` frames each held `every` ticks; draw(f, k) draws frame k when `wanted` takes it.
+    function layer(layerName, kind, every, count, draw, at, chain, wanted) {
+      if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
+      const bytes = cellBytes(), frames = [];
+      const owner = kind + " " + show(layerName);
+      drawing = owner;
+      try {
+        for (let k = 0; k < count; k++) {
+          if (!wanted(k)) { frames.push([0, 0]); continue; }
+          const frame = frameOf(owner + " frame " + k);
+          try {
+            draw(frame.api, k);
+          } finally {
+            frames.push(frame.close(bytes));
+          }
+        }
+      } finally {
+        drawing = null;
+      }
+      const entry = {head: {layer: layerName, kind, every, frames}, bytes: bytes.buffer()};
+      stack.push(entry);
+      names.add(layerName);
+      thingRows.things["layer:" + layerName] = chain;
+      const set = (key, value, word) => {
+        if (entry.head[key] !== undefined) fail(owner + "." + word, "is given once");
+        entry.head[key] = value;
+      };
+      const handle = {
+        when(...given) { set("when", atoms(given, owner + ".when"), "when"); return handle; },
+        enter(clip) { set("enter", name(clip, owner + ".enter", "a clip's name"), "enter"); return handle; },
+        exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
+        on(event) { set("on", name(event, owner + ".on", "an event"), "on"); return handle; },
+        count(counted) { set("count", name(counted, owner + ".count", "a count"), "count"); return handle; },
+      };
+      return Object.freeze(handle);
+    }
+
+    // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
+    function timed(timing, at) {
+      fields(timing, ["seconds", "every"], at, "the timing");
+      const every = wholeWithin(timing.every, 1, GLYPH_EVERY, at, "every");
+      const seconds = number(timing.seconds, at, "seconds");
+      const count = Math.round(seconds * GLYPH_TICKS / every);
+      if (!(count >= 1) || Math.abs(count - seconds * GLYPH_TICKS / every) > 1e-9) {
+        fail(at, seconds + " s is not a whole number of frames of " + every + " tick" + (every === 1 ? "" : "s"));
+      }
+      return {every, count};
+    }
+
+    // A field's entry onto the stack, and its handle: when it shows, and which of its numbers follow the world.
+    function field(head, here, chain) {
+      const entry = {head};
+      stack.push(entry);
+      names.add(head.name);
+      thingRows.things["field:" + head.name] = chain;
+      const handle = {
+        when(...given) {
+          if (entry.head.when !== undefined) fail(here + ".when", "is given once");
+          entry.head.when = atoms(given, here + ".when");
+          return handle;
+        },
+        // One of the field's numbers moved by the wind (m/s) or the cover (0...1): from `from` to `to` as it goes
+        // from `between[0]` to `between[1]`.
+        follows(follow) {
+          const f = here + ".follows";
+          fields(follow, ["of", "param", "from", "to", "between"], f, "a follow");
+          list(follow.between, 2, 2, f, "between");
+          const made = {
+            of: oneOf(follow.of, ["wind", "cover"], f, "what a field follows"), param: name(follow.param, f, "param"),
+            from: number(follow.from, f, "from"), to: number(follow.to, f, "to"),
+            low: number(follow.between[0], f, "between's low"), high: number(follow.between[1], f, "between's high"),
+          };
+          if (!(made.low < made.high)) fail(f, "between is [low, high], low under high");
+          (entry.head.follows = entry.head.follows || []).push(made);
+          return handle;
+        },
+      };
+      return Object.freeze(handle);
+    }
+
+    // One of the theme's inks, by number.
+    function inkIn(value, where) {
+      const ink = whole(value, where, "an ink");
+      if (ink < 0 || ink >= inks.length) fail(where, "ink " + ink + " is not one of the theme's; make it with g.ink");
+      return ink;
+    }
+
+    // A mark by its name, as its number.
+    function markOf(value, where) {
+      const mark = GLYPH_MARKS[value];
+      if (typeof value !== "string" || mark === undefined) {
+        fail(where, show(value) + " is not a mark: " + Object.keys(GLYPH_MARKS).join(", "));
+      }
+      return mark;
+    }
+
+    const all = () => true;
+
+    const g = {
+      // The glyph rim by the sun's elevation: [[elevation, alpha], …], rising.
+      rim(given) {
+        const at = "g.rim";
+        if (rim !== null) fail(at, "the rim is given once");
+        list(given, 1, CAPS.paletteStops, at, "the rim's stops");
+        const made = given.map((stop, k) => {
+          const here = at + " stop " + k;
+          if (!Array.isArray(stop) || stop.length !== 2) fail(here, "a stop is [elevation, alpha]");
+          return {elevation: number(stop[0], here, "an elevation"), alpha: within(stop[1], 0, 1, here, "an alpha")};
+        });
+        elevations(made.map((stop) => stop.elevation), at);
+        rim = made;
+      },
+
+      // The palette's steps by the sun: [{elevation, side, light}, …], `light` that step's daylight "#rrggbb", which
+      // g.lit multiplies by. The stops that hold for each side of the sun (both, and that side) go up by elevation.
+      stops(given) {
+        const at = "g.stops";
+        if (stops !== null) fail(at, "the stops are given once");
+        list(given, 1, 8, at, "the stops");
+        const made = given.map((stop, k) => {
+          const here = at + " stop " + k;
+          fields(stop, ["elevation", "side", "light"], here, "a stop");
+          return {
+            elevation: within(stop.elevation, -90, 90, here, "an elevation"),
+            side: stop.side === undefined ? "both" : oneOf(stop.side, GLYPH_SIDES, here, "a side"),
+            light: color(stop.light, here + " light"),
+          };
+        });
+        for (const side of ["rising", "setting"]) {
+          const held = made.filter((stop) => stop.side === "both" || stop.side === side);
+          if (held.length === 0) fail(at, "no stop holds for the " + side + " sun; a stop is both, rising or setting");
+          elevations(held.map((stop) => stop.elevation), at + " (the " + side + " sun)");
+        }
+        stops = made;
+      },
+
+      // An ink: one colour a stop, or one colour for all; its number. Equal inks are one.
+      ink(colours) {
+        return inkOf(colours, "g.ink");
+      },
+
+      // An ink that is `colour` times each stop's light, by `share` 0...1: at 0 the colour itself, at 1 the colour
+      // times the light.
+      lit(colour, share) {
+        const at = "g.lit";
+        if (stops === null) fail(at, "give the stops with g.stops before any ink");
+        const rgb = channels(color(colour, at));
+        within(share, 0, 1, at, "the share");
+        return inkOf(stops.map((stop) => {
+          const light = channels(stop.light);
+          return hexOf(rgb.map((c, k) => c * (1 - share + share * light[k] / 255)));
+        }), at);
+      },
+
+      // A field of travelling waves (`waves@1`): its waves {kx, ky, speed, slope, phase}, a caustic of four numbers,
+      // live, spark and dashBelow 0...1, and four inks.
+      waves(params) {
+        const chain = chainHere();
+        const at = "g.waves";
+        fields(params, ["name", "waves", "caustic", "live", "inks", "spark", "dashBelow"], at, "a waves field");
+        fresh(params.name, at);
+        const here = "g.waves(" + show(params.name) + ")";
+        list(params.waves, 1, 16, here, "the waves");
+        const waves = params.waves.map((wave, k) => {
+          const w = here + " wave " + k;
+          fields(wave, ["kx", "ky", "speed", "slope", "phase"], w, "a wave");
+          return {
+            kx: number(wave.kx, w, "kx"), ky: number(wave.ky, w, "ky"), speed: number(wave.speed, w, "speed"),
+            slope: number(wave.slope, w, "slope"), phase: number(wave.phase, w, "phase"),
+          };
+        });
+        list(params.caustic, 4, 4, here, "the caustic");
+        const caustic = params.caustic.map((c, k) => number(c, here, "caustic " + k));
+        fields(params.inks, ["shallow", "middle", "deep", "glint"], here, "the inks");
+        const inkAt = (key) => {
+          const ink = whole(params.inks[key], here, "the " + key + " ink");
+          if (ink < 0 || ink >= inks.length) fail(here, "ink " + ink + " is not one of the theme's; make it with g.ink");
+          return ink;
+        };
+        return field({
+          field: "waves@1", name: params.name,
+          params: {
+            waves, caustic, live: within(params.live, 0, 1, here, "live"),
+            shallow: inkAt("shallow"), middle: inkAt("middle"), deep: inkAt("deep"), glint: inkAt("glint"),
+            spark: within(params.spark, 0, 1, here, "spark"), dashBelow: within(params.dashBelow, 0, 1, here, "dashBelow"),
+          },
+        }, here, chain);
+      },
+
+      // A tone (`tone@1`): a gradient 0...1 over `length` cells from the canvas's top row, its left column or a
+      // point [column, row], each cell taking the ramp's last step {at, ink, mark, size} at or under its value. A
+      // step's size is 0...1, 1 when not given; the steps rise in at.
+      tone(params) {
+        const chain = chainHere();
+        const at = "g.tone";
+        fields(params, ["name", "from", "length", "ramp"], at, "a tone");
+        fresh(params.name, at);
+        const here = "g.tone(" + show(params.name) + ")";
+        let from;
+        if (params.from === "top" || params.from === "left") {
+          from = params.from;
+        } else if (Array.isArray(params.from) && params.from.length === 2) {
+          from = {column: whole(params.from[0], here, "from's column"), row: whole(params.from[1], here, "from's row")};
+        } else {
+          fail(here, "from is \"top\", \"left\" or [column, row], not " + show(params.from));
+        }
+        const length = number(params.length, here, "length");
+        if (!(length > 0)) fail(here, "length is over 0, not " + length);
+        list(params.ramp, 1, GLYPH_RAMP, here, "the ramp's steps");
+        const ramp = params.ramp.map((step, k) => {
+          const s = here + " step " + k;
+          fields(step, ["at", "ink", "mark", "size"], s, "a step");
+          return {
+            at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark: markOf(step.mark, s),
+            size: step.size === undefined ? 63 : steps(step.size, 63, s, "a size"),
+          };
+        });
+        for (let k = 1; k < ramp.length; k++) {
+          if (!(ramp[k].at > ramp[k - 1].at)) fail(here, "the steps rise in at; step " + k + " does not");
+        }
+        return field({field: "tone@1", name: params.name, params: {from, length, ramp}}, here, chain);
+      },
+
+      // Particles (`particles@1`): `count` marks of one ink, each born in the area ({column, row, columns, rows} of
+      // the canvas, or "scene" for the whole scene), moving at `velocity` [x, y] cells a second give or take
+      // `spread`, living `life` seconds and born again; `over` draws them after the layers. Size 0...1, 1 when not
+      // given. Count and velocity may follow the world (`follows`), velocity as a factor on both.
+      particles(params) {
+        const chain = chainHere();
+        const at = "g.particles";
+        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over"], at,
+          "a particles field");
+        fresh(params.name, at);
+        const here = "g.particles(" + show(params.name) + ")";
+        list(params.velocity, 2, 2, here, "the velocity [x, y]");
+        const life = number(params.life, here, "life");
+        if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
+        const made = {
+          count: wholeWithin(params.count, 0, GLYPH_PARTICLES, here, "count"),
+          velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
+          spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
+          mark: markOf(params.mark, here), size: params.size === undefined ? 63 : steps(params.size, 63, here, "a size"),
+          ink: inkIn(params.ink, here), over: params.over === undefined ? false : flag(params.over, here, "over"),
+        };
+        if (params.area !== "scene") {
+          fields(params.area, ["column", "row", "columns", "rows"], here, "the area, or \"scene\",");
+          made.area = {};
+          for (const key of ["column", "row", "columns", "rows"]) made.area[key] = whole(params.area[key], here, "the area's " + key);
+        }
+        return field({field: "particles@1", name: params.name, params: made}, here, chain);
+      },
+
+      // A layer of one frame.
+      still(layerName, draw) {
+        const chain = chainHere();
+        const at = "g.still(" + show(layerName) + ")";
+        fresh(layerName, at);
+        return layer(layerName, "still", 1, 1, (f) => draw(f), at, chain, all);
+      },
+
+      // A layer whose frames go round: draw(f, k, t) draws frame k, t its seconds from the loop's start. It is called
+      // for any k in any order, and must draw the same frame for the same k.
+      loop(layerName, timing, draw) {
+        const chain = chainHere();
+        const at = "g.loop(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const {every, count} = timed(timing, at);
+        let wanted = all;
+        if (GLYPH_SHOWN !== null) {
+          // The frames the ticks show, as GlyphPlayer.loopFrame finds them; one round of ticks shows every frame.
+          const shown = new Set();
+          const [first, last] = GLYPH_SHOWN;
+          for (let tick = first; tick <= Math.min(last, first + count * every - 1); tick++) {
+            shown.add(((Math.trunc(tick / every) % count) + count) % count);
+          }
+          wanted = (k) => shown.has(k);
+        }
+        return layer(layerName, "loop", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, wanted);
+      },
+
+      // A layer played once from its start when a layer enters or exits it: draw(f, k, t) as a loop's.
+      clip(layerName, timing, draw) {
+        const chain = chainHere();
+        const at = "g.clip(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const {every, count} = timed(timing, at);
+        return layer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
+      },
+
+      // A layer of `n` parts, of which a count shows the first so many: draw(f, i) draws part i.
+      parts(layerName, n, draw) {
+        const chain = chainHere();
+        const at = "g.parts(" + show(layerName) + ")";
+        fresh(layerName, at);
+        whole(n, at, "the parts");
+        if (n < 1) fail(at, "a layer has one part or more, not " + n);
+        return layer(layerName, "parts", 1, n, (f, i) => draw(f, i), at, chain, all);
+      },
+
+      // What generate returns: the head, and each layer's cells as `bytes`, one buffer a layer in stack order.
+      doc() {
+        if (drawing !== null) fail("g.doc", "called inside " + drawing + "'s draw");
+        const made = Object.assign({}, head, {
+          rim: rim === null ? [] : rim.map((stop) => ({elevation: stop.elevation, alpha: stop.alpha})),
+          inks: {stops: (stops || []).map((stop, s) => ({
+            elevation: stop.elevation, side: stop.side, colours: inks.map((colours) => colours[s]),
+          }))},
+          stack: [],
+        });
+        const bytes = [];
+        for (const entry of stack) {
+          const copy = Object.assign({}, entry.head);
+          if (entry.bytes !== undefined) {
+            copy.block = bytes.length;
+            bytes.push(entry.bytes);
+          }
+          made.stack.push(copy);
+        }
+        made.bytes = bytes;
+        return made;
+      },
+    };
+    return Object.freeze(g);
+  }
+
   Object.defineProperty(globalThis, "cozy", {
     value: Object.freeze({
-      theme, screen, hash, rand, manPoint, reach, headings, skiFrame, skiCarryFrame, skiBackFrame, holdFrame, leadFrame,
-      text: docText, value, rows: allRows,
+      theme, glyphs, screen, hash, rand, manPoint, reach, headings, skiFrame, skiCarryFrame, skiBackFrame, holdFrame,
+      leadFrame, text: docText, value, rows: allRows,
     }),
     writable: false, enumerable: false, configurable: false,
   });

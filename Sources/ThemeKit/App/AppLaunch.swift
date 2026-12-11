@@ -18,10 +18,14 @@ public struct AppRecord: Codable, Equatable {
     /// True for an app started on the bundle's own themes (`app start --bundled`), which names no doc; nil in a
     /// record written before there was such a start, which was always on a folder.
     public var bundled: Bool?
+    /// For an app started on a glyph theme: SHA-256 of the theme's manifest and sources as they were when it was
+    /// started (`GlyphBake.sourcesDigest`), which `stage` holds the folder to; nil for any other app, and in a record
+    /// written before there was such a digest.
+    public var sources: String?
 
     public init(
         pid: Int32, binary: String, checkout: String, theme: String, values: [String: String], digest: String, started: Date,
-        bundled: Bool? = nil
+        bundled: Bool? = nil, sources: String? = nil
     ) {
         self.pid = pid
         self.binary = binary
@@ -31,10 +35,11 @@ public struct AppRecord: Codable, Equatable {
         self.digest = digest
         self.started = started
         self.bundled = bundled
+        self.sources = sources
     }
 
     // `started` is written as ISO 8601 and read from that, or from a number of seconds as the default coder writes it.
-    private enum Key: String, CodingKey { case pid, binary, checkout, theme, values, digest, started, bundled }
+    private enum Key: String, CodingKey { case pid, binary, checkout, theme, values, digest, started, bundled, sources }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -50,6 +55,7 @@ public struct AppRecord: Codable, Equatable {
             started = Date(timeIntervalSinceReferenceDate: try c.decode(Double.self, forKey: .started))
         }
         bundled = try c.decodeIfPresent(Bool.self, forKey: .bundled)
+        sources = try c.decodeIfPresent(String.self, forKey: .sources)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -62,6 +68,7 @@ public struct AppRecord: Codable, Equatable {
         try c.encode(digest, forKey: .digest)
         try c.encode(ISO8601DateFormatter().string(from: started), forKey: .started)
         try c.encodeIfPresent(bundled, forKey: .bundled)
+        try c.encodeIfPresent(sources, forKey: .sources)
     }
 }
 
