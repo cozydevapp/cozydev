@@ -24,7 +24,7 @@ public enum GlyphFile {
 
     /// The theme in `data`, or a `GlyphFileError`. `knows` says whether a word of a `when` (without its "!"), an
     /// `on` or a `count` is one the engine has.
-    public static func read(_ data: Data, knows: (String) -> Bool = { _ in true }) throws -> GlyphTheme {
+    public static func read(_ data: Data, knows: (String) -> Bool = GlyphConditions.knows) throws -> GlyphTheme {
         guard data.count <= GlyphCaps.fileBytes else {
             throw GlyphFileError("the file is \(data.count) bytes, over 6 MiB")
         }

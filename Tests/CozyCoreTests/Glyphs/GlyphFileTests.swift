@@ -102,11 +102,11 @@ import Testing
         let snow = GlyphParticles(
             count: 200, area: .init(column: 1, row: 0, columns: 6, rows: 8), velocity: [-0.5, 2], spread: 0.3,
             life: 4, mark: .backslash, size: 4, ink: 1, over: true)
-        theme.stack.insert(.field(name: "water", .waves(waves), when: ["!night"], follows: [
+        theme.stack.insert(.field(name: "water", .waves(waves), when: ["!dark"], follows: [
             GlyphFollows(of: .wind, param: "live", from: 0.2, to: 1, low: 0, high: 12),
         ]), at: 0)
         theme.stack.insert(.field(name: "dusk", .tone(tone), when: [], follows: []), at: 1)
-        theme.stack.append(.field(name: "snow", .particles(snow), when: ["snowing"], follows: [
+        theme.stack.append(.field(name: "snow", .particles(snow), when: ["snow"], follows: [
             GlyphFollows(of: .cover, param: "count", from: 0, to: 500, low: 0.2, high: 0.9),
             GlyphFollows(of: .wind, param: "velocity", from: 1, to: 3, low: 2, high: 14),
         ]))
