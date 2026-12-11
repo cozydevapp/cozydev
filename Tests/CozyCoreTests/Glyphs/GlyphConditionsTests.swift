@@ -59,4 +59,13 @@ import Testing
         #expect(conditions().holds(["!asking"]))
         #expect(!conditions(asking(waited: 0)).holds(["!asking"]))
     }
+
+    @Test func aFinishedCompactionNoLongerHoldsCompacting() {
+        var signals = SceneSignals()
+        signals.compactingSince = Self.now.addingTimeInterval(-30)
+        #expect(conditions(signals).holds(["compacting"]))
+        signals.compactedAt = Self.now.addingTimeInterval(-5)
+        #expect(!conditions(signals).holds(["compacting"]))
+        #expect(conditions(signals).holds(["!compacting"]))
+    }
 }

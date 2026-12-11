@@ -100,7 +100,9 @@ public struct GlyphConditions: Equatable, Sendable {
             signals.isUrgent(at: date) || beckonLight == .urgent
         case .done: signals.waiting == .done
         case .working: signals.workingSince != nil
-        case .compacting: signals.compactingSince != nil
+        case .compacting:
+            // From the start of a compaction until it ends, as `Director.isCompacting` has it.
+            if let since = signals.compactingSince { !(signals.compactedAt.map { $0 >= since } ?? false) } else { false }
         case .agents: signals.agents >= 1
         case .beckon: signals.beckon != nil
         // `signals.tool` is the tool as the agent holds it (`TabAgent.toolHold`), so it holds as long as that says.
