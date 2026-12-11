@@ -1,5 +1,6 @@
 // The pond: calm water, lily pads, a lotus and two buds, a willow hanging in from above and three koi, and, when the
-// agent asks, the lotus lit and a dragonfly come to rest beside it. Ported from the browser test the pond was first
+// agent asks, the lotus lit and a dragonfly come to rest beside it; when the question is urgent, rings of warm light
+// leave the lotus; and when it rains, drops fall and the water is broken up. Ported from the browser test the pond was first
 // drawn in (docs/research/2026-12-10-ny-riktning/dammprov/index.html), whose numbers, palettes and shapes it keeps,
 // and from the glyph probe's bake, which drew the same motifs as layers of cells.
 //
@@ -283,11 +284,25 @@ function generate() {
     return out;
   })();
   const water = (key) => g.ink(PALETTES.map((p) => hex(p[key])));
+  const waterInks = { shallow: water("sh"), middle: water("mi"), deep: water("de"), glint: water("gl") };
   g.waves({
-    name: "water", waves: WAVES, caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE,
-    inks: { shallow: water("sh"), middle: water("mi"), deep: water("de"), glint: water("gl") },
-    spark: 0.1, dashBelow: 0.24,
-  });
+    name: "water", waves: WAVES, caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE, inks: waterInks, spark: 0.1, dashBelow: 0.24,
+  }).when("!rain");
+  // The water under rain: the same twelve waves and four short ripples a few cells long that run every way, so the
+  // whole surface is broken up, also in light mode where the drops are not drawn. Its live follows the wind within
+  // calm.
+  const RIPPLES = (() => {
+    const r = mulberry(63), out = [];
+    for (let i = 0; i < 4; i++) {
+      const len = 0.045 + 0.03 * r(), dir = r() * TAU, k = TAU / len;
+      out.push({ kx: Math.cos(dir) * k, ky: Math.sin(dir) * k, speed: 0.42 * Math.sqrt(k), slope: 0.11, phase: r() * TAU });
+    }
+    return out;
+  })();
+  g.waves({
+    name: "water-rain", waves: WAVES.concat(RIPPLES), caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE, inks: waterInks,
+    spark: 0.14, dashBelow: 0.24,
+  }).when("rain").follows({ of: "wind", param: "live", from: 0.4, to: 0.55, between: [3, 12] });
 
   // ---- the koi, deepest first: each a loop once round its path ----
   const tmp = [0, 0, 0];
@@ -354,8 +369,9 @@ function generate() {
         ground: 0.5 });
     }
   }
-  g.still("lotus", (f) => drawLotus(f, 0, null));
-  g.still("buds", (f) => {
+  // The lotus and the buds in one still, which keeps the stack within its cap.
+  g.still("lotus", (f) => {
+    drawLotus(f, 0, null);
     for (const bd of BUDS) {
       for (let j = rowOf(bd.y - bd.r); j <= rowOf(bd.y + bd.r); j++) for (let i = colOf(bd.x - bd.r); i <= colOf(bd.x + bd.r); i++) {
         const rgb = budAt(i, j);
@@ -416,10 +432,38 @@ function generate() {
     }
     drawLotus(f, 0.6 * glow * BREATH, halo);
   }
+  // By day the lit lotus would wash into the bright water: while asking, the water round it is darkened, most at the
+  // lotus and nothing at the edge. Pads, buds, the lotus and the willow are left as they lie.
+  g.still("lotus-shade", (f) => {
+    const RS = LOTUS.r * 3.0;
+    for (let j = rowOf(LOTUS.y - RS); j <= rowOf(LOTUS.y + RS); j++) for (let i = colOf(LOTUS.x - RS); i <= colOf(LOTUS.x + RS); i++) {
+      const d = Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) / RS;
+      if (d >= 1 || lotusAt(i, j) || budAt(i, j) || leafAt(i, j) || WILLOW_REACH.has(j * COLUMNS + i)) continue;
+      f.shade(i, j, 0.42 + 0.58 * smooth(0.35, 1, d));
+    }
+  }).when("asking", "day");
   const openTicks = 12;
   g.clip("lotus-opens", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, smooth(0, openTicks, k + 1)));
   g.clip("lotus-closes", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, 1 - smooth(0, openTicks, k + 1)));
   g.still("lotus-lit", (f) => drawLit(f, 1)).when("asking").enter("lotus-opens").exit("lotus-closes");
+
+  // ---- the urgency: a ring of warm light leaves the lotus once a second and spreads over the water, fading as it
+  // goes; two show at once. Over the lit lotus and under the dragonfly. ----
+  const ringInk = inkOf("urgent-ring", () => [255, 222, 160]);
+  const RING_LIFE = 1.6, RING_FROM = LOTUS.r * 1.05, RING_TO = LOTUS.r * 2.9;
+  g.loop("urgent-rings", { seconds: 1, every: 1 }, (f, k) => {
+    for (let n = 0; n < 2; n++) {
+      const age = k / FPS + n;
+      if (age >= RING_LIFE) continue;
+      const u = age / RING_LIFE, rad = RING_FROM + (RING_TO - RING_FROM) * Math.sqrt(u);
+      const through = Math.round(0.45 * u * 7) / 7, box = rad + 2 * CELL / SW;
+      for (let j = rowOf(LOTUS.y - box); j <= rowOf(LOTUS.y + box); j++) for (let i = colOf(LOTUS.x - box); i <= colOf(LOTUS.x + box); i++) {
+        if (Math.abs(Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) - rad) > 1.25 * CELL / SW) continue;
+        if (lotusAt(i, j) || budAt(i, j) || leafAt(i, j) || WILLOW_REACH.has(j * COLUMNS + i)) continue;
+        f.put(i, j, { mark: "dot", size: 0.8, ink: ringInk, through, ground: 0.6 });
+      }
+    }
+  }).when("urgent");
 
   // The dragonfly: head, body and four wings, lit a little by the day.
   const flyInk = (rgb) => {
@@ -454,10 +498,11 @@ function generate() {
     drawFly(f, PERCH[0], PERCH[1], -2.2, true, 0.85 + 0.15 * Math.sin(TAU * k / restFrames));
   }).when("asking").enter("dragonfly-lands");
 
-  // ---- the urgency: a placeholder, the lit lotus breathing once a second ----
-  g.loop("urgent-glow", { seconds: 1, every: 1 }, (f, k) => {
-    drawLotus(f, 0.6 * (0.86 + 0.14 * Math.sin(TAU * k / FPS)), null);
-  }).when("urgent");
+  // ---- the rain: drops falling over everything, a little slanted, born only over the canvas where the pond is ----
+  g.particles({
+    name: "rain", count: 340, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-5, 66], spread: 4,
+    life: 0.4, mark: "bar", size: 1, ink: inkOf("rain", (p) => p.gl.map((v, k) => v * 0.85 + p.mi[k] * 0.15)), over: true,
+  }).when("rain");
 
   return g.doc();
 }

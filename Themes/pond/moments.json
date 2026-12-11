@@ -35,11 +35,27 @@
     },
     {
       "name": "urgent",
-      "about": "A question asked 121 s ago, so urgent from the first: the glow shows.",
+      "about": "A question asked 121 s ago, so urgent from the first: the rings show.",
       "at": "2026-12-21T22:00",
       "steps": [{"at": 0, "do": "signal asking 121"}],
       "watch": {"from": 0.5, "to": 2},
-      "expect": [{"at": 1, "holds": ["urgent", "shows:urgent-glow"]}]
+      "expect": [{"at": 1, "holds": ["urgent", "shows:urgent-rings"]}]
+    },
+    {
+      "name": "rain",
+      "about": "Rain (weather code 63) on a summer noon: the rain falls and rings the water.",
+      "at": "2026-06-21T13:00",
+      "weather": "63 4 100",
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["shows:rain"]}]
+    },
+    {
+      "name": "dry",
+      "about": "A clear summer noon: no rain falls.",
+      "at": "2026-06-21T13:00",
+      "weather": "0 3 30",
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"never": true, "holds": ["shows:rain"]}]
     }
   ]
 }

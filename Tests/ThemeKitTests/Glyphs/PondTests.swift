@@ -38,7 +38,7 @@ import Testing
     }
 
     @Test func theQuestionAndTheUrgencyAreInsideTheCore() throws {
-        let names = ["lotus-opens", "lotus-lit", "lotus-closes", "dragonfly-lands", "dragonfly", "urgent-glow"]
+        let names = ["lotus-opens", "lotus-lit", "lotus-closes", "dragonfly-lands", "dragonfly", "urgent-rings"]
         let core = (columns: (Self.baked.canvas.columns - 80)...(Self.baked.canvas.columns - 1), rows: 0...199)
         for name in names {
             let layer = try #require(Self.baked.layers.first { $0.name == name }, "no layer \(name)")
