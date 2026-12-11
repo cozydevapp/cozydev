@@ -1,0 +1,356 @@
+import Foundation
+
+// A glyph theme: a grid of 3 pt cells, each holding one mark in one ink. Format 2 holds it (`GlyphFile`); only data,
+// never code.
+
+/// The canvas in cells, and which edge of the window's height it keeps to.
+public struct GlyphCanvas: Equatable, Sendable, Codable {
+    public enum Anchor: String, Codable, Sendable { case top, middle, bottom }
+    public var columns: Int, rows: Int, anchor: Anchor
+
+    public init(columns: Int, rows: Int, anchor: Anchor) {
+        self.columns = columns
+        self.rows = rows
+        self.anchor = anchor
+    }
+}
+
+/// What a cell holds. The raw value is what a cell's bits and the file's head carry.
+public enum GlyphMark: Int, Sendable, CaseIterable, Codable { case none = 0, dot, dash, bar, long, slash, backslash }
+
+/// One cell of a layer, 6 bytes in memory. A put: column, row, mark, size 0...63, ink 0...4095, through 0...7
+/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink). A shade: column, row, factor 0...255.
+///
+/// The 48 bits, little-endian, from the lowest: column 7 (bits 0–6), row 9 (7–15), the shade flag 1 (16). A put then
+/// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), and bits 46–47 spare. A
+/// shade has factor 8 (17–24), and bits 25–47 spare. Spare bits are always clear.
+public struct GlyphCell: Equatable, Sendable {
+    /// The cell's 48 bits in the low end of the word; the top 16 are clear.
+    public let raw: UInt64
+
+    public static let bytes = 6
+
+    /// The bits a put may set, and those a shade may set.
+    static let putBits: UInt64 = (1 << 46) - 1
+    static let shadeBits: UInt64 = (1 << 25) - 1
+
+    public init(raw: UInt64) { self.raw = raw }
+
+    public static func put(column: Int, row: Int, mark: GlyphMark, size: Int, ink: Int, through: Int, ground: Int)
+        -> GlyphCell
+    {
+        precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
+        precondition((0...63).contains(size) && (0...4095).contains(ink), "a put's size or ink out of range")
+        precondition((0...7).contains(through) && (0...7).contains(ground), "a put's through or ground out of range")
+        var raw = UInt64(column) | UInt64(row) << 7
+        raw |= UInt64(mark.rawValue) << 17 | UInt64(size) << 22 | UInt64(ink) << 28
+        raw |= UInt64(through) << 40 | UInt64(ground) << 43
+        return GlyphCell(raw: raw)
+    }
+
+    public static func shade(column: Int, row: Int, factor: Int) -> GlyphCell {
+        precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
+        precondition((0...255).contains(factor), "a shade's factor out of range")
+        return GlyphCell(raw: UInt64(column) | UInt64(row) << 7 | 1 << 16 | UInt64(factor) << 17)
+    }
+
+    public var column: Int { Int(raw & 0x7f) }
+    public var row: Int { Int(raw >> 7 & 0x1ff) }
+    public var isShade: Bool { raw >> 16 & 1 == 1 }
+
+    /// A put's mark; `.none` for a shade, or for a mark number the engine does not have (the reader refuses those).
+    public var mark: GlyphMark { isShade ? .none : GlyphMark(rawValue: markNumber) ?? .none }
+    /// The mark's number as the bits hold it, known or not.
+    public var markNumber: Int { Int(raw >> 17 & 0x1f) }
+    public var size: Int { isShade ? 0 : Int(raw >> 22 & 0x3f) }
+    public var ink: Int { isShade ? 0 : Int(raw >> 28 & 0xfff) }
+    public var through: Int { isShade ? 0 : Int(raw >> 40 & 0x7) }
+    public var ground: Int { isShade ? 0 : Int(raw >> 43 & 0x7) }
+    /// A shade's factor; 0 for a put.
+    public var factor: Int { isShade ? Int(raw >> 17 & 0xff) : 0 }
+
+    /// Whether any bit outside the cell's own fields is set.
+    public var hasSpareBits: Bool { raw & ~(isShade ? Self.shadeBits : Self.putBits) != 0 }
+
+    /// The cell at `index` of a layer's cells. The caller keeps `index` inside `data.count / bytes`.
+    public static func at(_ index: Int, in data: Data) -> GlyphCell {
+        let start = data.startIndex + index * bytes
+        var raw: UInt64 = 0
+        for i in 0..<bytes { raw |= UInt64(data[start + i]) << (8 * i) }
+        return GlyphCell(raw: raw)
+    }
+
+    /// Appends the cell's six bytes, lowest first.
+    public func append(to data: inout Data) {
+        for i in 0..<Self.bytes { data.append(UInt8(truncatingIfNeeded: raw >> (8 * i))) }
+    }
+}
+
+/// One frame of a layer: `shades` cells from `first` in the layer's cells, then `puts` more.
+public struct GlyphFrame: Equatable, Sendable {
+    public var first: Int, shades: Int, puts: Int
+
+    public init(first: Int, shades: Int, puts: Int) {
+        self.first = first
+        self.shades = shades
+        self.puts = puts
+    }
+
+    public var cells: Int { shades + puts }
+}
+
+public struct GlyphLayer: Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case still, loop, clip, parts }
+    public var name: String, kind: Kind
+    /// Ticks a frame: 1, 2, 3 or 4.
+    public var every: Int
+    /// Laid end to end in `cells`, the first from 0.
+    public var frames: [GlyphFrame]
+    /// `GlyphCell.bytes` a cell.
+    public var cells: Data
+    public var when: [String], enter: String?, exit: String?, on: String?, count: String?
+
+    public init(
+        name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
+        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil
+    ) {
+        self.name = name
+        self.kind = kind
+        self.every = every
+        self.frames = frames
+        self.cells = cells
+        self.when = when
+        self.enter = enter
+        self.exit = exit
+        self.on = on
+        self.count = count
+    }
+}
+
+/// One of a field's numbers moved by the world: linearly from `from` to `to` as the wind (m/s) or the cover (0...1)
+/// goes from `low` to `high`, clamped.
+public struct GlyphFollows: Equatable, Sendable, Codable {
+    public enum Of: String, Codable, Sendable { case wind, cover }
+    public var of: Of, param: String, from: Double, to: Double, low: Double, high: Double
+
+    public init(of: Of, param: String, from: Double, to: Double, low: Double, high: Double) {
+        self.of = of
+        self.param = param
+        self.from = from
+        self.to = to
+        self.low = low
+        self.high = high
+    }
+}
+
+/// `waves@1`: the light of travelling waves and a caustic, mixed between four inks; under `dashBelow` the mark is a
+/// dash, over it a dot sized by the light.
+public struct GlyphWaves: Equatable, Sendable, Codable {
+    public struct Wave: Equatable, Sendable, Codable {
+        public var kx, ky, speed, slope: Double
+
+        public init(kx: Double, ky: Double, speed: Double, slope: Double) {
+            self.kx = kx
+            self.ky = ky
+            self.speed = speed
+            self.slope = slope
+        }
+    }
+
+    /// At most 16.
+    public var waves: [Wave]
+    /// Exactly 4.
+    public var caustic: [Double]
+    /// 0...1; follows as "live".
+    public var live: Double
+    /// Inks.
+    public var shallow, middle, deep, glint: Int
+    /// The share of cells that may glint, 0...1.
+    public var spark: Double
+    /// Under this light the mark is a dash; over it a dot sized by the light. 0...1.
+    public var dashBelow: Double
+
+    public init(
+        waves: [Wave], caustic: [Double], live: Double, shallow: Int, middle: Int, deep: Int, glint: Int,
+        spark: Double, dashBelow: Double
+    ) {
+        self.waves = waves
+        self.caustic = caustic
+        self.live = live
+        self.shallow = shallow
+        self.middle = middle
+        self.deep = deep
+        self.glint = glint
+        self.spark = spark
+        self.dashBelow = dashBelow
+    }
+}
+
+/// `tone@1`: a ramp of ink, mark and size laid by the distance from an edge or a point, in `length` cells.
+public struct GlyphTone: Equatable, Sendable, Codable {
+    public struct Step: Equatable, Sendable, Codable {
+        public var at: Double, ink: Int, mark: GlyphMark, size: Int
+
+        public init(at: Double, ink: Int, mark: GlyphMark, size: Int) {
+            self.at = at
+            self.ink = ink
+            self.mark = mark
+            self.size = size
+        }
+    }
+
+    /// Coded as the head holds it: "top", "left", or `{"column": c, "row": r}`.
+    public enum From: Equatable, Sendable, Codable {
+        case top, left, point(column: Int, row: Int)
+
+        private enum Keys: String, CodingKey { case column, row }
+
+        public init(from decoder: Decoder) throws {
+            if let word = try? decoder.singleValueContainer().decode(String.self) {
+                switch word {
+                case "top": self = .top
+                case "left": self = .left
+                default:
+                    throw DecodingError.dataCorrupted(.init(
+                        codingPath: decoder.codingPath, debugDescription: "a tone from \"\(word)\""))
+                }
+                return
+            }
+            let point = try decoder.container(keyedBy: Keys.self)
+            self = .point(column: try point.decode(Int.self, forKey: .column), row: try point.decode(Int.self, forKey: .row))
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .top:
+                var one = encoder.singleValueContainer()
+                try one.encode("top")
+            case .left:
+                var one = encoder.singleValueContainer()
+                try one.encode("left")
+            case .point(let column, let row):
+                var point = encoder.container(keyedBy: Keys.self)
+                try point.encode(column, forKey: .column)
+                try point.encode(row, forKey: .row)
+            }
+        }
+    }
+
+    /// `ramp` has 1 to 8 steps, rising in `at`.
+    public var from: From, length: Double, ramp: [Step]
+
+    public init(from: From, length: Double, ramp: [Step]) {
+        self.from = from
+        self.length = length
+        self.ramp = ramp
+    }
+}
+
+/// `particles@1`: marks that rise, fall or drift, each living `life` seconds.
+public struct GlyphParticles: Equatable, Sendable, Codable {
+    public struct Area: Equatable, Sendable, Codable {
+        public var column, row, columns, rows: Int
+
+        public init(column: Int, row: Int, columns: Int, rows: Int) {
+            self.column = column
+            self.row = row
+            self.columns = columns
+            self.rows = rows
+        }
+    }
+
+    /// At most 512; follows as "count".
+    public var count: Int
+    /// In canvas cells; nil is the whole scene.
+    public var area: Area?
+    /// Cells a second, x and y; follows as "velocity", scaling both.
+    public var velocity: [Double]
+    public var spread: Double, life: Double
+    public var mark: GlyphMark, size: Int, ink: Int
+    /// Drawn after the layers.
+    public var over: Bool
+
+    public init(
+        count: Int, area: Area?, velocity: [Double], spread: Double, life: Double, mark: GlyphMark, size: Int,
+        ink: Int, over: Bool
+    ) {
+        self.count = count
+        self.area = area
+        self.velocity = velocity
+        self.spread = spread
+        self.life = life
+        self.mark = mark
+        self.size = size
+        self.ink = ink
+        self.over = over
+    }
+}
+
+public enum GlyphField: Equatable, Sendable { case waves(GlyphWaves), tone(GlyphTone), particles(GlyphParticles) }
+
+/// One entry of the stack, drawn in order: a field the engine computes, or a layer of baked cells.
+public enum GlyphEntry: Equatable, Sendable {
+    case field(name: String, GlyphField, when: [String], follows: [GlyphFollows]), layer(GlyphLayer)
+
+    public var name: String {
+        switch self {
+        case .field(let name, _, _, _): name
+        case .layer(let layer): layer.name
+        }
+    }
+
+    public var when: [String] {
+        switch self {
+        case .field(_, _, let when, _): when
+        case .layer(let layer): layer.when
+        }
+    }
+}
+
+/// The inks, by the sun: at each stop every ink's colour, the same count at every stop.
+public struct GlyphInks: Equatable, Sendable {
+    public enum Side: String, Codable, Sendable { case both, rising, setting }
+
+    public struct Stop: Equatable, Sendable {
+        public var elevation: Double, side: Side, colours: [RGB]
+
+        public init(elevation: Double, side: Side, colours: [RGB]) {
+            self.elevation = elevation
+            self.side = side
+            self.colours = colours
+        }
+    }
+
+    /// Every stop has the same count of colours.
+    public var stops: [Stop]
+
+    public init(stops: [Stop]) { self.stops = stops }
+
+    /// How many inks a cell or a field may name: the first stop's count of colours.
+    public var count: Int { stops.first?.colours.count ?? 0 }
+}
+
+public struct GlyphTheme: Equatable, Sendable {
+    public var name, title, author, license, version: String
+    public var canvas: GlyphCanvas, rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry]
+
+    public init(
+        name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
+        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry]
+    ) {
+        self.name = name
+        self.title = title
+        self.author = author
+        self.license = license
+        self.version = version
+        self.canvas = canvas
+        self.rim = rim
+        self.inks = inks
+        self.stack = stack
+    }
+
+    /// The theme's layers, in stack order.
+    public var layers: [GlyphLayer] {
+        stack.compactMap { if case .layer(let layer) = $0 { layer } else { nil } }
+    }
+}

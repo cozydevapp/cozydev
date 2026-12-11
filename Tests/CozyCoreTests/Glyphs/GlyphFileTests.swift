@@ -1,0 +1,235 @@
+import Foundation
+import Testing
+@testable import CozyCore
+
+@Suite struct GlyphFileTests {
+    // MARK: Helpers
+
+    /// A still layer of one frame: its shades first, then its puts.
+    private func still(_ name: String, when: [String] = [], cells: [GlyphCell]) -> GlyphEntry {
+        let shades = cells.filter(\.isShade).count
+        var data = Data()
+        for cell in cells { cell.append(to: &data) }
+        return .layer(GlyphLayer(
+            name: name, kind: .still, every: 1,
+            frames: [GlyphFrame(first: 0, shades: shades, puts: cells.count - shades)],
+            cells: data, when: when))
+    }
+
+    /// The smallest valid theme: a canvas of 8 by 8, two inks, a still ground, a still that answers the question and
+    /// a still that shows urgency.
+    private func tiny() -> GlyphTheme {
+        GlyphTheme(
+            name: "tiny", title: "Tiny", author: "Someone", license: "MIT", version: "1.0.0",
+            canvas: GlyphCanvas(columns: 8, rows: 8, anchor: .bottom),
+            rim: [RimStop(elevation: -6, alpha: 0), RimStop(elevation: 6, alpha: 1)],
+            inks: GlyphInks(stops: [
+                .init(elevation: -6, side: .both, colours: [RGB(r: 0, g: 0, b: 0), RGB(r: 20, g: 30, b: 60)]),
+                .init(elevation: 10, side: .rising, colours: [RGB(r: 10, g: 10, b: 10), RGB(r: 255, g: 255, b: 255)]),
+            ]),
+            stack: [
+                still("ground", cells: [
+                    .put(column: 0, row: 0, mark: .dot, size: 3, ink: 1, through: 0, ground: 0),
+                    .put(column: 7, row: 7, mark: .dash, size: 5, ink: 0, through: 2, ground: 1),
+                ]),
+                still("question", when: ["asking"], cells: [
+                    .shade(column: 3, row: 3, factor: 128),
+                    .put(column: 4, row: 4, mark: .bar, size: 12, ink: 1, through: 0, ground: 0),
+                ]),
+                still("alarm", when: ["urgent"], cells: [
+                    .put(column: 5, row: 1, mark: .slash, size: 8, ink: 1, through: 0, ground: 0),
+                ]),
+            ])
+    }
+
+    /// The file's head as JSON and the bytes after it (the block count, the table and the blocks).
+    private func split(_ file: Data) -> (head: [String: Any], rest: Data) {
+        let bytes = [UInt8](file)
+        let length = Int(bytes[4]) | Int(bytes[5]) << 8 | Int(bytes[6]) << 16 | Int(bytes[7]) << 24
+        let head = try! JSONSerialization.jsonObject(with: Data(bytes[8..<(8 + length)])) as! [String: Any]
+        return (head, Data(bytes[(8 + length)...]))
+    }
+
+    private func joined(head: [String: Any], rest: Data) -> Data {
+        let json = try! JSONSerialization.data(withJSONObject: head, options: [.sortedKeys])
+        var file = Data("CZG2".utf8)
+        let length = UInt32(json.count)
+        file.append(contentsOf: [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: length >> $0) })
+        return file + json + rest
+    }
+
+    /// tiny() written, with its head changed by `change`.
+    private func patched(_ change: (inout [String: Any]) -> Void) throws -> Data {
+        var (head, rest) = split(try GlyphFile.write(tiny()))
+        change(&head)
+        return joined(head: head, rest: rest)
+    }
+
+    private func with(format: Int) throws -> Data { try patched { $0["format"] = format } }
+
+    /// tiny() written, with the first block's unpacked length in the table set to `unpacked`.
+    private func lying(unpacked: Int) throws -> Data {
+        let file = try GlyphFile.write(tiny())
+        let (head, rest) = split(file)
+        var table = [UInt8](rest)
+        // The block count is the first four bytes; the first entry is packed length then unpacked length.
+        for (i, shift) in [0, 8, 16, 24].enumerated() { table[8 + i] = UInt8(truncatingIfNeeded: unpacked >> shift) }
+        return joined(head: head, rest: Data(table))
+    }
+
+    private func refusal(_ data: Data) -> String? {
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(data) }
+        return error?.description
+    }
+
+    private func refusal(_ theme: GlyphTheme) throws -> String? { refusal(try GlyphFile.write(theme)) }
+
+    // MARK: The container
+
+    @Test func aThemeComesBackAsItWasWritten() throws { #expect(try GlyphFile.read(GlyphFile.write(tiny())) == tiny()) }
+
+    @Test func theSameThemeWritesTheSameBytes() throws { #expect(try GlyphFile.write(tiny()) == GlyphFile.write(tiny())) }
+
+    @Test func aThemeWithEveryFieldComesBackAsItWasWritten() throws {
+        var theme = tiny()
+        let waves = GlyphWaves(
+            waves: [.init(kx: 0.3, ky: -0.1, speed: 1.5, slope: 0.25), .init(kx: 0.05, ky: 0.2, speed: 0.7, slope: 0.5)],
+            caustic: [0.1, 0.2, 0.3, 0.4], live: 0.6, shallow: 0, middle: 1, deep: 0, glint: 1, spark: 0.02,
+            dashBelow: 0.35)
+        let tone = GlyphTone(from: .point(column: 2, row: 5), length: 6.5, ramp: [
+            .init(at: 0, ink: 0, mark: .dot, size: 2), .init(at: 0.5, ink: 1, mark: .long, size: 9),
+        ])
+        let snow = GlyphParticles(
+            count: 200, area: .init(column: 1, row: 0, columns: 6, rows: 8), velocity: [-0.5, 2], spread: 0.3,
+            life: 4, mark: .backslash, size: 4, ink: 1, over: true)
+        theme.stack.insert(.field(name: "water", .waves(waves), when: ["!night"], follows: [
+            GlyphFollows(of: .wind, param: "live", from: 0.2, to: 1, low: 0, high: 12),
+        ]), at: 0)
+        theme.stack.insert(.field(name: "dusk", .tone(tone), when: [], follows: []), at: 1)
+        theme.stack.append(.field(name: "snow", .particles(snow), when: ["snowing"], follows: [
+            GlyphFollows(of: .cover, param: "count", from: 0, to: 500, low: 0.2, high: 0.9),
+            GlyphFollows(of: .wind, param: "velocity", from: 1, to: 3, low: 2, high: 14),
+        ]))
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+    }
+
+    @Test func aCellKeepsEveryPartAtItsLargest() throws {
+        let put = GlyphCell.put(column: 127, row: 511, mark: .backslash, size: 63, ink: 4095, through: 7, ground: 7)
+        let shade = GlyphCell.shade(column: 127, row: 511, factor: 255)
+        var data = Data()
+        put.append(to: &data)
+        shade.append(to: &data)
+        #expect(data.count == 2 * GlyphCell.bytes)
+        let back = (GlyphCell.at(0, in: data), GlyphCell.at(1, in: data))
+        #expect(back.0 == put && back.1 == shade)
+        let parts: [Int] = [back.0.column, back.0.row, back.0.mark.rawValue, back.0.size, back.0.ink, back.0.through, back.0.ground]
+        #expect(parts == [127, 511, GlyphMark.backslash.rawValue, 63, 4095, 7, 7])
+        #expect(!back.0.isShade && back.1.isShade && back.1.factor == 255 && back.1.column == 127 && back.1.row == 511)
+    }
+
+    @Test func aFileCutOffMidBlockIsRefused() throws {
+        let whole = try GlyphFile.write(tiny())
+        #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(whole.prefix(whole.count - 3)) }
+    }
+
+    @Test func aBlockThatClaimsMoreThanTheCapIsRefusedBeforeItIsUnpacked() throws {
+        // the table's unpacked length set to 17 MiB over a block of a few bytes
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(lying(unpacked: 17 << 20)) }
+        #expect(error?.description.contains("16 MiB") == true)
+    }
+
+    @Test func aBlockThatUnpacksToMoreThanItsTableSaysIsRefused() throws {
+        // the first layer packs two cells, 12 bytes; its head and the table both say one cell, 6
+        var (head, rest) = split(try lying(unpacked: GlyphCell.bytes))
+        var stack = head["stack"] as! [[String: Any]]
+        stack[0]["frames"] = [[0, 1]]
+        head["stack"] = stack
+        let line = refusal(joined(head: head, rest: rest))
+        #expect(line?.contains("ground") == true)
+    }
+
+    @Test func aNewerFormatSaysItNeedsANewerCozydev() throws {
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(with(format: 3)) }
+        #expect(error?.description == "needs a newer cozydev (format 3)")
+    }
+
+    @Test func anUnknownKeyIsAnError() throws {
+        let line = refusal(try patched { $0["shader"] = "void main() {}" })
+        #expect(line?.contains("shader") == true)
+    }
+
+    // MARK: The theme
+
+    @Test func aCellOutsideTheCanvasIsRefused() throws {
+        var theme = tiny()
+        theme.stack[0] = still("ground", cells: [
+            .put(column: 9, row: 0, mark: .dot, size: 3, ink: 1, through: 0, ground: 0),
+        ])
+        let line = try refusal(theme)
+        #expect(line?.contains("column 9") == true)
+    }
+
+    @Test func aThemeThatDoesNotAnswerTheQuestionIsRefused() throws {
+        var theme = tiny()
+        theme.stack.removeAll { $0.name == "question" }
+        let line = try refusal(theme)
+        #expect(line?.contains("asking") == true)
+    }
+
+    @Test func aLayerThatShowsOnlyWhenNobodyAsksDoesNotAnswerTheQuestion() throws {
+        var theme = tiny()
+        theme.stack[1] = still("question", when: ["!asking"], cells: [
+            .put(column: 4, row: 4, mark: .bar, size: 12, ink: 1, through: 0, ground: 0),
+        ])
+        let line = try refusal(theme)
+        #expect(line?.contains("asking") == true)
+    }
+
+    @Test func aThemeWithoutUrgencyIsRefused() throws {
+        var theme = tiny()
+        theme.stack.removeAll { $0.name == "alarm" }
+        let line = try refusal(theme)
+        #expect(line?.contains("urgent") == true)
+    }
+
+    @Test func aThemeOverItsCellsAFrameIsRefused() throws {
+        func loop(_ name: String) -> GlyphEntry {
+            var data = Data()
+            for i in 0..<2001 {
+                GlyphCell.put(column: i % 8, row: (i / 8) % 8, mark: .dot, size: 1, ink: 0, through: 0, ground: 0)
+                    .append(to: &data)
+            }
+            return .layer(GlyphLayer(
+                name: name, kind: .loop, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 2001)], cells: data))
+        }
+        var theme = tiny()
+        theme.stack += [loop("ripples"), loop("reeds")]
+        let line = try refusal(theme)
+        #expect(line?.contains("4000") == true)
+    }
+
+    // MARK: The caps
+
+    @Test func theCapsCountTheLargestFrameOfEachMovingLayerAndNameTheLongestLoop() throws {
+        func loop(_ name: String, frames sizes: [Int], every: Int) -> GlyphEntry {
+            var data = Data()
+            var frames: [GlyphFrame] = []
+            for size in sizes {
+                frames.append(GlyphFrame(first: data.count / GlyphCell.bytes, shades: 0, puts: size))
+                for _ in 0..<size {
+                    GlyphCell.put(column: 1, row: 1, mark: .dot, size: 1, ink: 0, through: 0, ground: 0).append(to: &data)
+                }
+            }
+            return .layer(GlyphLayer(name: name, kind: .loop, every: every, frames: frames, cells: data))
+        }
+        var theme = tiny()
+        theme.stack += [loop("ripples", frames: [3, 7, 2], every: 2), loop("reeds", frames: [5], every: 4)]
+        let file = try GlyphFile.write(theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        let cells = try #require(uses.first { $0.name == "cells a frame" })
+        #expect(cells.used == 7 + 5 && cells.wholeScene)
+        let ticks = try #require(uses.first { $0.name == "ticks a loop plays" })
+        #expect(ticks.used == 6 && ticks.holder == "ripples" && !ticks.wholeScene)
+        #expect(uses.first { $0.name == "file bytes" }?.used == file.count)
+    }
+}
