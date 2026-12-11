@@ -68,7 +68,8 @@ public enum Usage {
         (name: "check", lines: """
                    cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]
                           --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
-                          a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too
+                          a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too;
+                          a glyph theme folder is baked whole in memory and held to its own rules, and takes only --out
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>

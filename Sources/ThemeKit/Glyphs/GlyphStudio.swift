@@ -2,23 +2,31 @@ import CozyCore
 import Foundation
 import SceneEngine
 
-/// The studio's commands for a glyph theme folder (a manifest whose kind is "glyphs"): `bake`, `shot`, `look`, `clip`
-/// and `app start` have a way for one; every other command is refused here, in one place, before it reads anything.
+/// The studio's commands for a glyph theme folder (a manifest whose kind is "glyphs"): `bake`, `shot`, `look`, `clip`,
+/// `check`, `export` and `app start` have a way for one; every other command is refused here, in one place, before it
+/// reads anything.
 public enum GlyphStudio {
-    /// The commands that take a glyph theme. `check`, `export`, `moments` and `stage` join when they have a way for one.
-    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "app"]
+    /// The commands that take a glyph theme. `moments` and `stage` join when they have a way for one.
+    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "app"]
+    /// Of those, the ones that take a glyph theme only as its folder, which they bake whole themselves.
+    static let folderOnly: Set<String> = ["check", "export"]
 
     /// The refusal of a command that has no way for a glyph theme yet, when one of its arguments names a glyph theme
-    /// folder or a glyph scene file (`<name>.scene.bin`); nil otherwise.
+    /// folder or a glyph scene file (`<name>.scene.bin`), or of one that takes only the folder, when one names such a
+    /// file; nil otherwise.
     public static func refusal(command: String, arguments: [String]) -> String? {
-        guard !commands.contains(command) else { return nil }
+        guard !commands.contains(command) || folderOnly.contains(command) else { return nil }
         let manager = FileManager.default
         for argument in arguments where !argument.hasPrefix("--") {
             var isFolder: ObjCBool = false
             guard manager.fileExists(atPath: argument, isDirectory: &isFolder) else { continue }
             let url = URL(fileURLWithPath: argument)
-            if isFolder.boolValue ? GlyphBake.isGlyphs(folder: url) : url.lastPathComponent.hasSuffix(".scene.bin") {
-                return "\(command): not for a glyph theme yet"
+            if isFolder.boolValue {
+                if !commands.contains(command), GlyphBake.isGlyphs(folder: url) { return "\(command): not for a glyph theme yet" }
+            } else if url.lastPathComponent.hasSuffix(".scene.bin") {
+                return folderOnly.contains(command)
+                    ? "\(command): give the glyph theme's folder, not its scene file"
+                    : "\(command): not for a glyph theme yet"
             }
         }
         return nil

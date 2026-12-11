@@ -17,9 +17,10 @@ public enum FlashGate {
     /// A flashing patch that fits a square of this side is a fine pattern and is not counted.
     public static let fineSide = 3
 
-    /// The relative luminance a change of light must cover, and the level the darker of its two must be under.
-    static let lightStep = 0.10
-    static let darkerUnder = 0.80
+    /// The relative luminance a change of light must cover, and the level the darker of its two must be under. Public
+    /// so a judge of rendered frames (the studio's `FlashFrames`) counts a flash as the gate does.
+    public static let lightStep = 0.10
+    public static let darkerUnder = 0.80
     /// A saturated red's share of its linear channels, and the chromaticity distance a red change must cover.
     static let redShare = 0.8
     static let redDistance = 0.2
@@ -214,7 +215,7 @@ public enum FlashGate {
     // MARK: Area
 
     /// The mask without its patches (8-connected) that fit a square of `fineSide`.
-    static func withoutFinePatterns(_ mask: Mask) -> Mask {
+    public static func withoutFinePatterns(_ mask: Mask) -> Mask {
         let (w, h) = (mask.width, mask.height)
         var bits = mask.bits
         var seen = [Bool](repeating: false, count: bits.count)
@@ -247,7 +248,7 @@ public enum FlashGate {
     }
 
     /// The most flashing pixels any one block holds, by a summed-area table.
-    static func fullestBlock(_ mask: Mask) -> Int {
+    public static func fullestBlock(_ mask: Mask) -> Int {
         let (w, h) = (mask.width, mask.height)
         guard w > 0, h > 0, mask.bits.count == w * h else { return 0 }
         var table = [Int](repeating: 0, count: (w + 1) * (h + 1))

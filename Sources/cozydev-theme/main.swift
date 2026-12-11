@@ -240,9 +240,16 @@ case "check":
         default: fail("check: takes --moment, --moments, --value and --out, not \(flag)", code: 2)
         }
     }
+    // A glyph theme folder has no moments and no values yet: its rules are GlyphCheck's.
+    let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+    if glyphs, only != nil || moments != nil || !values.isEmpty {
+        fail("check: a glyph theme takes only --out", code: 2)
+    }
     do {
         var origin: Origin?
-        let findings = try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
+        let findings = glyphs
+            ? try GlyphCheck.run(folder: URL(fileURLWithPath: scene))
+            : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
         var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
         if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }
         let printout = lines.map { $0 + "\n" }.joined()
@@ -256,7 +263,7 @@ case "check":
         }
         if Check.fails(findings) { exit(1) }
     } catch let error as BakeError {
-        failBake(error, budget: JSBudget())
+        failBake(error, budget: bakeBudget(scene))
     } catch {
         fail("check: \(error)", code: 1)
     }

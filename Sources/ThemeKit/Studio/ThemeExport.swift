@@ -42,34 +42,53 @@ public enum ThemeExport {
                     + "repository, where a broken Themes/bundled.json comes back with git restore")
         }
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
-        let (scene, baked) = try Origin.baking(try Bake.sceneFile(in: folder)) {
-            URL(fileURLWithPath: try Bake.bake(folder: folder).outputPath)
-        }
-        let origin = Origin(scenes: [baked])
-        let data = try Data(contentsOf: scene)
-        let doc: SceneDoc
-        switch SceneDocReader.read(data) {
-        case .success(let read): doc = read
-        case .failure(let errors): throw errors
-        }
         // The id is the scene's own name, the one the app files it under; the folder's and the manifest's may differ.
-        let id = doc.name
-        guard ThemeCatalog.isID(id) else {
-            throw StudioError(
-                "the theme's name \(Printable.name(id)) is not an id cozydev takes: lower-case letters, digits and -, "
-                    + "1 to \(ThemeCatalog.idLimit) of them; rename the theme (the name in cozy.theme) and export again")
+        func checkID(_ id: String, naming: String) throws {
+            guard ThemeCatalog.isID(id) else {
+                throw StudioError(
+                    "the theme's name \(Printable.name(id)) is not an id cozydev takes: lower-case letters, digits and -, "
+                        + "1 to \(ThemeCatalog.idLimit) of them; rename the theme (\(naming)) and export again")
+            }
+            guard !bundled.contains(id) else {
+                throw StudioError(
+                    "\(id) is the name of a theme cozydev ships, and the app would not add it beside that one; "
+                        + "rename the theme (\(naming)) and export again")
+            }
         }
-        guard !bundled.contains(id) else {
-            throw StudioError(
-                "\(id) is the name of a theme cozydev ships, and the app would not add it beside that one; "
-                    + "rename the theme (the name in cozy.theme) and export again")
+        func refuse(_ id: String, _ findings: [Finding]) throws {
+            let fails = findings.filter { $0.severity == .fail }
+            guard fails.isEmpty else {
+                throw StudioError(
+                    "\(id) fails check, and a theme that fails gets no theme file:\n"
+                        + fails.map { "FAIL \($0.rule): \($0.detail)" }.joined(separator: "\n"))
+            }
         }
-        var checked: Origin?
-        let fails = try Check.run(scene: scene, origin: &checked).filter { $0.severity == .fail }
-        guard fails.isEmpty else {
-            throw StudioError(
-                "\(id) fails check, and a theme that fails gets no theme file:\n"
-                    + fails.map { "FAIL \($0.rule): \($0.detail)" }.joined(separator: "\n"))
+        let id: String, data: Data, origin: Origin
+        if GlyphBake.isGlyphs(folder: folder) {
+            // A glyph theme is baked whole once, in memory, for its check and for the file it gets.
+            let checked = try GlyphCheck.checked(folder: folder, only: nil)
+            guard let theme = checked.theme, let file = checked.file else {
+                try refuse(folder.lastPathComponent, checked.findings)
+                throw StudioError("\(folder.lastPathComponent) fails check, and a theme that fails gets no theme file")
+            }
+            try checkID(theme.name, naming: "the name in cozy.glyphs")
+            try refuse(theme.name, checked.findings)
+            (id, data, origin) = (theme.name, file, Origin(scenes: []))
+        } else {
+            let (scene, baked) = try Origin.baking(try Bake.sceneFile(in: folder)) {
+                URL(fileURLWithPath: try Bake.bake(folder: folder).outputPath)
+            }
+            origin = Origin(scenes: [baked])
+            data = try Data(contentsOf: scene)
+            let doc: SceneDoc
+            switch SceneDocReader.read(data) {
+            case .success(let read): doc = read
+            case .failure(let errors): throw errors
+            }
+            id = doc.name
+            try checkID(id, naming: "the name in cozy.theme")
+            var checked: Origin?
+            try refuse(id, try Check.run(scene: scene, origin: &checked))
         }
         let file = out?.standardizedFileURL ?? folder.appendingPathComponent("\(id).\(ThemeFolder.fileExtension)")
         // Asked again just before the write: the app may have made its themes folder while the theme baked.

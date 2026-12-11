@@ -1,0 +1,66 @@
+import CozyCore
+import Foundation
+
+/// pure: a draw function is a pure function of its frame's number. The studio bakes only the frames a picture needs
+/// (`GlyphBake.theme(loopTicks:)`), so a draw that keeps something between its calls would show the studio another
+/// theme than the app's. Each loop's first, middle and last frames are baked alone, and every layer of those bakes is
+/// held to the whole bake's: a loop on the frame the tick shows, a clip on its first, middle and last frames, a still
+/// and parts whole (a draw may keep state that another layer's reads).
+///
+/// Cells are compared by what they draw, never by their ink's number (ruling 8): inks are numbered in the order they
+/// are first used, which a bake of fewer frames changes without any draw keeping state.
+extension GlyphCheck {
+    /// What a cell draws: a shade and its factor, or a put's mark, size, through, ground and its ink's colour at every
+    /// stop.
+    struct Drawn: Equatable {
+        var shade: Bool, factor: Int, mark: Int, size: Int, through: Int, ground: Int
+        var colours: [RGB]
+    }
+
+    static func drawn(_ cell: GlyphCell, inks: GlyphInks) -> Drawn {
+        let colours = cell.isShade ? [] : inks.stops.map { $0.colours.indices.contains(cell.ink) ? $0.colours[cell.ink] : RGB(r: 0, g: 0, b: 0) }
+        return Drawn(
+            shade: cell.isShade, factor: cell.factor, mark: cell.markNumber, size: cell.size, through: cell.through,
+            ground: cell.ground, colours: colours)
+    }
+
+    /// The first, middle and last frame of a layer.
+    static func ends(_ layer: GlyphLayer) -> [Int] {
+        let n = layer.frames.count
+        return n == 0 ? [] : Array(Set([0, n / 2, n - 1])).sorted()
+    }
+
+    static func pure(folder: URL, whole: GlyphTheme) throws -> [Finding] {
+        let loops = whole.layers.filter { $0.kind == .loop }
+        guard !loops.isEmpty else { return [] }
+        let ticks = Set(loops.flatMap { loop in ends(loop).map { $0 * loop.every } }).sorted()
+        var found: [String: Finding] = [:]
+        var order: [String] = []
+        for tick in ticks {
+            let alone = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+            for layer in whole.layers where found[layer.name] == nil {
+                guard let other = alone.layers.first(where: { $0.name == layer.name }) else { continue }
+                let frames: [Int]
+                switch layer.kind {
+                case .loop: frames = [GlyphPlayer.loopFrame(of: layer, tick: tick)]
+                case .clip: frames = ends(layer)
+                case .still, .parts: frames = Array(layer.frames.indices)
+                }
+                for frame in frames {
+                    let differs = changed(
+                        places(layer, frame: frame) { drawn($0, inks: whole.inks) },
+                        places(other, frame: frame) { drawn($0, inks: alone.inks) })
+                    guard differs > 0 else { continue }
+                    order.append(layer.name)
+                    found[layer.name] = Finding(
+                        rule: "pure", severity: .fail,
+                        detail: "\(layer.kind.rawValue) \(layer.name): frame \(frame), baked with the loops drawn only "
+                            + "on tick \(tick), differs from the whole bake's in \(differs) cells; a draw must not keep "
+                            + "anything between its calls")
+                    break
+                }
+            }
+        }
+        return order.compactMap { found[$0] }
+    }
+}
