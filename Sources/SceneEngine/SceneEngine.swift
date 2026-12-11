@@ -280,11 +280,6 @@ public final class SceneEngine {
     public func replace(content: SceneContent) throws {
         content.tuned(tune)
         try content.prepare(renderer)
-        // The guard's first step follows the kind of content, so a swap between a glyph scene and a doc starts a
-        // guard of the new kind's own.
-        if (content is SceneSelfDrawing) != (self.content is SceneSelfDrawing) {
-            gpuGuard = GPUGuard(firstStep: content is SceneSelfDrawing ? .halfFrames : .quarterPixels)
-        }
         self.content = content
         views.removeAll { $0.view == nil }
         for box in views { box.view?.contentChanged() }

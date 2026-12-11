@@ -176,9 +176,11 @@ final class DeveloperTools {
         push()
         if let docURL {
             // A glyph theme may be over format 1's cap, so its bytes are read under its own.
+            // Only when the launch showed it: a glyph file that failed to read leaves the app on ink.
             if let head = PlainFile.head(docURL, count: GlyphFile.magic.count, followsLinks: true),
                GlyphFile.isGlyphFile(head) {
-                shownBytes = try? PlainFile.read(docURL, limit: GlyphCaps.fileBytes, followsLinks: true)
+                shownBytes = ((engine.content as? LoadedScene)?.content ?? engine.content) is GlyphScene
+                    ? try? PlainFile.read(docURL, limit: GlyphCaps.fileBytes, followsLinks: true) : nil
             } else {
                 shownBytes = try? DocScene.read(docURL)
             }
