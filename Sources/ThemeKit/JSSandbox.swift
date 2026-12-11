@@ -20,6 +20,10 @@ public struct JSBudget: Sendable {
         self.stackBytes = stackBytes
         self.seconds = seconds
     }
+
+    /// What a glyph bake may spend: twice what the probe's pond spent, drawn whole and held (5 861 frames, 2.1 million
+    /// cells: 253 312 ticks, 95 s and a heap of 724 MB on a MacBook on mains), each rounded up to two figures.
+    public static let glyphs = JSBudget(interruptTicks: 510_000, heapBytes: 1_500_000_000, seconds: 200)
 }
 
 public enum JSSandboxError: Error, Equatable {
@@ -42,6 +46,10 @@ public enum JSSandboxError: Error, Equatable {
 public final class JSSandbox {
     public let budget: JSBudget
 
+    /// The most bytes a run hands out, all its buffers together [mitt]: a glyph theme's decoded cap is 16 MiB, and a
+    /// ruling may raise it to 24 MiB for a theme that does not fit. More is an error.
+    public static let bytesCap = 24 << 20
+
     public init(budget: JSBudget) {
         self.budget = budget
     }
@@ -49,9 +57,12 @@ public final class JSSandbox {
     /// Evaluates the scripts in order as global code, then returns JSON.stringify(<call>(<argument>)), compact; or,
     /// with `layout` (a global function's name, dotted for a property of a global: "cozy.text"), what that function
     /// makes of the result, which must be a string. With `also` (a function's path, as `layout`'s), that function is
-    /// called with no argument after `call`, and `also` is JSON.stringify of what it returned. `argument` is JSON. `ticks` is the interrupt ticks spent; `heapPeak` is the largest heap that
-    /// JS_ComputeMemoryUsage reported after a script, after the call and after the JSON was made, which
-    /// is a lower bound of the true peak (garbage made and freed within a script is not seen).
+    /// called with no argument after `call`, and `also` is JSON.stringify of what it returned. `argument` is JSON.
+    /// When the result has a key `bytes`, it must be a list of ArrayBuffers: they are copied out, in order, as `bytes`,
+    /// and the key is taken off the result before it is made JSON; together they may not pass `bytesCap`. `ticks` is
+    /// the interrupt ticks spent; `heapPeak` is the largest heap that JS_ComputeMemoryUsage reported after a script,
+    /// after the call and after the JSON was made, which is a lower bound of the true peak (garbage made and freed
+    /// within a script or a call is not seen).
     ///
     /// The run stops with `.time` once its seconds have passed: at the next poll of the interrupt handler
     /// when the code polls, and otherwise when this call stops waiting, a second later. A built-in that
@@ -62,7 +73,7 @@ public final class JSSandbox {
     public func run(
         scripts: [(name: String, source: String)], call: String, argument: String, layout: String? = nil,
         also: String? = nil
-    ) throws -> (json: String, ticks: Int, heapPeak: Int, also: String?) {
+    ) throws -> (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data]) {
         // QuickJS-ng's stack cap only measures; the thread must really have the stack. Swift's own
         // threads (a test's, a task's) can have as little as 512 KiB, so every run gets a thread with
         // the cap plus room for the frames around the interpreter.
@@ -84,7 +95,7 @@ public final class JSSandbox {
         let waited = done.wait(timeout: .now() + .nanoseconds(Int(nanoseconds(budget.seconds + grace))))
         guard waited == .success else { throw JSSandboxError.time(seconds: budget.seconds) }
         let result = try box.outcome!.get()
-        return (json: result.json, ticks: result.ticks, heapPeak: result.heapPeak, also: result.also)
+        return (json: result.json, ticks: result.ticks, heapPeak: result.heapPeak, also: result.also, bytes: result.bytes)
     }
 }
 
@@ -97,6 +108,7 @@ private struct RunResult {
     var ticks: Int
     var heapPeak: Int
     var also: String?
+    var bytes: [Data]
 }
 
 /// The ticks counted by the interrupt handler, which QuickJS-ng gives back as its opaque pointer, and the
@@ -223,7 +235,8 @@ private struct Run {
             case .failure(let error): return .failure(error)
             }
         }
-        return .success(RunResult(json: text, ticks: counter.ticks, heapPeak: session.heapPeak, also: alsoText))
+        return .success(
+            RunResult(json: text, ticks: counter.ticks, heapPeak: session.heapPeak, also: alsoText, bytes: session.bytes))
     }
 }
 
@@ -234,6 +247,8 @@ private struct Session {
     let rt: OpaquePointer
     let counter: TickCounter
     var heapPeak = 0
+    /// The buffers the call's result handed out under `bytes`, copied while the runtime lives.
+    var bytes: [Data] = []
 
     mutating func evaluate(_ source: String, name: String) -> Result<Void, JSSandboxError> {
         // JS_Eval reads one byte past the length, which must be a NUL.
@@ -271,6 +286,7 @@ private struct Session {
         if JS_IsException(result) { return .failure(pendingError()) }
         sampleHeap()
         guard JS_IsObject(result), !JS_IsFunction(ctx, result) else { return .failure(.notAnObject) }
+        if case .failure(let error) = takeBytes(from: result) { return .failure(error) }
 
         if let layout { return laidOut(result, by: layout) }
         return stringified(result)
@@ -291,6 +307,42 @@ private struct Session {
         sampleHeap()
         guard JS_IsObject(result), !JS_IsFunction(ctx, result) else { return .failure(.notAnObject) }
         return stringified(result)
+    }
+
+    /// Copies the ArrayBuffers listed under `bytes` in `result` into `bytes`, then deletes the key, so the JSON keeps
+    /// only the rest. No key, or one that is undefined, hands out nothing.
+    private mutating func takeBytes(from result: JSValue) -> Result<Void, JSSandboxError> {
+        let key = JS_NewAtom(ctx, "bytes")
+        defer { JS_FreeAtom(ctx, key) }
+        let list = JS_GetProperty(ctx, result, key)
+        defer { JS_FreeValue(ctx, list) }
+        if JS_IsException(list) { return .failure(pendingError()) }
+        if JS_IsUndefined(list) { return .success(()) }
+        guard JS_IsArray(list) else { return .failure(.exception("bytes is not a list of ArrayBuffers")) }
+        var count: Int64 = 0
+        if JS_GetLength(ctx, list, &count) < 0 { return .failure(pendingError()) }
+        var taken: [Data] = []
+        var total = 0
+        for index in 0..<max(count, 0) {
+            let item = JS_GetPropertyUint32(ctx, list, UInt32(truncatingIfNeeded: index))
+            defer { JS_FreeValue(ctx, item) }
+            if JS_IsException(item) { return .failure(pendingError()) }
+            guard JS_IsArrayBuffer(item) else { return .failure(.exception("bytes[\(index)] is not an ArrayBuffer")) }
+            var size = 0
+            let start = JS_GetArrayBuffer(ctx, &size, item)
+            // A detached buffer throws; an empty one may have no storage at all.
+            if start == nil, JS_HasException(ctx) { return .failure(pendingError()) }
+            total += size
+            guard total <= JSSandbox.bytesCap else {
+                return .failure(.exception("bytes come to more than \(JSSandbox.bytesCap) bytes"))
+            }
+            taken.append(start.map { Data(bytes: $0, count: size) } ?? Data())
+        }
+        let deleted = JS_DeleteProperty(ctx, result, key, 0)
+        if deleted < 0 { return .failure(pendingError()) }
+        guard deleted == 1 else { return .failure(.exception("bytes cannot be taken off the result")) }
+        bytes = taken
+        return .success(())
     }
 
     /// `value` as compact JSON.

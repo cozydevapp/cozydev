@@ -125,7 +125,7 @@ public enum Bake {
         let overrides = try JSONSerialization.data(withJSONObject: values.sorted { $0.key < $1.key }.map { [$0.key, $0.value] })
         let given = (name: "values.js", source: constantScript("COZY_VALUES", String(decoding: overrides, as: UTF8.self)))
 
-        let result: (json: String, ticks: Int, heapPeak: Int, also: String?)
+        let result: (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data])
         do {
             result = try JSSandbox(budget: budget).run(
                 scripts: [library[0], given, library[1]] + sources, call: "generate", argument: #"{"seed": 1}"#,
