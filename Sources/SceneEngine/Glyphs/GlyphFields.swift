@@ -61,4 +61,97 @@ public enum GlyphFields {
             Float(grid.columns))
         u[base + 3] = SIMD4(Float(field.shallow), Float(field.middle), Float(field.deep), Float(field.glint))
     }
+
+    // MARK: tone@1
+
+    /// How many `float4` `GlyphToneField` in Glyphs.metal holds: its direction, its place, then one a ramp step.
+    static let toneUniforms = 2 + GlyphCaps.rampSteps
+
+    /// The uniforms of a tone into `u`, which holds `toneUniforms` of them. Its direction and its point are in canvas
+    /// cells, so the tone keeps to the canvas as the motifs do; the shader finds each cell's canvas cell by the canvas's
+    /// place in the grid.
+    static func tone(_ field: GlyphTone, grid: GlyphGrid, into u: inout [SIMD4<Float>]) {
+        switch field.from {
+        case .top: u[0] = SIMD4(0, 0, 0, Float(field.length))
+        case .left: u[0] = SIMD4(1, 0, 0, Float(field.length))
+        case .point(let column, let row): u[0] = SIMD4(2, Float(column), Float(row), Float(field.length))
+        }
+        let n = min(field.ramp.count, GlyphCaps.rampSteps)
+        u[1] = SIMD4(Float(grid.canvasColumn), Float(grid.canvasRow), Float(n), 0)
+        for k in 0..<GlyphCaps.rampSteps {
+            guard k < n else {
+                u[2 + k] = .zero
+                continue
+            }
+            let step = field.ramp[k]
+            u[2 + k] = SIMD4(Float(step.at), Float(step.ink), Float(step.mark.rawValue), Float(step.size) / 63)
+        }
+    }
+
+    // MARK: particles@1
+
+    /// `GlyphParticleField` in Glyphs.metal: the grid's size, and the particles' mark, size and ink.
+    struct ParticleLook {
+        var grid: SIMD4<Float>
+        var look: SIMD4<Float>
+    }
+
+    /// The look of a particles field on `grid`.
+    static func particleLook(_ field: GlyphParticles, grid: GlyphGrid) -> ParticleLook {
+        ParticleLook(
+            grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0),
+            look: SIMD4(Float(field.mark.rawValue), Float(field.size) / 63, Float(field.ink), 0))
+    }
+
+    /// Each particle's cell on `grid` at `tick`, as column | row << 16, into `places`; those off the grid are left out.
+    /// A particle's place is a pure function of its number, the field's `salt` and the tick, so no state is kept: its
+    /// number gives it a phase in its life, and each life (its generation) a birth place in the area and a velocity
+    /// within `spread` of the field's. It moves from its birth place for `life` seconds and is born again; it goes
+    /// round the area's edges, so the area keeps the same density everywhere and it never leaves the area. `count` and
+    /// `speed` are the field's count and velocity as the world moves them (`follows`).
+    static func particles(
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        into places: inout [UInt32]
+    ) {
+        places.removeAll(keepingCapacity: true)
+        let area: (column: Int, row: Int, columns: Int, rows: Int) = field.area.map {
+            ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
+        } ?? (0, 0, grid.columns, grid.rows)
+        guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return }
+        let width = Double(area.columns), height = Double(area.rows)
+        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        let vx = field.velocity.count > 0 ? field.velocity[0] : 0, vy = field.velocity.count > 1 ? field.velocity[1] : 0
+        func wrap(_ x: Double, _ span: Double) -> Int {
+            let r = x.truncatingRemainder(dividingBy: span)
+            return min(Int((r < 0 ? r + span : r).rounded(.down)), Int(span) - 1)
+        }
+        let seed = hash(UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1)
+        for i in 0..<min(max(count, 0), GlyphCaps.particles) {
+            let own = hash(UInt32(i) ^ seed)
+            let lived = seconds + unit(own) * field.life
+            let generation = (lived / field.life).rounded(.down)
+            let age = lived - generation * field.life
+            let born = hash(own ^ hash(UInt32(truncatingIfNeeded: Int64(generation))))
+            let x = unit(born) * width + (vx + field.spread * (2 * unit(hash(born &+ 2)) - 1)) * speed * age
+            let y = unit(hash(born &+ 1)) * height + (vy + field.spread * (2 * unit(hash(born &+ 3)) - 1)) * speed * age
+            guard x.isFinite, y.isFinite else { continue }
+            let column = area.column + wrap(x, width), row = area.row + wrap(y, height)
+            guard (0..<grid.columns).contains(column), (0..<grid.rows).contains(row) else { continue }
+            places.append(UInt32(column) | UInt32(row) << 16)
+        }
+    }
+
+    /// Glyphs.metal's `glyphHash`.
+    static func hash(_ value: UInt32) -> UInt32 {
+        var x = value
+        x ^= x >> 16
+        x &*= 0x7feb_352d
+        x ^= x >> 15
+        x &*= 0x846c_a68b
+        x ^= x >> 16
+        return x
+    }
+
+    /// A hash as a number in 0..<1.
+    static func unit(_ value: UInt32) -> Double { Double(value >> 8) / 16_777_216 }
 }

@@ -1,11 +1,13 @@
 import Foundation
+import Metal
 import Testing
 import CozyCore
 @testable import SceneEngine
 
 /// A glyph theme in the app: a launch shows one only under the developer's switch, reads it under its own cap and
-/// gives ink and a line for a broken one; in light and coarse modes the scene draws every second tick; and a question
-/// moves a resting scene for its first while. The themes are made here and written with `GlyphFile.write`.
+/// gives ink and a line for a broken one; in light mode the scene keeps its pace and drops its particles, and in coarse
+/// mode it draws every second tick; and a question moves a resting scene for its first while. The themes are made here
+/// and written with `GlyphFile.write`.
 @Suite struct GlyphLaunchTests {
     /// A temporary folder that holds the file `COZYDEV_THEME` names.
     struct Bench {
@@ -108,12 +110,43 @@ import CozyCore
         #expect(broken.lines.first?.contains(bench.file.path) == true)
     }
 
-    @Test func inLightAGlyphSceneDrawsEverySecondTick() throws {
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func inLightAGlyphSceneDropsItsParticlesAndKeepsItsPace() throws {
+        // Green dots over the whole scene; the flat theme's own green shows only with a question.
+        let drops = GlyphEntry.field(
+            name: "drops",
+            .particles(GlyphParticles(
+                count: 300, area: nil, velocity: [0, 20], spread: 2, life: 1.5, mark: .dot, size: 63, ink: 2,
+                over: true)),
+            when: [], follows: [])
+        let theme = GlyphSceneTests.flat(extra: [drops])
+        func frame(tick: Int, light: Bool) -> SceneFrame {
+            SceneFrame(
+                width: 960, height: 600, time: Double(tick) / 24, date: GlyphSceneTests.noon, still: false,
+                light: light, view: 1, textRight: 720)
+        }
+        let scene = GlyphScene(theme: theme, world: { WorldInputs() })
+        let revisions = (0...5).map { scene.revision(layer: 0, frame: frame(tick: $0, light: true)) }
+        #expect(Set(revisions).count == 6)
+
+        let renderer = try SceneRenderer.make()
+        func greens(light: Bool) throws -> Bool {
+            let image = try OffscreenRender.render(
+                glyphs: GlyphScene(theme: theme, world: { WorldInputs() }), frame: frame(tick: 30, light: light),
+                scale: 2, renderer: renderer)
+            return GlyphSceneTests.any(image, x: 0..<image.width, y: 0..<image.height) { $0.g > 200 && $0.r < 40 }
+        }
+        let inFull = try greens(light: false), inLight = try greens(light: true)
+        #expect(inFull)
+        #expect(!inLight)
+    }
+
+    @Test func coarseAGlyphSceneDrawsEverySecondTick() throws {
         let scene = GlyphScene(theme: GlyphSceneTests.flat(), world: { WorldInputs() })
         let revisions = (0...5).map { tick in
             scene.revision(layer: 0, frame: SceneFrame(
-                width: 960, height: 600, time: Double(tick) / 24, date: GlyphSceneTests.noon, still: false, light: true,
-                view: 1, textRight: 720))
+                width: 960, height: 600, time: Double(tick) / 24, date: GlyphSceneTests.noon, still: false, light: false,
+                view: 1, coarse: true, textRight: 720))
         }
         #expect(Set(revisions).count == 3)
         #expect(revisions[0] == revisions[1] && revisions[2] == revisions[3] && revisions[4] == revisions[5])

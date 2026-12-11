@@ -2784,6 +2784,8 @@
   const GLYPH_TICKS = 24, GLYPH_EVERY = 4;
   // The canvas's caps (GlyphCaps.columns, .rows), which a cell's 7 and 9 bits hold.
   const GLYPH_COLUMNS = 128, GLYPH_ROWS = 512;
+  // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
+  const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -3006,6 +3008,53 @@
       return {every, count};
     }
 
+    // A field's entry onto the stack, and its handle: when it shows, and which of its numbers follow the world.
+    function field(head, here, chain) {
+      const entry = {head};
+      stack.push(entry);
+      names.add(head.name);
+      thingRows.things["field:" + head.name] = chain;
+      const handle = {
+        when(...given) {
+          if (entry.head.when !== undefined) fail(here + ".when", "is given once");
+          entry.head.when = atoms(given, here + ".when");
+          return handle;
+        },
+        // One of the field's numbers moved by the wind (m/s) or the cover (0...1): from `from` to `to` as it goes
+        // from `between[0]` to `between[1]`.
+        follows(follow) {
+          const f = here + ".follows";
+          fields(follow, ["of", "param", "from", "to", "between"], f, "a follow");
+          list(follow.between, 2, 2, f, "between");
+          const made = {
+            of: oneOf(follow.of, ["wind", "cover"], f, "what a field follows"), param: name(follow.param, f, "param"),
+            from: number(follow.from, f, "from"), to: number(follow.to, f, "to"),
+            low: number(follow.between[0], f, "between's low"), high: number(follow.between[1], f, "between's high"),
+          };
+          if (!(made.low < made.high)) fail(f, "between is [low, high], low under high");
+          (entry.head.follows = entry.head.follows || []).push(made);
+          return handle;
+        },
+      };
+      return Object.freeze(handle);
+    }
+
+    // One of the theme's inks, by number.
+    function inkIn(value, where) {
+      const ink = whole(value, where, "an ink");
+      if (ink < 0 || ink >= inks.length) fail(where, "ink " + ink + " is not one of the theme's; make it with g.ink");
+      return ink;
+    }
+
+    // A mark by its name, as its number.
+    function markOf(value, where) {
+      const mark = GLYPH_MARKS[value];
+      if (typeof value !== "string" || mark === undefined) {
+        fail(where, show(value) + " is not a mark: " + Object.keys(GLYPH_MARKS).join(", "));
+      }
+      return mark;
+    }
+
     const all = () => true;
 
     const g = {
@@ -3089,40 +3138,77 @@
           if (ink < 0 || ink >= inks.length) fail(here, "ink " + ink + " is not one of the theme's; make it with g.ink");
           return ink;
         };
-        const entry = {head: {
+        return field({
           field: "waves@1", name: params.name,
           params: {
             waves, caustic, live: within(params.live, 0, 1, here, "live"),
             shallow: inkAt("shallow"), middle: inkAt("middle"), deep: inkAt("deep"), glint: inkAt("glint"),
             spark: within(params.spark, 0, 1, here, "spark"), dashBelow: within(params.dashBelow, 0, 1, here, "dashBelow"),
           },
-        }};
-        stack.push(entry);
-        names.add(params.name);
-        thingRows.things["field:" + params.name] = chain;
-        const handle = {
-          when(...given) {
-            if (entry.head.when !== undefined) fail(here + ".when", "is given once");
-            entry.head.when = atoms(given, here + ".when");
-            return handle;
-          },
-          // One of the field's numbers moved by the wind (m/s) or the cover (0...1): from `from` to `to` as it goes
-          // from `between[0]` to `between[1]`.
-          follows(follow) {
-            const f = here + ".follows";
-            fields(follow, ["of", "param", "from", "to", "between"], f, "a follow");
-            list(follow.between, 2, 2, f, "between");
-            const made = {
-              of: oneOf(follow.of, ["wind", "cover"], f, "what a field follows"), param: name(follow.param, f, "param"),
-              from: number(follow.from, f, "from"), to: number(follow.to, f, "to"),
-              low: number(follow.between[0], f, "between's low"), high: number(follow.between[1], f, "between's high"),
-            };
-            if (!(made.low < made.high)) fail(f, "between is [low, high], low under high");
-            (entry.head.follows = entry.head.follows || []).push(made);
-            return handle;
-          },
+        }, here, chain);
+      },
+
+      // A tone (`tone@1`): a gradient 0...1 over `length` cells from the canvas's top row, its left column or a
+      // point [column, row], each cell taking the ramp's last step {at, ink, mark, size} at or under its value. A
+      // step's size is 0...1, 1 when not given; the steps rise in at.
+      tone(params) {
+        const chain = chainHere();
+        const at = "g.tone";
+        fields(params, ["name", "from", "length", "ramp"], at, "a tone");
+        fresh(params.name, at);
+        const here = "g.tone(" + show(params.name) + ")";
+        let from;
+        if (params.from === "top" || params.from === "left") {
+          from = params.from;
+        } else if (Array.isArray(params.from) && params.from.length === 2) {
+          from = {column: whole(params.from[0], here, "from's column"), row: whole(params.from[1], here, "from's row")};
+        } else {
+          fail(here, "from is \"top\", \"left\" or [column, row], not " + show(params.from));
+        }
+        const length = number(params.length, here, "length");
+        if (!(length > 0)) fail(here, "length is over 0, not " + length);
+        list(params.ramp, 1, GLYPH_RAMP, here, "the ramp's steps");
+        const ramp = params.ramp.map((step, k) => {
+          const s = here + " step " + k;
+          fields(step, ["at", "ink", "mark", "size"], s, "a step");
+          return {
+            at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark: markOf(step.mark, s),
+            size: step.size === undefined ? 63 : steps(step.size, 63, s, "a size"),
+          };
+        });
+        for (let k = 1; k < ramp.length; k++) {
+          if (!(ramp[k].at > ramp[k - 1].at)) fail(here, "the steps rise in at; step " + k + " does not");
+        }
+        return field({field: "tone@1", name: params.name, params: {from, length, ramp}}, here, chain);
+      },
+
+      // Particles (`particles@1`): `count` marks of one ink, each born in the area ({column, row, columns, rows} of
+      // the canvas, or "scene" for the whole scene), moving at `velocity` [x, y] cells a second give or take
+      // `spread`, living `life` seconds and born again; `over` draws them after the layers. Size 0...1, 1 when not
+      // given. Count and velocity may follow the world (`follows`), velocity as a factor on both.
+      particles(params) {
+        const chain = chainHere();
+        const at = "g.particles";
+        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over"], at,
+          "a particles field");
+        fresh(params.name, at);
+        const here = "g.particles(" + show(params.name) + ")";
+        list(params.velocity, 2, 2, here, "the velocity [x, y]");
+        const life = number(params.life, here, "life");
+        if (!(life > 0)) fail(here, "life is over 0 seconds, not " + life);
+        const made = {
+          count: wholeWithin(params.count, 0, GLYPH_PARTICLES, here, "count"),
+          velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
+          spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
+          mark: markOf(params.mark, here), size: params.size === undefined ? 63 : steps(params.size, 63, here, "a size"),
+          ink: inkIn(params.ink, here), over: params.over === undefined ? false : flag(params.over, here, "over"),
         };
-        return Object.freeze(handle);
+        if (params.area !== "scene") {
+          fields(params.area, ["column", "row", "columns", "rows"], here, "the area, or \"scene\",");
+          made.area = {};
+          for (const key of ["column", "row", "columns", "rows"]) made.area[key] = whole(params.area[key], here, "the area's " + key);
+        }
+        return field({field: "particles@1", name: params.name, params: made}, here, chain);
       },
 
       // A layer of one frame.

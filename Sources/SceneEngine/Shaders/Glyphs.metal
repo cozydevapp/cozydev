@@ -2,8 +2,9 @@
 using namespace metal;
 
 // A glyph scene's frame (GlyphScene.swift), per view:
-//   1. the fields, at cell resolution: each a full-grid draw in the cells' pass that writes every cell whole, in its
-//      place in the stack, so a layer after it goes over it and one before it is covered;
+//   1. the fields, at cell resolution, in the cells' pass in their place in the stack, so a layer after one goes over
+//      it: waves a full-grid draw that writes every cell whole, a tone a full-grid draw that writes its cells' ink and
+//      mark, particles a point a particle that writes its cell's ink and mark (after the layers when `over`);
 //   2. the cells: the pass's clear lays ink 0 in every cell; each layer that shows is laid over in stack order, a still
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
 //      buffer of cells; shades multiply, puts replace, `through` mixes with what lies under; last the fade;
@@ -106,6 +107,77 @@ fragment GlyphCells glyph_waves_fragment(GlyphFullOut in [[stage_in]], constant 
     out.ink = float4(clamp(colour * k + glyphInk(inks, w.inks.w) * glint, 0.0, 1.0), 1.0);
     out.ground = float4(colour * 0.42, 1.0);
     out.mark = float4(float(dash ? GLYPH_DASH : GLYPH_DOT) / 255.0, dash ? 1.0 : size, 0.0, 1.0);
+    return out;
+}
+
+// `tone@1`: a gradient 0…1 along its direction over `length` cells, from the canvas's top row, its left column or a
+// point, each cell's distance moved by up to a cell by the cell's hash so the steps' edges dither. A cell takes the
+// ramp's last step at or under its value: that step's ink and mark. Its ground is left as it lies, so a tone's marks
+// stand on what is under them; a cell under the first step is left whole.
+struct GlyphToneField {
+    float4 from;     // x: 0 top, 1 left, 2 a point; y, z: the point's column and row in canvas cells; w: the length
+    float4 place;    // x, y: the canvas's top-left cell in the grid; z: how many steps
+    float4 step[8];  // at, ink, mark, size / 63
+};
+
+// A cell's mark and ink, its ground masked off by the pipeline.
+struct GlyphMarkCells {
+    float4 ink [[color(0)]];
+    float4 ground [[color(1)]];
+    float4 mark [[color(2)]];
+};
+
+fragment GlyphMarkCells glyph_tone_fragment(GlyphFullOut in [[stage_in]], constant GlyphToneField &t [[buffer(0)]],
+                                            texture2d<float, access::read> inks [[texture(0)]]) {
+    float2 c = floor(in.position.xy) - t.place.xy;
+    uint kind = uint(t.from.x);
+    float d = kind == 0u ? c.y : kind == 1u ? c.x : length(c - t.from.yz) - 0.5;
+    // Numbered in canvas cells, so the dither keeps when the window changes.
+    uint n = uint(int(c.y) + 0x10000) * 8191u + uint(int(c.x) + 0x10000);
+    float value = clamp((d + glyphRand(n ^ 0x5bd1e995u)) / max(t.from.w, 1e-6), 0.0, 1.0);
+    int chosen = -1;
+    for (int k = 0; k < int(t.place.z); k++) {
+        if (t.step[k].x <= value) chosen = k;
+    }
+    if (chosen < 0) discard_fragment();
+    float4 s = t.step[chosen];
+    GlyphMarkCells out;
+    out.ink = float4(glyphInk(inks, s.y), 1.0);
+    out.ground = float4(0.0);
+    out.mark = float4(s.z / 255.0, s.w, 0.0, 1.0);
+    return out;
+}
+
+// `particles@1`: each particle one point at its cell, which GlyphFields.particles works out on the CPU from its number
+// and the tick (column | row << 16); its mark and ink replace the cell's, its ground is left as it lies.
+struct GlyphParticleField {
+    float4 grid;  // x, y: the grid's columns and rows
+    float4 look;  // x: the mark, y: its size / 63, z: the ink
+};
+
+struct GlyphParticleOut {
+    float4 position [[position]];
+    float size [[point_size]];
+};
+
+vertex GlyphParticleOut glyph_particle_vertex(uint vid [[vertex_id]], constant uint *places [[buffer(2)]],
+                                              constant GlyphParticleField &p [[buffer(3)]]) {
+    uint place = places[vid];
+    float2 at = float2(float(place & 0xffffu), float(place >> 16u)) + 0.5;
+    float2 clip = at / p.grid.xy * 2.0 - 1.0;
+    GlyphParticleOut out;
+    out.position = float4(clip.x, -clip.y, 0.0, 1.0);
+    out.size = 1.0;
+    return out;
+}
+
+fragment GlyphMarkCells glyph_particle_fragment(GlyphParticleOut in [[stage_in]],
+                                                constant GlyphParticleField &p [[buffer(0)]],
+                                                texture2d<float, access::read> inks [[texture(0)]]) {
+    GlyphMarkCells out;
+    out.ink = float4(glyphInk(inks, p.look.z), 1.0);
+    out.ground = float4(0.0);
+    out.mark = float4(p.look.x / 255.0, p.look.y, 0.0, 1.0);
     return out;
 }
 

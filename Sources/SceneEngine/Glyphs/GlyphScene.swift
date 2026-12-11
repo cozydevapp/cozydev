@@ -41,6 +41,9 @@ public final class GlyphScene: SceneSelfDrawing {
     private var flows: [Int: (tick: Int, flow: Double)] = [:]
     /// A waves field's uniforms, written in place for each draw (`setFragmentBytes` copies them).
     private var wavesUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
+    /// A tone's uniforms, and a particles field's cells, the same way.
+    private var toneUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.toneUniforms)
+    private var particlePlaces: [UInt32] = []
 
     /// The world at one tick: its snapshot and the inks' colours at its sun.
     private struct Moment {
@@ -89,7 +92,7 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     private struct Pipelines {
-        let put, shade, plate, platePut, plateShade, fade, marks, waves: MTLRenderPipelineState
+        let put, shade, plate, platePut, plateShade, fade, marks, waves, tone, particles: MTLRenderPipelineState
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -176,6 +179,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let put = [(cell, Blend.through), (cell, .through), (cell, .none)]
         let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
         let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
+        let markOnly = [(cell, Blend.none), (cell, .masked), (cell, .none)]
         let made = Pipelines(
             put: try make("glyph_point_vertex", "glyph_put_fragment", put),
             shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade),
@@ -184,7 +188,9 @@ public final class GlyphScene: SceneSelfDrawing {
             plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade),
             fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
             marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]),
-            waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole))
+            waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole),
+            tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly),
+            particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly))
         // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
         let data = pending ?? Data()
         let buffer = data.isEmpty
@@ -213,17 +219,18 @@ public final class GlyphScene: SceneSelfDrawing {
         return DocScene.rimAlpha(rim, elevation: snapshot.sun.elevation)
     }
 
-    /// Moving, the tick, or in light and coarse modes every second tick, so the view draws 12 frames a second;
-    /// loops and clips still read the tick, so they keep their pace and show every second frame. Still, what the frame shows: the player's revision (which steps it for the frame first; the
-    /// frame's own step after is the same tick with the same input, and changes nothing), the inks' colours and the
-    /// fields' followed numbers, so a still scene is drawn again when the question comes, when the sun has moved the
+    /// Moving, the tick, or in coarse mode every second tick, so the view draws 12 frames a second; loops and clips
+    /// still read the tick, so they keep their pace and show every second frame. Light mode keeps the pace and drops
+    /// the particles (`encodeFrame`). Still, what the frame shows: the player's revision (which steps it for the frame
+    /// first; the frame's own step after is the same tick with the same input, and changes nothing), the inks' colours
+    /// and the fields' followed numbers, so a still scene is drawn again when the question comes, when the sun has moved the
     /// inks and when the wind or the cover has moved a field.
     public func revision(layer: Int, frame: SceneFrame) -> Int? {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
         _ = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
         state.askedAt = Self.askedAt(frame.signals)
-        guard frame.still else { return frame.light || frame.coarse ? moment.tick >> 1 : moment.tick }
+        guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
         var hasher = Hasher()
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
@@ -364,18 +371,37 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.setVertexBuffer(cells, offset: 0, index: 0)
             encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
             encoder.setFragmentTexture(inks, index: 0)
+            // Particles drawn over the layers, by stack index, after them.
+            var over: [Int] = []
             for draw in draws {
-                // 1. A field: a full-grid draw that writes every cell whole, in its place in the stack.
+                // 1. A field, in its place in the stack.
                 if case .field(_, let field, _, _) = theme.stack[draw.entry] {
-                    guard case .waves(let waves) = field else { continue }
-                    GlyphFields.waves(
-                        waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid, width: frame.width,
-                        into: &wavesUniforms)
-                    encoder.setRenderPipelineState(pipelines.waves)
-                    wavesUniforms.withUnsafeBytes {
-                        encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
+                    switch field {
+                    case .waves(let waves):
+                        GlyphFields.waves(
+                            waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid,
+                            width: frame.width, into: &wavesUniforms)
+                        encoder.setRenderPipelineState(pipelines.waves)
+                        wavesUniforms.withUnsafeBytes {
+                            encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
+                        }
+                        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    case .tone(let tone):
+                        GlyphFields.tone(tone, grid: grid, into: &toneUniforms)
+                        encoder.setRenderPipelineState(pipelines.tone)
+                        toneUniforms.withUnsafeBytes {
+                            encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
+                        }
+                        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    case .particles(let particles):
+                        // Light mode keeps its pace and lets the particles go.
+                        guard !frame.light else { continue }
+                        if particles.over {
+                            over.append(draw.entry)
+                        } else {
+                            encodeParticles(particles, entry: draw.entry, moment: moment, grid: grid, into: encoder)
+                        }
                     }
-                    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     continue
                 }
                 guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
@@ -401,6 +427,10 @@ public final class GlyphScene: SceneSelfDrawing {
                     }
                 }
             }
+            for entry in over {
+                guard case .field(_, .particles(let particles), _, _) = theme.stack[entry] else { continue }
+                encodeParticles(particles, entry: entry, moment: moment, grid: grid, into: encoder)
+            }
             // The fade, over the columns that start left of the scene's area.
             let cell = GlyphGrid.cell, start = grid.sceneLeft - GlyphGrid.fade
             let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / cell).rounded(.up))))
@@ -420,6 +450,26 @@ public final class GlyphScene: SceneSelfDrawing {
         // 3. The marks.
         encodeMarks(textures, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
         return buffer
+    }
+
+    /// A particles field's points into the cells' pass: its count and speed as the world moves them, each particle's
+    /// cell from its number and the tick.
+    private func encodeParticles(
+        _ field: GlyphParticles, entry: Int, moment: Moment, grid: GlyphGrid, into encoder: MTLRenderCommandEncoder
+    ) {
+        guard let pipelines else { return }
+        let followed = moment.followed[entry] ?? [:]
+        let count = followed["count"].map { Int($0.rounded()) } ?? field.count
+        GlyphFields.particles(
+            field, count: count, speed: followed["velocity"] ?? 1, salt: entry, tick: moment.tick, grid: grid,
+            into: &particlePlaces)
+        guard !particlePlaces.isEmpty else { return }
+        var look = GlyphFields.particleLook(field, grid: grid)
+        encoder.setRenderPipelineState(pipelines.particles)
+        particlePlaces.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+        encoder.setVertexBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 3)
+        encoder.setFragmentBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 0)
+        encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePlaces.count)
     }
 
     /// The view's cell textures for this size and text edge: those it has, or new ones whose plates are drawn in this

@@ -726,7 +726,8 @@ public final class SceneView: NSView {
         let everydayCanReturn = everydayCanReturn
         let textRight = textRight
         // A content that draws itself is coarse at the guard's coarse level, where it draws every second tick, and
-        // in the alarm it moves in light, so a question moves it at 12 frames a second.
+        // in the alarm it moves in light, which keeps its pace and drops what light mode drops (a glyph scene's
+        // particles).
         let drawsItself = engine.content is SceneSelfDrawing
         let selfCoarse = drawsItself && engine.level.coarsens
         let frame = { [textures, base] (layer: Int) -> SceneFrame in
