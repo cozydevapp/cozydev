@@ -257,17 +257,8 @@ public enum GlyphStudio {
         var digest: String?
         var notes: [String] = []
         if let app {
-            let appFolder = try AppFolder(name: app)
-            guard let record = AppCommands.read(appFolder) else {
-                throw StudioError("no app called \(Printable.name(app)) has been started: app start it first")
-            }
-            let theme = folder.standardizedFileURL.lastPathComponent
-            guard record.theme == theme else {
-                throw StudioError(
-                    "app \(Printable.name(app)) shows \(record.theme.isEmpty ? "the bundle's themes" : Printable.name(record.theme)), "
-                        + "not \(Printable.name(theme)): app start it with this folder")
-            }
-            digest = record.digest
+            if let refusal = try stageRefusal(folder: folder, app: app) { throw StudioError(refusal) }
+            digest = AppCommands.read(try AppFolder(name: app))?.digest
         } else {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
@@ -308,6 +299,28 @@ public enum GlyphStudio {
         return StudioOutput(
             text: lines.joined(separator: "\n"), json: try Studio.json(Output(record: record, ended: end, notes: notes)),
             exit: failed ? 1 : 0, origin: Origin(scenes: []))
+    }
+
+    /// Why `stage` cannot play the folder's moments in the app `app` names, or nil when it can: no such app was
+    /// started, it shows another theme, or the theme's manifest and sources differ from what it was started with
+    /// (`AppRecord.sources`), so its scene is not the folder's. A glyph theme is read once, when the app starts, and the
+    /// stage bakes nothing, so only app start again brings an edit in.
+    public static func stageRefusal(folder: URL, app: String, root: URL = AppFolder.root) throws -> String? {
+        guard let record = AppCommands.read(try AppFolder(name: app, root: root)) else {
+            return "no app called \(Printable.name(app)) has been started: app start it first"
+        }
+        let theme = folder.standardizedFileURL.lastPathComponent
+        guard record.theme == theme else {
+            return "app \(Printable.name(app)) shows \(record.theme.isEmpty ? "the bundle's themes" : Printable.name(record.theme)), "
+                + "not \(Printable.name(theme)): app start it with this folder"
+        }
+        guard let started = record.sources else {
+            return "app \(Printable.name(app)) was started before app start kept a glyph theme's sources: run app start again"
+        }
+        guard try GlyphBake.sourcesDigest(folder: folder) == started else {
+            return "the theme changed since app start: run app start again"
+        }
+        return nil
     }
 
     /// The options' moment as `--at` takes it, in their zone.

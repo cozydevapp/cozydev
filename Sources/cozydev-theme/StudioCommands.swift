@@ -569,6 +569,12 @@ func runStage(_ arguments: [String]) -> Never {
         }
         do {
             let target = try Studio.remoteTarget(app: app)
+            // An app that does not show the folder's theme as it is now is refused before anything is sent.
+            if let named = target.app,
+                let refusal = try GlyphStudio.stageRefusal(folder: URL(fileURLWithPath: theme, isDirectory: true), app: named)
+            {
+                fail("stage: \(refusal)", code: 2)
+            }
             finish(
                 try GlyphStudio.stage(
                     folder: URL(fileURLWithPath: theme, isDirectory: true), moment: moment, socket: target.socket,

@@ -58,6 +58,25 @@ import Testing
         #expect(findings.contains { $0.rule == GlyphMoments.rule && $0.severity == .fail && $0.detail.contains("too-soon") }, "\(findings)")
     }
 
+    @Test func aStageIsRefusedWhenTheThemeChangedSinceAppStart() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": source])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-apps-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: root) }
+        // The app's record as app start writes it for this folder.
+        try AppCommands.write(
+            AppRecord(
+                pid: 0, binary: "/nowhere", checkout: "/nowhere", theme: folder.url.standardizedFileURL.lastPathComponent,
+                values: [:], digest: "", started: Date(), sources: try GlyphBake.sourcesDigest(folder: folder.url)),
+            to: try AppFolder(name: "pond", root: root))
+        #expect(try GlyphStudio.stageRefusal(folder: folder.url, app: "pond", root: root) == nil)
+
+        try Data((source + "\n// an edit\n").utf8).write(to: folder.url.appendingPathComponent("tiny.js"))
+        let refusal = try GlyphStudio.stageRefusal(folder: folder.url, app: "pond", root: root)
+        #expect(refusal?.contains("changed since app start") == true, "\(String(describing: refusal))")
+    }
+
     @Test func theStateSaysWhatShowsAndWhatPlays() throws {
         let scene = GlyphScene(theme: Self.theme, world: { WorldInputs() })
         let start = Date(timeIntervalSince1970: 1_797_073_200)

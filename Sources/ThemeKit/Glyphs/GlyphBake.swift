@@ -1,4 +1,5 @@
 import CozyCore
+import CryptoKit
 import Foundation
 
 /// Turns a glyph theme's folder (a manifest whose kind is "glyphs") into its file of format 2: runs cozy.js and the
@@ -51,6 +52,26 @@ public enum GlyphBake {
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
         return try judged(try run(folder: folder, manifest: manifest, budget: .glyphs, values: values, loopTicks: loopTicks))
+    }
+
+    /// SHA-256 (lower-case hex) of what a bake of the folder reads of it: the manifest's bytes, then each source's name
+    /// and bytes in the manifest's order, each with its length before it. Two folders with the same digest bake the
+    /// same theme with the same engine.
+    public static func sourcesDigest(folder: URL) throws -> String {
+        let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let manifest = try glyphManifest(in: folder)
+        var hasher = SHA256()
+        func add(_ data: Data) {
+            withUnsafeBytes(of: UInt64(data.count).littleEndian) { hasher.update(bufferPointer: $0) }
+            hasher.update(data: data)
+        }
+        add(try Bake.readData(
+            folder.appendingPathComponent("manifest.json"), cap: Bake.Caps.manifestBytes, label: "manifest.json"))
+        for name in manifest.sources {
+            add(Data(name.utf8))
+            add(try Bake.readData(try Bake.source(name, in: folder), cap: Bake.Caps.sourceBytes, label: name))
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Whether the folder's manifest says it holds a glyph theme.

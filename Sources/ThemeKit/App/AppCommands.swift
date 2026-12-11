@@ -89,6 +89,8 @@ public enum AppCommands {
         let sceneFile = glyphs ? glyphScene : folder.scene
         // The scene is baked in place whether the app runs or not: a running app follows the file.
         var origin: Origin?
+        // A glyph theme's sources as they are before the bake, so an edit made during it is not taken for the bake's.
+        let sources = glyphs ? try themeFolder.map(GlyphBake.sourcesDigest(folder:)) : nil
         if let themeFolder {
             let (_, baked) = try Origin.baking(sceneFile) {
                 URL(fileURLWithPath: try Bake.bake(folder: themeFolder, values: values, out: sceneFile).outputPath)
@@ -179,7 +181,8 @@ public enum AppCommands {
         try write(
             AppRecord(
                 pid: pid, binary: binary.path, checkout: home.path, theme: themeFolder?.lastPathComponent ?? "",
-                values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil),
+                values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil,
+                sources: sources),
             to: folder)
         lines.append(
             "app \(name): pid \(pid), socket \(folder.socket), folder \(folder.url.path), "
