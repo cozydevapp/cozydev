@@ -1,0 +1,191 @@
+import Foundation
+
+/// One entry of the stack that shows on a tick, and which of its frames.
+public struct GlyphDraw: Equatable, Sendable {
+    /// The index in the theme's stack.
+    public var entry: Int
+    /// Of a layer: one frame, or for `parts` the first n. Empty for a field.
+    public var frames: Range<Int>
+
+    public init(entry: Int, frames: Range<Int>) {
+        self.entry = entry
+        self.frames = frames
+    }
+}
+
+/// Says which frame of which layer shows on a tick. Pure: the same ticks and conditions give the same answers, ticks
+/// may be skipped or asked twice, and a tick lower than the last starts it again.
+///
+/// Its state: for each layer with `when`, whether it is hidden, entering (its `enter` clip playing since a tick) or
+/// shown; the clips playing and the tick each began; the last stamp of each clip's event; and the last tick.
+public struct GlyphPlayer: Sendable {
+    private enum State: Equatable, Sendable { case hidden, entering(began: Int), shown }
+
+    private let theme: GlyphTheme
+    /// The stack index of each clip, by name.
+    private let clipIndex: [String: Int]
+    /// The clips named by some layer's `enter` or `exit`: they show only as that.
+    private let named: Set<Int>
+
+    private var states: [Int: State] = [:]
+    /// The clips playing, by stack index, and the tick each began.
+    private var plays: [Int: Int] = [:]
+    /// The last stamp each `on` clip's event had.
+    private var stamps: [Int: Date] = [:]
+    private var lastTick: Int?
+    private var lastDraws: [GlyphDraw] = []
+    /// What showed on the last step, with every loop's frame left out.
+    private var lastSignature: [GlyphDraw]?
+    private var playingNow: Set<Int> = []
+    private var count = 0
+
+    public init(theme: GlyphTheme) {
+        self.theme = theme
+        var clips: [String: Int] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            if case .layer(let layer) = entry, layer.kind == .clip { clips[layer.name] = i }
+        }
+        clipIndex = clips
+        named = Set(theme.layers.flatMap { [$0.enter, $0.exit].compactMap { $0.flatMap { clips[$0] } } })
+    }
+
+    /// What shows on this tick, in stack order. `still`: clips are skipped and states change at once.
+    public mutating func step(tick: Int, conditions: GlyphConditions, still: Bool) -> [GlyphDraw] {
+        if let last = lastTick, tick < last {
+            // The clock set back, or a restart: the scene opens again.
+            states = [:]
+            plays = [:]
+            stamps = [:]
+            lastTick = nil
+        }
+        let first = lastTick == nil
+        if still { plays = [:] }
+
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(let layer) = entry, layer.kind != .clip, !layer.when.isEmpty else { continue }
+            let holds = conditions.holds(layer.when)
+            let enter = layer.enter.flatMap { clipIndex[$0] }
+            switch states[i] ?? .hidden {
+            case .hidden:
+                guard holds else { break }
+                if let enter, !first, !still {
+                    states[i] = .entering(began: tick)
+                    plays[enter] = tick
+                } else {
+                    states[i] = .shown
+                }
+            case .entering(let began):
+                if !holds {
+                    if let enter, plays[enter] == began { plays[enter] = nil }
+                    states[i] = .hidden
+                    playExit(of: layer, at: tick, still: still)
+                } else if still || !playing(enter, began: began, at: tick) {
+                    states[i] = .shown
+                }
+            case .shown:
+                if !holds {
+                    states[i] = .hidden
+                    playExit(of: layer, at: tick, still: still)
+                }
+            }
+        }
+
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(let layer) = entry, layer.kind == .clip,
+                let event = layer.on.flatMap(GlyphEvent.init(rawValue:))
+            else { continue }
+            let stamp = conditions.stamp(event)
+            // A stamp already set when the scene opens is not an event: the scene opened into it.
+            if let stamp, stamp != stamps[i], !first, !still { plays[i] = tick }
+            stamps[i] = stamp
+        }
+
+        var draws: [GlyphDraw] = []
+        var signature: [GlyphDraw] = []
+        var playingNow: Set<Int> = []
+        for (i, entry) in theme.stack.enumerated() {
+            switch entry {
+            case .field(_, _, let when, _):
+                if conditions.holds(when) {
+                    draws.append(GlyphDraw(entry: i, frames: 0..<0))
+                    signature.append(draws.last!)
+                }
+            case .layer(let layer):
+                if layer.kind == .clip, named.contains(i) || layer.on != nil {
+                    guard let began = plays[i] else { continue }
+                    let frame = (tick - began) / layer.every
+                    guard frame < layer.frames.count, layer.on == nil || conditions.holds(layer.when) else {
+                        if frame >= layer.frames.count { plays[i] = nil }
+                        continue
+                    }
+                    draws.append(GlyphDraw(entry: i, frames: frame..<frame + 1))
+                    signature.append(draws.last!)
+                    playingNow.insert(i)
+                    continue
+                }
+                if !layer.when.isEmpty {
+                    // A clip of its own, named by no one and on no event, shows by its `when` as a loop does.
+                    let visible = layer.kind == .clip ? conditions.holds(layer.when) : states[i] == .shown
+                    guard visible else { continue }
+                }
+                guard !layer.frames.isEmpty else { continue }
+                switch layer.kind {
+                case .still:
+                    draws.append(GlyphDraw(entry: i, frames: 0..<1))
+                    signature.append(draws.last!)
+                case .loop, .clip:
+                    let frame = Self.loopFrame(of: layer, tick: tick)
+                    draws.append(GlyphDraw(entry: i, frames: frame..<frame + 1))
+                    // A loop's own going round is not a change.
+                    signature.append(GlyphDraw(entry: i, frames: 0..<0))
+                case .parts:
+                    let n = layer.count.flatMap(GlyphCount.init(rawValue:))
+                        .map { min(max(conditions.count($0), 0), layer.frames.count) } ?? layer.frames.count
+                    guard n > 0 else { continue }
+                    draws.append(GlyphDraw(entry: i, frames: 0..<n))
+                    signature.append(draws.last!)
+                }
+            }
+        }
+
+        if signature != lastSignature {
+            count += 1
+            lastSignature = signature
+        }
+        self.playingNow = playingNow
+        lastDraws = draws
+        lastTick = tick
+        return draws
+    }
+
+    /// The names of the layers and fields that showed on the last step, clips playing left out.
+    public var shown: [String] {
+        lastDraws.filter { !playingNow.contains($0.entry) }.map { theme.stack[$0.entry].name }
+    }
+
+    /// The clips playing on the last step.
+    public var playing: [String] {
+        lastDraws.filter { playingNow.contains($0.entry) }.map { theme.stack[$0.entry].name }
+    }
+
+    /// A number that changes when what shows changes other than by a loop's own going round.
+    public var revision: Int { count }
+
+    /// The frame of a loop that a tick shows: `(tick / every) % frames.count`.
+    public static func loopFrame(of layer: GlyphLayer, tick: Int) -> Int {
+        guard !layer.frames.isEmpty else { return 0 }
+        let n = layer.frames.count
+        return ((tick / max(layer.every, 1)) % n + n) % n
+    }
+
+    /// Whether the clip at `index`, begun at `began`, still has a frame to show on `tick`.
+    private func playing(_ index: Int?, began: Int, at tick: Int) -> Bool {
+        guard let index, case .layer(let clip) = theme.stack[index] else { return false }
+        return (tick - began) / clip.every < clip.frames.count
+    }
+
+    private mutating func playExit(of layer: GlyphLayer, at tick: Int, still: Bool) {
+        guard !still, let exit = layer.exit.flatMap({ clipIndex[$0] }) else { return }
+        plays[exit] = tick
+    }
+}
