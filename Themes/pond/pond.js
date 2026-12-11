@@ -362,14 +362,19 @@ function generate() {
   });
 
   // ---- the lotus and the buds ----
-  // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus's warm white, a halo `hg` added. The
-  // halo on the petals is the test's at night and wanes smoothly as the light brightens, so by day the lit petals keep
-  // a warm cream with their gaps instead of saturating to white.
+  // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus, a halo `hg` added. At night the lit
+  // lotus is the test's warm white; from dawn on it turns a warm cream, so in the light it reads as lit, not as the
+  // unlit lotus gone pale. The halo on the petals wanes smoothly as the light brightens, so the lit petals keep their
+  // gaps instead of saturating to white.
+  const LIT_NIGHT = [255, 240, 220], LIT_DAY = [255, 226, 160];
   const lotusInk = (rgb, lit, hg) => {
     const c = qrgb(rgb), l = Math.round(lit * 20) / 20, h = Math.round(hg * 20) / 20;
     return inkOf("lotus:" + c + ":" + l + ":" + h, (p) => c.map((v, k) => {
-      const lk = v * (0.45 + 0.55 * p.li[k]), bright = 1 - 0.75 * smooth(0.66, 1, Math.max(...p.li));
-      return lk + ([255, 240, 220][k] - lk) * l + p.ha[k] * h * 0.75 * bright;
+      const most = Math.max(...p.li), lk = v * (0.45 + 0.55 * p.li[k]), bright = 1 - 0.75 * smooth(0.66, 1, most);
+      // In the light the lit lotus goes further from its own pink, which the halo cannot whiten there.
+      const day = smooth(0.7, 0.82, most), le = Math.min(1, l * (1 + 0.65 * day));
+      const to = LIT_NIGHT[k] + (LIT_DAY[k] - LIT_NIGHT[k]) * day;
+      return lk + (to - lk) * le + p.ha[k] * h * 0.75 * bright;
     }));
   };
   function drawLotus(f, lit, hg) {
