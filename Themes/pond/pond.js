@@ -45,18 +45,24 @@ function dirMark(a) {
 const dot = (radius) => Math.min(1, radius * 2);
 
 // ---- the light of the day: the test's five palettes, as stops by the sun ------------------------------------------
-const NIGHT = { sh: [30, 58, 96], mi: [14, 30, 60], de: [6, 12, 30], gl: [190, 212, 255], li: [0.34, 0.42, 0.66] };
-const DAWN  = { sh: [92, 128, 132], mi: [38, 74, 92], de: [14, 32, 50], gl: [255, 224, 206], li: [0.82, 0.78, 0.84] };
-const DAY   = { sh: [70, 186, 156], mi: [22, 112, 98], de: [8, 56, 62], gl: [236, 255, 236], li: [1, 1, 1] };
-const GOLD  = { sh: [186, 166, 74], mi: [84, 108, 58], de: [24, 52, 44], gl: [255, 228, 150], li: [1.12, 0.94, 0.62] };
-const DUSK  = { sh: [64, 88, 136], mi: [28, 44, 90], de: [10, 18, 44], gl: [206, 204, 255], li: [0.52, 0.56, 0.9] };
+// `ha` is the lit lotus's halo in that light: the test's warm orange at night, cooler and paler as the day brightens,
+// so that over bright water it reads as light rather than as a brown stain.
+const NIGHT = { sh: [30, 58, 96], mi: [14, 30, 60], de: [6, 12, 30], gl: [190, 212, 255], li: [0.34, 0.42, 0.66],
+  ha: [255, 186, 110] };
+const DAWN  = { sh: [92, 128, 132], mi: [38, 74, 92], de: [14, 32, 50], gl: [255, 224, 206], li: [0.82, 0.78, 0.84],
+  ha: [255, 206, 156] };
+const DAY   = { sh: [70, 186, 156], mi: [22, 112, 98], de: [8, 56, 62], gl: [236, 255, 236], li: [1, 1, 1],
+  ha: [244, 240, 218] };
+const GOLD  = { sh: [186, 166, 74], mi: [84, 108, 58], de: [24, 52, 44], gl: [255, 228, 150], li: [1.12, 0.94, 0.62],
+  ha: [255, 222, 168] };
+const DUSK  = { sh: [64, 88, 136], mi: [28, 44, 90], de: [10, 18, 44], gl: [206, 204, 255], li: [0.52, 0.56, 0.9],
+  ha: [248, 204, 164] };
 // The test's hours by the sun: night, dawn rising, dusk and gold setting, day.
 const STOPS = [
   { elevation: -12, side: "both", p: NIGHT }, { elevation: -4, side: "rising", p: DAWN },
   { elevation: -4, side: "setting", p: DUSK }, { elevation: 6, side: "setting", p: GOLD },
   { elevation: 12, side: "both", p: DAY },
 ];
-const HALO = [255, 186, 110];
 
 const hex = (rgb) => "#" + rgb.map((c) => clamp(Math.round(c), 0, 255).toString(16).padStart(2, "0")).join("");
 // A colour to the test's draw's 32 steps a channel, which also keeps the inks few.
@@ -268,7 +274,6 @@ function generate() {
   const qrgb = (rgb) => rgb.map(q5);
   // A colour times the stop's light, as the test lit its pads, koi and willow.
   const lit = (rgb) => { const c = qrgb(rgb); return inkOf("li:" + c, (p) => c.map((v, k) => v * p.li[k])); };
-  const haloInk = g.ink(hex(HALO.map(q5)));
 
   // ---- the water: one field of the test's twelve waves ----
   const WAVES = (() => {
@@ -295,13 +300,18 @@ function generate() {
     const r = mulberry(63), out = [];
     for (let i = 0; i < 4; i++) {
       const len = 0.045 + 0.03 * r(), dir = r() * TAU, k = TAU / len;
-      out.push({ kx: Math.cos(dir) * k, ky: Math.sin(dir) * k, speed: 0.42 * Math.sqrt(k), slope: 0.11, phase: r() * TAU });
+      out.push({ kx: Math.cos(dir) * k, ky: Math.sin(dir) * k, speed: 0.42 * Math.sqrt(k), slope: 0.17, phase: r() * TAU });
     }
     return out;
   })();
+  // Its inks are duller, overcast: shallow and middle a quarter of the way to a grey as bright, the glint dimmed.
+  const grey = (rgb) => { const y = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]; return rgb.map((v) => v * 0.75 + y * 0.25); };
+  const rainWater = (key, f) => g.ink(PALETTES.map((p) => hex(f(p[key]))));
   g.waves({
-    name: "water-rain", waves: WAVES.concat(RIPPLES), caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE, inks: waterInks,
-    spark: 0.14, dashBelow: 0.24,
+    name: "water-rain", waves: WAVES.concat(RIPPLES), caustic: [0.3, 0.45, 0.9, 1.3], live: LIVE,
+    inks: { shallow: rainWater("sh", grey), middle: rainWater("mi", grey), deep: waterInks.deep,
+      glint: rainWater("gl", (c) => c.map((v) => v * 0.7)) },
+    spark: 0.08, dashBelow: 0.24,
   }).when("rain").follows({ of: "wind", param: "live", from: 0.4, to: 0.55, between: [3, 12] });
 
   // ---- the koi, deepest first: each a loop once round its path ----
@@ -352,12 +362,14 @@ function generate() {
   });
 
   // ---- the lotus and the buds ----
-  // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus's warm white, a halo `hg` added.
+  // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus's warm white, a halo `hg` added. The
+  // halo on the petals is the test's at night and wanes smoothly as the light brightens, so by day the lit petals keep
+  // a warm cream with their gaps instead of saturating to white.
   const lotusInk = (rgb, lit, hg) => {
     const c = qrgb(rgb), l = Math.round(lit * 20) / 20, h = Math.round(hg * 20) / 20;
     return inkOf("lotus:" + c + ":" + l + ":" + h, (p) => c.map((v, k) => {
-      const lk = v * (0.45 + 0.55 * p.li[k]);
-      return lk + ([255, 240, 220][k] - lk) * l + HALO[k] * h * 0.75;
+      const lk = v * (0.45 + 0.55 * p.li[k]), bright = 1 - 0.75 * smooth(0.66, 1, Math.max(...p.li));
+      return lk + ([255, 240, 220][k] - lk) * l + p.ha[k] * h * 0.75 * bright;
     }));
   };
   function drawLotus(f, lit, hg) {
@@ -419,7 +431,7 @@ function generate() {
         const bud = budAt(i, j), leaf = bud ? null : leafAt(i, j);
         if (bud || leaf) {
           const c = qrgb(bud || leaf.rgb);
-          const ink = inkOf("halo:" + c + ":" + add, (p) => c.map((v, k) => v * p.li[k] + HALO[k] * add * 0.75));
+          const ink = inkOf("halo:" + c + ":" + add, (p) => c.map((v, k) => v * p.li[k] + p.ha[k] * add * 0.75));
           f.put(i, j, bud ? { mark: "dot", size: dot(0.4), ink, ground: 0.5 }
             : { mark: leaf.mark, size: leaf.size, ink, ground: leaf.ground });
           continue;
@@ -427,21 +439,19 @@ function generate() {
         if (WILLOW_REACH.has(j * COLUMNS + i)) continue;
         const through = 1 - 0.75 * shown;
         if (Math.round(through * 7) >= 7) continue;
-        f.put(i, j, { mark: "dot", size: 0.46, ink: haloInk, through, ground: 0.42 });
+        // The water under the halo darkened with the glow, most at the lotus, so the lit lotus has something to stand
+        // against by bright water: the water's share `through` times the shade, and the dot's ink scaled so that what
+        // it adds stays as it was (one cell a place, so the darkening is carried by the dot itself).
+        const d = Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) / reach;
+        const shade = 1 - (1 - (0.42 + 0.58 * smooth(0.35, 1, d))) * glow;
+        const a = Math.round(through * 7) / 7, a2 = Math.round(a * shade * 7) / 7;
+        const scale = Math.round((1 - a) / (1 - a2) * 20) / 20;
+        const ink = inkOf("halo-dot:" + scale, (p) => p.ha.map((v) => v * scale));
+        f.put(i, j, { mark: "dot", size: 0.46, ink, through: a2, ground: 0.42 });
       }
     }
     drawLotus(f, 0.6 * glow * BREATH, halo);
   }
-  // By day the lit lotus would wash into the bright water: while asking, the water round it is darkened, most at the
-  // lotus and nothing at the edge. Pads, buds, the lotus and the willow are left as they lie.
-  g.still("lotus-shade", (f) => {
-    const RS = LOTUS.r * 3.0;
-    for (let j = rowOf(LOTUS.y - RS); j <= rowOf(LOTUS.y + RS); j++) for (let i = colOf(LOTUS.x - RS); i <= colOf(LOTUS.x + RS); i++) {
-      const d = Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) / RS;
-      if (d >= 1 || lotusAt(i, j) || budAt(i, j) || leafAt(i, j) || WILLOW_REACH.has(j * COLUMNS + i)) continue;
-      f.shade(i, j, 0.42 + 0.58 * smooth(0.35, 1, d));
-    }
-  }).when("asking", "day");
   const openTicks = 12;
   g.clip("lotus-opens", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, smooth(0, openTicks, k + 1)));
   g.clip("lotus-closes", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, 1 - smooth(0, openTicks, k + 1)));
@@ -449,18 +459,23 @@ function generate() {
 
   // ---- the urgency: a ring of warm light leaves the lotus once a second and spreads over the water, fading as it
   // goes; two show at once. Over the lit lotus and under the dragonfly. ----
-  const ringInk = inkOf("urgent-ring", () => [255, 222, 160]);
-  const RING_LIFE = 1.6, RING_FROM = LOTUS.r * 1.05, RING_TO = LOTUS.r * 2.9;
+  // Warm light in every light, a little warmer where it is dark.
+  const ringInk = inkOf("urgent-ring", (p) => Math.max(...p.li) < 0.8 ? [255, 214, 140] : [255, 226, 170]);
+  const RING_LIFE = 1.9, RING_FROM = LOTUS.r * 1.05, RING_TO = LOTUS.r * 2.9;
   g.loop("urgent-rings", { seconds: 1, every: 1 }, (f, k) => {
     for (let n = 0; n < 2; n++) {
       const age = k / FPS + n;
       if (age >= RING_LIFE) continue;
       const u = age / RING_LIFE, rad = RING_FROM + (RING_TO - RING_FROM) * Math.sqrt(u);
-      const through = Math.round(0.45 * u * 7) / 7, box = rad + 2 * CELL / SW;
+      // Each ring eases in over 0.15 s, then fades all the way out before it ends, so nothing dies at once.
+      const easeIn = age < 0.15 ? (2 / 7) * (1 - age / 0.15) : 0;
+      const fade = u < 0.7 ? 0.45 * u / 0.7 : 0.45 + 0.55 * (u - 0.7) / 0.3;
+      const through = Math.round(Math.max(easeIn, fade) * 7) / 7, box = rad + 2 * CELL / SW;
+      if (through >= 1) continue;
       for (let j = rowOf(LOTUS.y - box); j <= rowOf(LOTUS.y + box); j++) for (let i = colOf(LOTUS.x - box); i <= colOf(LOTUS.x + box); i++) {
         if (Math.abs(Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) - rad) > 1.25 * CELL / SW) continue;
         if (lotusAt(i, j) || budAt(i, j) || leafAt(i, j) || WILLOW_REACH.has(j * COLUMNS + i)) continue;
-        f.put(i, j, { mark: "dot", size: 0.8, ink: ringInk, through, ground: 0.6 });
+        f.put(i, j, { mark: "dot", size: 0.8, ink: ringInk, through, ground: 0.5 });
       }
     }
   }).when("urgent");
