@@ -11,6 +11,26 @@ enum SceneDocRules {
         checker.run()
         return checker.errors
     }
+
+    /// What is wrong with a list of stops' elevations, by index: each is in −90...90, and each rises above the one
+    /// before; the first and last stops hold beyond them, so every elevation has a value. Format 2 holds its rim and
+    /// inks to the same rules.
+    static func elevationProblems(_ values: [Double]) -> [(index: Int, problem: String)] {
+        var problems: [(index: Int, problem: String)] = []
+        for (k, elevation) in values.enumerated() {
+            if !(-90...90).contains(elevation) {
+                problems.append((k, "an elevation is −90...90, not \(elevation)"))
+            } else if k > 0, elevation <= values[k - 1] {
+                problems.append((k, "\(elevation) after \(values[k - 1]): stops go up by elevation"))
+            }
+        }
+        return problems
+    }
+
+    /// What is wrong with a rim's alpha, or nil.
+    static func alphaProblem(_ alpha: Double) -> String? {
+        (0...1).contains(alpha) ? nil : "an alpha is 0...1, not \(alpha)"
+    }
 }
 
 private typealias Caps = SceneDocReader.Caps
@@ -84,13 +104,7 @@ private struct Checker {
 
     /// Elevations in −90...90, rising; the first and last stops hold beyond them, so every elevation has a value.
     mutating func checkElevations(_ values: [Double], _ path: (Int) -> String) {
-        for (k, elevation) in values.enumerated() {
-            if !(-90...90).contains(elevation) {
-                fail(path(k), "an elevation is −90...90, not \(elevation)")
-            } else if k > 0, elevation <= values[k - 1] {
-                fail(path(k), "\(elevation) after \(values[k - 1]): stops go up by elevation")
-            }
-        }
+        for (k, problem) in SceneDocRules.elevationProblems(values) { fail(path(k), problem) }
     }
 
     mutating func checkColor(_ text: String, at path: String) {
@@ -100,8 +114,8 @@ private struct Checker {
     mutating func checkRim() {
         if doc.rim.isEmpty { fail("rim", "the rim needs at least one stop") }
         checkElevations(doc.rim.map(\.elevation)) { "rim[\($0)].elevation" }
-        for (k, stop) in doc.rim.enumerated() where !(0...1).contains(stop.alpha) {
-            fail("rim[\(k)].alpha", "an alpha is 0...1, not \(stop.alpha)")
+        for (k, stop) in doc.rim.enumerated() {
+            if let problem = SceneDocRules.alphaProblem(stop.alpha) { fail("rim[\(k)].alpha", problem) }
         }
     }
 

@@ -135,6 +135,25 @@ public enum GlyphFile {
         for (i, stop) in stops.enumerated() where stop.colours.count != inks {
             throw GlyphFileError("inks: stop \(i) has \(stop.colours.count) colours, stop 0 has \(inks)")
         }
+        // The rim and the inks keep format 1's rules for stops by the sun, the inks once for each side: the stops that
+        // hold for the rising sun (both and rising) go up by elevation, and so do those for the setting sun.
+        guard !theme.rim.isEmpty else { throw GlyphFileError("rim: the rim needs at least one stop") }
+        if let first = SceneDocRules.elevationProblems(theme.rim.map(\.elevation)).first {
+            throw GlyphFileError("rim[\(first.index)].elevation: \(first.problem)")
+        }
+        for (k, stop) in theme.rim.enumerated() {
+            if let problem = SceneDocRules.alphaProblem(stop.alpha) { throw GlyphFileError("rim[\(k)].alpha: \(problem)") }
+        }
+        for side in [GlyphInks.Side.rising, .setting] {
+            let held = stops.indices.filter { stops[$0].side == .both || stops[$0].side == side }
+            guard !held.isEmpty else {
+                throw GlyphFileError("inks: no stop holds for the \(side.rawValue) sun; a stop is both, rising or setting")
+            }
+            if let first = SceneDocRules.elevationProblems(held.map { stops[$0].elevation }).first {
+                throw GlyphFileError(
+                    "inks.stops[\(held[first.index])].elevation, for the \(side.rawValue) sun: \(first.problem)")
+            }
+        }
         guard theme.stack.count <= GlyphCaps.stack else {
             throw GlyphFileError("stack: \(theme.stack.count) entries, over \(GlyphCaps.stack)")
         }

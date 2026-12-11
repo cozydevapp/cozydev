@@ -208,6 +208,56 @@ import Testing
         #expect(line?.contains("4000") == true)
     }
 
+    // MARK: The rim and the inks, held to format 1's rules
+
+    @Test func anEmptyRimIsRefused() throws {
+        var theme = tiny()
+        theme.rim = []
+        let line = try refusal(theme)
+        #expect(line?.contains("rim") == true)
+    }
+
+    @Test func aRimAlphaOutsideZeroToOneIsRefused() throws {
+        var theme = tiny()
+        theme.rim[1].alpha = 7
+        let line = try refusal(theme)
+        #expect(line?.contains("rim[1].alpha") == true)
+    }
+
+    @Test func aRimThatDoesNotRiseIsRefused() throws {
+        var theme = tiny()
+        theme.rim = [RimStop(elevation: 6, alpha: 0), RimStop(elevation: -6, alpha: 1)]
+        let line = try refusal(theme)
+        #expect(line?.contains("rim[1].elevation") == true)
+    }
+
+    @Test func inkStopsThatFallForASideAreRefused() throws {
+        var theme = tiny()
+        // the rising side reads -6 (both) then -10 (rising)
+        theme.inks.stops[1].elevation = -10
+        let line = try refusal(theme)
+        #expect(line?.contains("inks.stops[1].elevation") == true)
+        #expect(line?.contains("rising") == true)
+    }
+
+    @Test func inksWithoutAStopForTheSettingSunAreRefused() throws {
+        var theme = tiny()
+        theme.inks.stops[0].side = .rising
+        let line = try refusal(theme)
+        #expect(line?.contains("setting") == true)
+    }
+
+    @Test func aRisingAndASettingStopMayShareAnElevation() throws {
+        var theme = tiny()
+        let colours = theme.inks.stops[1].colours
+        theme.inks.stops = [
+            .init(elevation: -6, side: .both, colours: colours),
+            .init(elevation: 0, side: .rising, colours: colours),
+            .init(elevation: 0, side: .setting, colours: colours),
+        ]
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+    }
+
     // MARK: The caps
 
     @Test func theCapsCountTheLargestFrameOfEachMovingLayerAndNameTheLongestLoop() throws {
