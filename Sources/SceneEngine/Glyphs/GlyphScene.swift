@@ -1,0 +1,484 @@
+import Foundation
+import Metal
+import CozyCore
+
+/// A glyph theme as a scene: a grid of 3 pt cells right of the text, each one mark in one ink, drawn in the window's
+/// own pixels. It draws its whole frame itself (`SceneSelfDrawing`), in the three steps `Glyphs.metal` names: the
+/// fields (to come), the cells, the marks.
+///
+/// The world is one snapshot a tick, shared by every window, and gives the inks their colours by the sun. What
+/// differs between windows is kept by the frame's `view`: each view's player (which layers show, which clip plays)
+/// and its cell textures, made for its size and the text's edge and made again when either changes. The cells
+/// themselves are in one Metal buffer that every view draws from, and nowhere else once the scene is prepared.
+public final class GlyphScene: SceneSelfDrawing {
+    /// The theme, without its layers' cells once they are in the scene's buffer.
+    public let theme: GlyphTheme
+    public let layers = [SceneLayerSpec(name: "glyphs", cadence: .everyTicks(1), coarsens: false)]
+    /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
+    public var pixelsPerPoint: Double { 2 }
+
+    private let world: () -> WorldInputs
+    private let pinnedDate: (() -> Date)?
+    private let calendar = Calendar.current
+    private let rim: [RimStop]
+    /// Where each layer's cells begin in the buffer, in cells, by stack index.
+    private let firstCell: [Int: Int]
+    /// Every layer's cells end to end until `prepare` puts them in `cells`; nil after.
+    private var pending: Data?
+    private var cells: MTLBuffer?
+    private var device: MTLDevice?
+    private var pipelines: Pipelines?
+
+    private var tracker = WorldTracker()
+    private var moment: Moment?
+    /// The world's inputs changed since `moment` was made: the next frame asks it again on the same tick.
+    private var momentIsStale = false
+    /// The inks' colours as last written, and the `count × 1` texture holding them.
+    private var inks: (colours: [RGB], texture: MTLTexture)?
+    private var views: [Int: ViewState] = [:]
+
+    /// The world at one tick: its snapshot and the inks' colours at its sun.
+    private struct Moment {
+        let tick: Int
+        let date: Date
+        let world: WorldSnapshot
+        let colours: [RGB]
+    }
+
+    /// What one view keeps between frames.
+    private final class ViewState {
+        var player: GlyphPlayer
+        var cells: CellTextures?
+
+        init(player: GlyphPlayer) { self.player = player }
+    }
+
+    /// One view's cells at one size: the grid, its three textures, and each still layer's plate by stack index.
+    private final class CellTextures {
+        let width: Int, height: Int, textRight: Double?
+        let grid: GlyphGrid
+        let ink, ground, mark: MTLTexture
+        let plates: [Int: MTLTexture]
+        /// Whether the plates hold their stills yet: drawn in the first frame at this size.
+        var platesDrawn = false
+
+        init(
+            width: Int, height: Int, textRight: Double?, grid: GlyphGrid, ink: MTLTexture, ground: MTLTexture,
+            mark: MTLTexture, plates: [Int: MTLTexture]
+        ) {
+            self.width = width
+            self.height = height
+            self.textRight = textRight
+            self.grid = grid
+            self.ink = ink
+            self.ground = ground
+            self.mark = mark
+            self.plates = plates
+        }
+    }
+
+    private struct Pipelines {
+        let put, shade, plate, platePut, plateShade, fade, marks: MTLRenderPipelineState
+    }
+
+    /// `GlyphLayerPlace` in Glyphs.metal.
+    private struct LayerPlace {
+        var canvas: SIMD2<Int32>
+        var grid: SIMD2<Float>
+    }
+
+    /// `GlyphFade` in Glyphs.metal.
+    private struct Fade {
+        var ink0: SIMD4<Float>
+        var span: SIMD4<Float>
+        var grid: SIMD4<Float>
+    }
+
+    /// `GlyphMarks` in Glyphs.metal.
+    private struct Marks {
+        var place: SIMD4<Float>
+        var grid: SIMD4<Float>
+    }
+
+    /// `world` is asked once a tick; `pinnedDate` fixes the clock the world is seen at, as a studio render's is.
+    public init(theme: GlyphTheme, world: @escaping () -> WorldInputs, pinnedDate: (() -> Date)? = nil) {
+        self.world = world
+        self.pinnedDate = pinnedDate
+        rim = theme.rim.sorted { $0.elevation < $1.elevation }
+        var stripped = theme
+        var all = Data()
+        var first: [Int: Int] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(var layer) = entry else { continue }
+            first[i] = all.count / GlyphCell.bytes
+            all.append(layer.cells)
+            layer.cells = Data()
+            stripped.stack[i] = .layer(layer)
+        }
+        self.theme = stripped
+        firstCell = first
+        pending = all
+    }
+
+    // MARK: SceneContent
+
+    /// The pipelines and the buffer of cells, once.
+    public func prepare(_ renderer: SceneRenderer) throws {
+        guard pipelines == nil else { return }
+        let device = renderer.device, library = renderer.library
+        enum Blend { case none, through, multiply, over, masked }
+        func make(_ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)]) throws
+            -> MTLRenderPipelineState
+        {
+            guard let v = library.makeFunction(name: vertex) else { throw SceneRendererError.missingFunction(vertex) }
+            guard let f = library.makeFunction(name: fragment) else { throw SceneRendererError.missingFunction(fragment) }
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.label = fragment
+            descriptor.vertexFunction = v
+            descriptor.fragmentFunction = f
+            for (i, (format, blend)) in formats.enumerated() {
+                let attachment = descriptor.colorAttachments[i]!
+                attachment.pixelFormat = format
+                switch blend {
+                case .none: break
+                case .masked: attachment.writeMask = []
+                case .through, .multiply, .over:
+                    attachment.isBlendingEnabled = true
+                    attachment.sourceAlphaBlendFactor = .one
+                    attachment.destinationAlphaBlendFactor = .zero
+                    switch blend {
+                    case .through:
+                        attachment.sourceRGBBlendFactor = .oneMinusSourceAlpha
+                        attachment.destinationRGBBlendFactor = .sourceAlpha
+                    case .multiply:
+                        attachment.sourceRGBBlendFactor = .destinationColor
+                        attachment.destinationRGBBlendFactor = .zero
+                    default:
+                        attachment.sourceRGBBlendFactor = .sourceAlpha
+                        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+                    }
+                }
+            }
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        let cell = MTLPixelFormat.rgba8Unorm
+        let put = [(cell, Blend.through), (cell, .through), (cell, .none)]
+        let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
+        let made = Pipelines(
+            put: try make("glyph_point_vertex", "glyph_put_fragment", put),
+            shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade),
+            plate: try make("glyph_point_vertex", "glyph_plate_fragment", [(.rg32Uint, .none)]),
+            platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put),
+            plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade),
+            fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
+            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]))
+        // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
+        let data = pending ?? Data()
+        let buffer = data.isEmpty
+            ? device.makeBuffer(length: GlyphCell.bytes, options: .storageModeShared)
+            : data.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: data.count, options: .storageModeShared) }
+        guard let buffer else { throw SceneRendererError.noBuffer("glyph cells") }
+        buffer.label = "glyph cells"
+        cells = buffer
+        pending = nil
+        self.device = device
+        pipelines = made
+    }
+
+    /// Never asked: the renderer hands the scene its whole frame (`encodeFrame`).
+    public func encode(layer: Int, frame: SceneFrame, into encoder: MTLRenderCommandEncoder) {}
+
+    /// The theme's rim at the sun of the tick's snapshot; when no frame was drawn in the last minute, at the sun of a
+    /// snapshot made for the date, on a copy of the tracker.
+    public func textRim(at date: Date) -> Double {
+        let when = pinnedDate?() ?? date
+        if let moment, abs(moment.date.timeIntervalSince(when)) < 60 {
+            return DocScene.rimAlpha(rim, elevation: moment.world.sun.elevation)
+        }
+        var tracker = self.tracker
+        let snapshot = tracker.snapshot(world(), at: when, calendar: calendar, themeSchedules: [])
+        return DocScene.rimAlpha(rim, elevation: snapshot.sun.elevation)
+    }
+
+    /// Moving, the tick. Still, what the frame shows: the player's revision (which steps it for the frame first; the
+    /// frame's own step after is the same tick with the same input, and changes nothing) and the inks' colours, so a
+    /// still scene is drawn again when the question comes and when the sun has moved the inks.
+    public func revision(layer: Int, frame: SceneFrame) -> Int? {
+        let moment = moment(for: frame)
+        let state = viewState(frame.view)
+        _ = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
+        guard frame.still else { return moment.tick }
+        var hasher = Hasher()
+        hasher.combine(state.player.revision)
+        hasher.combine(moment.colours)
+        return hasher.finalize()
+    }
+
+    public func viewClosed(_ view: Int) {
+        views[view] = nil
+    }
+
+    public func worldChanged() {
+        momentIsStale = true
+    }
+
+    // MARK: What it shows
+
+    /// What the theme's conditions read for a frame: the tick's world and the frame's signals.
+    public func conditions(frame: SceneFrame) -> GlyphConditions {
+        conditions(moment(for: frame), frame)
+    }
+
+    /// The layers and fields that showed in the view's last frame, clips playing left out.
+    public func shown(view: Int) -> [String] { views[view]?.player.shown ?? [] }
+
+    /// The clips playing in the view's last frame.
+    public func playing(view: Int) -> [String] { views[view]?.player.playing ?? [] }
+
+    private func conditions(_ moment: Moment, _ frame: SceneFrame) -> GlyphConditions {
+        GlyphConditions(world: moment.world, signals: frame.signals, at: moment.date)
+    }
+
+    /// The frame's tick: its seconds times 24, rounded down, the scene's one clock.
+    static func tick(_ frame: SceneFrame) -> Int {
+        let time = frame.time.isFinite ? min(max(frame.time, -1e12), 1e12) : 0
+        return Int((time * Double(FrameSchedule.ticksPerSecond) + 1e-9).rounded(.down))
+    }
+
+    /// The snapshot for a frame, made once a tick: a second window drawing the same tick takes the same one.
+    private func moment(for frame: SceneFrame) -> Moment {
+        let date = pinnedDate?() ?? frame.date
+        let tick = Self.tick(frame)
+        if !momentIsStale, let moment, moment.tick == tick,
+            abs(moment.date.timeIntervalSince(date)) < 1 / Double(FrameSchedule.ticksPerSecond)
+        {
+            return moment
+        }
+        let snapshot = tracker.snapshot(world(), at: date, calendar: calendar, themeSchedules: [])
+        let colours = theme.inks.colours(elevation: snapshot.sun.elevation, rising: snapshot.sun.azimuth < 180)
+        let made = Moment(tick: tick, date: date, world: snapshot, colours: colours)
+        moment = made
+        momentIsStale = false
+        return made
+    }
+
+    private func viewState(_ view: Int) -> ViewState {
+        if let state = views[view] { return state }
+        let state = ViewState(player: GlyphPlayer(theme: theme))
+        views[view] = state
+        return state
+    }
+
+    // MARK: The frame
+
+    public func encodeFrame(queue: MTLCommandQueue, frame: SceneFrame, target: MTLTexture, timing: LayerTimer.Frame?)
+        -> MTLCommandBuffer
+    {
+        guard let device, let pipelines, let cells else { fatalError("GlyphScene: drawn before it was prepared") }
+        guard let buffer = queue.makeCommandBuffer() else { fatalError("GlyphScene: the queue gave no command buffer") }
+        buffer.label = "glyph frame"
+        let moment = moment(for: frame)
+        let state = viewState(frame.view)
+        let draws = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
+        let ink0 = moment.colours.first ?? RGB(r: 0, g: 0, b: 0)
+        let clear = MTLClearColor(
+            red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)
+
+        let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas)
+        guard grid.columns > 0, grid.rows > 0 else {
+            // No strip: ink 0 over the whole target and nothing else.
+            encodeMarks(nil, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+            return buffer
+        }
+        let textures = cellTextures(state, frame: frame, grid: grid, device: device)
+        let inks = inkTexture(moment.colours, device: device)
+        var place = LayerPlace(
+            canvas: SIMD2(Int32(grid.canvasColumn), Int32(grid.canvasRow)),
+            grid: SIMD2(Float(grid.columns), Float(grid.rows)))
+
+        if !textures.platesDrawn {
+            textures.platesDrawn = true
+            encodePlates(textures, place: &place, cells: cells, pipeline: pipelines.plate, into: buffer)
+        }
+
+        // 2. The cells.
+        let pass = MTLRenderPassDescriptor()
+        for (i, texture) in [textures.ink, textures.ground, textures.mark].enumerated() {
+            pass.colorAttachments[i].texture = texture
+            pass.colorAttachments[i].loadAction = .clear
+            // 1. The ground is ink 0 in every cell, and no cell has a mark.
+            pass.colorAttachments[i].clearColor = i < 2 ? clear : MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[i].storeAction = .store
+        }
+        timing?.sample(pass, layer: 0)
+        if let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) {
+            encoder.label = "glyph cells"
+            encoder.setVertexBuffer(cells, offset: 0, index: 0)
+            encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
+            encoder.setFragmentTexture(inks, index: 0)
+            for draw in draws {
+                // A field is drawn here once fields are (Task 7); until then it is left out.
+                guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
+                if layer.kind == .still, let plate = textures.plates[draw.entry] {
+                    encoder.setFragmentTexture(plate, index: 1)
+                    encoder.setRenderPipelineState(pipelines.plateShade)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    encoder.setRenderPipelineState(pipelines.platePut)
+                    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    continue
+                }
+                guard let base = firstCell[draw.entry] else { continue }
+                for index in draw.frames where layer.frames.indices.contains(index) {
+                    let shown = layer.frames[index]
+                    if shown.shades > 0 {
+                        encoder.setRenderPipelineState(pipelines.shade)
+                        encoder.drawPrimitives(type: .point, vertexStart: base + shown.first, vertexCount: shown.shades)
+                    }
+                    if shown.puts > 0 {
+                        encoder.setRenderPipelineState(pipelines.put)
+                        encoder.drawPrimitives(
+                            type: .point, vertexStart: base + shown.first + shown.shades, vertexCount: shown.puts)
+                    }
+                }
+            }
+            // The fade, over the columns that start left of the scene's area.
+            let cell = GlyphGrid.cell, start = grid.sceneLeft - GlyphGrid.fade
+            let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / cell).rounded(.up))))
+            if fading > 0 {
+                var fade = Fade(
+                    ink0: SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), 1),
+                    span: SIMD4(Float(grid.left), Float(start), Float(GlyphGrid.fade), Float(cell)),
+                    grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
+                encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: fading, height: grid.rows))
+                encoder.setRenderPipelineState(pipelines.fade)
+                encoder.setFragmentBytes(&fade, length: MemoryLayout<Fade>.stride, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
+            encoder.endEncoding()
+        }
+
+        // 3. The marks.
+        encodeMarks(textures, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+        return buffer
+    }
+
+    /// The view's cell textures for this size and text edge: those it has, or new ones whose plates are drawn in this
+    /// frame.
+    private func cellTextures(_ state: ViewState, frame: SceneFrame, grid: GlyphGrid, device: MTLDevice) -> CellTextures {
+        if let made = state.cells, made.width == frame.width, made.height == frame.height,
+            made.textRight == frame.textRight
+        {
+            return made
+        }
+        func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: format, width: grid.columns, height: grid.rows, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = [.renderTarget, .shaderRead]
+            guard let made = device.makeTexture(descriptor: descriptor) else {
+                fatalError("GlyphScene: no \(grid.columns) × \(grid.rows) \(label) texture")
+            }
+            made.label = label
+            return made
+        }
+        var plates: [Int: MTLTexture] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            if case .layer(let layer) = entry, layer.kind == .still, !layer.frames.isEmpty {
+                plates[i] = texture(.rg32Uint, "glyph plate \(layer.name)")
+            }
+        }
+        let made = CellTextures(
+            width: frame.width, height: frame.height, textRight: frame.textRight, grid: grid,
+            ink: texture(.rgba8Unorm, "glyph ink"), ground: texture(.rgba8Unorm, "glyph ground"),
+            mark: texture(.rgba8Unorm, "glyph mark"), plates: plates)
+        state.cells = made
+        return made
+    }
+
+    /// The inks' colours as a `count × 1` texture, made anew when the rounded colours change, so a frame still in the
+    /// air keeps the one it was encoded with.
+    private func inkTexture(_ colours: [RGB], device: MTLDevice) -> MTLTexture {
+        if let inks, inks.colours == colours { return inks.texture }
+        let count = max(colours.count, 1)
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba8Unorm, width: count, height: 1, mipmapped: false)
+        descriptor.storageMode = device.hasUnifiedMemory ? .shared : .managed
+        descriptor.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            fatalError("GlyphScene: no texture for \(count) inks")
+        }
+        texture.label = "glyph inks"
+        var bytes = [UInt8](repeating: 0, count: count * 4)
+        for (i, colour) in colours.enumerated() {
+            bytes[i * 4] = colour.r
+            bytes[i * 4 + 1] = colour.g
+            bytes[i * 4 + 2] = colour.b
+            bytes[i * 4 + 3] = 255
+        }
+        texture.replace(region: MTLRegionMake2D(0, 0, count, 1), mipmapLevel: 0, withBytes: bytes, bytesPerRow: count * 4)
+        inks = (colours, texture)
+        return texture
+    }
+
+    /// Each still layer's one frame into its plate, a point a cell.
+    private func encodePlates(
+        _ textures: CellTextures, place: inout LayerPlace, cells: MTLBuffer, pipeline: MTLRenderPipelineState,
+        into buffer: MTLCommandBuffer
+    ) {
+        for (entry, plate) in textures.plates.sorted(by: { $0.key < $1.key }) {
+            guard case .layer(let layer) = theme.stack[entry], let still = layer.frames.first,
+                let base = firstCell[entry]
+            else { continue }
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = plate
+            pass.colorAttachments[0].loadAction = .clear
+            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { continue }
+            encoder.label = "glyph plate \(layer.name)"
+            if still.cells > 0 {
+                encoder.setRenderPipelineState(pipeline)
+                encoder.setVertexBuffer(cells, offset: 0, index: 0)
+                encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
+                encoder.drawPrimitives(type: .point, vertexStart: base + still.first, vertexCount: still.cells)
+            }
+            encoder.endEncoding()
+        }
+    }
+
+    /// The marks into the target, scissored to the grid's columns; the rest is the pass's clear, ink 0. Without
+    /// cells (no strip), the clear alone.
+    private func encodeMarks(
+        _ textures: CellTextures?, frame: SceneFrame, clear: MTLClearColor, target: MTLTexture,
+        timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
+    ) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = clear
+        pass.colorAttachments[0].storeAction = .store
+        timing?.sample(pass, layer: -1)
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.label = "glyph marks"
+        defer { encoder.endEncoding() }
+        guard let textures, let pipelines else {
+            timing?.drewNothing(-1)
+            return
+        }
+        let grid = textures.grid
+        let scale = Double(target.width) / Double(max(frame.width, 1))
+        let left = grid.left * scale
+        let x0 = min(max(Int(left.rounded(.down)), 0), target.width)
+        guard x0 < target.width else { return }
+        encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
+        var marks = Marks(
+            place: SIMD4(Float(left), Float(grid.top * scale), Float(GlyphGrid.cell * scale), 0),
+            grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
+        encoder.setRenderPipelineState(pipelines.marks)
+        encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
+        encoder.setFragmentTexture(textures.ink, index: 0)
+        encoder.setFragmentTexture(textures.ground, index: 1)
+        encoder.setFragmentTexture(textures.mark, index: 2)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+}

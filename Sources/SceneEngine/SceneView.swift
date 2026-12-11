@@ -288,6 +288,7 @@ public final class SceneView: NSView {
     public override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         metalLayer.contentsScale = window?.backingScaleFactor ?? 2
+        syncDrawableSize()
         invalidateAll()
         update()
     }
@@ -308,6 +309,7 @@ public final class SceneView: NSView {
                 flyLink = link
             }
             metalLayer.contentsScale = window?.backingScaleFactor ?? 2
+            syncDrawableSize()
         } else {
             // The link holds the view; letting it go lets the view go.
             link?.invalidate()
@@ -344,9 +346,22 @@ public final class SceneView: NSView {
         guard newBase != base || newCoarse != coarse else { return }
         base = newBase
         coarse = newCoarse
-        metalLayer.drawableSize = CGSize(width: newBase.width, height: newBase.height)
+        syncDrawableSize()
         invalidateAll()
         update()
+    }
+
+    /// The drawable: the base grid, a texel a point, or for a content that draws itself its own pixels a point, at
+    /// most the screen's.
+    private func syncDrawableSize() {
+        var scale: CGFloat = 1
+        if let drawing = engine.content as? SceneSelfDrawing {
+            let screen = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+            scale = min(CGFloat(drawing.pixelsPerPoint), screen)
+        }
+        let size = CGSize(
+            width: (CGFloat(base.width) * scale).rounded(.up), height: (CGFloat(base.height) * scale).rounded(.up))
+        if metalLayer.drawableSize != size { metalLayer.drawableSize = size }
     }
 
     /// Textures for the grids and the guard's level. Every layer is redrawn
@@ -355,7 +370,10 @@ public final class SceneView: NSView {
     /// scene uses the coarse grid: a still image costs a frame a minute.
     private func syncTextures() {
         let useCoarse = engine.level.coarsens && isMoving
-        if textures.resize(base: base, coarse: coarse, specs: engine.content.layers, useCoarse: useCoarse) {
+        if textures.resize(
+            base: base, coarse: coarse, specs: engine.content.layers, useCoarse: useCoarse,
+            drawsItself: engine.content is SceneSelfDrawing)
+        {
             invalidateAll()
         }
     }
@@ -386,6 +404,7 @@ public final class SceneView: NSView {
         // The new scene's lantern is never compared with the old one's: its readers are all looked at once.
         lanternWatch = LanternWatch()
         look = nil
+        syncDrawableSize()
         invalidateAll()
         update()
     }
@@ -691,13 +710,16 @@ public final class SceneView: NSView {
         let everyday = motion.movesEveryLayer && !still && !FireflyLayer.reduceMotion()
         let everydayCanReturn = everydayCanReturn
         let textRight = textRight
-        let frame = { [textures] (layer: Int) -> SceneFrame in
-            let texture = textures.texture(layer)
+        let frame = { [textures, base] (layer: Int) -> SceneFrame in
+            // A content that draws itself has no layer textures: its frame is the base grid, the view in points.
+            let size = layer < textures.count
+                ? (width: textures.texture(layer).width, height: textures.texture(layer).height) : base
             // The director goes by the frame, whichever layer asks first: in the alarm he walks while the rest
             // is drawn still.
-            return SceneFrame(width: texture.width, height: texture.height, time: time, date: date,
+            return SceneFrame(width: size.width, height: size.height, time: time, date: date,
                               still: still && moving?.contains(layer) != true, light: light, view: view,
-                              signals: signals, coarse: textures.isCoarse(layer), directorStill: directorStill,
+                              signals: signals, coarse: layer < textures.count && textures.isCoarse(layer),
+                              directorStill: directorStill,
                               everyday: everyday, textRight: textRight, everydayCanReturn: everydayCanReturn)
         }
         var marks = due.map { engine.content.revision(layer: $0, frame: frame($0)) }
@@ -869,8 +891,16 @@ public final class SceneView: NSView {
     private func drawAtOnce() {
         guard let capturing, motion != .hidden, let next = metalLayer.nextDrawable() else { return }
         let drawn = drawnAt
-        // No layer is drawn, so no layer's frame is asked for.
-        let frame: (Int) -> SceneFrame = { _ in preconditionFailure("the frame drawn at once draws no layer") }
+        // No layer is drawn, so no layer's frame is asked for; a content that draws itself has no layers' textures to
+        // stack again, and draws its frame again at the seconds and the day last drawn.
+        var frame: (Int) -> SceneFrame = { _ in preconditionFailure("the frame drawn at once draws no layer") }
+        if engine.content is SceneSelfDrawing {
+            let again = SceneFrame(
+                width: base.width, height: base.height, time: drawn.seconds, date: drawn.date, still: !isMoving,
+                light: false, view: number, signals: engine.adjustSignals?(signals()) ?? signals(),
+                textRight: textRight)
+            frame = { _ in again }
+        }
         let buffer = engine.renderer.encodeFrame(
             content: engine.content, textures: textures, due: [], frame: frame, target: next.texture, stack: stack,
             tick: schedule.tick(at: drawn.t))
