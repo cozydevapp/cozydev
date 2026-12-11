@@ -26,9 +26,6 @@ public enum GlyphFields {
     /// inks.
     static let wavesUniforms = 2 * GlyphCaps.waves + 4
 
-    /// Where a wave starts, by its number: the golden angle round, so no two of a field's waves start in step.
-    static func phase(_ k: Int) -> Double { Double(k) * 2.399_963_229_728_653 }
-
     /// The uniforms of a waves field into `u`, which holds `wavesUniforms` of them: `flow` is the water's own seconds,
     /// its seconds times its liveliness summed as they passed (so a change of `live` changes the pace, not the place).
     static func waves(
@@ -43,7 +40,7 @@ public enum GlyphFields {
                 continue
             }
             let w = field.waves[k]
-            let phase = (phase(k) - w.speed * flow).truncatingRemainder(dividingBy: tau)
+            let phase = (w.phase - w.speed * flow).truncatingRemainder(dividingBy: tau)
             u[k] = SIMD4(Float(w.kx), Float(w.ky), Float(phase), 0)
             let length = (w.kx * w.kx + w.ky * w.ky).squareRoot()
             let along = length > 0 ? w.slope / length : 0

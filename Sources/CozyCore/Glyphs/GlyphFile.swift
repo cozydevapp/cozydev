@@ -229,6 +229,9 @@ public enum GlyphFile {
                     try within(waves.live, 0...1, "\(at): live")
                     try within(waves.spark, 0...1, "\(at): spark")
                     try within(waves.dashBelow, 0...1, "\(at): dashBelow")
+                    for (w, wave) in waves.waves.enumerated() where !wave.phase.isFinite {
+                        throw GlyphFileError("\(at): wave \(w)'s phase is not finite")
+                    }
                     for (name, value) in [
                         ("shallow", waves.shallow), ("middle", waves.middle), ("deep", waves.deep), ("glint", waves.glint),
                     ] { try ink(value, "\(at): \(name)") }
@@ -375,7 +378,9 @@ public enum GlyphFile {
                 case .waves(let waves):
                     object["field"] = "waves@1"
                     object["params"] = [
-                        "waves": waves.waves.map { ["kx": $0.kx, "ky": $0.ky, "speed": $0.speed, "slope": $0.slope] },
+                        "waves": waves.waves.map {
+                            ["kx": $0.kx, "ky": $0.ky, "speed": $0.speed, "slope": $0.slope, "phase": $0.phase]
+                        },
                         "caustic": waves.caustic, "live": waves.live, "shallow": waves.shallow,
                         "middle": waves.middle, "deep": waves.deep, "glint": waves.glint, "spark": waves.spark,
                         "dashBelow": waves.dashBelow,
@@ -618,9 +623,9 @@ private struct GlyphShape {
                         throw GlyphFileError("\(named): a caustic of \(caustic.count) numbers, it must be 4")
                     }
                     field = .waves(GlyphWaves(
-                        waves: try p.objects("waves", keys: ["kx", "ky", "speed", "slope"]).map {
+                        waves: try p.objects("waves", keys: ["kx", "ky", "speed", "slope", "phase"]).map {
                             .init(kx: try $0.double("kx"), ky: try $0.double("ky"), speed: try $0.double("speed"),
-                                  slope: try $0.double("slope"))
+                                  slope: try $0.double("slope"), phase: try $0.double("phase"))
                         },
                         caustic: caustic, live: try p.double("live"), shallow: try p.int("shallow"),
                         middle: try p.int("middle"), deep: try p.int("deep"), glint: try p.int("glint"),

@@ -147,13 +147,16 @@ public struct GlyphFollows: Equatable, Sendable, Codable {
 /// dash, over it a dot sized by the light.
 public struct GlyphWaves: Equatable, Sendable, Codable {
     public struct Wave: Equatable, Sendable, Codable {
-        public var kx, ky, speed, slope: Double
+        /// `kx`, `ky`: radians a strip width; `speed`: radians a second at `live` 1; `slope`: its height's slope;
+        /// `phase`: where it starts, in radians.
+        public var kx, ky, speed, slope, phase: Double
 
-        public init(kx: Double, ky: Double, speed: Double, slope: Double) {
+        public init(kx: Double, ky: Double, speed: Double, slope: Double, phase: Double) {
             self.kx = kx
             self.ky = ky
             self.speed = speed
             self.slope = slope
+            self.phase = phase
         }
     }
 

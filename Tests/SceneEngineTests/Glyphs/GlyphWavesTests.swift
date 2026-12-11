@@ -25,7 +25,8 @@ import CozyCore
             let direction = i < 3 ? [0.35, 1.31, 2.44][i] : 1.4 + 0.2 * Double(i)
             let k = 2 * Double.pi / length
             return GlyphWaves.Wave(
-                kx: cos(direction) * k, ky: sin(direction) * k, speed: 0.42 * k.squareRoot(), slope: i < 3 ? 0.3 : 0.16)
+                kx: cos(direction) * k, ky: sin(direction) * k, speed: 0.42 * k.squareRoot(), slope: i < 3 ? 0.3 : 0.16,
+                phase: 0.7 * Double(i))
         }
         return GlyphWaves(
             waves: waves, caustic: [0.5, 0.45, 0.9, 1.3], live: 0.4, shallow: 1, middle: 2, deep: 3, glint: 4,
@@ -33,7 +34,7 @@ import CozyCore
     }()
 
     /// A theme of one waves field; ink 0 is black, the water's four inks are not.
-    static func theme(when: [String] = []) -> GlyphTheme {
+    static func theme(when: [String] = [], waves: GlyphWaves = waves) -> GlyphTheme {
         let colours = [
             black, RGB(r: 70, g: 186, b: 156), RGB(r: 22, g: 112, b: 98), RGB(r: 8, g: 56, b: 62),
             RGB(r: 236, g: 255, b: 236),
@@ -113,6 +114,16 @@ import CozyCore
         let same = first.pixels == again.pixels, moved = first.pixels != later.pixels
         #expect(same)
         #expect(moved)
+    }
+
+    @Test func aWavesPhaseIsWhereItStarts() throws {
+        var shifted = Self.waves
+        shifted.waves[0].phase += 2
+        let a = try render(GlyphScene(theme: Self.theme(), world: { WorldInputs() }), Self.frame(960, 600, textRight: 720))
+        let b = try render(
+            GlyphScene(theme: Self.theme(waves: shifted), world: { WorldInputs() }), Self.frame(960, 600, textRight: 720))
+        let differ = a.pixels != b.pixels
+        #expect(differ)
     }
 
     @Test func aFieldShowsOnlyWhileItsConditionHolds() throws {

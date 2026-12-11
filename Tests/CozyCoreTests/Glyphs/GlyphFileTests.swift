@@ -93,7 +93,10 @@ import Testing
     @Test func aThemeWithEveryFieldComesBackAsItWasWritten() throws {
         var theme = tiny()
         let waves = GlyphWaves(
-            waves: [.init(kx: 0.3, ky: -0.1, speed: 1.5, slope: 0.25), .init(kx: 0.05, ky: 0.2, speed: 0.7, slope: 0.5)],
+            waves: [
+                .init(kx: 0.3, ky: -0.1, speed: 1.5, slope: 0.25, phase: 1.25),
+                .init(kx: 0.05, ky: 0.2, speed: 0.7, slope: 0.5, phase: -2.5),
+            ],
             caustic: [0.1, 0.2, 0.3, 0.4], live: 0.6, shallow: 0, middle: 1, deep: 0, glint: 1, spark: 0.02,
             dashBelow: 0.35)
         let tone = GlyphTone(from: .point(column: 2, row: 5), length: 6.5, ramp: [
