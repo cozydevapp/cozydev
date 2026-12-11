@@ -4,7 +4,7 @@ import CozyCore
 
 /// A glyph theme as a scene: a grid of 3 pt cells right of the text, each one mark in one ink, drawn in the window's
 /// own pixels. It draws its whole frame itself (`SceneSelfDrawing`), in the three steps `Glyphs.metal` names: the
-/// fields (to come), the cells, the marks.
+/// fields, the cells, the marks.
 ///
 /// The world is one snapshot a tick, shared by every window, and gives the inks their colours by the sun. What
 /// differs between windows is kept by the frame's `view`: each view's player (which layers show, which clip plays)
@@ -36,6 +36,11 @@ public final class GlyphScene: SceneSelfDrawing {
     /// The inks' colours as last written, and the `count × 1` texture holding them.
     private var inks: (colours: [RGB], texture: MTLTexture)?
     private var views: [Int: ViewState] = [:]
+    /// Each waves field's own seconds, by stack index: its seconds times its liveliness, summed tick by tick, and the
+    /// tick they were summed to. Summed so that a wind that changes `live` changes the water's pace, not its place.
+    private var flows: [Int: (tick: Int, flow: Double)] = [:]
+    /// A waves field's uniforms, written in place for each draw (`setFragmentBytes` copies them).
+    private var wavesUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
 
     /// The world at one tick: its snapshot and the inks' colours at its sun.
     private struct Moment {
@@ -43,6 +48,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let date: Date
         let world: WorldSnapshot
         let colours: [RGB]
+        /// Each field's numbers that follow the world, by stack index, rounded to two decimals.
+        let followed: [Int: [String: Double]]
+        /// Each waves field's own seconds at this tick, by stack index.
+        let flows: [Int: Double]
     }
 
     /// What one view keeps between frames.
@@ -78,7 +87,7 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     private struct Pipelines {
-        let put, shade, plate, platePut, plateShade, fade, marks: MTLRenderPipelineState
+        let put, shade, plate, platePut, plateShade, fade, marks, waves: MTLRenderPipelineState
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -164,6 +173,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let cell = MTLPixelFormat.rgba8Unorm
         let put = [(cell, Blend.through), (cell, .through), (cell, .none)]
         let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
+        let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
         let made = Pipelines(
             put: try make("glyph_point_vertex", "glyph_put_fragment", put),
             shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade),
@@ -171,7 +181,8 @@ public final class GlyphScene: SceneSelfDrawing {
             platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put),
             plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade),
             fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
-            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]))
+            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]),
+            waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole))
         // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
         let data = pending ?? Data()
         let buffer = data.isEmpty
@@ -201,8 +212,9 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// Moving, the tick. Still, what the frame shows: the player's revision (which steps it for the frame first; the
-    /// frame's own step after is the same tick with the same input, and changes nothing) and the inks' colours, so a
-    /// still scene is drawn again when the question comes and when the sun has moved the inks.
+    /// frame's own step after is the same tick with the same input, and changes nothing), the inks' colours and the
+    /// fields' followed numbers, so a still scene is drawn again when the question comes, when the sun has moved the
+    /// inks and when the wind or the cover has moved a field.
     public func revision(layer: Int, frame: SceneFrame) -> Int? {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
@@ -211,6 +223,7 @@ public final class GlyphScene: SceneSelfDrawing {
         var hasher = Hasher()
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
+        hasher.combine(moment.followed)
         return hasher.finalize()
     }
 
@@ -256,7 +269,21 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         let snapshot = tracker.snapshot(world(), at: date, calendar: calendar, themeSchedules: [])
         let colours = theme.inks.colours(elevation: snapshot.sun.elevation, rising: snapshot.sun.azimuth < 180)
-        let made = Moment(tick: tick, date: date, world: snapshot, colours: colours)
+        var followed: [Int: [String: Double]] = [:], flowsNow: [Int: Double] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .field(_, let field, _, let follows) = entry else { continue }
+            let numbers = GlyphFields.followed(follows, wind: snapshot.wind, cover: snapshot.cover)
+            if !numbers.isEmpty { followed[i] = numbers }
+            guard case .waves(let waves) = field else { continue }
+            let live = numbers["live"] ?? waves.live
+            // A tick before the last one (a restart, a step back) begins the sum again from the tick itself.
+            let flow = flows[i].flatMap { tick >= $0.tick ? $0.flow + live * Double(tick - $0.tick) / 24 : nil }
+                ?? live * Double(tick) / 24
+            flows[i] = (tick, flow)
+            flowsNow[i] = flow
+        }
+        let made = Moment(
+            tick: tick, date: date, world: snapshot, colours: colours, followed: followed, flows: flowsNow)
         moment = made
         momentIsStale = false
         return made
@@ -306,7 +333,7 @@ public final class GlyphScene: SceneSelfDrawing {
         for (i, texture) in [textures.ink, textures.ground, textures.mark].enumerated() {
             pass.colorAttachments[i].texture = texture
             pass.colorAttachments[i].loadAction = .clear
-            // 1. The ground is ink 0 in every cell, and no cell has a mark.
+            // The clear: ink 0 in every cell, and no cell has a mark.
             pass.colorAttachments[i].clearColor = i < 2 ? clear : MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[i].storeAction = .store
         }
@@ -317,7 +344,19 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
             encoder.setFragmentTexture(inks, index: 0)
             for draw in draws {
-                // A field is drawn here once fields are (Task 7); until then it is left out.
+                // 1. A field: a full-grid draw that writes every cell whole, in its place in the stack.
+                if case .field(_, let field, _, _) = theme.stack[draw.entry] {
+                    guard case .waves(let waves) = field else { continue }
+                    GlyphFields.waves(
+                        waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid, width: frame.width,
+                        into: &wavesUniforms)
+                    encoder.setRenderPipelineState(pipelines.waves)
+                    wavesUniforms.withUnsafeBytes {
+                        encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
+                    }
+                    encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    continue
+                }
                 guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
                 if layer.kind == .still, let plate = textures.plates[draw.entry] {
                     encoder.setFragmentTexture(plate, index: 1)

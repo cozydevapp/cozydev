@@ -2,7 +2,8 @@
 using namespace metal;
 
 // A glyph scene's frame (GlyphScene.swift), per view:
-//   1. the fields, at cell resolution (to come: a field's pass goes first in the cells' pass, over the ground);
+//   1. the fields, at cell resolution: each a full-grid draw in the cells' pass that writes every cell whole, in its
+//      place in the stack, so a layer after it goes over it and one before it is covered;
 //   2. the cells: the pass's clear lays ink 0 in every cell; each layer that shows is laid over in stack order, a still
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
 //      buffer of cells; shades multiply, puts replace, `through` mixes with what lies under; last the fade;
@@ -33,13 +34,82 @@ static inline uint glyphHash(uint x) {
 
 static inline float glyphRand(uint n) { return float(glyphHash(n) >> 8u) / 16777216.0; }
 
-// --- 2. The cells -------------------------------------------------------------------------------------------------
-
+// A cell in the cells' three textures, as a field or a layer writes it.
 struct GlyphCells {
     float4 ink [[color(0)]];
     float4 ground [[color(1)]];
     float4 mark [[color(2)]];
 };
+
+// The marks' numbers, GlyphMark's raw values.
+constant uint GLYPH_DOT = 1, GLYPH_DASH = 2, GLYPH_BAR = 3, GLYPH_LONG = 4, GLYPH_SLASH = 5, GLYPH_BACKSLASH = 6;
+
+// --- 1. The fields ------------------------------------------------------------------------------------------------
+
+// `waves@1`, the probe's water (Glyph.metal's glyphWaterLight and glyphWaterCell): a light a cell from up to sixteen
+// travelling waves' slope toward the light and a caustic, laid out in strip widths of 240 pt counted from the window's
+// right edge and the canvas's top, so a window of any size continues the same water. Its four inks mix by the water's
+// depth and are lit by the light; a cell under `dashBelow` is a dash, over it a dot that grows with the light. A cell is
+// written whole, mark, size, ink and ground, as a put of no `through` is; the layers after it in the stack go over it.
+struct GlyphWavesField {
+    float4 wave[16];   // kx, ky, the phase now (wrapped on the CPU)
+    float4 slope[16];  // sx, sy: the wave's slope along its direction
+    float4 caustic;    // the caustic's four phases now
+    float4 place;      // x: column 0's left edge in strip widths from the strip's left edge, y: strip widths a cell,
+                       // z: row 0's top in strip widths from the canvas's top, w: how many waves
+    float4 look;       // x: the share of cells that may spark, y: dashBelow, z: the sparks' tick, w: the grid's columns
+    float4 inks;       // shallow, middle, deep, glint
+};
+
+static inline float glyphWaterDepth(float2 p) {
+    return clamp(0.12 + 0.36 * p.y + 0.12 * sin(p.x * 3.1 + 1.2) * sin(p.y * 2.3 + 0.4), 0.0, 1.0);
+}
+
+static inline float glyphWaterLight(float2 cell, float2 p, constant GlyphWavesField &w) {
+    float2 g = float2(0.0);
+    int count = int(w.place.w);
+    for (int k = 0; k < count; k++) {
+        g += w.slope[k].xy * cos(w.wave[k].x * p.x + w.wave[k].y * p.y + w.wave[k].z);
+    }
+    float s = g.x * -0.6 + g.y * -0.8;
+    float shal = 1.0 - glyphWaterDepth(p);
+    float xw = p.x + 0.12 * sin(p.y * 5.1 + w.caustic.x), yw = p.y + 0.12 * cos(p.x * 4.3 - w.caustic.y);
+    float f = sin(xw * 9.7 + yw * 6.1 + w.caustic.z) + sin(-xw * 7.9 + yw * 11.3 - w.caustic.w + 1.3)
+        + sin(xw * 5.6 - yw * 8.8 + w.caustic.y + 2.1);
+    float ca = pow(max(0.0, 1.0 - abs(f) / 3.0), 3.2);
+    float light = 0.17 + 0.62 * max(0.0, s + 0.08) * (0.65 + 0.35 * shal) + 0.75 * (0.22 + 0.78 * pow(shal, 1.4)) * ca;
+    // A spark's cell is numbered from the right edge and the canvas's top, so a widened window keeps its sparks.
+    uint fromRight = uint(max(w.look.w - 1.0 - cell.x, 0.0));
+    uint row = uint(int(cell.y) + int(round(w.place.z / w.place.y)) + 0x10000);
+    uint n = row * 8191u + fromRight + uint(w.look.z) * 0x9E3779B1u;
+    if (s > 0.62 && glyphRand(n) < w.look.x) light = 1.0;
+    return clamp(light, 0.0, 1.0);
+}
+
+static inline float3 glyphInk(texture2d<float, access::read> inks, float index) {
+    return inks.read(uint2(min(uint(index), inks.get_width() - 1u), 0u)).rgb;
+}
+
+fragment GlyphCells glyph_waves_fragment(GlyphFullOut in [[stage_in]], constant GlyphWavesField &w [[buffer(0)]],
+                                         texture2d<float, access::read> inks [[texture(0)]]) {
+    float2 cell = floor(in.position.xy);
+    float2 p = float2(w.place.x + (cell.x + 0.5) * w.place.y, w.place.z + (cell.y + 0.5) * w.place.y);
+    float light = glyphWaterLight(cell, p, w);
+    float d = glyphWaterDepth(p);
+    float3 shallow = glyphInk(inks, w.inks.x), middle = glyphInk(inks, w.inks.y), deep = glyphInk(inks, w.inks.z);
+    float3 colour = d < 0.5 ? mix(shallow, middle, d * 2.0) : mix(middle, deep, d * 2.0 - 1.0);
+    float k = 0.85 + 1.25 * light, glint = max(0.0, light - 0.62) * 1.1;
+    // The probe's dot radii, 0.15 to 0.4 of a cell, as a share of half a cell.
+    float size = light < 0.38 ? 0.3 : light < 0.54 ? 0.46 : light < 0.72 ? 0.62 : 0.8;
+    bool dash = light < w.look.y;
+    GlyphCells out;
+    out.ink = float4(clamp(colour * k + glyphInk(inks, w.inks.w) * glint, 0.0, 1.0), 1.0);
+    out.ground = float4(colour * 0.42, 1.0);
+    out.mark = float4(float(dash ? GLYPH_DASH : GLYPH_DOT) / 255.0, dash ? 1.0 : size, 0.0, 1.0);
+    return out;
+}
+
+// --- 2. The cells -------------------------------------------------------------------------------------------------
 
 // A layer's cells: where the canvas's top-left cell lies in the grid, and the grid's size in cells.
 struct GlyphLayerPlace {
@@ -166,9 +236,6 @@ static inline float glyphSegment(float2 p, float2 half_) {
     float t = clamp(dot(p, half_) / dot(half_, half_), -1.0, 1.0);
     return length(p - half_ * t);
 }
-
-// The marks' numbers, GlyphMark's raw values.
-constant uint GLYPH_DOT = 1, GLYPH_DASH = 2, GLYPH_BAR = 3, GLYPH_LONG = 4, GLYPH_SLASH = 5, GLYPH_BACKSLASH = 6;
 
 // Every target pixel: its cell's ground, smooth between cells, and over it the cell's mark by how much of the pixel
 // the mark covers. The pass is scissored to the grid; left of it the pass's clear is ink 0.
