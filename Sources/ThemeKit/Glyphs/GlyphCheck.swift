@@ -6,13 +6,14 @@ import SceneEngine
 /// theme is baked whole once, in memory, and written as the file that would ship; then its rules, in this order:
 /// `schema` (the bake or the reader refuses), `budget` (the caps), `pure` (a frame drawn alone is the whole bake's),
 /// `G1` (no loop jumps at its seam), `F1` (no flash), `A1`–`A3` (the question and the urgency show, and soon), `R1`
-/// (the text stays readable) and `R-strip` (a warn over the strip, for a narrow window).
+/// (the text stays readable), `R-strip` (a warn over the strip, for a narrow window) and `moments` (the theme's own
+/// moments hold their form and what they expect, `GlyphMoments`).
 ///
 /// The drawn rules see the window a person sees by default, 960 × 600 pt, at two pixels a point as the app draws it on
 /// a Retina screen, with the text to 720 pt: the canvas's core (`GlyphGrid.core`) then lies wholly in the strip.
 public enum GlyphCheck {
     /// The rules in the order they are told.
-    public static let rules = ["schema", "budget", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip"]
+    public static let rules = ["schema", "budget", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip", GlyphMoments.rule]
 
     /// The window the drawn rules see: its size in points, and where the text ends.
     static let window = (width: 960, height: 600, textRight: 720.0)
@@ -83,6 +84,7 @@ public enum GlyphCheck {
                 return found
             }
         }
+        if wanted.contains(GlyphMoments.rule) { findings += try moments(folder: folder, theme: theme) }
         if let only {
             let passed = rules.filter { !["schema", "budget"].contains($0) && !only.contains($0) }
             if !passed.isEmpty {
@@ -102,6 +104,18 @@ public enum GlyphCheck {
             let ra = rank[a.element.rule] ?? rules.count, rb = rank[b.element.rule] ?? rules.count
             return ra != rb ? ra < rb : a.offset < b.offset
         }.map(\.element)
+    }
+
+    /// moments: each of the folder's own moments run on the whole bake's theme, a fail for each lint line and each
+    /// expectation not met; a file that does not read is one fail. A theme with no moments has none.
+    static func moments(folder: URL, theme: GlyphTheme) throws -> [Finding] {
+        let own: [Moment]
+        do {
+            own = try GlyphMoments.load(folder: folder)
+        } catch let error as MomentsError {
+            return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)]
+        }
+        return try own.flatMap { try GlyphMoments.run($0, theme: theme) }
     }
 
     /// budget: a fail for each cap the theme passes, naming it with its use; otherwise one note a cap with its use.

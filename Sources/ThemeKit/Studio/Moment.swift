@@ -292,19 +292,25 @@ public struct Moment: Codable, Equatable {
         /// within `within` seconds of this step (its index), or
         public var after: Int?
         public var within: Double?
-        /// at no moment of the run.
+        /// at no moment of the run,
         public var never: Bool?
+        /// or, with `never`, at no moment from this second on.
+        public var from: Double?
+        /// The atoms: of a scene's state (`SceneState`) and the sight atoms, or, in a glyph theme's moment, of its
+        /// conditions (`GlyphAtom`), `shows:<layer or field>` and `playing:<clip>`, each with `!` for not
+        /// (`GlyphMoments`).
         public var holds: [String]
 
         public init(
             at: Double? = nil, by: Double? = nil, after: Int? = nil, within: Double? = nil, never: Bool? = nil,
-            holds: [String]
+            from: Double? = nil, holds: [String]
         ) {
             self.at = at
             self.by = by
             self.after = after
             self.within = within
             self.never = never
+            self.from = from
             self.holds = holds
         }
     }

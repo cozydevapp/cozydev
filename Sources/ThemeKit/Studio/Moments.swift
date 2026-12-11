@@ -495,6 +495,12 @@ public enum Moments {
             if let at = expectation.at, !(0...longestRun).contains(at) {
                 found.append("expect[\(j)]: at \(plain(at)) is not from 0 to \(plain(longestRun)) s")
             }
+            if let from = expectation.from {
+                if expectation.never != true { found.append("expect[\(j)]: from goes only with never") }
+                if !(0...longestRun).contains(from) {
+                    found.append("expect[\(j)]: from \(plain(from)) is not from 0 to \(plain(longestRun)) s")
+                }
+            }
             if agent, expectation.after != nil {
                 found.append("expect[\(j)]: after counts from a step of the remote's words, which an agent moment is not played by; use by")
             }

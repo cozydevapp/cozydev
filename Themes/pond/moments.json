@@ -1,0 +1,45 @@
+{
+  "moments": [
+    {
+      "name": "asks-by-day",
+      "about": "The question at 2 s on a summer noon: the lotus lights, and the dragonfly lands on it.",
+      "at": "2026-06-21T13:00",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 5.5},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
+      ]
+    },
+    {
+      "name": "asks-at-night",
+      "about": "The question at 2 s on a winter night: the lotus lights, and the dragonfly lands on it.",
+      "at": "2026-12-21T22:00",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 5.5},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
+      ]
+    },
+    {
+      "name": "answered",
+      "about": "The question at 2 s, answered at 3 s: the lotus closes and stays dark.",
+      "at": "2026-12-21T22:00",
+      "steps": [{"at": 2, "do": "signal asking"}, {"at": 3, "do": "signal off"}],
+      "watch": {"from": 2.5, "to": 4.5},
+      "expect": [
+        {"after": 1, "within": 0.1, "holds": ["playing:lotus-closes"]},
+        {"never": true, "from": 3.6, "holds": ["shows:lotus-lit"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago, so urgent from the first: the glow shows.",
+      "at": "2026-12-21T22:00",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 2},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:urgent-glow"]}]
+    }
+  ]
+}

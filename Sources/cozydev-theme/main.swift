@@ -38,8 +38,9 @@ import ThemeKit
 // refused, since it needs a bundle. It is left out of the usage because a person never needs it: the app makes
 // ~/cozydev-themes itself, and smoke and the rehearsal make a folder of their own with it.
 //
-// A glyph theme folder (a manifest whose kind is "glyphs") is taken by bake, shot, look, clip and app start; given to any
-// other command, it is refused with exit 2 before anything is read (`GlyphStudio.refusal`).
+// A glyph theme folder (a manifest whose kind is "glyphs") is taken by bake, shot, look, clip, check, export, moments,
+// stage and app start; given to any other command, it is refused with exit 2 before anything is read
+// (`GlyphStudio.refusal`).
 
 let watchUsage = """
     usage: cozydev-theme watch <folder>

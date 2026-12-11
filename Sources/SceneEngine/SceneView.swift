@@ -1243,13 +1243,14 @@ public final class SceneView: NSView {
     // MARK: State
 
     /// The window as the app's `state` tells it: its number, its base grid, its text's right edge, its motion, and
-    /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`).
+    /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`), or a glyph scene's
+    /// state when it is one.
     func windowState() -> AppState.WindowState {
         let content = engine.content
-        let doc = content as? DocScene ?? (content as? LoadedScene)?.content as? DocScene
+        let inner = (content as? LoadedScene)?.content ?? content
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
-            scene: doc?.state(view: number))
+            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number))
     }
 
     // MARK: Stats

@@ -88,6 +88,16 @@ func runMoments(_ arguments: [String]) -> Never {
         default: fail("moments: takes --lint, --value and --json, not \(flag)", code: 2)
         }
     }
+    if GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme)) {
+        guard values.isEmpty else { fail("moments: a glyph theme takes no --value yet", code: 2) }
+        do {
+            finish(try GlyphStudio.moments(folder: URL(fileURLWithPath: theme, isDirectory: true), lint: lint), json: json)
+        } catch let error as BakeError {
+            failBake(error, budget: .glyphs)
+        } catch {
+            fail("moments: \(error)", code: 1)
+        }
+    }
     do {
         finish(try Studio.moments(theme: URL(fileURLWithPath: theme), lint: lint, values: values), json: json)
     } catch let error as BakeError {
@@ -408,15 +418,20 @@ func runClip(_ arguments: [String]) -> Never {
 
 /// `cozydev-theme look <glyph theme folder> [--region <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's
 /// flags]` and `cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>] [--region
-/// <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]`: a glyph theme has no moments yet, so the
-/// moment is the shot's flags; without --out the pictures go into a fresh folder of the system's temporary directory.
+/// <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]`: the moment is the shot's flags. Or one of
+/// the theme's moments: `look <folder> --moment <name> [--time <s> | --tick <n>]` and `clip <folder> <name>` (or
+/// `--moment <name>`) `[--from <s>] [--to <s>]`, by default its watch, with the same `--region`, `--every`, `--sheets`,
+/// `--out` and `--json` and no shot's flags. Without --out the pictures go into a fresh folder of the system's
+/// temporary directory.
 func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     var rest = Array(arguments.dropFirst())
     let folder = URL(fileURLWithPath: arguments[0], isDirectory: true)
     var shotFlags: [String] = []
-    var region = "core", out: URL?, json = false, signalsAt = 0.0
-    var from: Double?, to: Double?, every: Int?, sheets: Int?
+    var region = "core", out: URL?, json = false, signalsAt: Double?
+    var from: Double?, to: Double?, every: Int?, sheets: Int?, moment: String?, time: Double?, tick: Int?
     let clip = command == "clip"
+    // A clip's moment may be named as its second argument.
+    if clip, let first = rest.first, !first.hasPrefix("--") { moment = rest.removeFirst() }
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func value() -> String {
@@ -428,22 +443,60 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         case ("--region", _): region = value()
         case ("--out", _): out = URL(fileURLWithPath: value(), isDirectory: true)
         case ("--json", _): json = true
+        case ("--moment", _):
+            guard moment == nil else { fail("\(command): the moment is named twice", code: 2) }
+            moment = value()
         case ("--signals-at", _):
-            signalsAt = number(value(), flag, command)
-            guard signalsAt.isFinite, signalsAt >= 0 else { fail("\(command): --signals-at takes seconds from 0", code: 2) }
+            let seconds: Double = number(value(), flag, command)
+            guard seconds.isFinite, seconds >= 0 else { fail("\(command): --signals-at takes seconds from 0", code: 2) }
+            signalsAt = seconds
         case ("--from", true): from = number(value(), flag, command)
         case ("--to", true): to = number(value(), flag, command)
         case ("--every", true): every = number(value(), flag, command)
         case ("--sheets", true): sheets = number(value(), flag, command)
         case ("--time", true): fail("clip: a clip runs from --from to --to, and takes no --time", code: 2)
-        case ("--moment", _):
-            fail("\(command): a glyph theme has no moments yet: give the shot's flags (--at, --time, --signals …)", code: 2)
+        case ("--tick", false): tick = number(value(), flag, command)
+        case ("--time", false):
+            // A shot's flag without a moment, the moment's second with one.
+            let text = value()
+            time = number(text, flag, command)
+            shotFlags += [flag, text]
         default:
             // The shot's own flags, with their values, as `ShotOptions.parse` takes them.
             shotFlags.append(flag)
             if let next = rest.first, !next.hasPrefix("--") { shotFlags.append(rest.removeFirst()) }
         }
     }
+    let place = out ?? GlyphStudio.freshFolder(command)
+    if let moment {
+        // The moment gives the world, the signals and the window: a shot's flags would contradict it. A look's --time
+        // is the moment's second, as for any theme.
+        if time != nil, let i = shotFlags.firstIndex(of: "--time") { shotFlags.removeSubrange(i...(i + 1)) }
+        guard shotFlags.isEmpty, signalsAt == nil else {
+            fail(
+                "\(command): a moment gives the world, the signals and the window; give no shot's flags with it "
+                    + "(\((shotFlags + (signalsAt == nil ? [] : ["--signals-at"])).filter { $0.hasPrefix("--") }.joined(separator: ", ")))",
+                code: 2)
+        }
+        guard time == nil || tick == nil else { fail("look: give --time or --tick, not both", code: 2) }
+        do {
+            if clip {
+                finish(
+                    try GlyphStudio.clip(
+                        folder: folder, moment: moment, from: from, to: to, every: every, region: region, sheets: sheets,
+                        out: place),
+                    json: json)
+            }
+            finish(
+                try GlyphStudio.look(folder: folder, moment: moment, tick: tick, time: time, region: region, out: place),
+                json: json)
+        } catch let error as BakeError {
+            failBake(error, budget: .glyphs)
+        } catch {
+            fail("\(command): \(error)", code: 1)
+        }
+    }
+    if tick != nil { fail("look: --tick goes with --moment; a shot's moment is --time", code: 2) }
     let options: ShotOptions
     do {
         options = try ShotOptions.parse(shotFlags)
@@ -452,18 +505,17 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     } catch {
         fail("\(command): \(error)", code: 2)
     }
-    let place = out ?? GlyphStudio.freshFolder(command)
     do {
         if clip {
-            guard let from, let to else { fail("clip: a glyph theme's clip needs --from <s> and --to <s>", code: 2) }
+            guard let from, let to else { fail("clip: a glyph theme's clip needs --from <s> and --to <s>, or a moment", code: 2) }
             finish(
                 try GlyphStudio.clip(
-                    folder: folder, options: options, signalsAt: signalsAt, from: from, to: to, every: every,
+                    folder: folder, options: options, signalsAt: signalsAt ?? 0, from: from, to: to, every: every,
                     region: region, sheets: sheets, out: place),
                 json: json)
         }
         finish(
-            try GlyphStudio.look(folder: folder, options: options, signalsAt: signalsAt, region: region, out: place),
+            try GlyphStudio.look(folder: folder, options: options, signalsAt: signalsAt ?? 0, region: region, out: place),
             json: json)
     } catch let error as BakeError {
         failBake(error, budget: .glyphs)
@@ -508,6 +560,24 @@ func runStage(_ arguments: [String]) -> Never {
         case "--anyway": anyway = true
         case "--json": json = true
         default: fail("stage: takes --window, --app, --value, --shots, --out, --compare, --end, --anyway and --json, not \(flag)", code: 2)
+        }
+    }
+    if GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme)) {
+        // A glyph theme's play is judged on the app's state alone: nothing to compare, no shot, no value yet.
+        if compare || !shots.isEmpty || !values.isEmpty || out != nil {
+            fail("stage: a glyph theme takes --window, --app, --end, --anyway and --json, not --compare, --shots, --value or --out", code: 2)
+        }
+        do {
+            let target = try Studio.remoteTarget(app: app)
+            finish(
+                try GlyphStudio.stage(
+                    folder: URL(fileURLWithPath: theme, isDirectory: true), moment: moment, socket: target.socket,
+                    app: target.app, window: window, end: end, anyway: anyway),
+                json: json)
+        } catch let error as BakeError {
+            failBake(error, budget: .glyphs)
+        } catch {
+            fail("stage: \(error)", code: 1)
         }
     }
     do {

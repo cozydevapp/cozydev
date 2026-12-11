@@ -283,6 +283,16 @@ final class DeveloperTools {
             overrides.apply(.restart, at: RemoteMoment(real: now, live: liveDate(now), engine: 0), calendar: calendar)
             return "ok restarted (no scene: the windows show plain ink)"
         }
+        // A glyph theme is read once, when the app starts, and its file is no doc: the scene stays, and the clock's
+        // restart sends its ticks back to 0, which starts each view's player and each field's flow again.
+        let shown = (engine.content as? LoadedScene)?.content ?? engine.content
+        if shown is GlyphScene {
+            let said = overrides.apply(
+                .restart, at: RemoteMoment(real: now, live: liveDate(now), engine: engine.now()), calendar: calendar)
+            push()
+            engine.refresh()
+            return "ok \(said)"
+        }
         let bytes: Data
         let url: URL
         if let docURL {

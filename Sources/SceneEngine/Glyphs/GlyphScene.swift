@@ -63,6 +63,8 @@ public final class GlyphScene: SceneSelfDrawing {
         var cells: CellTextures?
         /// When the question in the view's last frame was asked; nil when none was asked.
         var askedAt: Date?
+        /// What the theme's conditions read in the view's last frame, for the app's `state`.
+        var conditions: GlyphConditions?
 
         init(player: GlyphPlayer) { self.player = player }
     }
@@ -228,8 +230,10 @@ public final class GlyphScene: SceneSelfDrawing {
     public func revision(layer: Int, frame: SceneFrame) -> Int? {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
-        _ = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
+        let read = conditions(moment, frame)
+        _ = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
         state.askedAt = Self.askedAt(frame.signals)
+        state.conditions = read
         guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
         var hasher = Hasher()
         hasher.combine(state.player.revision)
@@ -274,6 +278,35 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// The clips playing in the view's last frame.
     public func playing(view: Int) -> [String] { views[view]?.player.playing ?? [] }
+
+    /// The view's state for a frame, as a moment's expectations read it: the atoms of the theme's conditions that hold
+    /// for the frame (as `GlyphAtom` names them, with every `tool:<kind>` that holds), the wind as `wind:<m/s>`, then
+    /// `shows:<name>` for each layer and field that showed in the view's last frame and `playing:<name>` for each clip
+    /// that played. Ask it after the frame's `revision`, which steps the view's player for the frame.
+    public func state(view: Int, frame: SceneFrame) -> [String] {
+        Self.state(conditions(frame: frame), shown: shown(view: view), playing: playing(view: view))
+    }
+
+    /// The view's state as of its last frame, as the app's `state` tells it; nil before its first frame. Read from what
+    /// that frame kept, so it asks the world nothing and changes nothing.
+    public func state(view: Int) -> [String]? {
+        guard let conditions = views[view]?.conditions else { return nil }
+        return Self.state(conditions, shown: shown(view: view), playing: playing(view: view))
+    }
+
+    /// The atoms `state` asks, in the order it gives them: every atom a theme's `when` may use but `windAtLeast:`.
+    static let stateAtoms = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon"]
+        + ToolKind.allCases.map { "tool:\($0.rawValue)" }
+        + ["day", "dark", "wet", "rain", "snow", "storm", "aurora", "fullMoon"]
+
+    /// How the state gives the wind, which `windAtLeast:<m/s>` is read against.
+    public static let windPrefix = "wind:"
+
+    static func state(_ conditions: GlyphConditions, shown: [String], playing: [String]) -> [String] {
+        let wind = (conditions.world.wind * 100).rounded() / 100
+        return stateAtoms.filter { conditions.holds([$0]) } + [windPrefix + "\(wind)"]
+            + shown.map { "shows:" + $0 } + playing.map { "playing:" + $0 }
+    }
 
     private func conditions(_ moment: Moment, _ frame: SceneFrame) -> GlyphConditions {
         GlyphConditions(world: moment.world, signals: frame.signals, at: moment.date)
@@ -333,8 +366,10 @@ public final class GlyphScene: SceneSelfDrawing {
         buffer.label = "glyph frame"
         let moment = moment(for: frame)
         let state = viewState(frame.view)
-        let draws = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
+        let read = conditions(moment, frame)
+        let draws = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
         state.askedAt = Self.askedAt(frame.signals)
+        state.conditions = read
         let ink0 = moment.colours.first ?? RGB(r: 0, g: 0, b: 0)
         let clear = MTLClearColor(
             red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)
