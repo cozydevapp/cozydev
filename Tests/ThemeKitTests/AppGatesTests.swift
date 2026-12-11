@@ -192,6 +192,20 @@ import Testing
         #expect(try AppGates.launchSettings(for: caseD0, checkout: this).set["COZYDEV_DEV"] == "1")
     }
 
+    /// The glyph cases launch with COZYDEV_DEV and go full screen through COZYDEV_MENU without a remote word: what a
+    /// case's env names reaches the launched app, and wins over what the case's other fields set.
+    @Test func aCasesEnvReachesTheAppAndWinsOverWhatTheCaseSet() throws {
+        let json = """
+            [{"name": "full", "about": "x", "date": "2026-11-07T13:00:00+01:00", "from": 7, "seconds": 8, "end": 17,
+              "theme": "Themes/pond/pond.scene.bin",
+              "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:", "COZYDEV_THEME": "/elsewhere/own.scene.bin"}}]
+            """
+        let full = try JSONDecoder().decode([GateCase].self, from: Data(json.utf8))[0]
+        let set = try AppGates.launchSettings(for: full, checkout: this).set
+        #expect(set["COZYDEV_DEV"] == "1" && set["COZYDEV_MENU"] == "toggleFullScreen:")
+        #expect(set["COZYDEV_THEME"] == "/elsewhere/own.scene.bin" && set["COZYDEV_SCENE_DATE"] == full.date)
+    }
+
     @Test func aSavingThatIsNeitherIsRefused() throws {
         var bad = caseA
         bad.saving = "eco"

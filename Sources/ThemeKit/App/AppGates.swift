@@ -27,11 +27,14 @@ public struct GateCase: Codable, Equatable {
     public var theme: String?
     /// The saving mode the app is launched in, "full" or "saver"; nil is "full".
     public var saving: String?
+    /// More of the app's environment, set last, so it wins over what the other fields set: COZYDEV_DEV for a case
+    /// that sends no remote word, COZYDEV_MENU to go full screen.
+    public var env: [String: String]?
 
     public init(
         name: String, about: String, date: String, weather: String? = nil, remote: [String]? = nil,
         agent: [Moment.AgentStep]? = nil, from: Double, seconds: Double, end: Double, thisOnly: Bool? = nil,
-        theme: String? = nil, saving: String? = nil
+        theme: String? = nil, saving: String? = nil, env: [String: String]? = nil
     ) {
         self.name = name
         self.about = about
@@ -45,6 +48,7 @@ public struct GateCase: Codable, Equatable {
         self.thisOnly = thisOnly
         self.theme = theme
         self.saving = saving
+        self.env = env
     }
 
     /// (a) and (d0), as the follow-up pass's gates.sh and tab.py ran them.
@@ -364,8 +368,9 @@ public enum AppGates {
     // MARK: - One run on the Mac
 
     /// What the case sets in the app's environment besides its state folder and stats files, and the saving mode it is
-    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, and COZYDEV_THEME when it names a
-    /// theme (an absolute path, or from the checkout's root). A saving that is neither "full" nor "saver" is refused.
+    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, COZYDEV_THEME when it names a
+    /// theme (an absolute path, or from the checkout's root), and last its env, which wins over all of these. A saving
+    /// that is neither "full" nor "saver" is refused.
     public static func launchSettings(for gate: GateCase, checkout: URL) throws -> (set: [String: String], saving: String) {
         let saving = gate.saving ?? "full"
         guard ["full", "saver"].contains(saving) else {
@@ -380,6 +385,7 @@ public enum AppGates {
             let parts = item.split(separator: ":", maxSplits: 1)
             return parts.count == 2 && Double(parts[0]) != nil
         }) { set["COZYDEV_DEV"] = "1" }
+        for (key, value) in gate.env ?? [:] { set[key] = value }
         return (set, saving)
     }
 
