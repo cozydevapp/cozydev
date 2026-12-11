@@ -132,5 +132,12 @@ import CozyCore
         #expect(asked.alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
         #expect(!asked.alarmMoves(view: 1, at: noon.addingTimeInterval(Director.sweep + 1)))
         #expect(!scene(signals: SceneSignals()).alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
+
+        // Another tab's question, the beckon alone, lights the asking layer and moves the scene the same while.
+        var beckoned = SceneSignals()
+        beckoned.beckon = Beckon(x: 100, light: .asking, since: noon, moving: true)
+        let background = scene(signals: beckoned)
+        #expect(background.alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
+        #expect(!background.alarmMoves(view: 1, at: noon.addingTimeInterval(Director.sweep + 1)))
     }
 }

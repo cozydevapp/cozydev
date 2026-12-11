@@ -238,9 +238,13 @@ public final class GlyphScene: SceneSelfDrawing {
         return date.timeIntervalSince(asked) < Director.sweep
     }
 
-    /// When the frame's question was asked, nil when it has none.
+    /// When the frame's question was asked, nil when it has none. A question is what the theme's `asking` reads
+    /// (`GlyphConditions`): the selected tab's wait, or another tab's beckon whose light asks or is urgent, timed from
+    /// its `since` as `AlarmMotion.read` times a beckon's. With both, the later one.
     private static func askedAt(_ signals: SceneSignals) -> Date? {
-        signals.waiting == .asking ? signals.waitingSince : nil
+        let waited = signals.waiting == .asking ? signals.waitingSince : nil
+        let beckoned = signals.beckon.flatMap { $0.light == .asking || $0.light == .urgent ? $0.since : nil }
+        return [waited, beckoned].compactMap { $0 }.max()
     }
 
     public func viewClosed(_ view: Int) {
