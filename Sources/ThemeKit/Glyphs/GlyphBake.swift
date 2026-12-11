@@ -53,11 +53,6 @@ public enum GlyphBake {
         return try judged(try run(folder: folder, manifest: manifest, budget: .glyphs, values: values, loopTicks: loopTicks))
     }
 
-    /// The file a bake of the folder writes, <folder>/<name>.scene.bin, by the name in its manifest.
-    public static func sceneFile(in folder: URL) throws -> URL {
-        folder.appendingPathComponent("\(try Bake.readManifest(in: folder).name).scene.bin")
-    }
-
     /// Whether the folder's manifest says it holds a glyph theme.
     public static func isGlyphs(folder: URL) -> Bool {
         (try? Bake.readManifest(in: folder))?.kind == Bake.Manifest.glyphs

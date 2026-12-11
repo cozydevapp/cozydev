@@ -159,9 +159,11 @@ public enum Bake {
             caps: CapUses.of(doc, fileBytes: data.count))
     }
 
-    /// The scene file a bake of the folder writes, <folder>/<name>.scene.json, by the name in its manifest.
+    /// The scene file a bake of the folder writes, by the name in its manifest: <folder>/<name>.scene.json, or for a
+    /// glyph theme <folder>/<name>.scene.bin.
     public static func sceneFile(in folder: URL) throws -> URL {
-        folder.appendingPathComponent("\(try readManifest(in: folder).name).scene.json")
+        let manifest = try readManifest(in: folder)
+        return folder.appendingPathComponent("\(manifest.name).scene.\(manifest.kind == Manifest.glyphs ? "bin" : "json")")
     }
 
     /// A bake with values writes a variant, never the theme's own scene file: its file is named and lies outside.

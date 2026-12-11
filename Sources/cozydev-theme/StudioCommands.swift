@@ -312,6 +312,7 @@ func runEyechart(_ arguments: [String]) -> Never {
 /// `cozydev-theme look <theme or scene file> --moment <name> [--size …] [--time <s> | --tick <n>]
 /// [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]`.
 func runLook(_ arguments: [String]) -> Never {
+    if let folder = arguments.first, GlyphBake.isGlyphs(folder: URL(fileURLWithPath: folder)) { runGlyphs("look", arguments) }
     var rest = arguments
     guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
@@ -357,6 +358,7 @@ func runLook(_ arguments: [String]) -> Never {
 /// [--region man|item:<id>|place:<name>:<margin>|right:<n>,up:<n>,<w>x<h>|<x>,<y>,<w>,<h>] [--around <tick>] [--sheets <n>] [--value <name>=<value>]…
 /// --out <folder> [--json]`.
 func runClip(_ arguments: [String]) -> Never {
+    if let folder = arguments.first, GlyphBake.isGlyphs(folder: URL(fileURLWithPath: folder)) { runGlyphs("clip", arguments) }
     var rest = arguments
     guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
@@ -404,6 +406,71 @@ func runClip(_ arguments: [String]) -> Never {
     }
 }
 
+/// `cozydev-theme look <glyph theme folder> [--region <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's
+/// flags]` and `cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>] [--region
+/// <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]`: a glyph theme has no moments yet, so the
+/// moment is the shot's flags; without --out the pictures go into a fresh folder of the system's temporary directory.
+func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
+    var rest = Array(arguments.dropFirst())
+    let folder = URL(fileURLWithPath: arguments[0], isDirectory: true)
+    var shotFlags: [String] = []
+    var region = "core", out: URL?, json = false, signalsAt = 0.0
+    var from: Double?, to: Double?, every: Int?, sheets: Int?
+    let clip = command == "clip"
+    while !rest.isEmpty {
+        let flag = rest.removeFirst()
+        func value() -> String {
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("\(command): \(flag) takes a value", code: 2) }
+            rest.removeFirst()
+            return value
+        }
+        switch (flag, clip) {
+        case ("--region", _): region = value()
+        case ("--out", _): out = URL(fileURLWithPath: value(), isDirectory: true)
+        case ("--json", _): json = true
+        case ("--signals-at", _):
+            signalsAt = number(value(), flag, command)
+            guard signalsAt.isFinite, signalsAt >= 0 else { fail("\(command): --signals-at takes seconds from 0", code: 2) }
+        case ("--from", true): from = number(value(), flag, command)
+        case ("--to", true): to = number(value(), flag, command)
+        case ("--every", true): every = number(value(), flag, command)
+        case ("--sheets", true): sheets = number(value(), flag, command)
+        case ("--time", true): fail("clip: a clip runs from --from to --to, and takes no --time", code: 2)
+        case ("--moment", _):
+            fail("\(command): a glyph theme has no moments yet: give the shot's flags (--at, --time, --signals …)", code: 2)
+        default:
+            // The shot's own flags, with their values, as `ShotOptions.parse` takes them.
+            shotFlags.append(flag)
+            if let next = rest.first, !next.hasPrefix("--") { shotFlags.append(rest.removeFirst()) }
+        }
+    }
+    let options: ShotOptions
+    do {
+        options = try ShotOptions.parse(shotFlags)
+    } catch let error as ShotOptionsError {
+        fail("\(command): \(error.message)", code: 2)
+    } catch {
+        fail("\(command): \(error)", code: 2)
+    }
+    let place = out ?? GlyphStudio.freshFolder(command)
+    do {
+        if clip {
+            guard let from, let to else { fail("clip: a glyph theme's clip needs --from <s> and --to <s>", code: 2) }
+            finish(
+                try GlyphStudio.clip(
+                    folder: folder, options: options, signalsAt: signalsAt, from: from, to: to, every: every,
+                    region: region, sheets: sheets, out: place),
+                json: json)
+        }
+        finish(
+            try GlyphStudio.look(folder: folder, options: options, signalsAt: signalsAt, region: region, out: place),
+            json: json)
+    } catch let error as BakeError {
+        failBake(error, budget: .glyphs)
+    } catch {
+        fail("\(command): \(error)", code: 1)
+    }
+}
 
 /// `cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway] [--json]`.
 func runStage(_ arguments: [String]) -> Never {

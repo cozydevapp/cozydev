@@ -60,6 +60,7 @@ public enum Usage {
                           [--place 59.33,18.07] [--weather code,°C,wind,cover] [--kp 7] [--signals asking,fish=6]
                           [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
                           [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
+                          a glyph theme folder takes --signals-at <s> too: no signal until that second of --time
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
@@ -107,11 +108,16 @@ public enum Usage {
         (name: "look", lines: """
                    cozydev-theme look <theme folder or scene file> --moment <name> [--size 960x600|full] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]
+                   cozydev-theme look <glyph theme folder> [--region canvas|strip|core|layer:<name>] [--signals-at <s>]
+                          [--out <folder>] [--json] [the shot's flags]      the frame and a ruled zoom of the region (core)
             """),
         (name: "clip", lines: """
                    cozydev-theme clip <theme folder or scene file> --moment <name> [--size 960x600|full] [--from <s>] [--to <s>]
                           [--every <ticks>] [--region <region>] [--around <tick>] [--sheets <n>] [--value <name>=<value>]… --out <folder> [--json]
                           a region is man, item:<id>, place:<name>:<margin>, right:<n>,up:<n>,<w>x<h> or a box <x>,<y>,<w>,<h> of the window's pixels
+                   cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>]
+                          [--region canvas|strip|core|layer:<name>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]
+                          the region (core) tick by tick as contact sheets; --at is the world's moment at --from
             """),
         (name: "diff", lines: """
                    cozydev-theme diff <theme folder or scene file> <theme folder or scene file> --moment <name>

@@ -37,6 +37,9 @@ import ThemeKit
 // same the app's Make Your Own Theme… calls) and prints the outcome: made, renewed or current. From a checkout it is
 // refused, since it needs a bundle. It is left out of the usage because a person never needs it: the app makes
 // ~/cozydev-themes itself, and smoke and the rehearsal make a folder of their own with it.
+//
+// A glyph theme folder (a manifest whose kind is "glyphs") is taken by bake, shot, look, clip and app start; given to any
+// other command, it is refused with exit 2 before anything is read (`GlyphStudio.refusal`).
 
 let watchUsage = """
     usage: cozydev-theme watch <folder>
@@ -93,6 +96,11 @@ func failBake(_ error: Error, budget: JSBudget) -> Never {
     fail(Bake.messages(for: error, budget: budget).joined(separator: "\n"), code: 1)
 }
 
+/// The budget a bake of `path` runs under: a glyph theme folder's own, else a scene's.
+func bakeBudget(_ path: String) -> JSBudget {
+    GlyphBake.isGlyphs(folder: URL(fileURLWithPath: path)) ? .glyphs : JSBudget()
+}
+
 /// The checkout a command that needs cozydev's repository works in; the bundle's tool, which has none, refuses the
 /// command with exit 1.
 func repositoryOrFail(_ command: String) -> URL {
@@ -110,6 +118,11 @@ if let refusal = ToolHome.current.refusalInRepository(workingDirectory: URL(file
     fail(refusal, code: 1)
 }
 
+// A command with no way for a glyph theme yet says so before it reads anything (`GlyphStudio.refusal`).
+if let refusal = GlyphStudio.refusal(command: command, arguments: Array(arguments.dropFirst())) {
+    fail(refusal, code: 2, command: "")
+}
+
 switch command {
 case "help":
     // `help <command>` is that command's lines; `help` alone is every command's.
@@ -119,10 +132,11 @@ case "help":
     default: fail("help: no command called \(Printable.name(arguments.dropFirst().joined(separator: " ")))", code: 2, command: "help")
     }
 case "bake":
-    var budget = JSBudget()
     var rest = Array(arguments.dropFirst())
     guard let folderName = rest.first, !folderName.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
+    // A glyph theme bakes under its own budget, which --seconds changes as it changes a scene's.
+    var budget = bakeBudget(folderName)
     var values: [String: String] = [:]
     var out: URL?
     while !rest.isEmpty {
@@ -172,8 +186,20 @@ case "shot", "sheet":
     rest.removeSubrange(at...(at + 1))
     do {
         if command == "shot" {
+            // A glyph theme's shot takes --signals-at, the second its signals arrive, beside the shot's flags.
+            let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+            var signalsAt = 0.0
+            if glyphs, let at = rest.firstIndex(of: "--signals-at") {
+                guard at + 1 < rest.count, let value = Double(rest[at + 1]), value.isFinite, value >= 0 else {
+                    fail("shot: --signals-at takes seconds from 0", code: 2)
+                }
+                signalsAt = value
+                rest.removeSubrange(at...(at + 1))
+            }
             let options = try ShotOptions.parse(rest)
-            let png = try Shot.png(scene: URL(fileURLWithPath: scene), options: options)
+            let png = glyphs
+                ? try GlyphShot.png(folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt)
+                : try Shot.png(scene: URL(fileURLWithPath: scene), options: options)
             // An atomic write makes no folder, so the one the picture lies in is made first.
             try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
             try png.write(to: out, options: .atomic)
@@ -186,7 +212,7 @@ case "shot", "sheet":
     } catch let error as ShotOptionsError {
         fail("\(command): \(error.message)", code: 2)
     } catch let error as BakeError {
-        failBake(error, budget: JSBudget())
+        failBake(error, budget: bakeBudget(scene))
     } catch {
         fail("\(command): \(error)", code: 1)
     }

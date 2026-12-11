@@ -1,0 +1,253 @@
+import CoreGraphics
+import CozyCore
+import Foundation
+import SceneEngine
+
+/// A glyph theme as the studio pictures it: drawn by the engine's own `GlyphScene`, two pixels a point as the app draws
+/// it on a Retina screen. A shot is the app's frame on one tick: a fresh scene asked once a tick from tick 0, as a
+/// window's link asks it, with no signal until `signalsAt` and the options' signals from then on, so a clip the question
+/// enters plays as it would. The world is seen at the clock `at` − (`seconds` − s), as a format-1 shot's is, with the
+/// options' place, weather and Kp; its wind is the weather's and does not move, so each waves field's running flow is
+/// the one an app whose wind stood still would have (ruling 6).
+///
+/// The theme is baked in memory for the ticks drawn (`GlyphBake.theme(loopTicks:)`): a loop's draw function runs only
+/// for the frames those ticks show, and stills, parts and clips are whole. The frames the player steps over without
+/// drawing need no cells.
+public enum GlyphShot {
+    /// The scene's pixels a point, as `GlyphScene.pixelsPerPoint` gives a Retina screen.
+    public static let scale = 2
+
+    /// The theme at the options' moment, two pixels a point, after `options.seconds` of the scene: the player is stepped
+    /// from tick 0 with no signal and the options' signals arrive at `signalsAt` seconds, so a clip plays as it would.
+    public static func render(folder: URL, options: ShotOptions, signalsAt: Double = 0, renderer: SceneRenderer) throws
+        -> RGBAImage
+    {
+        let tick = tick(of: options.seconds)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        return try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
+    }
+
+    /// The frames of ticks `ticks`, stepped the same way.
+    public static func frames(
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, ticks: ClosedRange<Int>, renderer: SceneRenderer
+    ) throws -> [RGBAImage] {
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: ticks)
+        return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
+    }
+
+    /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells).
+    public static func region(_ name: String, of image: RGBAImage, folder: URL, options: ShotOptions) throws -> RGBAImage {
+        let tick = tick(of: options.seconds)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        return crop(image, to: try rect(name, theme: theme, options: options, tick: tick, scale: image.width / max(options.width, 1)))
+    }
+
+    // MARK: Inside the studio
+
+    /// The tick a scene time lands on: its seconds times 24, rounded down, as the scene's own clock counts it.
+    static func tick(of seconds: Double) -> Int {
+        Int((max(0, seconds) * Double(FrameSchedule.ticksPerSecond) + 1e-9).rounded(.down))
+    }
+
+    /// The shot of a theme already baked, with the scene that drew it and the view it drew, for what it says it shows.
+    static func shot(theme: GlyphTheme, options: ShotOptions, signalsAt: Double, renderer: SceneRenderer) throws
+        -> (image: RGBAImage, scene: GlyphScene, view: Int)
+    {
+        let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
+        let image = try run.draw(tick: tick(of: options.seconds), still: options.still, renderer: renderer)
+        return (image, run.scene, GlyphShotRun.view)
+    }
+
+    /// The frames of `ticks`, in rising order, from one run.
+    static func frames(
+        theme: GlyphTheme, options: ShotOptions, signalsAt: Double, ticks: [Int], renderer: SceneRenderer
+    ) throws -> [RGBAImage] {
+        let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
+        return try ticks.sorted().map { try run.draw(tick: $0, still: false, renderer: renderer) }
+    }
+
+    /// The shot as a PNG, with the prose test over it when the options ask for text: the theme baked first, then drawn
+    /// under the renderer's hold.
+    public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0) throws -> Data {
+        let tick = tick(of: options.seconds)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let (image, scene, _) = try Shot.withRenderer { renderer in
+            try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
+        }
+        return try Shot.encode(try picture(image, text: options.text ? scene.textRim(at: options.at) : nil, options: options))
+    }
+
+    /// The image as an opaque picture, its alpha left out as the window's layer leaves it, with the prose test over it
+    /// at the rim `text` gives.
+    static func picture(_ image: RGBAImage, text rim: Double?, options: ShotOptions) throws -> CGImage {
+        let flat = raster(image).cgImage()
+        guard let rim else { return flat }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { throw ShotError("no \(image.width) × \(image.height) image") }
+        context.interpolationQuality = .none
+        context.draw(flat, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        TextOverlay.draw(into: context, width: Double(options.width), height: Double(options.height), rim: rim)
+        guard let made = context.makeImage() else { throw ShotError("no \(image.width) × \(image.height) image") }
+        return made
+    }
+
+    /// The image's colours without its alpha.
+    static func raster(_ image: RGBAImage) -> Raster {
+        var out = Raster(width: image.width, height: image.height)
+        for i in 0..<(image.width * image.height) {
+            out.rgb[3 * i] = image.pixels[4 * i]
+            out.rgb[3 * i + 1] = image.pixels[4 * i + 1]
+            out.rgb[3 * i + 2] = image.pixels[4 * i + 2]
+        }
+        return out
+    }
+
+    // MARK: Regions
+
+    /// The names a region is given by, as a refusal lists them.
+    static let regionNames = "canvas, strip, core or layer:<name>"
+
+    /// A region's box in the image's pixels (`scale` a point), clipped to the image. The strip is every column the scene
+    /// draws (its area and the fade), the whole height; the canvas is the canvas's cells where the grid lays them; the
+    /// core is the 240 × 600 pt of the canvas nearest its anchor, at the window's right edge; a layer's box is that of
+    /// its cells, over every frame of a still, parts or clip, and over the frame a loop shows on `tick`.
+    static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
+        let grid = GlyphGrid(width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas)
+        guard grid.columns > 0, grid.rows > 0 else {
+            throw StudioError("the window has no strip: the text reaches its right edge, so no region has a cell")
+        }
+        let cell = GlyphGrid.cell
+        let canvasX = grid.left + Double(grid.canvasColumn) * cell, canvasY = grid.top + Double(grid.canvasRow) * cell
+        let canvasW = Double(theme.canvas.columns) * cell, canvasH = Double(theme.canvas.rows) * cell
+        var box: (x: Double, y: Double, w: Double, h: Double)
+        switch name {
+        case "strip":
+            box = (grid.left, 0, Double(options.width) - grid.left, Double(options.height))
+        case "canvas":
+            box = (canvasX, canvasY, canvasW, canvasH)
+        case "core":
+            let w = min(GlyphGrid.core.width, canvasW), h = min(GlyphGrid.core.height, canvasH)
+            let y: Double
+            switch theme.canvas.anchor {
+            case .top: y = canvasY
+            case .bottom: y = canvasY + canvasH - h
+            case .middle: y = canvasY + (canvasH - h) / 2
+            }
+            box = (canvasX + canvasW - w, y, w, h)
+        default:
+            guard name.hasPrefix("layer:"), !name.dropFirst(6).isEmpty else {
+                throw StudioError("\(Printable.quoted(name)) is no region: give \(regionNames)")
+            }
+            let wanted = String(name.dropFirst(6))
+            guard let layer = theme.layers.first(where: { $0.name == wanted }) else {
+                let names = theme.layers.map(\.name)
+                throw StudioError(
+                    "the theme has no layer \(Printable.name(wanted)); its layers are "
+                        + (names.isEmpty ? "none" : names.map(Printable.name).joined(separator: ", ")))
+            }
+            let frames = layer.kind == .loop
+                ? [GlyphPlayer.loopFrame(of: layer, tick: tick)].filter(layer.frames.indices.contains)
+                : Array(layer.frames.indices)
+            var low = (column: Int.max, row: Int.max), high = (column: Int.min, row: Int.min)
+            for index in frames {
+                let frame = layer.frames[index]
+                for i in frame.first..<(frame.first + frame.cells) {
+                    let c = GlyphCell.at(i, in: layer.cells)
+                    low = (min(low.column, c.column), min(low.row, c.row))
+                    high = (max(high.column, c.column), max(high.row, c.row))
+                }
+            }
+            guard low.column <= high.column else {
+                throw StudioError(
+                    "\(Printable.name(wanted)) has no cells" + (layer.kind == .loop ? " in the frame tick \(tick) shows" : ""))
+            }
+            box = (
+                canvasX + Double(low.column) * cell, canvasY + Double(low.row) * cell,
+                Double(high.column - low.column + 1) * cell, Double(high.row - low.row + 1) * cell)
+        }
+        let k = Double(scale)
+        let rect = PixelRect(
+            x: Int((box.x * k).rounded()), y: Int((box.y * k).rounded()), w: Int((box.w * k).rounded()),
+            h: Int((box.h * k).rounded())
+        ).clipped(options.width * scale, options.height * scale)
+        guard !rect.isEmpty else { throw StudioError("\(Printable.quoted(name)) lies outside the window") }
+        return rect
+    }
+
+    /// The part of the image inside `rect`.
+    static func crop(_ image: RGBAImage, to rect: PixelRect) -> RGBAImage {
+        let r = rect.clipped(image.width, image.height)
+        var pixels = [UInt8](repeating: 0, count: r.w * r.h * 4)
+        for y in 0..<r.h {
+            let from = 4 * ((r.y + y) * image.width + r.x), to = 4 * y * r.w
+            pixels.replaceSubrange(to..<(to + 4 * r.w), with: image.pixels[from..<(from + 4 * r.w)])
+        }
+        return RGBAImage(width: r.w, height: r.h, pixels: pixels)
+    }
+}
+
+/// One glyph scene stepped tick by tick from 0 for a shot's options, drawn at the ticks asked, in rising order. It is
+/// the app's order on each tick: the view's `revision` (which steps the player), then on a drawn tick the frame.
+final class GlyphShotRun {
+    /// The view the run draws: the scene keeps a player for each.
+    static let view = 1
+
+    let scene: GlyphScene
+    let options: ShotOptions
+    private let signals: SceneSignals
+    private let signalsAt: Double
+    /// The next tick the scene is asked for.
+    private var next = 0
+    private var prepared = false
+
+    init(theme: GlyphTheme, options: ShotOptions, signalsAt: Double) throws {
+        self.options = options
+        self.signalsAt = signalsAt
+        let start = options.at.addingTimeInterval(-options.seconds)
+        var inputs = WorldInputs()
+        inputs.place = options.place
+        inputs.weather = options.weather
+        inputs.weatherAt = options.weather.map { _ in start }
+        inputs.kp = options.kp
+        inputs.iss = options.iss ? ShotOptions.issElements : nil
+        inputs.lastRainAt = options.rainedMinutes.map { options.at.addingTimeInterval(-60 * $0) }
+        let world = inputs
+        scene = GlyphScene(theme: theme, world: { world })
+        do {
+            signals = try SceneSignals.parse(options.signals, now: start.addingTimeInterval(signalsAt))
+        } catch let error as SceneSignalsError {
+            throw ShotOptionsError("--signals: no signal called \(error.word)")
+        }
+    }
+
+    /// The frame of `tick`: the world at its moment on the shot's clock, and the signals once they have arrived.
+    func frame(_ tick: Int, still: Bool = false) -> SceneFrame {
+        let s = Double(tick) / Double(FrameSchedule.ticksPerSecond)
+        return SceneFrame(
+            width: options.width, height: options.height, time: s, date: options.at.addingTimeInterval(s - options.seconds),
+            still: still, light: options.light, view: Self.view,
+            signals: s + 1e-9 >= signalsAt ? signals : SceneSignals(), coarse: options.coarse,
+            textRight: options.textRight)
+    }
+
+    /// The scene asked for every tick before `tick` not yet asked, then `tick` drawn, two pixels a point. A tick already
+    /// passed is refused: the run only goes forward.
+    func draw(tick: Int, still: Bool, renderer: SceneRenderer) throws -> RGBAImage {
+        guard tick >= next else { throw StudioError("tick \(tick) is behind the run, which is at tick \(next)") }
+        if !prepared {
+            try scene.prepare(renderer)
+            prepared = true
+        }
+        while next < tick {
+            _ = scene.revision(layer: 0, frame: frame(next))
+            next += 1
+        }
+        let shown = frame(tick, still: still)
+        _ = scene.revision(layer: 0, frame: shown)
+        next = tick + 1
+        return try OffscreenRender.render(glyphs: scene, frame: shown, scale: GlyphShot.scale, renderer: renderer)
+    }
+}
