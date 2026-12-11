@@ -3195,7 +3195,7 @@
         const here = "g.particles(" + show(params.name) + ")";
         list(params.velocity, 2, 2, here, "the velocity [x, y]");
         const life = number(params.life, here, "life");
-        if (!(life > 0)) fail(here, "life is over 0 seconds, not " + life);
+        if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
         const made = {
           count: wholeWithin(params.count, 0, GLYPH_PARTICLES, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),

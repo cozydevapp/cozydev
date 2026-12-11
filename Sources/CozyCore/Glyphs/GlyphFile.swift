@@ -288,7 +288,11 @@ public enum GlyphFile {
                     params = ["count", "velocity"]
                     try within(Double(particles.count), 0...Double(GlyphCaps.particles), "\(at): count")
                     try within(particles.spread, 0...Double.greatestFiniteMagnitude, "\(at): spread")
-                    guard particles.life > 0 else { throw GlyphFileError("\(at): life \(particles.life), it must be over 0") }
+                    // At least a tick: a shorter life would have the engine count more lives than a number holds.
+                    let tick = 1 / Double(GlyphCaps.ticksASecond)
+                    guard particles.life.isFinite, particles.life >= tick else {
+                        throw GlyphFileError("\(at): life \(particles.life) s, it must be at least a tick, 1/24 s")
+                    }
                     try within(Double(particles.size), 0...63, "\(at): size")
                     try ink(particles.ink, "\(at): ink")
                     if let area = particles.area {

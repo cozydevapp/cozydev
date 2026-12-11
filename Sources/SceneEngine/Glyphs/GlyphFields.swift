@@ -130,8 +130,11 @@ public enum GlyphFields {
             let own = hash(UInt32(i) ^ seed)
             let lived = seconds + unit(own) * field.life
             let generation = (lived / field.life).rounded(.down)
+            guard generation.isFinite else { continue }
             let age = lived - generation * field.life
-            let born = hash(own ^ hash(UInt32(truncatingIfNeeded: Int64(generation))))
+            // The generation folded to 32 bits in floating point, so no life however short can trap the engine.
+            let folded = UInt32(generation.truncatingRemainder(dividingBy: 4_294_967_296).magnitude)
+            let born = hash(own ^ hash(folded))
             let x = unit(born) * width + (vx + field.spread * (2 * unit(hash(born &+ 2)) - 1)) * speed * age
             let y = unit(hash(born &+ 1)) * height + (vy + field.spread * (2 * unit(hash(born &+ 3)) - 1)) * speed * age
             guard x.isFinite, y.isFinite else { continue }

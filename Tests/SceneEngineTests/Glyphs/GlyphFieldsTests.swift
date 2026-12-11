@@ -121,6 +121,19 @@ import CozyCore
         #expect(inside > 0)
     }
 
+    @Test func aLifeTooShortForTheReaderStillDoesNotStopTheEngine() {
+        // A bug a review found: a tiny life counted more lives than a number holds, and the conversion trapped.
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.canvas)
+        var places: [UInt32] = []
+        for life in [1e-300, 1e-15] {
+            let field = GlyphParticles(
+                count: 16, area: nil, velocity: [0, 1], spread: 0, life: life, mark: .dot, size: 63, ink: 3, over: false)
+            // Three hours of the scene's seconds.
+            GlyphFields.particles(field, count: 16, speed: 1, salt: 0, tick: 24 * 3 * 3600, grid: grid, into: &places)
+            #expect(places.count <= 16)
+        }
+    }
+
     // MARK: Tone
 
     @Test func aToneRunsFromItsFirstInkToItsLast() throws {

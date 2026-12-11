@@ -211,6 +211,19 @@ import Testing
         #expect(line?.contains("4000") == true)
     }
 
+    @Test func particlesThatLiveLessThanATickAreRefused() throws {
+        // A life far under a tick would make the engine count more lives than a number holds.
+        var theme = tiny()
+        theme.stack.append(.field(
+            name: "dust",
+            .particles(GlyphParticles(
+                count: 10, area: nil, velocity: [0, 1], spread: 0, life: 1e-300, mark: .dot, size: 4, ink: 1,
+                over: false)),
+            when: [], follows: []))
+        let line = try refusal(theme)
+        #expect(line?.contains("life") == true)
+    }
+
     // MARK: The rim and the inks, held to format 1's rules
 
     @Test func anEmptyRimIsRefused() throws {
