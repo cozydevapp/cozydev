@@ -537,7 +537,7 @@ public final class SceneView: NSView {
         let signals = engine.adjustSignals?(self.signals()) ?? self.signals()
         let now = Date()
         if let drawing = engine.content as? SceneSelfDrawing {
-            let moving = drawing.alarmMoves(view: number, at: engine.sceneDate?(now) ?? now)
+            let moving = drawing.alarmMoves(view: number, now: now, day: engine.sceneDate?(now) ?? now)
             let wait = AlarmMotion.read(
                 signals: signals, tail: nil, canMove: false, now: now, day: engine.sceneDate?(now) ?? now)
             // The wait's sweep ends when the signals say; should they say nothing, it is asked again in a while.
@@ -838,7 +838,7 @@ public final class SceneView: NSView {
         redrawingAll = false
         // A content that draws itself reads the question from its frames: when this one changed what it says of the
         // alarm (a question came in a still scene), the motion is decided again.
-        if let drawing = engine.content as? SceneSelfDrawing, drawing.alarmMoves(view: view, at: date) != alarmRead {
+        if let drawing = engine.content as? SceneSelfDrawing, drawing.alarmMoves(view: view, now: Date(), day: date) != alarmRead {
             DispatchQueue.main.async { [weak self] in self?.update() }
         }
         return true

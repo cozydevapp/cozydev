@@ -165,7 +165,8 @@ public enum SceneFile {
                     failure = "\(file.path): needs a newer cozydev"
                 }
                 log(inkLine + failure)
-                if waitsForDoc { log("cozydev: the scene waits for a good doc at \(file.path): plain ink until then") }
+                // The developer's reload reads format 1 only, so a glyph file mended is seen at the app's next start.
+                if waitsForDoc { log("cozydev: a glyph theme is read when the app starts: start it again once \(file.path) is baked") }
                 return ink()
             }
             if let read = attempt(file) {

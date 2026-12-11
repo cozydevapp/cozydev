@@ -96,8 +96,10 @@ public enum AppCommands {
                 URL(fileURLWithPath: try Bake.bake(folder: themeFolder, values: values, out: sceneFile).outputPath)
             }
             origin = Origin(scenes: [baked])
-            if !glyphs, showedGlyphs { try? FileManager.default.removeItem(at: glyphScene) }
         }
+        // The glyph file goes once the app is to show a doc or the bundle's themes, so the start after this one finds
+        // an app of the same kind again.
+        if !glyphs, showedGlyphs { try? FileManager.default.removeItem(at: glyphScene) }
         let stale: Bool
         switch home {
         case .checkout(let checkout): stale = AppLaunch.isStale(checkout: checkout)

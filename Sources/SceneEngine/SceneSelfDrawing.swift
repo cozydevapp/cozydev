@@ -11,11 +11,11 @@ public protocol SceneSelfDrawing: SceneContent {
     /// The whole frame into `target`, in one uncommitted command buffer. The tick is the frame's own: Int(frame.time × 24).
     func encodeFrame(queue: MTLCommandQueue, frame: SceneFrame, target: MTLTexture, timing: LayerTimer.Frame?)
         -> MTLCommandBuffer
-    /// Whether the view's alarm moves the scene at `date`, the scene's day: in a saving mode the scene then moves
-    /// in light while it holds, and shows a still frame after. False unless the content says.
-    func alarmMoves(view: Int, at date: Date) -> Bool
+    /// Whether the view's alarm moves the scene at `now` on the wall clock and `day` on the scene's: in a saving mode
+    /// the scene then moves in light while it holds, and shows a still frame after. False unless the content says.
+    func alarmMoves(view: Int, now: Date, day: Date) -> Bool
 }
 
 extension SceneSelfDrawing {
-    public func alarmMoves(view: Int, at date: Date) -> Bool { false }
+    public func alarmMoves(view: Int, now: Date, day: Date) -> Bool { false }
 }

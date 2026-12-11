@@ -77,6 +77,23 @@ import Testing
         #expect(refusal?.contains("changed since app start") == true, "\(String(describing: refusal))")
     }
 
+    /// A glyph stage plays the theme as it is, so an app started on a variant (`--value`) is refused rather than judged
+    /// against moments linted on the plain theme.
+    @Test func aStageIsRefusedForAnAppStartedWithValues() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": source])
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-apps-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try AppCommands.write(
+            AppRecord(
+                pid: 0, binary: "/nowhere", checkout: "/nowhere", theme: folder.url.standardizedFileURL.lastPathComponent,
+                values: ["x": "1"], digest: "", started: Date(), sources: try GlyphBake.sourcesDigest(folder: folder.url)),
+            to: try AppFolder(name: "pond", root: root))
+        let refusal = try GlyphStudio.stageRefusal(folder: folder.url, app: "pond", root: root)
+        #expect(refusal?.contains("--value") == true, "\(String(describing: refusal))")
+    }
+
     @Test func theStateSaysWhatShowsAndWhatPlays() throws {
         let scene = GlyphScene(theme: Self.theme, world: { WorldInputs() })
         let start = Date(timeIntervalSince1970: 1_797_073_200)

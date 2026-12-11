@@ -314,6 +314,10 @@ public enum GlyphStudio {
             return "app \(Printable.name(app)) shows \(record.theme.isEmpty ? "the bundle's themes" : Printable.name(record.theme)), "
                 + "not \(Printable.name(theme)): app start it with this folder"
         }
+        guard record.values.isEmpty else {
+            return "app \(Printable.name(app)) was started with --value, and a glyph stage plays the theme as it is: "
+                + "app start it without --value"
+        }
         guard let started = record.sources else {
             return "app \(Printable.name(app)) was started before app start kept a glyph theme's sources: run app start again"
         }

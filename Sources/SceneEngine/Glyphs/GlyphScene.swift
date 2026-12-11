@@ -61,8 +61,9 @@ public final class GlyphScene: SceneSelfDrawing {
     private final class ViewState {
         var player: GlyphPlayer
         var cells: CellTextures?
-        /// When the question in the view's last frame was asked; nil when none was asked.
-        var askedAt: Date?
+        /// When the question in the view's last frame was asked: the selected tab's wait on the scene's day, another
+        /// tab's beckon on the wall clock, as `AlarmMotion.read` times them; nil when none was asked.
+        var asked = Asked()
         /// What the theme's conditions read in the view's last frame, for the app's `state`.
         var conditions: GlyphConditions?
 
@@ -232,7 +233,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let state = viewState(frame.view)
         let read = conditions(moment, frame)
         _ = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
-        state.askedAt = Self.askedAt(frame.signals)
+        state.asked = Asked(frame.signals)
         state.conditions = read
         guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
         var hasher = Hasher()
@@ -243,19 +244,26 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// While the question in the view's last frame is younger than `Director.sweep`, the time a wait keeps a man's
-    /// alarm moving (`TabAgent.alarm(at:)`): a resting scene then moves for the question's first while.
-    public func alarmMoves(view: Int, at date: Date) -> Bool {
-        guard let asked = views[view]?.askedAt else { return false }
-        return date.timeIntervalSince(asked) < Director.sweep
+    /// alarm moving (`TabAgent.alarm(at:)`): a resting scene then moves for the question's first while. A wait is
+    /// timed on the scene's day (`day`), another tab's beckon on the wall clock (`now`), as `AlarmMotion.read` does.
+    public func alarmMoves(view: Int, now: Date, day: Date) -> Bool {
+        guard let asked = views[view]?.asked else { return false }
+        if let waited = asked.waited, day.timeIntervalSince(waited) < Director.sweep { return true }
+        if let beckoned = asked.beckoned, now.timeIntervalSince(beckoned) < Director.sweep { return true }
+        return false
     }
 
-    /// When the frame's question was asked, nil when it has none. A question is what the theme's `asking` reads
+    /// When the frame's question was asked, each on its own clock. A question is what the theme's `asking` reads
     /// (`GlyphConditions`): the selected tab's wait, or another tab's beckon whose light asks or is urgent, timed from
-    /// its `since` as `AlarmMotion.read` times a beckon's. With both, the later one.
-    private static func askedAt(_ signals: SceneSignals) -> Date? {
-        let waited = signals.waiting == .asking ? signals.waitingSince : nil
-        let beckoned = signals.beckon.flatMap { $0.light == .asking || $0.light == .urgent ? $0.since : nil }
-        return [waited, beckoned].compactMap { $0 }.max()
+    /// its `since` as `AlarmMotion.read` times a beckon's.
+    struct Asked {
+        var waited: Date?
+        var beckoned: Date?
+        init() {}
+        init(_ signals: SceneSignals) {
+            waited = signals.waiting == .asking ? signals.waitingSince : nil
+            beckoned = signals.beckon.flatMap { $0.light == .asking || $0.light == .urgent ? $0.since : nil }
+        }
     }
 
     public func viewClosed(_ view: Int) {
@@ -368,7 +376,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let state = viewState(frame.view)
         let read = conditions(moment, frame)
         let draws = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
-        state.askedAt = Self.askedAt(frame.signals)
+        state.asked = Asked(frame.signals)
         state.conditions = read
         let ink0 = moment.colours.first ?? RGB(r: 0, g: 0, b: 0)
         let clear = MTLClearColor(

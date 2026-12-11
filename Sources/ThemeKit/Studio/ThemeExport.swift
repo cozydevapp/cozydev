@@ -65,6 +65,10 @@ public enum ThemeExport {
         }
         let id: String, data: Data, origin: Origin
         if GlyphBake.isGlyphs(folder: folder) {
+            // The app adds only format 1's themes yet, so an add would stop the studio's apps for a refusal.
+            guard !add else {
+                throw StudioError("export: --add is not for a glyph theme yet: cozydev cannot add one; export without --add")
+            }
             // A glyph theme is baked whole once, in memory, for its check and for the file it gets.
             let checked = try GlyphCheck.checked(folder: folder, only: nil)
             guard let theme = checked.theme, let file = checked.file else {

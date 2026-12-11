@@ -163,6 +163,19 @@ import Testing
         #expect(try GlyphFile.read(file) == GlyphBake.theme(folder: Self.tiny))
     }
 
+    /// The app adds only format 1's themes, so `--add` on a glyph theme would stop the studio's apps for a refusal:
+    /// it is refused before anything is baked, stopped or written.
+    @Test func addingAGlyphThemeIsRefusedBeforeAnythingIsStopped() throws {
+        let folder = try Self.edited([])
+        let (home, homeFolder) = try Self.home()
+        defer { try? FileManager.default.removeItem(at: homeFolder) }
+        let error = #expect(throws: StudioError.self) {
+            try ThemeExport.run(folder: folder.url, out: nil, add: true, home: home)
+        }
+        #expect(error?.message.contains("--add is not for a glyph theme") == true, "\(error?.message ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("tiny.cozytheme").path))
+    }
+
     @Test func theTinyThemePasses() throws {
         let findings = try GlyphCheck.run(folder: Self.tiny)
         #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail })")

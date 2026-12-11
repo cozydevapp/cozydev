@@ -162,15 +162,30 @@ import CozyCore
             return scene
         }
         let asked = scene(signals: GlyphSceneTests.asking)
-        #expect(asked.alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
-        #expect(!asked.alarmMoves(view: 1, at: noon.addingTimeInterval(Director.sweep + 1)))
-        #expect(!scene(signals: SceneSignals()).alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
+        #expect(asked.alarmMoves(view: 1, now: noon, day: noon.addingTimeInterval(1)))
+        #expect(!asked.alarmMoves(view: 1, now: noon, day: noon.addingTimeInterval(Director.sweep + 1)))
+        #expect(!scene(signals: SceneSignals()).alarmMoves(view: 1, now: noon, day: noon.addingTimeInterval(1)))
 
         // Another tab's question, the beckon alone, lights the asking layer and moves the scene the same while.
         var beckoned = SceneSignals()
         beckoned.beckon = Beckon(x: 100, light: .asking, since: noon, moving: true)
         let background = scene(signals: beckoned)
-        #expect(background.alarmMoves(view: 1, at: noon.addingTimeInterval(1)))
-        #expect(!background.alarmMoves(view: 1, at: noon.addingTimeInterval(Director.sweep + 1)))
+        #expect(background.alarmMoves(view: 1, now: noon.addingTimeInterval(1), day: noon))
+        #expect(!background.alarmMoves(view: 1, now: noon.addingTimeInterval(Director.sweep + 1), day: noon))
+    }
+
+    /// A bug that happened: a beckon was timed against the scene's day, so under a remote that pinned another day the
+    /// alarm moved for hours, or never. A beckon is timed on the wall clock and a wait on the day, whatever the other.
+    @Test func aBeckonIsTimedOnTheWallClockAndAWaitOnTheSceneDay() throws {
+        let noon = GlyphSceneTests.noon
+        let december = noon.addingTimeInterval(-180 * 86_400)
+        let scene = GlyphScene(theme: GlyphSceneTests.flat(), world: { WorldInputs() })
+        var beckoned = SceneSignals()
+        beckoned.beckon = Beckon(x: 100, light: .asking, since: december, moving: true)
+        _ = scene.revision(layer: 0, frame: SceneFrame(
+            width: 960, height: 600, time: 0, date: noon, still: true, light: false, view: 1, signals: beckoned,
+            textRight: 720))
+        #expect(scene.alarmMoves(view: 1, now: december.addingTimeInterval(1), day: noon))
+        #expect(!scene.alarmMoves(view: 1, now: december.addingTimeInterval(Director.sweep + 1), day: noon))
     }
 }

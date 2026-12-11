@@ -175,7 +175,13 @@ final class DeveloperTools {
                 environment: environment, home: FileManager.default.homeDirectoryForCurrentUser))
         push()
         if let docURL {
-            shownBytes = try? DocScene.read(docURL)
+            // A glyph theme may be over format 1's cap, so its bytes are read under its own.
+            if let head = PlainFile.head(docURL, count: GlyphFile.magic.count, followsLinks: true),
+               GlyphFile.isGlyphFile(head) {
+                shownBytes = try? PlainFile.read(docURL, limit: GlyphCaps.fileBytes, followsLinks: true)
+            } else {
+                shownBytes = try? DocScene.read(docURL)
+            }
             shownDigest = shownBytes.map(Self.digest)
             watch = FileWatch(url: docURL) { [weak self] in self?.reload() }
             Self.log("cozydev: developer switch on: reloading \(docURL.path) on every change")
