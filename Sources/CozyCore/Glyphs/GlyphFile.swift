@@ -68,15 +68,7 @@ public enum GlyphFile {
             throw GlyphFileError("the blocks unpack to \(unpacked) bytes, over 16 MiB")
         }
 
-        guard let tree = try? JSONSerialization.jsonObject(with: headBytes), let head = tree as? [String: Any] else {
-            throw GlyphFileError("the head is not a JSON object")
-        }
-        // The format first: a newer one may have keys this reader does not know.
-        let format = try GlyphHead(head, at: "head", keys: [], open: true).int("format")
-        guard format <= Self.format else { throw GlyphFileError("needs a newer cozydev (format \(format))") }
-        guard format == Self.format else { throw GlyphFileError("head: format \(format) is not a glyph format (2)") }
-
-        let shape = try GlyphShape(head)
+        let shape = try shape(of: headBytes)
         guard shape.layers.count == blockCount else {
             throw GlyphFileError("the head has \(shape.layers.count) layers and the file \(blockCount) blocks")
         }
@@ -93,6 +85,47 @@ public enum GlyphFile {
         }
         try judge(theme, knows: knows)
         return theme
+    }
+
+    /// The theme a head and its layers' cells describe, unpacked, one `Data` a layer in stack order, judged as `read`
+    /// judges a file: what a bake has before it writes one.
+    public static func theme(head headBytes: Data, cells: [Data], knows: (String) -> Bool = GlyphConditions.knows)
+        throws -> GlyphTheme
+    {
+        guard headBytes.count <= GlyphCaps.headBytes else {
+            throw GlyphFileError("the head is \(headBytes.count) bytes, over 1 MiB")
+        }
+        let unpacked = cells.reduce(0) { $0 + $1.count }
+        guard unpacked <= GlyphCaps.decodedBytes else {
+            throw GlyphFileError("the layers' cells come to \(unpacked) bytes, over 16 MiB")
+        }
+        let shape = try shape(of: headBytes)
+        guard shape.layers.count == cells.count else {
+            throw GlyphFileError("the head has \(shape.layers.count) layers and \(cells.count) blocks of cells are given")
+        }
+        var theme = shape.theme
+        for (n, place) in shape.layers.enumerated() {
+            guard case .layer(var layer) = theme.stack[place.entry] else { continue }
+            let want = place.cells * GlyphCell.bytes
+            guard cells[n].count == want else {
+                throw GlyphFileError("layer \(layer.name): its cells are \(cells[n].count) bytes, its frames hold \(want)")
+            }
+            layer.cells = cells[n]
+            theme.stack[place.entry] = .layer(layer)
+        }
+        try judge(theme, knows: knows)
+        return theme
+    }
+
+    /// The head's JSON read as far as the model, its format first: a newer one may have keys this reader does not know.
+    private static func shape(of headBytes: Data) throws -> GlyphShape {
+        guard let tree = try? JSONSerialization.jsonObject(with: headBytes), let head = tree as? [String: Any] else {
+            throw GlyphFileError("the head is not a JSON object")
+        }
+        let format = try GlyphHead(head, at: "head", keys: [], open: true).int("format")
+        guard format <= Self.format else { throw GlyphFileError("needs a newer cozydev (format \(format))") }
+        guard format == Self.format else { throw GlyphFileError("head: format \(format) is not a glyph format (2)") }
+        return try GlyphShape(head)
     }
 
     /// Exactly `count` bytes from the block, or a refusal: one more byte of room shows a block that holds more.
