@@ -58,6 +58,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private final class ViewState {
         var player: GlyphPlayer
         var cells: CellTextures?
+        /// When the question in the view's last frame was asked; nil when none was asked.
+        var askedAt: Date?
 
         init(player: GlyphPlayer) { self.player = player }
     }
@@ -211,7 +213,8 @@ public final class GlyphScene: SceneSelfDrawing {
         return DocScene.rimAlpha(rim, elevation: snapshot.sun.elevation)
     }
 
-    /// Moving, the tick. Still, what the frame shows: the player's revision (which steps it for the frame first; the
+    /// Moving, the tick, or in light and coarse modes every second tick, so the view draws 12 frames a second;
+    /// loops and clips still read the tick, so they keep their pace and show every second frame. Still, what the frame shows: the player's revision (which steps it for the frame first; the
     /// frame's own step after is the same tick with the same input, and changes nothing), the inks' colours and the
     /// fields' followed numbers, so a still scene is drawn again when the question comes, when the sun has moved the
     /// inks and when the wind or the cover has moved a field.
@@ -219,12 +222,25 @@ public final class GlyphScene: SceneSelfDrawing {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
         _ = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
-        guard frame.still else { return moment.tick }
+        state.askedAt = Self.askedAt(frame.signals)
+        guard frame.still else { return frame.light || frame.coarse ? moment.tick >> 1 : moment.tick }
         var hasher = Hasher()
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
         hasher.combine(moment.followed)
         return hasher.finalize()
+    }
+
+    /// While the question in the view's last frame is younger than `Director.sweep`, the time a wait keeps a man's
+    /// alarm moving (`TabAgent.alarm(at:)`): a resting scene then moves for the question's first while.
+    public func alarmMoves(view: Int, at date: Date) -> Bool {
+        guard let asked = views[view]?.askedAt else { return false }
+        return date.timeIntervalSince(asked) < Director.sweep
+    }
+
+    /// When the frame's question was asked, nil when it has none.
+    private static func askedAt(_ signals: SceneSignals) -> Date? {
+        signals.waiting == .asking ? signals.waitingSince : nil
     }
 
     public func viewClosed(_ view: Int) {
@@ -307,6 +323,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
         let draws = state.player.step(tick: moment.tick, conditions: conditions(moment, frame), still: frame.still)
+        state.askedAt = Self.askedAt(frame.signals)
         let ink0 = moment.colours.first ?? RGB(r: 0, g: 0, b: 0)
         let clear = MTLClearColor(
             red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)

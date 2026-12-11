@@ -156,6 +156,9 @@ public final class SceneView: NSView {
     private var stillHoldTimer: Timer?
     /// The man's layers, which alone move in the alarm, read from the content at each `update()`.
     private var alarmLayers: Set<Int> = []
+    /// What a self-drawing content's `alarmMoves` said when the motion was last decided: a frame after which it
+    /// says otherwise decides again.
+    private var alarmRead = false
     /// The layers that follow the man, looked at with each of his frames in the alarm.
     private var alarmFollowers: Set<Int> = []
     /// The layers that read the lantern, and what it was at the last alarm frame.
@@ -442,7 +445,8 @@ public final class SceneView: NSView {
         // the window in front.
         everydayCanReturn = MotionPolicy.everydayCanReturn(
             inputs, reduceMotion: FireflyLayer.reduceMotion(), forced: engine.forcedMotion, level: engine.level)
-        alarmLayers = engine.manLayers
+        // A content that draws itself moves whole in the alarm, as its one layer.
+        alarmLayers = engine.content is SceneSelfDrawing ? Set(engine.content.layers.indices) : engine.manLayers
         alarmFollowers = engine.manFollowers
         lanternReaders = engine.lanternReaders
         let alarmMoving = readAlarm(visible: inputs.windowVisible)
@@ -522,14 +526,25 @@ public final class SceneView: NSView {
     /// frame reads them; the wait is timed on the scene's day, as the remote
     /// sets it, and a beckon and a cue on the wall clock. A timer decides again when `AlarmMotion` says, so nothing is
     /// checked each frame. A hidden window, or a content without a man, has no
-    /// alarm to move.
+    /// alarm to move. A content that draws itself says so itself (`alarmMoves`), from the question in its last
+    /// frame; the decision is asked again when the wait's sweep ends, and after a frame in which its answer changed.
     private func readAlarm(visible: Bool) -> Bool {
         guard visible, !alarmLayers.isEmpty else {
             scheduleAlarmEnd(nil, now: Date())
+            alarmRead = false
             return false
         }
         let signals = engine.adjustSignals?(self.signals()) ?? self.signals()
         let now = Date()
+        if let drawing = engine.content as? SceneSelfDrawing {
+            let moving = drawing.alarmMoves(view: number, at: engine.sceneDate?(now) ?? now)
+            let wait = AlarmMotion.read(
+                signals: signals, tail: nil, canMove: false, now: now, day: engine.sceneDate?(now) ?? now)
+            // The wait's sweep ends when the signals say; should they say nothing, it is asked again in a while.
+            scheduleAlarmEnd(moving ? wait.again ?? now.addingTimeInterval(AlarmMotion.tailCheck) : nil, now: now)
+            alarmRead = moving
+            return moving
+        }
         let read = AlarmMotion.read(
             signals: signals, tail: engine.content.alarmTail(view: number), canMove: alarmCanMove, now: now,
             day: engine.sceneDate?(now) ?? now)
@@ -710,15 +725,21 @@ public final class SceneView: NSView {
         let everyday = motion.movesEveryLayer && !still && !FireflyLayer.reduceMotion()
         let everydayCanReturn = everydayCanReturn
         let textRight = textRight
+        // A content that draws itself is coarse at the guard's coarse level, where it draws every second tick, and
+        // in the alarm it moves in light, so a question moves it at 12 frames a second.
+        let drawsItself = engine.content is SceneSelfDrawing
+        let selfCoarse = drawsItself && engine.level.coarsens
         let frame = { [textures, base] (layer: Int) -> SceneFrame in
             // A content that draws itself has no layer textures: its frame is the base grid, the view in points.
             let size = layer < textures.count
                 ? (width: textures.texture(layer).width, height: textures.texture(layer).height) : base
+            let movesInAlarm = moving?.contains(layer) == true
             // The director goes by the frame, whichever layer asks first: in the alarm he walks while the rest
             // is drawn still.
             return SceneFrame(width: size.width, height: size.height, time: time, date: date,
-                              still: still && moving?.contains(layer) != true, light: light, view: view,
-                              signals: signals, coarse: layer < textures.count && textures.isCoarse(layer),
+                              still: still && !movesInAlarm, light: light || (drawsItself && movesInAlarm),
+                              view: view, signals: signals,
+                              coarse: selfCoarse || (layer < textures.count && textures.isCoarse(layer)),
                               directorStill: directorStill,
                               everyday: everyday, textRight: textRight, everydayCanReturn: everydayCanReturn)
         }
@@ -814,6 +835,11 @@ public final class SceneView: NSView {
             if let man = figures?.man, moving.contains(man) { movedInStill.insert(man) }
         }
         redrawingAll = false
+        // A content that draws itself reads the question from its frames: when this one changed what it says of the
+        // alarm (a question came in a still scene), the motion is decided again.
+        if let drawing = engine.content as? SceneSelfDrawing, drawing.alarmMoves(view: view, at: date) != alarmRead {
+            DispatchQueue.main.async { [weak self] in self?.update() }
+        }
         return true
     }
 

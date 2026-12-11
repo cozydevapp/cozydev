@@ -486,7 +486,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         developer?.makeScene = make
         let launch = SceneFile.launch(
             environment: environment, resources: resources, catalog: catalog, chosen: choice.chosen,
-            own: ownFolder, waitsForDoc: developer?.watchesDoc == true, make: make, log: Self.log)
+            own: ownFolder, waitsForDoc: developer?.watchesDoc == true, make: make,
+            makeGlyphs: Self.glyphSceneMaker(feed: feed, developer: developer), log: Self.log)
         // A choice that names no theme there any more (an own file taken out of the folder) is forgotten.
         if launch.forget { choice.clear() }
         // The own theme shown is on the catalogue from the start, so the menu ticks it and a fall back to Lighthouse
@@ -580,6 +581,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
             return load > 0 ? LoadedScene(scene, iterations: load) : scene
         }
+    }
+
+    /// The twin of `sceneMaker` for a glyph theme, which a launch shows only under the developer's switch: with the
+    /// developer tools it sees the world through the remote's overrides, and is drawn at the remote's day as any
+    /// scene is; without them, at the feed's world. It takes no remote events and no busy layer.
+    private static func glyphSceneMaker(feed: WorldFeed, developer: DeveloperTools?) -> (GlyphTheme) -> SceneContent {
+        { theme in GlyphScene(theme: theme, world: developer?.world ?? { feed.inputs }) }
     }
 
     /// The engine on `content`, or, when its shaders do not build, on plain ink (`tookContent` false); nil when

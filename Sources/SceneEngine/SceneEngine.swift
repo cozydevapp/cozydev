@@ -137,7 +137,8 @@ public final class SceneEngine {
     /// without the switch has none, and its views never capture.
     private var frameCapture: FrameCapture?
 
-    private var gpuGuard = GPUGuard()
+    /// Made for the content the engine starts with: a scene that draws itself steps down to half its frames first.
+    private var gpuGuard: GPUGuard
     private var views: [WeakView] = []
     private var madeViews = 0
     private var guardTimer: Timer?
@@ -166,6 +167,7 @@ public final class SceneEngine {
         self.renderer = renderer
         self.content = content
         self.system = system
+        gpuGuard = GPUGuard(firstStep: content is SceneSelfDrawing ? .halfFrames : .quarterPixels)
         origin = CACurrentMediaTime()
 
         system.onChange = { [weak self] in self?.updateViews() }
