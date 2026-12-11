@@ -1,0 +1,463 @@
+// The pond: calm water, lily pads, a lotus and two buds, a willow hanging in from above and three koi, and, when the
+// agent asks, the lotus lit and a dragonfly come to rest beside it. Ported from the browser test the pond was first
+// drawn in (docs/research/2026-12-10-ny-riktning/dammprov/index.html), whose numbers, palettes and shapes it keeps,
+// and from the glyph probe's bake, which drew the same motifs as layers of cells.
+//
+// Units: as in the test, x and y are in strip widths of 240 pt, x from the strip's left edge (240 pt left of the
+// window's right edge) and y from the canvas's top. The canvas is 128 columns of 3 pt by 400 rows, anchored top: its
+// rightmost 80 columns and top 200 rows are the test's window, the core; left of it and below it lie more pads, and the
+// koi's paths reach out there and come back through the core.
+
+const TAU = Math.PI * 2;
+const CELL = 3, SW = 240, LIVE = 0.4, FPS = 24;
+const COLUMNS = 128, ROWS = 400, LEFT = COLUMNS - SW / CELL;  // column LEFT is the strip's first
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const h2 = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
+function vnoise(x, y) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = h2(xi, yi), b = h2(xi + 1, yi), c = h2(xi, yi + 1), d = h2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// The grid: a cell's centre in strip widths, and the cell a point lies in.
+const X = (i) => (i - LEFT + 0.5) * CELL / SW, Y = (j) => (j + 0.5) * CELL / SW;
+const colOf = (x) => clamp(Math.floor(x * SW / CELL) + LEFT, 0, COLUMNS - 1);
+const rowOf = (y) => clamp(Math.floor(y * SW / CELL), 0, ROWS - 1);
+const cellOf = (x, y) => {
+  const i = Math.floor(x * SW / CELL) + LEFT, j = Math.floor(y * SW / CELL);
+  return (i < 0 || j < 0 || i >= COLUMNS || j >= ROWS) ? null : [i, j];
+};
+// A line's angle on the screen (y down) to the nearest of - \ | /.
+function dirMark(a) {
+  a = ((a % Math.PI) + Math.PI) % Math.PI;
+  if (a < Math.PI / 8 || a >= 7 * Math.PI / 8) return "long";
+  if (a < 3 * Math.PI / 8) return "backslash";
+  if (a < 5 * Math.PI / 8) return "bar";
+  return "slash";
+}
+// The test's dot radius was a share of the cell; a glyph's size is a share of half a cell.
+const dot = (radius) => Math.min(1, radius * 2);
+
+// ---- the light of the day: the test's five palettes, as stops by the sun ------------------------------------------
+const NIGHT = { sh: [30, 58, 96], mi: [14, 30, 60], de: [6, 12, 30], gl: [190, 212, 255], li: [0.34, 0.42, 0.66] };
+const DAWN  = { sh: [92, 128, 132], mi: [38, 74, 92], de: [14, 32, 50], gl: [255, 224, 206], li: [0.82, 0.78, 0.84] };
+const DAY   = { sh: [70, 186, 156], mi: [22, 112, 98], de: [8, 56, 62], gl: [236, 255, 236], li: [1, 1, 1] };
+const GOLD  = { sh: [186, 166, 74], mi: [84, 108, 58], de: [24, 52, 44], gl: [255, 228, 150], li: [1.12, 0.94, 0.62] };
+const DUSK  = { sh: [64, 88, 136], mi: [28, 44, 90], de: [10, 18, 44], gl: [206, 204, 255], li: [0.52, 0.56, 0.9] };
+// The test's hours by the sun: night, dawn rising, dusk and gold setting, day.
+const STOPS = [
+  { elevation: -12, side: "both", p: NIGHT }, { elevation: -4, side: "rising", p: DAWN },
+  { elevation: -4, side: "setting", p: DUSK }, { elevation: 6, side: "setting", p: GOLD },
+  { elevation: 12, side: "both", p: DAY },
+];
+const HALO = [255, 186, 110];
+
+const hex = (rgb) => "#" + rgb.map((c) => clamp(Math.round(c), 0, 255).toString(16).padStart(2, "0")).join("");
+// A colour to the test's draw's 32 steps a channel, which also keeps the inks few.
+const q5 = (v) => (clamp(Math.round(v), 0, 255) >> 3 << 3) | 4;
+
+// ---- pads, the lotus, the buds, the willow ------------------------------------------------------------------------
+const PADS = [
+  // The test's eight.
+  { x: .74, y: .66, r: .17, n: 2.2 }, { x: .55, y: .87, r: .11, n: .6 }, { x: .90, y: 1.0, r: .13, n: 4.0 },
+  { x: .28, y: .36, r: .085, n: 1.1 }, { x: .20, y: 1.72, r: .15, n: 5.2 }, { x: .44, y: 1.99, r: .10, n: 3.3 },
+  { x: .84, y: 2.17, r: .16, n: .9 }, { x: .14, y: 2.37, r: .09, n: 2.7 },
+  // Left of the core and below it.
+  { x: -.30, y: .30, r: .12, n: 1.9 }, { x: -.12, y: .98, r: .09, n: 4.4 }, { x: -.42, y: 1.28, r: .14, n: .3 },
+  { x: -.20, y: 2.05, r: .11, n: 3.0 }, { x: -.47, y: 2.80, r: .10, n: 5.6 }, { x: .62, y: 2.88, r: .14, n: 2.4 },
+  { x: .28, y: 3.32, r: .12, n: 4.8 }, { x: .86, y: 3.58, r: .15, n: 1.4 }, { x: -.25, y: 3.78, r: .13, n: .8 },
+  { x: .50, y: 4.12, r: .10, n: 3.6 }, { x: .12, y: 4.56, r: .14, n: 5.0 }, { x: .80, y: 4.62, r: .11, n: 2.0 },
+  { x: -.45, y: 4.42, r: .09, n: 4.1 },
+];
+const LOTUS = { x: .76, y: .53, r: .125 };
+const BUDS = [{ x: .52, y: .80, r: .036 }, { x: .93, y: .92, r: .042 }];
+const PAD_DARK = [22, 96, 44], PAD_LIGHT = [112, 206, 84], lx = -0.6, ly = -0.8;
+const WILLOW = (() => {
+  const r = mulberry(5), out = [];
+  for (let i = 0; i < 10; i++) {
+    const x = 0.05 + 0.9 * (i + 0.2 + 0.6 * r()) / 10;
+    out.push({ x, len: (x > 0.58 ? 0.14 + 0.16 * r() : 0.35 + 0.6 * r()), ph: r() * TAU, tone: r() });
+  }
+  return out;
+})();
+
+// A pad's leaf at a cell: its mark, size, colour before the light, and ground; null off the leaf and in its notch.
+function padLeaf(pd, i, j) {
+  const dx = X(i) - pd.x, dy = Y(j) - pd.y, r = Math.hypot(dx, dy);
+  if (r > pd.r) return null;
+  const ang = Math.atan2(dy, dx), dn = Math.abs(Math.atan2(Math.sin(ang - pd.n), Math.cos(ang - pd.n)));
+  if (dn < 0.3 && r > 0.1 * pd.r) return null;
+  const rn = r / pd.r, vein = 0.5 + 0.5 * Math.cos((ang - pd.n) * 13);
+  const m = clamp(0.3 + 0.45 * (1 - rn) - 0.3 * Math.pow(rn, 6) - (dx * lx + dy * ly) / pd.r * 0.18, 0, 1);
+  const c = [0, 1, 2].map((k) => PAD_DARK[k] + (PAD_LIGHT[k] - PAD_DARK[k]) * m);
+  if (vein > 0.93 && rn > 0.18) return { mark: dirMark(ang), size: 1, rgb: c.map((v) => v * 0.7), ground: 0.62 };
+  return { mark: "dot", size: dot(rn > 0.9 ? 0.26 : 0.38), rgb: c, ground: 0.5 };
+}
+// Whether a pad's shadow, a little down and right of it, falls on a cell.
+function padShadow(pd, i, j) {
+  const cx = pd.x + 0.022, cy = pd.y + 0.032, dx = X(i) - cx, dy = Y(j) - cy, r = Math.hypot(dx, dy);
+  if (r > pd.r) return false;
+  const ang = Math.atan2(dy, dx), dn = Math.abs(Math.atan2(Math.sin(ang - pd.n), Math.cos(ang - pd.n)));
+  return !(dn < 0.3 && r > 0.1 * pd.r);
+}
+// The top pad's leaf at a cell, the later pad over the earlier as the test drew them.
+function leafAt(i, j) {
+  let found = null;
+  for (const pd of PADS) { const leaf = padLeaf(pd, i, j); if (leaf) found = leaf; }
+  return found;
+}
+function budAt(i, j) {
+  for (const bd of BUDS) {
+    const r = Math.hypot(X(i) - bd.x, Y(j) - bd.y);
+    if (r <= bd.r) { const k = 1.15 - 0.5 * r / bd.r; return [168 * k, 44 * k, 78 * k]; }
+  }
+  return null;
+}
+// The lotus at a cell: its colour before the light and its dot's radius as the test had it; null off its petals.
+function lotusAt(i, j) {
+  const R = LOTUS.r, dx = X(i) - LOTUS.x, dy = Y(j) - LOTUS.y, r = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+  const lo = Math.pow(Math.abs(Math.cos(4 * (ang - 0.3))), 0.7), li2 = Math.pow(Math.abs(Math.cos(3 * (ang + 0.5))), 0.7);
+  if (r < 0.2 * R) return { rgb: [250, 208, 70], sz: 0.4 };
+  if (r < 0.62 * R * (0.55 + 0.45 * li2)) {
+    const m = r / (0.62 * R), e = li2 < 0.3 ? 0.78 : 1;
+    return { rgb: [(214 + 41 * m) * e, (80 + 116 * m) * e, (128 + 86 * m) * e], sz: 0.4 };
+  }
+  if (r < R * (0.55 + 0.45 * lo)) {
+    const m = r / R, e = lo < 0.3 ? 0.72 : 1;
+    return { rgb: [(176 + 64 * m) * e, (44 + 106 * m) * e, (96 + 90 * m) * e], sz: 0.36 };
+  }
+  return null;
+}
+const lotusBox = () => ({
+  i0: colOf(LOTUS.x - LOTUS.r), i1: colOf(LOTUS.x + LOTUS.r), j0: rowOf(LOTUS.y - LOTUS.r), j1: rowOf(LOTUS.y + LOTUS.r),
+});
+
+// The cells the willow may reach in any frame: its stems sway 0.05 at their tips, and a leaf hangs a cell beside.
+const WILLOW_REACH = (() => {
+  const reach = new Set();
+  for (const st of WILLOW) {
+    const jn = rowOf(st.len);
+    for (let j = 0; j <= jn; j++) {
+      const sway = 0.05 * Math.pow(Y(j) / st.len, 1.5);
+      for (let i = colOf(st.x - sway) - 1; i <= colOf(st.x + sway) + 1; i++) reach.add(j * COLUMNS + i);
+    }
+  }
+  return reach;
+})();
+
+// ---- koi: a head on a closed path, a spine behind it, a wave toward the tail --------------------------------------
+function buildPath(pts) {
+  const xs = [], ys = [], cum = [0], N = pts.length, K = 40;
+  for (let i = 0; i < N; i++) {
+    const p0 = pts[(i + N - 1) % N], p1 = pts[i], p2 = pts[(i + 1) % N], p3 = pts[(i + 2) % N];
+    for (let k = 0; k < K; k++) {
+      const t = k / K, t2 = t * t, t3 = t2 * t;
+      xs.push(0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3));
+      ys.push(0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3));
+    }
+  }
+  xs.push(xs[0]); ys.push(ys[0]);
+  for (let i = 1; i < xs.length; i++) cum.push(cum[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]));
+  return { xs, ys, cum, len: cum[cum.length - 1] };
+}
+function at(tab, D, out) {
+  D = ((D % tab.len) + tab.len) % tab.len;
+  let lo = 0, hi = tab.cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (tab.cum[m] <= D) lo = m; else hi = m; }
+  const f = (D - tab.cum[lo]) / (tab.cum[hi] - tab.cum[lo] || 1);
+  out[0] = tab.xs[lo] + (tab.xs[hi] - tab.xs[lo]) * f; out[1] = tab.ys[lo] + (tab.ys[hi] - tab.ys[lo]) * f;
+}
+const M = 14, T = 5, NP = M + T + 1;
+// The test's three, each path the test's with a reach out of the core and back: the grey's below it, the gold's to
+// its left, the red's below and to the left.
+const KOI = [
+  { name: "koi-grey", coat: "grey", len: .22, wid: .030, beat: 1.25, speed: .070, depth: .46, seed: 9.3, start: 1.1,
+    pts: [[.30, 2.30], [.14, 2.05], [.30, 1.75], [.55, 1.62], [.62, 1.30], [.40, 1.12], [.18, 1.30], [.12, 1.62],
+      [.40, 1.86], [.70, 2.02], [.74, 2.40], [.62, 2.80], [.34, 3.08], [.02, 3.00], [-.14, 2.70], [.04, 2.44]] },
+  { name: "koi-gold", coat: "yamabuki", len: .28, wid: .040, beat: 1.05, speed: .060, depth: .30, seed: 4.1, start: 0.4,
+    pts: [[.76, 1.62], [.86, 1.22], [.62, 1.04], [.32, 1.22], [.06, 1.30], [-.24, 1.10], [-.46, 1.40],
+      [-.40, 1.86], [-.10, 1.84], [.16, 1.70], [.30, 1.98], [.60, 2.10], [.86, 1.96]] },
+  { name: "koi-red", coat: "kohaku", len: .34, wid: .046, beat: .95, speed: .085, depth: .16, seed: 1.7, start: 2.6,
+    pts: [[.40, 2.20], [.20, 1.80], [.30, 1.30], [.55, .96], [.45, .56], [.25, .32], [.54, .19], [.80, .40],
+      [.70, .90], [.80, 1.40], [.66, 1.90], [.60, 2.30], [.68, 2.76], [.40, 3.04], [.04, 3.02],
+      [-.18, 2.74]] },
+].map((f) => Object.assign(f, { tab: buildPath(f.pts), px: new Float64Array(NP), py: new Float64Array(NP) }));
+
+function spine(f, D, beats) {
+  const seg = f.len / M, p = [0, 0];
+  const rx = new Float64Array(NP), ry = new Float64Array(NP);
+  for (let j = 0; j < NP; j++) { at(f.tab, D - j * seg, p); rx[j] = p[0]; ry[j] = p[1]; }
+  for (let j = 0; j < NP; j++) {
+    const a = Math.max(0, j - 1), b = Math.min(NP - 1, j + 1);
+    let tx = rx[b] - rx[a], ty = ry[b] - ry[a]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+    const u = j / M, off = 0.024 * (f.len / .34) * Math.pow(Math.min(u, 1.36), 1.7) * Math.sin(TAU * (beats - u * 0.9));
+    f.px[j] = rx[j] - ty * off; f.py[j] = ry[j] + tx * off;
+  }
+}
+const bodyW = (u) => Math.min(1, Math.sqrt((u + 0.02) / 0.14)) * (1 - 0.8 * smooth(0.4, 1, u));
+let sKind = 0, sU = 0, sV = 0, sW = 0, sAng = 0;  // what sample() found
+function sample(f, x, y) {
+  let best = 1e9, bj = 0, bt = 0, bs = 1;
+  for (let j = 0; j < NP - 1; j++) {
+    const ax = f.px[j], ay = f.py[j], ex = f.px[j + 1] - ax, ey = f.py[j + 1] - ay;
+    const tp = clamp(((x - ax) * ex + (y - ay) * ey) / (ex * ex + ey * ey || 1), 0, 1);
+    const dx = x - (ax + ex * tp), dy = y - (ay + ey * tp), d2 = dx * dx + dy * dy;
+    if (d2 < best) { best = d2; bj = j; bt = tp; bs = (ex * (y - ay) - ey * (x - ax)) < 0 ? -1 : 1; }
+  }
+  const u = (bj + bt) / M, v = Math.sqrt(best);
+  sKind = 0; sU = u; sV = v * bs; sAng = Math.atan2(f.py[bj + 1] - f.py[bj], f.px[bj + 1] - f.px[bj]);
+  if (u <= 1) {
+    const w = f.wid * bodyW(u); sW = w;
+    if (v <= w) sKind = 1;
+    else if (u > 0.22 && u < 0.44 && v <= w + 0.034 * (f.len / .34) * Math.sin(Math.PI * (u - 0.22) / 0.22)) sKind = 3;
+  } else {
+    const uu = (u - 1) / (T / M), wt = f.wid * (0.2 + 1.25 * uu);
+    if (uu < 0.999 && v <= wt * (0.8 + 0.3 * h2(Math.floor(u * 40), bs))) { sKind = 2; sW = wt; }
+  }
+}
+function coat(f, u, vn, out) {
+  if (f.coat === "kohaku") {
+    const red = vnoise(u * 4.4 + f.seed, vn * 1.3 + f.seed) > 0.56 || u < 0.13;
+    if (red) { out[0] = 228; out[1] = 76; out[2] = 38; } else { out[0] = 246; out[1] = 238; out[2] = 224; }
+  } else if (f.coat === "yamabuki") {
+    const k = Math.exp(-vn * vn * 5); out[0] = 244 + 11 * k; out[1] = 172 + 44 * k; out[2] = 50 + 62 * k;
+  } else {
+    const dark = vnoise(u * 5 + f.seed, vn * 1.5 + f.seed) > 0.6;
+    if (dark) { out[0] = 86; out[1] = 90; out[2] = 102; } else { out[0] = 200; out[1] = 200; out[2] = 206; }
+  }
+}
+// Once round its path a loop, the tail's beat a whole number of beats over it, so the last frame meets the first.
+function koiTiming(f, every) {
+  const frames = Math.round(f.tab.len / (f.speed * (0.55 + 0.45 * LIVE)) * FPS / every);
+  const seconds = frames * every / FPS;
+  return { frames, seconds, beats: Math.round(f.beat * seconds) };
+}
+
+// ---- the dragonfly ------------------------------------------------------------------------------------------------
+const PERCH = [LOTUS.x + 0.065, LOTUS.y - 0.055];
+function bez(a, b, c, f, o) {
+  const g = 1 - f;
+  o[0] = g * g * a[0] + 2 * g * f * b[0] + f * f * c[0]; o[1] = g * g * a[1] + 2 * g * f * b[1] + f * f * c[1];
+  o[2] = Math.atan2(2 * g * (b[1] - a[1]) + 2 * f * (c[1] - b[1]), 2 * g * (b[0] - a[0]) + 2 * f * (c[0] - b[0]));
+}
+
+function generate() {
+  const g = cozy.glyphs({
+    name: "pond", title: "Pond", author: "cozydev", version: "1.0.0", license: "MIT",
+    canvas: { columns: COLUMNS, rows: ROWS, anchor: "top" },
+  });
+  g.rim([[-10, 0], [-6, 0.4], [0, 0.65], [15, 0.9]]);
+  g.stops(STOPS.map((s) => ({ elevation: s.elevation, side: s.side, light: hex(s.p.li.map((v) => v * 255)) })));
+  const PALETTES = STOPS.map((s) => s.p);
+  // Ink 0, what lies under everything and left of the fade: the test's window behind the pond, half its deep water.
+  g.ink(PALETTES.map((p) => hex(p.de.map((v) => v * 0.5))));
+
+  // An ink by a key that fixes it, worked out a stop at a time.
+  const made = new Map();
+  function inkOf(key, colourAt) {
+    let n = made.get(key);
+    if (n === undefined) { n = g.ink(PALETTES.map((p) => hex(colourAt(p).map(q5)))); made.set(key, n); }
+    return n;
+  }
+  const qrgb = (rgb) => rgb.map(q5);
+  // A colour times the stop's light, as the test lit its pads, koi and willow.
+  const lit = (rgb) => { const c = qrgb(rgb); return inkOf("li:" + c, (p) => c.map((v, k) => v * p.li[k])); };
+  const haloInk = g.ink(hex(HALO.map(q5)));
+
+  // ---- the water: one field of the test's twelve waves ----
+  const WAVES = (() => {
+    const r = mulberry(21), out = [];
+    for (let i = 0; i < 12; i++) {
+      const big = i < 3;
+      const len = big ? [0.62, 0.45, 0.34][i] : 0.05 + 0.14 * r();
+      const dir = big ? [0.35, 1.31, 2.44][i] : 2.36 + (r() - 0.5) * 2.2;
+      const k = TAU / len;
+      out.push({ kx: Math.cos(dir) * k, ky: Math.sin(dir) * k, speed: 0.42 * Math.sqrt(k), slope: big ? 0.30 : 0.16,
+        phase: r() * TAU });
+    }
+    return out;
+  })();
+  const water = (key) => g.ink(PALETTES.map((p) => hex(p[key])));
+  g.waves({
+    name: "water", waves: WAVES, caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE,
+    inks: { shallow: water("sh"), middle: water("mi"), deep: water("de"), glint: water("gl") },
+    spark: 0.1, dashBelow: 0.24,
+  });
+
+  // ---- the koi, deepest first: each a loop once round its path ----
+  const tmp = [0, 0, 0];
+  for (const fish of [KOI[0], KOI[1], KOI[2]]) {
+    const every = 1, timing = koiTiming(fish, every);
+    g.loop(fish.name, { seconds: timing.seconds, every }, (f, k) => {
+      spine(fish, fish.start + fish.tab.len * k / timing.frames, timing.beats * k / timing.frames);
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (let j = 0; j < NP; j++) {
+        x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
+      }
+      const ox = 0.02 + 0.03 * (1 - fish.depth), oy = 0.03 + 0.04 * (1 - fish.depth);
+      for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
+        const x = X(i), y = Y(j);
+        sample(fish, x - ox, y - oy); if (sKind) f.shade(i, j, 0.55);
+        sample(fish, x, y); if (!sKind) continue;
+        if (sKind === 1) {
+          const vn = sV / sW, round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
+          coat(fish, sU, vn, tmp);
+          f.put(i, j, { mark: "dot", size: dot(0.32 + 0.1 * round), ink: lit(tmp.map((v) => v * kk)),
+            through: fish.depth, ground: 0.5 });
+        } else {
+          coat(fish, 0.5, 0, tmp);
+          const fan = sKind === 2 ? (sV / sW) * 0.55 : (sV > 0 ? 0.9 : -0.9);
+          f.put(i, j, { mark: dirMark(sAng + fan), ink: lit(tmp.map((v) => v * 0.8 + 40)),
+            through: 0.18 + fish.depth * 0.5, ground: 0.45 });
+        }
+      }
+    });
+  }
+
+  // ---- the pads: their shadows on the water, then the leaves with their veins ----
+  g.still("pads", (f) => {
+    for (const pd of PADS) {
+      for (let j = rowOf(pd.y + 0.032 - pd.r); j <= rowOf(pd.y + 0.032 + pd.r); j++) {
+        for (let i = colOf(pd.x + 0.022 - pd.r); i <= colOf(pd.x + 0.022 + pd.r); i++) {
+          if (padShadow(pd, i, j)) f.shade(i, j, 0.55);
+        }
+      }
+    }
+    for (const pd of PADS) {
+      for (let j = rowOf(pd.y - pd.r); j <= rowOf(pd.y + pd.r); j++) for (let i = colOf(pd.x - pd.r); i <= colOf(pd.x + pd.r); i++) {
+        const leaf = padLeaf(pd, i, j);
+        if (leaf) f.put(i, j, { mark: leaf.mark, size: leaf.size, ink: lit(leaf.rgb), ground: leaf.ground });
+      }
+    }
+  });
+
+  // ---- the lotus and the buds ----
+  // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus's warm white, a halo `hg` added.
+  const lotusInk = (rgb, lit, hg) => {
+    const c = qrgb(rgb), l = Math.round(lit * 20) / 20, h = Math.round(hg * 20) / 20;
+    return inkOf("lotus:" + c + ":" + l + ":" + h, (p) => c.map((v, k) => {
+      const lk = v * (0.45 + 0.55 * p.li[k]);
+      return lk + ([255, 240, 220][k] - lk) * l + HALO[k] * h * 0.75;
+    }));
+  };
+  function drawLotus(f, lit, hg) {
+    const box = lotusBox();
+    for (let j = box.j0; j <= box.j1; j++) for (let i = box.i0; i <= box.i1; i++) {
+      const petal = lotusAt(i, j);
+      if (!petal) continue;
+      f.put(i, j, { mark: "dot", size: dot(petal.sz + 0.05 * lit), ink: lotusInk(petal.rgb, lit, hg ? hg(i, j) : 0),
+        ground: 0.5 });
+    }
+  }
+  g.still("lotus", (f) => drawLotus(f, 0, null));
+  g.still("buds", (f) => {
+    for (const bd of BUDS) {
+      for (let j = rowOf(bd.y - bd.r); j <= rowOf(bd.y + bd.r); j++) for (let i = colOf(bd.x - bd.r); i <= colOf(bd.x + bd.r); i++) {
+        const rgb = budAt(i, j);
+        if (rgb) f.put(i, j, { mark: "dot", size: dot(0.4), ink: lit(rgb), ground: 0.5 });
+      }
+    }
+  });
+
+  // ---- the willow: stems and leaves hanging in from above, one sway a loop ----
+  const willowFrames = Math.round(TAU / (0.6 * LIVE) * FPS);
+  g.loop("willow", { seconds: willowFrames / FPS, every: 1 }, (f, k) => {
+    const turn = TAU * k / willowFrames;
+    for (let w = 0; w < WILLOW.length; w++) {
+      const st = WILLOW[w], jn = rowOf(st.len), tone = 0.75 + 0.25 * st.tone;
+      for (let j = 0; j <= jn; j++) {
+        const y = Y(j), x = st.x + 0.05 * Math.pow(y / st.len, 1.5) * Math.sin(turn + st.ph);
+        const c = cellOf(x, y); if (!c) continue;
+        f.put(c[0], j, { mark: "bar", ink: lit([96 * tone, 152 * tone, 66 * tone]), ground: 0.4 });
+        if (h2(w + 1.3, j) > 0.3) {
+          const left = (j + w) % 2 === 0;
+          f.put(c[0] + (left ? -1 : 1), j, { mark: left ? "slash" : "backslash",
+            ink: lit([150 + 70 * st.tone, 204, 70]), ground: 0.3 });
+        }
+      }
+    }
+  });
+
+  // ---- the question: the lotus lit, its light on what lies near, and the dragonfly ----
+  // The lit lotus at `glow` 0...1 and a breath, its halo where the light is strong enough to show: the test's halo
+  // added to the pads and buds under it, and on the water a warm dot mixed over what lies there. The halo fades in
+  // from where it starts, so it has no edge.
+  const BREATH = 0.93;  // the test's breath, 0.86 to 1 over 3.2 s, at its middle
+  const HALO_FROM = 0.35;
+  function drawLit(f, glow) {
+    const R = LOTUS.r * 2.7, reach = R * 0.8;
+    const halo = (i, j) => {
+      const d = Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) / R;
+      return glow * BREATH * Math.exp(-d * d * 2.2);
+    };
+    for (let j = rowOf(LOTUS.y - reach); j <= rowOf(LOTUS.y + reach); j++) {
+      for (let i = colOf(LOTUS.x - reach); i <= colOf(LOTUS.x + reach); i++) {
+        const hg = halo(i, j);
+        if (hg < HALO_FROM || lotusAt(i, j)) continue;
+        const shown = hg * smooth(HALO_FROM, HALO_FROM + 0.2, hg), add = Math.round(shown * 20) / 20;
+        const bud = budAt(i, j), leaf = bud ? null : leafAt(i, j);
+        if (bud || leaf) {
+          const c = qrgb(bud || leaf.rgb);
+          const ink = inkOf("halo:" + c + ":" + add, (p) => c.map((v, k) => v * p.li[k] + HALO[k] * add * 0.75));
+          f.put(i, j, bud ? { mark: "dot", size: dot(0.4), ink, ground: 0.5 }
+            : { mark: leaf.mark, size: leaf.size, ink, ground: leaf.ground });
+          continue;
+        }
+        if (WILLOW_REACH.has(j * COLUMNS + i)) continue;
+        const through = 1 - 0.75 * shown;
+        if (Math.round(through * 7) >= 7) continue;
+        f.put(i, j, { mark: "dot", size: 0.46, ink: haloInk, through, ground: 0.42 });
+      }
+    }
+    drawLotus(f, 0.6 * glow * BREATH, halo);
+  }
+  const openTicks = 12;
+  g.clip("lotus-opens", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, smooth(0, openTicks, k + 1)));
+  g.clip("lotus-closes", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, 1 - smooth(0, openTicks, k + 1)));
+  g.still("lotus-lit", (f) => drawLit(f, 1)).when("asking").enter("lotus-opens").exit("lotus-closes");
+
+  // The dragonfly: head, body and four wings, lit a little by the day.
+  const flyInk = (rgb) => {
+    const c = qrgb(rgb);
+    return inkOf("fly:" + c, (p) => c.map((v) => v * (0.5 + 0.5 * Math.max(p.li[0], p.li[1], p.li[2]))));
+  };
+  function drawFly(f, x, y, heading, wings, spread) {
+    const step = CELL / SW, hx = Math.cos(heading), hy = Math.sin(heading);
+    if (wings) for (const side of [-1, 1]) for (const back of [0.4, 1.5]) for (let d = 1; d <= 2; d++) {
+      const c = cellOf(x - hx * step * back - hy * side * d * step * spread, y - hy * step * back + hx * side * d * step * spread);
+      if (c) f.put(c[0], c[1], { mark: dirMark(heading + side * (back < 1 ? 1.25 : 1.75)), ink: flyInk([214, 240, 255]), ground: 0.25 });
+    }
+    for (let b = 0; b < 4; b++) {
+      const c = cellOf(x - hx * step * b, y - hy * step * b);
+      if (c) f.put(c[0], c[1], b === 0 ? { mark: "dot", size: dot(0.4), ink: flyInk([130, 222, 255]), ground: 0.3 }
+        : { mark: dirMark(heading), ink: flyInk([60, 150, 255]), ground: 0.3 });
+    }
+  }
+  // It comes in from above the window's right edge and settles beside the lotus, its wings beating as it flies.
+  const landTicks = 60;
+  g.clip("dragonfly-lands", { seconds: landTicks / FPS, every: 1 }, (f, k) => {
+    const t = (k + 1) / FPS, fl = (k + 1) / landTicks, e = 1 - Math.pow(1 - fl, 2.2), o = [0, 0, 0];
+    bez([1.16, -0.14], [0.50, 0.12], PERCH, e, o);
+    const wob = (1 - e) * 0.03 * Math.sin(t * 9);
+    o[0] += -Math.sin(o[2]) * wob; o[1] += Math.cos(o[2]) * wob;
+    if (fl >= 1) drawFly(f, o[0], o[1], -2.2, true, 1);
+    else drawFly(f, o[0], o[1], o[2], (k + 1) % 2 === 0, 1);
+  });
+  // At rest: its wings open and close a little.
+  const restSeconds = 5, restEvery = 2, restFrames = restSeconds * FPS / restEvery;
+  g.loop("dragonfly", { seconds: restSeconds, every: restEvery }, (f, k) => {
+    drawFly(f, PERCH[0], PERCH[1], -2.2, true, 0.85 + 0.15 * Math.sin(TAU * k / restFrames));
+  }).when("asking").enter("dragonfly-lands");
+
+  // ---- the urgency: a placeholder, the lit lotus breathing once a second ----
+  g.loop("urgent-glow", { seconds: 1, every: 1 }, (f, k) => {
+    drawLotus(f, 0.6 * (0.86 + 0.14 * Math.sin(TAU * k / FPS)), null);
+  }).when("urgent");
+
+  return g.doc();
+}
