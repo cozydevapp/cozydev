@@ -185,6 +185,22 @@ public enum AppGates {
         return lines
     }
 
+    /// One line for each case whose `theme` names a file that is not there, as `launchSettings` resolves it against
+    /// `checkout`: launched, the app would show plain ink and the case would measure nothing.
+    public static func missingThemes(_ cases: [GateCase], checkout: URL) -> [String] {
+        cases.compactMap { gate in
+            guard let theme = gate.theme else { return nil }
+            let file = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL
+            guard !FileManager.default.fileExists(atPath: file.path) else { return nil }
+            var line = "\(Printable.name(gate.name)): the theme file \(Printable.quoted(file.path)) is not there"
+            let folder = file.deletingLastPathComponent()
+            if file.lastPathComponent.hasSuffix(".scene.bin"), GlyphBake.isGlyphs(folder: folder) {
+                line += "; bake it first: scripts/theme bake \(folder.path)"
+            }
+            return line
+        }
+    }
+
     /// Checks every case before anything runs, refuses a Mac that is not quiet unless `anyway`, then runs each case
     /// `runs` times, this checkout then the other, alternating; a disturbed run is run once more, and both are kept,
     /// the disturbed one out of the median. A run whose scene went still while `idle` (seconds since the Mac's last

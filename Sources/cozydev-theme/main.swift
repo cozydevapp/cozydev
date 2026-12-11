@@ -401,6 +401,9 @@ case "gates":
     }
     let problems = AppGates.problems(cases)
     guard problems.isEmpty else { fail("gates: nothing was run:\n" + problems.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
+    // A case whose scene file is missing would launch the app on plain ink and measure nothing: refused before any launch.
+    let missing = AppGates.missingThemes(cases, checkout: this) + (against.map { AppGates.missingThemes(cases.filter { $0.thisOnly != true }, checkout: $0) } ?? [])
+    guard missing.isEmpty else { fail("gates: nothing was run:\n" + missing.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
     if let against, !FileManager.default.fileExists(atPath: against.appendingPathComponent("scripts/bundle.sh").path) {
         fail("gates: --against \(Printable.quoted(against.path)) is not a checkout of cozydev (no scripts/bundle.sh)", code: 2)
     }
