@@ -42,6 +42,31 @@ extension GlyphCheck {
             colours: inks.stops.map { $0.colours.indices.contains(mark.ink) ? $0.colours[mark.ink] : RGB(r: 0, g: 0, b: 0) })
     }
 
+    /// What a cloud's point draws: its place, light, size, normal and ink's colour at every stop, never the ink's number.
+    struct CloudDrawn: Equatable {
+        var x: Int, y: Int, z: Int, light: Int, size: Int, normal: Int?
+        var colours: [RGB]
+    }
+
+    static func drawn(_ point: GlyphCloudPoint, inks: GlyphInks) -> CloudDrawn {
+        CloudDrawn(
+            x: point.x, y: point.y, z: point.z, light: point.light, size: point.size, normal: point.normal,
+            colours: inks.stops.map { $0.colours.indices.contains(point.ink) ? $0.colours[point.ink] : RGB(r: 0, g: 0, b: 0) })
+    }
+
+    /// How many of a cloud's points differ between two bakes, by their number, and one more if its head (camera, light,
+    /// fog, emitters) does. A cloud is held whole: its points move, so no cell or place stands for one.
+    static func cloudChanged(_ a: GlyphLayer, _ b: GlyphLayer, inks: (GlyphInks, GlyphInks)) -> Int {
+        func points(_ layer: GlyphLayer, _ inks: GlyphInks) -> [Int: CloudDrawn] {
+            var out: [Int: CloudDrawn] = [:]
+            for i in 0..<(layer.cells.count / GlyphCloudPoint.bytes) {
+                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), inks: inks)
+            }
+            return out
+        }
+        return changed(points(a, inks.0), points(b, inks.1)) + (a.cloud == b.cloud ? 0 : 1)
+    }
+
     /// The first, middle and last frame of a layer.
     static func ends(_ layer: GlyphLayer) -> [Int] {
         let n = layer.frames.count
@@ -65,7 +90,9 @@ extension GlyphCheck {
                 case .still, .parts: frames = Array(layer.frames.indices)
                 }
                 for frame in frames {
-                    let differs = layer.free
+                    let differs = layer.cloud != nil
+                        ? cloudChanged(layer, other, inks: (whole.inks, alone.inks))
+                        : layer.free
                         ? changed(
                             records(layer, frame: frame) { drawn($0, inks: whole.inks) },
                             records(other, frame: frame) { drawn($0, inks: alone.inks) })
@@ -77,7 +104,7 @@ extension GlyphCheck {
                     found[layer.name] = Finding(
                         rule: "pure", severity: .fail,
                         detail: "\(layer.kind.rawValue) \(layer.name): frame \(frame), baked with the loops drawn only "
-                            + "on tick \(tick), differs from the whole bake's in \(differs) cells; a draw must not keep "
+                            + "on tick \(tick), differs from the whole bake's in \(differs) \(layer.cloud != nil ? "points" : "cells"); a draw must not keep "
                             + "anything between its calls")
                     break
                 }

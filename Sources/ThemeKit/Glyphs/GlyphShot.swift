@@ -35,7 +35,7 @@ public enum GlyphShot {
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
-    /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells).
+    /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells; a cloud's is the canvas).
     public static func region(_ name: String, of image: RGBAImage, folder: URL, options: ShotOptions) throws -> RGBAImage {
         let tick = tick(of: options.seconds)
         let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
@@ -148,6 +148,11 @@ public enum GlyphShot {
                 throw StudioError(
                     "the theme has no layer \(Printable.name(wanted)); its layers are "
                         + (names.isEmpty ? "none" : names.map(Printable.name).joined(separator: ", ")))
+            }
+            if layer.cloud != nil {
+                // A cloud's points move with its camera: its box is the canvas's.
+                box = (canvasX, canvasY, canvasW, canvasH)
+                break
             }
             let frames = layer.kind == .loop
                 ? [GlyphPlayer.loopFrame(of: layer, tick: tick)].filter(layer.frames.indices.contains)

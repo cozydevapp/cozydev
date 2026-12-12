@@ -1,7 +1,7 @@
 // The smallest glyph theme the cloud's tests need: a 40 × 40 canvas, a loop of cells of three frames in an ink the
 // clouds do not use (first made in the loop's second frame, so a bake of one tick numbers the clouds' inks otherwise),
 // one camera that turns in 30 s, a cloud of a dozen points of which two shine, a second small cloud on the same
-// camera, and a still for the urgency.
+// camera, and a still each for the question and the urgency.
 function generate() {
   const g = cozy.glyphs({
     name: "cloud", title: "Cloud", author: "cozydev", version: "1.0.0", license: "MIT",
@@ -36,6 +36,12 @@ function generate() {
 
   g.cloud("drift", {camera, sizeAt: 12}, (c) => {
     for (let k = 0; k < 3; k++) c.point(k, 4, 2, {ink: leaf, size: 0.5});
+  }).when("asking");
+
+  // What shows the question, so the fixture passes the check's A1 and A3 (its clouds are drawn in the core too, but a
+  // point that small changes no cell).
+  g.still("ask", (f) => {
+    for (let r = 14; r <= 15; r++) for (let c = 0; c < 40; c++) f.put(c, r, {mark: "dot", size: 1, ink: leaf});
   }).when("asking");
 
   g.still("hot", (f) => {

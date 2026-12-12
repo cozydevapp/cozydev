@@ -7,6 +7,7 @@ extension GlyphCheck {
     /// A frame's cells by their place (row × the columns' cap + column), each as `value` gives it: a frame keeps one
     /// cell a place.
     static func places<Value>(_ layer: GlyphLayer, frame: Int, value: (GlyphCell) -> Value) -> [Int: Value] {
+        precondition(layer.cloud == nil, "a cloud's points move: it is held whole (cloudChanged)")
         precondition(!layer.free, "a free layer's frame is read by its marks' numbers (records)")
         var cells: [Int: Value] = [:]
         guard layer.frames.indices.contains(frame) else { return cells }
@@ -21,6 +22,7 @@ extension GlyphCheck {
     /// A free layer's frame as its marks by their number in the frame, each as `value` gives it: two frames differ in
     /// the marks that differ at the same number, and in every number only one of them has.
     static func records<Value>(_ layer: GlyphLayer, frame: Int, value: (GlyphFreeMark) -> Value) -> [Int: Value] {
+        precondition(layer.cloud == nil, "a cloud's points move: it is held whole (cloudChanged)")
         var marks: [Int: Value] = [:]
         guard layer.frames.indices.contains(frame) else { return marks }
         let f = layer.frames[frame]

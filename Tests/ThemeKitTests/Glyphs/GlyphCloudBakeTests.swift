@@ -1,5 +1,7 @@
 import CozyCore
 import Foundation
+import Metal
+import SceneEngine
 import Testing
 @testable import ThemeKit
 
@@ -160,5 +162,62 @@ import Testing
         let line = try Self.refusal([(old, new)])
         #expect(line.contains("grove"), "\(line)")
         #expect(line.contains(said), "\(line)")
+    }
+    // MARK: The check and the studio
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aCloudThemePassesItsCheck() throws {
+        let findings = try GlyphCheck.run(folder: Self.cloud)
+        #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail }.map(\.detail))")
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aCloudDrawnFromWhatAnEarlierCallLeftFailsPure() throws {
+        // The loop's draw raises a counter a frame and the cloud's height is taken from it: the whole bake draws three
+        // frames, a bake of one tick draws one.
+        let folder = try GlyphCheckTests.edited([
+            (#"g.loop("flicker", {seconds: 0.125, every: 1}, (f, k) => {"#,
+             #"let n = 0; g.loop("flicker", {seconds: 0.125, every: 1}, (f, k) => { n++;"#),
+            ("c.point(k - 6, 1 + (k % 3) * 0.5,", "c.point(k - 6, 1 + n * 0.5,"),
+        ], fixture: "cloud")
+        let found = try GlyphCheck.run(folder: folder.url, only: ["pure"]).filter { $0.severity == .fail }
+        #expect(found.count == 1 && found[0].rule == "pure" && found[0].detail.contains("grove"), "\(found)")
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func theStudioShowsACloudAsTheEngineDrawsItOnThatTick() throws {
+        let renderer = try SceneRenderer.make()
+        var options = ShotOptions()
+        options.seconds = 10
+        options.textRight = 720
+        let shot = try GlyphShot.render(folder: Self.cloud, options: options, renderer: renderer)
+
+        let theme = try GlyphBake.theme(folder: Self.cloud)
+        let world = WorldInputs()
+        let scene = GlyphScene(theme: theme, world: { world })
+        func frame(_ tick: Int) -> SceneFrame {
+            SceneFrame(
+                width: options.width, height: options.height, time: Double(tick) / 24,
+                date: options.at.addingTimeInterval(Double(tick) / 24 - options.seconds), still: false, light: false,
+                view: 1, textRight: options.textRight)
+        }
+        try scene.prepare(renderer)
+        for tick in 0...240 { _ = scene.revision(layer: 0, frame: frame(tick)) }
+        let app = try OffscreenRender.render(glyphs: scene, frame: frame(240), scale: 2, renderer: renderer)
+        #expect(shot == app)
+
+        options.seconds = 0
+        let first = try GlyphShot.render(folder: Self.cloud, options: options, renderer: renderer)
+        #expect(shot != first)
+    }
+
+    @Test func aCloudLayersRegionIsTheCanvas() throws {
+        let theme = try GlyphBake.theme(folder: Self.cloud)
+        var options = ShotOptions()
+        options.textRight = 720
+        let canvas = try GlyphShot.rect("canvas", theme: theme, options: options, tick: 0, scale: 2)
+        #expect(try GlyphShot.rect("layer:grove", theme: theme, options: options, tick: 0, scale: 2) == canvas)
+        #expect(try GlyphShot.rect("layer:drift", theme: theme, options: options, tick: 100, scale: 2) == canvas)
+        // Clipped to a window the canvas overhangs.
+        options.height = 40
+        let clipped = try GlyphShot.rect("layer:grove", theme: theme, options: options, tick: 0, scale: 2)
+        #expect(clipped.y + clipped.h <= 80 && clipped.h < canvas.h)
     }
 }
