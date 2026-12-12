@@ -15,7 +15,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The free marks' instanced draws in the marks' pass: one a showing free layer's frame that holds marks, and one
     /// a showing free particles field with grains to draw.
     public var freeDraws: Int
-    /// The clouds' instanced draws among the free draws: one a showing cloud that holds points.
+    /// The clouds' instanced draws, counted beside the free draws: one a showing cloud that holds points.
     public var cloudDraws: Int
 
     public init(
