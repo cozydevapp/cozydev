@@ -94,6 +94,25 @@ import Testing
             when: [], follows: []))
     }
 
+    @Test func anAngleOnAMarkThatIsNotALensIsRefused() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let lenses = """
+              g.still("reeds", (f) => { f.put(9, 9, {mark: "lens", angle: Math.PI / 2, weight: 3, ink: dim}); f.put(10, 9, {mark: "dot", angle: 0.5, ink: dim}); });
+              return g.doc();
+            """
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": source.replacingOccurrences(of: "  return g.doc();\n", with: lenses)])
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: folder.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("a dot with an angle was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains("\"reeds\"") && line.contains("put"))
+            #expect(line.contains("angle and weight belong to a lens"))
+        }
+    }
+
     @Test func aPutOutsideTheCanvasIsLeftOut() throws {
         let fish = try Self.layer("fish", in: Self.baked)
         try #require(fish.frames[21].cells == 3)

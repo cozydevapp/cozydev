@@ -130,6 +130,22 @@ import Testing
         #expect(!back.0.isShade && back.1.isShade && back.1.factor == 255 && back.1.column == 127 && back.1.row == 511)
     }
 
+    @Test func aTiledLensReadsBackAsItWasWritten() throws {
+        var theme = tiny()
+        let size = GlyphMark.lensSize(angle: 3 * .pi / 16, weight: 2)
+        theme.stack.append(still("panes", cells: [
+            .put(column: 2, row: 6, mark: .lens, size: size, ink: 1, through: 1, ground: 7, tile: true),
+        ]))
+        let back = try GlyphFile.read(GlyphFile.write(theme))
+        #expect(back == theme)
+        guard case .layer(let panes) = back.stack.last else {
+            Issue.record("the layer did not come back")
+            return
+        }
+        let cell = GlyphCell.at(0, in: panes.cells)
+        #expect(cell.mark == .lens && cell.tile && cell.size == 3 | 2 << 4)
+    }
+
     @Test func aFileCutOffMidBlockIsRefused() throws {
         let whole = try GlyphFile.write(tiny())
         #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(whole.prefix(whole.count - 3)) }

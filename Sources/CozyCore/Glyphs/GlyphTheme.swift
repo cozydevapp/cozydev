@@ -16,14 +16,32 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
 }
 
 /// What a cell holds. The raw value is what a cell's bits and the file's head carry.
-public enum GlyphMark: Int, Sendable, CaseIterable, Codable { case none = 0, dot, dash, bar, long, slash, backslash }
+///
+/// A lens is a fat short stroke that thins toward its ends; its `size` holds its angle in its low four bits (k × π/16,
+/// counter-clockwise on screen from lying flat) and its weight 0...3 in its high two. A square is a rounded box and a
+/// ring a hollow circle, both sized by `size` as a dot is.
+public enum GlyphMark: Int, Sendable, CaseIterable, Codable {
+    case none = 0, dot, dash, bar, long, slash, backslash, lens, square, ring
+
+    /// A lens's size for an angle in radians, counter-clockwise on screen from lying flat, and a weight 0...3: the
+    /// angle to the nearest sixteenth of a half turn, since a lens turned by a half turn is the same lens. An angle
+    /// that is not finite lies flat.
+    public static func lensSize(angle: Double, weight: Int) -> Int {
+        precondition((0...3).contains(weight), "a lens's weight out of range")
+        // Within a half turn before it is made a whole number, so no angle is too large for one.
+        let turned = angle.isFinite ? angle.truncatingRemainder(dividingBy: .pi) : 0
+        let k = Int((turned / (.pi / 16)).rounded())
+        return (k % 16 + 16) % 16 | weight << 4
+    }
+}
 
 /// One cell of a layer, 6 bytes in memory. A put: column, row, mark, size 0...63, ink 0...4095, through 0...7
-/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink). A shade: column, row, factor 0...255.
+/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink), and whether it is a tile (its
+/// own ground, unblended with its neighbours', inside a darker joint). A shade: column, row, factor 0...255.
 ///
 /// The 48 bits, little-endian, from the lowest: column 7 (bits 0–6), row 9 (7–15), the shade flag 1 (16). A put then
-/// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), and bits 46–47 spare. A
-/// shade has factor 8 (17–24), and bits 25–47 spare. Spare bits are always clear.
+/// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), the tile 1 (46), and bit
+/// 47 spare. A shade has factor 8 (17–24), and bits 25–47 spare. Spare bits are always clear.
 public struct GlyphCell: Equatable, Sendable {
     /// The cell's 48 bits in the low end of the word; the top 16 are clear.
     public let raw: UInt64
@@ -31,20 +49,20 @@ public struct GlyphCell: Equatable, Sendable {
     public static let bytes = 6
 
     /// The bits a put may set, and those a shade may set.
-    static let putBits: UInt64 = (1 << 46) - 1
+    static let putBits: UInt64 = (1 << 47) - 1
     static let shadeBits: UInt64 = (1 << 25) - 1
 
     public init(raw: UInt64) { self.raw = raw }
 
-    public static func put(column: Int, row: Int, mark: GlyphMark, size: Int, ink: Int, through: Int, ground: Int)
-        -> GlyphCell
-    {
+    public static func put(
+        column: Int, row: Int, mark: GlyphMark, size: Int, ink: Int, through: Int, ground: Int, tile: Bool = false
+    ) -> GlyphCell {
         precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
         precondition((0...63).contains(size) && (0...4095).contains(ink), "a put's size or ink out of range")
         precondition((0...7).contains(through) && (0...7).contains(ground), "a put's through or ground out of range")
         var raw = UInt64(column) | UInt64(row) << 7
         raw |= UInt64(mark.rawValue) << 17 | UInt64(size) << 22 | UInt64(ink) << 28
-        raw |= UInt64(through) << 40 | UInt64(ground) << 43
+        raw |= UInt64(through) << 40 | UInt64(ground) << 43 | (tile ? 1 << 46 : 0)
         return GlyphCell(raw: raw)
     }
 
@@ -66,6 +84,8 @@ public struct GlyphCell: Equatable, Sendable {
     public var ink: Int { isShade ? 0 : Int(raw >> 28 & 0xfff) }
     public var through: Int { isShade ? 0 : Int(raw >> 40 & 0x7) }
     public var ground: Int { isShade ? 0 : Int(raw >> 43 & 0x7) }
+    /// Whether a put is a tile; false for a shade.
+    public var tile: Bool { !isShade && raw >> 46 & 1 == 1 }
     /// A shade's factor; 0 for a put.
     public var factor: Int { isShade ? Int(raw >> 17 & 0xff) : 0 }
 

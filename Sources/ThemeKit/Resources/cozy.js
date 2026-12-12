@@ -2777,7 +2777,7 @@
   // back and refuses with the reader's line.
 
   // GlyphMark's raw values.
-  const GLYPH_MARKS = {dot: 1, dash: 2, bar: 3, long: 4, slash: 5, backslash: 6};
+  const GLYPH_MARKS = {dot: 1, dash: 2, bar: 3, long: 4, slash: 5, backslash: 6, lens: 7, square: 8, ring: 9};
   const GLYPH_SIDES = ["both", "rising", "setting"];
   const GLYPH_ANCHORS = ["top", "middle", "bottom"];
   // The ticks a second, one clock for every layer, and the most ticks a frame may be held.
@@ -2805,13 +2805,33 @@
     return Math.round(within(value, 0, 1, where, what) * count);
   }
 
+  // A mark's size, 0...63, from what a put, a tone's step or a particles field gives: `size` 0...1, 1 when not given;
+  // for a lens instead its `angle` in radians (counter-clockwise on screen from lying flat, -2π...2π, 0 when not
+  // given) to the nearest sixteenth of a half turn in the low four bits, and its `weight` 0...3 (1 when not given) in
+  // the high two, as GlyphMark.lensSize makes it.
+  function glyphSize(given, mark, where) {
+    if (mark !== GLYPH_MARKS.lens) {
+      if (given.angle !== undefined || given.weight !== undefined) {
+        fail(where, "angle and weight belong to a lens, not a " + given.mark);
+      }
+      return given.size === undefined ? 63 : steps(given.size, 63, where, "a size");
+    }
+    if (given.size !== undefined) fail(where, "a lens is sized by its weight 0...3; give weight, not size");
+    const angle = given.angle === undefined ? 0 : within(given.angle, -2 * Math.PI, 2 * Math.PI, where, "a lens's angle", " radians");
+    const weight = given.weight === undefined ? 1 : wholeWithin(given.weight, 0, 3, where, "a lens's weight");
+    // Rounded half away from zero, as Swift's rounded() is, so the bake and the engine's lensSize agree.
+    const turns = (angle % Math.PI) / (Math.PI / 16);
+    const k = Math.sign(turns) * Math.round(Math.abs(turns));
+    return ((k % 16) + 16) % 16 | weight << 4;
+  }
+
   // A cell's 48 bits as the engine reads them, GlyphCell in CozyCore's GlyphTheme.swift, which this packing must match:
   // from the lowest bit, column 7, row 9, the shade flag 1; then a put's mark 5, size 6, ink 12, through 3, ground 3,
-  // or a shade's factor 8; the rest clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds 48 bits
-  // exactly and a frame keeps one a place.
-  function packPut(column, row, mark, size, ink, through, ground) {
+  // tile 1, or a shade's factor 8; the rest clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds
+  // 48 bits exactly and a frame keeps one a place.
+  function packPut(column, row, mark, size, ink, through, ground, tile) {
     const lo = (column | row << 7 | mark << 17 | size << 22 | (ink & 0xf) << 28) >>> 0;
-    const hi = (ink >> 4 & 0xff) | through << 8 | ground << 11;
+    const hi = (ink >> 4 & 0xff) | through << 8 | ground << 11 | (tile ? 1 << 14 : 0);
     return hi * TWO_32 + lo;
   }
   function packShade(column, row, factor) {
@@ -2907,6 +2927,9 @@
       return flat.map((atom) => name(atom, at, "an atom"));
     }
 
+    // What a put may give: a lens takes angle and weight instead of size, and any put may be a tile.
+    const PUT_KEYS = ["mark", "size", "angle", "weight", "ink", "through", "ground", "tile"];
+
     // A frame's api: the last write to a place wins, a put or a shade, and a frame keeps one cell a place, since the
     // engine draws a still from a plate that holds one cell a place.
     function frameOf(owner) {
@@ -2920,9 +2943,7 @@
           whole(row, at, "a row");
           if (!isObject(cell)) throw new TypeError(at + ": a put is {mark, size, ink, through, ground}, not " + show(cell));
           for (const key in cell) {
-            if (key !== "mark" && key !== "size" && key !== "ink" && key !== "through" && key !== "ground") {
-              fail(at, "unknown key " + show(key) + "; a put has mark, size, ink, through, ground");
-            }
+            if (!PUT_KEYS.includes(key)) fail(at, "unknown key " + show(key) + "; a put has " + PUT_KEYS.join(", "));
           }
           const mark = GLYPH_MARKS[cell.mark];
           if (typeof cell.mark !== "string" || mark === undefined) {
@@ -2930,11 +2951,12 @@
           }
           const ink = whole(cell.ink, at, "an ink");
           if (ink < 0 || ink >= inks.length) fail(at, "ink " + ink + " is not one of the theme's; make it with g.ink");
-          const size = cell.size === undefined ? 63 : steps(cell.size, 63, at, "a size");
+          const size = glyphSize(cell, mark, at);
           const through = cell.through === undefined ? 0 : steps(cell.through, 7, at, "through");
           const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
+          const tile = cell.tile === undefined ? false : flag(cell.tile, at, "tile");
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
-          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground));
+          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground, tile));
         },
         shade(column, row, factor) {
           const at = owner + ", shade";
@@ -3150,7 +3172,7 @@
 
       // A tone (`tone@1`): a gradient 0...1 over `length` cells from the canvas's top row, its left column or a
       // point [column, row], each cell taking the ramp's last step {at, ink, mark, size} at or under its value. A
-      // step's size is 0...1, 1 when not given; the steps rise in at.
+      // step's size is 0...1, 1 when not given, a lens's its angle and weight instead; the steps rise in at.
       tone(params) {
         const chain = chainHere();
         const at = "g.tone";
@@ -3170,11 +3192,9 @@
         list(params.ramp, 1, GLYPH_RAMP, here, "the ramp's steps");
         const ramp = params.ramp.map((step, k) => {
           const s = here + " step " + k;
-          fields(step, ["at", "ink", "mark", "size"], s, "a step");
-          return {
-            at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark: markOf(step.mark, s),
-            size: step.size === undefined ? 63 : steps(step.size, 63, s, "a size"),
-          };
+          fields(step, ["at", "ink", "mark", "size", "angle", "weight"], s, "a step");
+          const mark = markOf(step.mark, s);
+          return {at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark, size: glyphSize(step, mark, s)};
         });
         for (let k = 1; k < ramp.length; k++) {
           if (!(ramp[k].at > ramp[k - 1].at)) fail(here, "the steps rise in at; step " + k + " does not");
@@ -3185,22 +3205,24 @@
       // Particles (`particles@1`): `count` marks of one ink, each born in the area ({column, row, columns, rows} of
       // the canvas, or "scene" for the whole scene), moving at `velocity` [x, y] cells a second give or take
       // `spread`, living `life` seconds and born again; `over` draws them after the layers. Size 0...1, 1 when not
-      // given. Count and velocity may follow the world (`follows`), velocity as a factor on both.
+      // given, a lens's its angle and weight instead. Count and velocity may follow the world (`follows`), velocity as
+      // a factor on both.
       particles(params) {
         const chain = chainHere();
         const at = "g.particles";
-        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over"], at,
-          "a particles field");
+        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "angle", "weight", "ink",
+          "over"], at, "a particles field");
         fresh(params.name, at);
         const here = "g.particles(" + show(params.name) + ")";
         list(params.velocity, 2, 2, here, "the velocity [x, y]");
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
+        const mark = markOf(params.mark, here);
         const made = {
           count: wholeWithin(params.count, 0, GLYPH_PARTICLES, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
           spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
-          mark: markOf(params.mark, here), size: params.size === undefined ? 63 : steps(params.size, 63, here, "a size"),
+          mark, size: glyphSize(params, mark, here),
           ink: inkIn(params.ink, here), over: params.over === undefined ? false : flag(params.over, here, "over"),
         };
         if (params.area !== "scene") {

@@ -9,10 +9,13 @@ using namespace metal;
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
 //      buffer of cells; shades multiply, puts replace, `through` mixes with what lies under; last the fade;
 //   3. the marks: every target pixel right of the grid's left edge finds its cell and draws its mark over the ground.
+//      One function draws them, compiled twice: today's fragment, which knows the marks up to the backslash, and the
+//      rich one, which knows the lens, the square, the ring and the tile too; a frame in which nothing of those shows
+//      is drawn by today's (GlyphScene chooses it a frame).
 //
 // A cell is three texels of three textures the size of the grid: `ink` (rgb: the mark's colour), `ground` (rgb: the
-// colour under the mark, smooth between cells) and `mark` (r: the mark's number / 255, g: its size / 63). Their
-// alpha channels carry only blend factors and are never read.
+// colour under the mark, smooth between cells) and `mark` (r: the mark's number / 255, g: its size / 63, b: 1 for a
+// tiled put). Their alpha channels carry only blend factors and are never read.
 
 struct GlyphFullOut {
     float4 position [[position]];
@@ -43,7 +46,8 @@ struct GlyphCells {
 };
 
 // The marks' numbers, GlyphMark's raw values.
-constant uint GLYPH_DOT = 1, GLYPH_DASH = 2, GLYPH_BAR = 3, GLYPH_LONG = 4, GLYPH_SLASH = 5, GLYPH_BACKSLASH = 6;
+constant uint GLYPH_DOT = 1, GLYPH_DASH = 2, GLYPH_BAR = 3, GLYPH_LONG = 4, GLYPH_SLASH = 5, GLYPH_BACKSLASH = 6,
+    GLYPH_LENS = 7, GLYPH_SQUARE = 8, GLYPH_RING = 9;
 
 // --- 1. The fields ------------------------------------------------------------------------------------------------
 
@@ -190,7 +194,7 @@ struct GlyphLayerPlace {
 };
 
 // A cell's 48 bits as GlyphCell (GlyphTheme.swift) packs them: `lo` bits 0–31, `hi` bits 32–47. Column 7 bits, row 9,
-// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3; a shade its factor 8.
+// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3, the tile 1; a shade its factor 8.
 static inline uint2 glyphCellPlace(uint lo) { return uint2(lo & 0x7fu, (lo >> 7u) & 0x1ffu); }
 static inline bool glyphCellIsShade(uint lo) { return ((lo >> 16u) & 1u) == 1u; }
 
@@ -217,7 +221,7 @@ vertex GlyphPointOut glyph_point_vertex(uint vid [[vertex_id]], const device ush
     return out;
 }
 
-// A put: its ink's colour now, its mark and size. The pipeline blends ink and ground as
+// A put: its ink's colour now, its mark, size and tile. The pipeline blends ink and ground as
 // source × (1 − a) + under × a, with a the put's `through`, so a sunk thing shows what lies under it; the mark is
 // replaced.
 static inline GlyphCells glyphPut(uint lo, uint hi, texture2d<float, access::read> inks) {
@@ -228,7 +232,7 @@ static inline GlyphCells glyphPut(uint lo, uint hi, texture2d<float, access::rea
     GlyphCells out;
     out.ink = float4(colour, through);
     out.ground = float4(colour * ground, through);
-    out.mark = float4(float(mark) / 255.0, float(size) / 63.0, 0.0, 1.0);
+    out.mark = float4(float(mark) / 255.0, float(size) / 63.0, float((hi >> 14u) & 1u), 1.0);
     return out;
 }
 
@@ -309,27 +313,63 @@ static inline float glyphSegment(float2 p, float2 half_) {
     return length(p - half_ * t);
 }
 
-// Every target pixel: its cell's ground, smooth between cells, and over it the cell's mark by how much of the pixel
-// the mark covers. The pass is scissored to the grid; left of it the pass's clear is ink 0.
-fragment float4 glyph_marks_fragment(GlyphFullOut in [[stage_in]], constant GlyphMarks &m [[buffer(0)]],
-                                     texture2d<float, access::read> inkCells [[texture(0)]],
-                                     texture2d<float> groundCells [[texture(1)]],
-                                     texture2d<float, access::read> markCells [[texture(2)]]) {
+// A lens: a fat short stroke whose radius thins toward its ends. Its size's low four bits are its angle (k × π/16,
+// counter-clockwise on screen from lying flat), its high two its weight.
+constant float GLYPH_LENS_RADIUS[4] = {0.12, 0.155, 0.19, 0.225};
+constant float GLYPH_LENS_HALF[4] = {0.23, 0.25, 0.265, 0.275};
+
+static inline float glyphLens(float2 p, uint size, float px) {
+    float a = float(size & 15u) * (M_PI_F / 16.0);
+    uint w = (size >> 4u) & 3u;
+    float2 half_ = float2(cos(a), -sin(a)) * GLYPH_LENS_HALF[w] * px;
+    float t = clamp(dot(p, half_) / dot(half_, half_), -1.0, 1.0);
+    return length(p - half_ * t) - GLYPH_LENS_RADIUS[w] * px * (1.0 - 0.35 * t * t);
+}
+
+// A rounded box's distance: half its side `h`, its corner `r`.
+static inline float glyphRoundedBox(float2 p, float h, float r) {
+    float2 q = abs(p) - (h - r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// How dark a tile's joint is, a share of the tile's own ground.
+constant float GLYPH_TILE_JOINT = 0.55;
+
+// A target pixel: its cell's ground, smooth between cells, and over it the cell's mark by how much of the pixel the
+// mark covers. With `rich` the lens, the square, the ring and the tile are drawn too: a tile is its own ground,
+// unfiltered, inside a rounded box inset a sixth of a cell, and darker in the joint around it. Without it the code is
+// today's, and a cell of a rich mark shows its ground.
+static inline float4 glyphMarksAt(float2 position, constant GlyphMarks &m, texture2d<float, access::read> inkCells,
+                                  texture2d<float> groundCells, texture2d<float, access::read> markCells,
+                                  const bool rich) {
     constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
-    float2 g = (in.position.xy - m.place.xy) / m.place.z;
+    float2 g = (position - m.place.xy) / m.place.z;
     float3 colour = groundCells.sample(smooth, g / m.grid.xy).rgb;
     float2 cell = clamp(floor(g), float2(0.0), m.grid.xy - 1.0);
     float4 mark = markCells.read(uint2(cell));
     uint kind = uint(mark.r * 255.0 + 0.5);
-    if (kind == 0u || kind > GLYPH_BACKSLASH) return float4(colour, 1.0);
     float px = m.place.z;
     float2 p = (g - cell - 0.5) * px;
+    if (rich && mark.b > 0.5) {
+        float3 own = groundCells.read(uint2(cell)).rgb;
+        float e = glyphRoundedBox(p, 0.5 * px - px / 6.0, 0.18 * px);
+        colour = mix(own, own * GLYPH_TILE_JOINT, clamp(0.5 + e, 0.0, 1.0));
+    }
+    if (kind == 0u || kind > (rich ? GLYPH_RING : GLYPH_BACKSLASH)) return float4(colour, 1.0);
     float d;
     if (kind == GLYPH_DOT) {
         d = length(p) - mark.g * 0.5 * px;
     } else if (kind == GLYPH_DASH) {
         float2 q = abs(p) - float2(0.26, 0.08) * px;
         d = max(q.x, q.y);
+    } else if (rich && kind == GLYPH_LENS) {
+        d = glyphLens(p, uint(mark.g * 63.0 + 0.5), px);
+    } else if (rich && kind == GLYPH_SQUARE) {
+        float h = mark.g * 0.42 * px;
+        d = glyphRoundedBox(p, h, min(0.1 * px, h * 0.5));
+    } else if (rich && kind == GLYPH_RING) {
+        float outer = mark.g * 0.5 * px, stroke = min(0.25 * px, outer);
+        d = abs(length(p) - (outer - stroke * 0.5)) - stroke * 0.5;
     } else {
         float2 half_ = kind == GLYPH_BAR ? float2(0.0, 0.44) : kind == GLYPH_LONG ? float2(0.42, 0.0)
             : kind == GLYPH_SLASH ? float2(0.3, -0.4) : float2(0.3, 0.4);
@@ -337,4 +377,21 @@ fragment float4 glyph_marks_fragment(GlyphFullOut in [[stage_in]], constant Glyp
     }
     float3 ink = inkCells.read(uint2(cell)).rgb;
     return float4(mix(colour, ink, clamp(0.5 - d, 0.0, 1.0)), 1.0);
+}
+
+// Every target pixel, by today's marks. The pass is scissored to the grid; left of it the pass's clear is ink 0.
+fragment float4 glyph_marks_fragment(GlyphFullOut in [[stage_in]], constant GlyphMarks &m [[buffer(0)]],
+                                     texture2d<float, access::read> inkCells [[texture(0)]],
+                                     texture2d<float> groundCells [[texture(1)]],
+                                     texture2d<float, access::read> markCells [[texture(2)]]) {
+    return glyphMarksAt(in.position.xy, m, inkCells, groundCells, markCells, false);
+}
+
+// Every target pixel, the lens, the square, the ring and the tile with today's marks: a frame in which one of them
+// shows.
+fragment float4 glyph_marks_rich_fragment(GlyphFullOut in [[stage_in]], constant GlyphMarks &m [[buffer(0)]],
+                                          texture2d<float, access::read> inkCells [[texture(0)]],
+                                          texture2d<float> groundCells [[texture(1)]],
+                                          texture2d<float, access::read> markCells [[texture(2)]]) {
+    return glyphMarksAt(in.position.xy, m, inkCells, groundCells, markCells, true);
 }

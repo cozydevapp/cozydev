@@ -1,0 +1,51 @@
+import Foundation
+
+/// What a theme's stack uses that the engine draws only for a theme that uses it, by stack index, so a theme that does
+/// not use a capability pays nothing for it.
+public struct GlyphTraits: Equatable, Sendable {
+    /// The entries whose marks need the rich marks pass: a layer with a put that is a lens, a square or a ring or is
+    /// tiled, a tone with one of the three marks in its ramp, a particles field of one of them.
+    public var rich: Set<Int>
+
+    public init(rich: Set<Int> = []) {
+        self.rich = rich
+    }
+
+    /// The rich marks a mark number is: a lens, a square or a ring.
+    static func isRich(_ mark: GlyphMark) -> Bool { mark == .lens || mark == .square || mark == .ring }
+
+    public init(of theme: GlyphTheme) {
+        var rich = Set<Int>()
+        for (i, entry) in theme.stack.enumerated() {
+            switch entry {
+            case .layer(let layer):
+                if Self.hasRichPut(layer.cells) { rich.insert(i) }
+            case .field(_, .tone(let tone), _, _):
+                if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
+            case .field(_, .particles(let particles), _, _):
+                if Self.isRich(particles.mark) { rich.insert(i) }
+            case .field(_, .waves, _, _):
+                break
+            }
+        }
+        self.rich = rich
+    }
+
+    /// Whether any put in a layer's cells is a lens, a square or a ring, or is tiled: read from the bytes, the shade
+    /// flag and mark in the third (bits 16–21 of the cell) and the tile in the sixth (bit 46).
+    private static func hasRichPut(_ cells: Data) -> Bool {
+        let lens = UInt8(GlyphMark.lens.rawValue), ring = UInt8(GlyphMark.ring.rawValue)
+        return cells.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var at = 0
+            while at + GlyphCell.bytes <= bytes.count {
+                let third = bytes[at + 2]
+                if third & 1 == 0 {
+                    let mark = third >> 1 & 0x1f
+                    if (lens...ring).contains(mark) || bytes[at + 5] >> 6 & 1 == 1 { return true }
+                }
+                at += GlyphCell.bytes
+            }
+            return false
+        }
+    }
+}

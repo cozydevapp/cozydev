@@ -2,6 +2,19 @@ import Foundation
 import Metal
 import CozyCore
 
+/// What one frame of a glyph scene encoded, for the tests and the studio to see what a frame cost.
+public struct GlyphFrameStats: Equatable, Sendable {
+    /// The render passes the frame encoded: the stills' plates when they were drawn, the cells, the marks.
+    public var passes: Int
+    /// Whether the marks were drawn by the rich marks fragment, which draws lenses, squares, rings and tiles.
+    public var richMarks: Bool
+
+    public init(passes: Int = 0, richMarks: Bool = false) {
+        self.passes = passes
+        self.richMarks = richMarks
+    }
+}
+
 /// A glyph theme as a scene: a grid of 3 pt cells right of the text, each one mark in one ink, drawn in the window's
 /// own pixels. It draws its whole frame itself (`SceneSelfDrawing`), in the three steps `Glyphs.metal` names: the
 /// fields, the cells, the marks.
@@ -13,6 +26,8 @@ import CozyCore
 public final class GlyphScene: SceneSelfDrawing {
     /// The theme, without its layers' cells once they are in the scene's buffer.
     public let theme: GlyphTheme
+    /// What the theme uses that is drawn only for a theme that uses it, read from its cells before they are stripped.
+    public let traits: GlyphTraits
     public let layers = [SceneLayerSpec(name: "glyphs", cadence: .everyTicks(1), coarsens: false)]
     /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
     public var pixelsPerPoint: Double { 2 }
@@ -66,6 +81,8 @@ public final class GlyphScene: SceneSelfDrawing {
         var asked = Asked()
         /// What the theme's conditions read in the view's last frame, for the app's `state`.
         var conditions: GlyphConditions?
+        /// What the view's last frame encoded.
+        var stats: GlyphFrameStats?
 
         init(player: GlyphPlayer) { self.player = player }
     }
@@ -96,6 +113,8 @@ public final class GlyphScene: SceneSelfDrawing {
 
     private struct Pipelines {
         let put, shade, plate, platePut, plateShade, fade, marks, waves, tone, particles: MTLRenderPipelineState
+        /// The marks with the lens, the square, the ring and the tile: made only for a theme that has one of them.
+        let marksRich: MTLRenderPipelineState?
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -122,6 +141,7 @@ public final class GlyphScene: SceneSelfDrawing {
         self.world = world
         self.pinnedDate = pinnedDate
         rim = theme.rim.sorted { $0.elevation < $1.elevation }
+        traits = GlyphTraits(of: theme)
         var stripped = theme
         var all = Data()
         var first: [Int: Int] = [:]
@@ -193,7 +213,9 @@ public final class GlyphScene: SceneSelfDrawing {
             marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]),
             waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole),
             tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly),
-            particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly))
+            particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly),
+            marksRich: traits.rich.isEmpty
+                ? nil : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)]))
         // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
         let data = pending ?? Data()
         let buffer = data.isEmpty
@@ -286,6 +308,9 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// The clips playing in the view's last frame.
     public func playing(view: Int) -> [String] { views[view]?.player.playing ?? [] }
+
+    /// What the view's last frame encoded; nil before its first frame.
+    public func stats(view: Int) -> GlyphFrameStats? { views[view]?.stats }
 
     /// The view's state for a frame, as a moment's expectations read it: the atoms of the theme's conditions that hold
     /// for the frame (as `GlyphAtom` names them, with every `tool:<kind>` that holds), the wind as `wind:<m/s>`, then
@@ -385,9 +410,18 @@ public final class GlyphScene: SceneSelfDrawing {
         let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas)
         guard grid.columns > 0, grid.rows > 0 else {
             // No strip: ink 0 over the whole target and nothing else.
-            encodeMarks(nil, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+            encodeMarks(nil, rich: false, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+            state.stats = GlyphFrameStats(passes: 1, richMarks: false)
             return buffer
         }
+        // The rich marks pass draws the frame when an entry with a rich mark or a tile is drawn in it; particles are
+        // not drawn in light mode.
+        let rich = !traits.rich.isEmpty && draws.contains { draw in
+            guard traits.rich.contains(draw.entry) else { return false }
+            if frame.light, case .field(_, .particles, _, _) = theme.stack[draw.entry] { return false }
+            return true
+        }
+        var passes = 0
         let textures = cellTextures(state, frame: frame, grid: grid, device: device)
         let inks = inkTexture(moment.colours, device: device)
         var place = LayerPlace(
@@ -396,7 +430,7 @@ public final class GlyphScene: SceneSelfDrawing {
 
         if !textures.platesDrawn {
             textures.platesDrawn = true
-            encodePlates(textures, place: &place, cells: cells, pipeline: pipelines.plate, into: buffer)
+            passes += encodePlates(textures, place: &place, cells: cells, pipeline: pipelines.plate, into: buffer)
         }
 
         // 2. The cells.
@@ -410,6 +444,7 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         timing?.sample(pass, layer: 0)
         if let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) {
+            passes += 1
             encoder.label = "glyph cells"
             encoder.setVertexBuffer(cells, offset: 0, index: 0)
             encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
@@ -491,7 +526,8 @@ public final class GlyphScene: SceneSelfDrawing {
         }
 
         // 3. The marks.
-        encodeMarks(textures, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+        encodeMarks(textures, rich: rich, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+        state.stats = GlyphFrameStats(passes: passes + 1, richMarks: rich)
         return buffer
     }
 
@@ -573,11 +609,12 @@ public final class GlyphScene: SceneSelfDrawing {
         return texture
     }
 
-    /// Each still layer's one frame into its plate, a point a cell.
+    /// Each still layer's one frame into its plate, a point a cell; how many passes it encoded.
     private func encodePlates(
         _ textures: CellTextures, place: inout LayerPlace, cells: MTLBuffer, pipeline: MTLRenderPipelineState,
         into buffer: MTLCommandBuffer
-    ) {
+    ) -> Int {
+        var passes = 0
         for (entry, plate) in textures.plates.sorted(by: { $0.key < $1.key }) {
             guard case .layer(let layer) = theme.stack[entry], let still = layer.frames.first,
                 let base = firstCell[entry]
@@ -588,6 +625,7 @@ public final class GlyphScene: SceneSelfDrawing {
             pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[0].storeAction = .store
             guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { continue }
+            passes += 1
             encoder.label = "glyph plate \(layer.name)"
             if still.cells > 0 {
                 encoder.setRenderPipelineState(pipeline)
@@ -597,12 +635,13 @@ public final class GlyphScene: SceneSelfDrawing {
             }
             encoder.endEncoding()
         }
+        return passes
     }
 
-    /// The marks into the target, scissored to the grid's columns; the rest is the pass's clear, ink 0. Without
-    /// cells (no strip), the clear alone.
+    /// The marks into the target, scissored to the grid's columns, by the rich marks pass when `rich`; the rest is
+    /// the pass's clear, ink 0. Without cells (no strip), the clear alone.
     private func encodeMarks(
-        _ textures: CellTextures?, frame: SceneFrame, clear: MTLClearColor, target: MTLTexture,
+        _ textures: CellTextures?, rich: Bool, frame: SceneFrame, clear: MTLClearColor, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
@@ -627,7 +666,7 @@ public final class GlyphScene: SceneSelfDrawing {
         var marks = Marks(
             place: SIMD4(Float(left), Float(grid.top * scale), Float(GlyphGrid.cell * scale), 0),
             grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
-        encoder.setRenderPipelineState(pipelines.marks)
+        encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
         encoder.setFragmentTexture(textures.ink, index: 0)
         encoder.setFragmentTexture(textures.ground, index: 1)
