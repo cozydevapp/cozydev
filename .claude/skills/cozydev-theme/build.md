@@ -313,15 +313,16 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
 - **A cloud's question shows in cells.** The check's A1 to A3 read the core's cells, and a cloud's small points do not
   count. Put the question where the camera's motion leaves it standing: a light on a turning axis, or at the point a
   drift looks at, lands on one column and stays put. A star of bare light cells changed 17 to 28 cells; a soft halo
-  of light laid on the sky round it took it past 40. The path's oval of light cells at 0.3 + 0.2 strength carried it,
-  one at 0.78 read as a solid egg. The cloud's own lights may stand on top, but the cells carry the check.
+  of light laid on the sky round it took it past 40. The path's first oval of light cells at 0.3 + 0.2 strength carried it,
+  one at 0.78 read as a solid egg; what ships is a graded oval (0.12·e^(−2.2q) + 0.36·e^(−0.42q) in q, the distance
+  from its middle) breathing 0.6 to 1.0 over 4 s. The cloud's own lights may stand on top, but the cells carry the check.
 - **Light marks, not dots, for a lamp of cells.** Dots on lit cells read as hollow rings and loose specks at 2 px/pt.
 - **A light's edge is round and goes to nothing.** The path's question light, cut off at the edge of its square of
   cells while still at 0.04, read as a darker veil behind it; let the fall reach zero inside the square.
 - **`back` and the fog are what stand in for occlusion.** A low side light with a large sideways part and little up
   (`[-0.9, 0.25, -0.35]`) divides a turning tree's lit side from its shaded side far more than one from above, and a
   point turned away from the eye keeps `back` of its light. Because `back` is per cloud, a far lamp wants two clouds,
-  its heart with a `back` of 0.12 and its halo with 0 or 0.02, or the far side shows a ghost of every halo. The fog
+  its heart with a `back` of 0.12 and its halo with 0 (0.02 in the first build), or the far side shows a ghost of every halo. The fog
   fades what is far; it does not hide it.
 - **What made foliage read as varied.** Each kind of growth its own build and its own mark: the tree's boughs as
   fronds with needles thick at the tip and thin and shaded toward the trunk, in four inks, with snow caps; the path's
@@ -333,8 +334,8 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
 - **A narrow strip is a long lens.** At depth z a 240 pt strip shows only about a quarter of z to each side. Place what
   frames the scene by where it lands on screen, not by metres from the path, thin it toward the strip's edge with a
   ragged edge rather than a cut, and fade a cloud's ground out well before the strip's edges.
-- **The scarce thing is points, not area.** A cloud holds 32 768 points and a theme 65 536, and the path reached 65 458
-  while using 335 000 of the 576 000 pt²; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
+- **The scarce thing is points, not area.** A cloud holds 32 768 points and a theme 65 536, and the path's first build reached 65 458
+  points while using 335 000 of the 576 000 pt², and the shipped one holds 52 570 and 310 733; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
   own. Draw small shining points with a large `sizeAt` and spend the points on what has to read. Cull at bake what the
   camera can never show: a drift toward `look` moves things outward only, so culling at the authored pose is safe; a
   sway is not.

@@ -704,7 +704,7 @@ cloud pays nothing for them.
 unit the theme keeps (a point's step is the cloud's `unit`).
 
 **The camera**, `g.camera({eye, look, fov, centre, motion})`, made before the layers and given to one cloud or several:
-- `eye` and `look`, `[x, y, z]`, each coordinate within ±512; at least 0.25 apart; the view no steeper than 0.98 of
+- `eye` and `look`, `[x, y, z]`, each coordinate within ±512 (a turn's `pivot` too); at least 0.25 apart; the view no steeper than 0.98 of
   straight down or up (a view straight down has no horizon to turn about).
 - `fov` 10...100, in degrees over the canvas's height.
 - `centre` `[x, y]` in points from the canvas's top-left, within the canvas: where `look` lands (the canvas's middle
@@ -734,7 +734,7 @@ unit the theme keeps (a point's step is the cloud's `unit`).
 - `x`, `y`, `z` in the cloud's units, kept to steps of its `unit`.
 - `ink`, up to 4 095.
 - `size` in points, 0.125...31.875, kept to the nearest eighth (it is drawn at `size` times `sizeAt` over its depth,
-  at most 4 times, so a dot is at most 32 pt across).
+  at most 4 times its size, and never more than 32 pt across).
 - `light` 0...1 (1): the point's own brightness.
 - `normal` `[x, y, z]` of any length over 0: the way it faces. Without one the point is flat: the direction's light does
   not shape it and `back` spares it.
@@ -764,7 +764,7 @@ show in whole cells, a cloud's lights alone do not count.
 | points a cloud | 32 768 | points in a theme's clouds | 65 536 |
 | area, all clouds | 576 000 pt² | a point's bytes | 12 |
 
-The area is each point's own size squared over 64, `(size / 8)²` pt², a shining point nine times that for its halo. It is
+The area is each point's size in points squared (`size²` pt²), a shining point nine times that for its halo. It is
 counted at the points' own size, not as drawn: a camera near its cloud draws up to sixteen times more, and nothing
 gauges that. The stack's 24 and the 8 000 cells and free marks a frame hold as before; a cloud's points are not counted
 among the 8 000.
