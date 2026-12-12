@@ -119,10 +119,10 @@ import Testing
 
     @Test func aHighWindowGivesTheSceneRoomInProportion() {
         let rule = TextWidth()
-        // the studio's text: 8.25 pt a column and 20 pt beside them
-        let low = rule.width(available: 1200, cell: 8.25, padding: 20, sceneHeight: 600)
-        let high = rule.width(available: 1200, cell: 8.25, padding: 20, sceneHeight: 900)
+        // the app's text with the default font: 8 pt a column and 40 pt beside them
+        let low = rule.width(available: 1200, cell: 8, padding: 40, sceneHeight: 600)
+        let high = rule.width(available: 1200, cell: 8, padding: 40, sceneHeight: 900)
         #expect(1200 - low == 240 && 1200 - high == 360)
-        #expect(rule.width(available: 960, cell: 8.25, padding: 20, sceneHeight: 900) == 680)
+        #expect(rule.width(available: 960, cell: 8, padding: 40, sceneHeight: 900) == 680)
     }
 }

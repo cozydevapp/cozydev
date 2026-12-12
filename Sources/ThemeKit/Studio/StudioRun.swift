@@ -737,11 +737,12 @@ public final class StudioRun {
         return nil
     }
 
-    /// R11: the studio's text is 8.25 pt a column with 20 pt beside the columns.
-    static let textColumn: CGFloat = 8.25, textPadding: CGFloat = 20
+    /// The app's text with the default font, as its remote says it: 8 pt a column with 40 pt beside the columns, so
+    /// 80 columns end at 680 pt and 120 at 1 000.
+    static let textColumn: CGFloat = 8, textPadding: CGFloat = 40
 
     /// The text's right edge the app gives a glyph theme's window of `width` × `height` points with the default
-    /// settings: `TextWidth` at its defaults, in R11's columns, its gap grown with the window's height.
+    /// settings: `TextWidth` at its defaults, in the app's columns, its gap grown with the window's height.
     static func glyphText(width: Int, height: Int) -> Double {
         Double(TextWidth().width(
             available: CGFloat(width), cell: textColumn, padding: textPadding, sceneHeight: CGFloat(height)))

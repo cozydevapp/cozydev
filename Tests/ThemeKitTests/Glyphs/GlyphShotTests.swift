@@ -104,13 +104,14 @@ import Testing
         let full = try GlyphStudio.look(
             folder: Self.dense, options: try ShotOptions.parse(["--size", "full", "--time", "0"]), out: out)
         #expect(full.text.contains("scale 1.5, density 1.5"), "\(full.text)")
-        #expect(full.text.contains("the text to 1010 pt"), "\(full.text)")
+        #expect(full.text.contains("the text to 1000 pt"), "\(full.text)")
     }
 
     @Test func theStudiosTextEdgeIsTheAppsInEveryWindow() throws {
-        // R11: the studio's text is 8.25 pt a column with 20 pt beside the columns.
-        for (w, h) in [(960, 600), (1200, 900), (960, 900), (2560, 1440), (1512, 982)] {
-            let app = Double(TextWidth().width(available: CGFloat(w), cell: 8.25, padding: 20, sceneHeight: CGFloat(h)))
+        // The app's edges, read through its remote at the stop of step 3a with the default font: 120 columns end at
+        // 1 000 pt and 80 at 680 (the studio had said 1 010 for the first).
+        for (w, h, app) in [(960, 600, 720.0), (1200, 900, 840), (960, 900, 680), (2560, 1440, 1000), (1512, 982, 1000),
+                            (2000, 600, 1000), (1000, 600, 760)] {
             let size = ["\(w)x\(h)"]
             #expect(try GlyphMoments.window(Moment(name: "m", sizes: size)).textRight == app, "\(w) × \(h)")
             #expect(try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: .at(500))).textRight == 500)

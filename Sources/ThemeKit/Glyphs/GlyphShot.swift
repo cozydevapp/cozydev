@@ -61,7 +61,7 @@ public enum GlyphShot {
     }
 
     /// What a picture of the theme in the window says of how it is drawn: "scale 1.5, density 1.5, the text to
-    /// 1010 pt" (or "no text").
+    /// 1000 pt" (or "no text").
     static func said(theme: GlyphTheme, options: ShotOptions) -> String {
         let fit = grid(theme: theme, options: options, scale: scale).fit
         // Three decimals at most: a scale of 4/3 is said 1.333.

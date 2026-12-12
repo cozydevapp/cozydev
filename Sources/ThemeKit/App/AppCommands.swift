@@ -207,7 +207,7 @@ public enum AppCommands {
     }
 
     /// The scale a glyph scene is drawn at in a fresh window of `size` points: its text as wide as the app lays it out
-    /// with the default settings, in the studio's columns of 8.25 pt with 20 pt beside them (R11).
+    /// with the default settings, in the app's columns of 8 pt with 40 pt beside them.
     static func desired(size: (Int, Int)) -> Double {
         GlyphFit.desired(
             width: Double(size.0), height: Double(size.1), textRight: StudioRun.glyphText(width: size.0, height: size.1))

@@ -8,10 +8,10 @@ enum FitCases {
     struct Window { let width: Int, height: Int, textRight: Double? }
 
     /// The text's right edge by the app's rule in a window showing a glyph theme: the scene's gap of 240 pt times the
-    /// height over 600, in steps of a sixth held to 1...4, the text between 80 and 120 columns (680 and 1 010 pt).
+    /// height over 600, in steps of a sixth held to 1...4, the text between 80 and 120 columns (680 and 1 000 pt).
     static func appTextRight(width: Int, height: Int) -> Double {
         let factor = min(max((Double(height) / 600 * 6).rounded(.down) / 6, 1), 4)
-        return min(max(Double(width) - 240 * factor, 680), 1010)
+        return min(max(Double(width) - 240 * factor, 680), 1000)
     }
 
     static let widths = [300, 481, 700, 960, 1200, 1512, 1728, 2560, 3456, 5200]
