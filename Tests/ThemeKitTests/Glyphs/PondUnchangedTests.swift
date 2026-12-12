@@ -8,15 +8,17 @@ import UniformTypeIdentifiers
 
 /// The pond as it draws today in every frame without rain: the level pass changes the engine under it, and none of
 /// these frames may change by a pixel. The digests in `Fixtures/glyphs/pond-frames.json` were written before any
-/// engine change, on the machine the file names; a GPU may round differently, so on another machine the test does not
-/// run, rather than fail on rounding, and the frames are written again there with `COZYDEV_WRITE_POND_FRAMES=1`.
+/// engine change, on the machine the file names; a GPU may round differently, so on a machine the file names as
+/// another the test does not run, rather than fail on rounding. A fixture that cannot be read, or names no machine,
+/// fails the test. The digests are of the engine before the pass, so they are not written again from a later one.
 @Suite(.serialized) struct PondUnchangedTests {
-    static var fixtureMachine: String? {
-        (try? JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])?["machine"] as? String
-    }
-
+    /// False only when the fixture reads and names a machine other than this one.
     static var onTheFixturesMachine: Bool {
-        ProcessInfo.processInfo.environment["COZYDEV_WRITE_POND_FRAMES"] == "1" || fixtureMachine == machine
+        guard let data = try? Data(contentsOf: fixture),
+            let held = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let was = held["machine"] as? String
+        else { return true }
+        return ProcessInfo.processInfo.environment["COZYDEV_WRITE_POND_FRAMES"] == "1" || was == machine
     }
 
     typealias Frame = (name: String, at: String, weather: String, signals: String, seconds: Double, still: Bool, textRight: Double?)
@@ -83,7 +85,7 @@ import UniformTypeIdentifiers
         }
         let held = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.fixture)) as! [String: Any]
         let digests = held["frames"] as! [String: String]
-        let was = held["machine"] as? String ?? "?"
+        let was = try #require(held["machine"] as? String, "the fixture names no machine")
         for (name, image) in drawn {
             let digest = Self.digest(image)
             if digest != digests[name] {
