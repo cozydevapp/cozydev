@@ -172,6 +172,7 @@ public final class SceneEngine {
 
         system.onChange = { [weak self] in self?.updateViews() }
         system.onReturn = { [weak self] in self?.onReturn?() }
+        redrawsWhenChanged(content)
 
         scheduleRimTimer()
     }
@@ -281,9 +282,20 @@ public final class SceneEngine {
         content.tuned(tune)
         try content.prepare(renderer)
         self.content = content
+        redrawsWhenChanged(content)
         views.removeAll { $0.view == nil }
         for box in views { box.view?.contentChanged() }
         deliverTextRim()
+    }
+
+    /// A content that draws itself has every window draw again when it says it changed (`whenChanged`), so a still
+    /// window shows it at once; a content shown no longer redraws nothing.
+    private func redrawsWhenChanged(_ content: SceneContent) {
+        (content as? SceneSelfDrawing)?.whenChanged { [weak self, weak content] in
+            guard let self, let content, content === self.content else { return }
+            self.views.removeAll { $0.view == nil }
+            for box in self.views { box.view?.redrawAll() }
+        }
     }
 
     /// A scene of its own for stills of the content's doc at moments of their own (`StillScene`), or nil when the

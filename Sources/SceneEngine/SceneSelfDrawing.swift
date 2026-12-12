@@ -17,9 +17,14 @@ public protocol SceneSelfDrawing: SceneContent {
     /// The most passes a frame samples into its timing beyond one a layer and the compositor's: a timer for the content
     /// (`LayerTimer(device:content:)`) has room for them. 0 unless the content says.
     var timedPasses: Int { get }
+    /// `redraw` is called on the main thread when what the content shows has changed without any frame asking, as
+    /// when a glyph scene's density lands while its windows stand still; the engine hands it its windows' redraw.
+    /// Nothing is called unless the content says.
+    func whenChanged(_ redraw: @escaping () -> Void)
 }
 
 extension SceneSelfDrawing {
     public func alarmMoves(view: Int, now: Date, day: Date) -> Bool { false }
     public var timedPasses: Int { 0 }
+    public func whenChanged(_ redraw: @escaping () -> Void) {}
 }

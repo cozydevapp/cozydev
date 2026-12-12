@@ -602,6 +602,12 @@ public final class GlyphScene: SceneSelfDrawing {
         }
     }
 
+    /// `redraw` is called on the main thread when a density some view wants has landed, so a still window draws it
+    /// at once.
+    public func whenChanged(_ redraw: @escaping () -> Void) {
+        densities.onLanded = redraw
+    }
+
     public func viewClosed(_ view: Int) {
         views[view] = nil
         densities.viewClosed(view)

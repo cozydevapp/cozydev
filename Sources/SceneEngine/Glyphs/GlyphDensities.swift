@@ -37,7 +37,9 @@ final class GlyphDensity: @unchecked Sendable {
 /// it is loaded, else the one it drew last, and the scene's own for a new view. A density neither loaded nor being
 /// read nor given up is read once, on a utility queue of its own: the reading, the unpacking, the judging, the
 /// buffer's making and its pipelines are all the queue's. What the queue makes it leaves in a lock-guarded inbox that
-/// the next frame takes at its top (`drain`), so a view swaps between two frames and no frame waits. A density no
+/// the main thread takes, at the top of the next frame or when the queue nudges it after a read (`drain`), so a view
+/// swaps between two frames and no frame waits; a density some view wants asks its windows to draw again
+/// (`onLanded`), so a still one shows it at once. A density no
 /// view draws or wants is let go, the scene's own never; one that cannot be read is given up with one line, and the
 /// view goes on drawing what it has.
 final class GlyphDensities {
@@ -138,6 +140,9 @@ final class GlyphDensities {
     /// Those being read, and those given up.
     private(set) var reading: Set<Double> = []
     private(set) var givenUp: Set<Double> = []
+    /// Called on the main thread when a density some view wants has landed, so that a still window draws it at once
+    /// rather than at its next redraw.
+    var onLanded: (() -> Void)?
     /// What each view drew in its last frame, and what its window wants.
     private var drawnBy: [Int: Double] = [:]
     private var wantedBy: [Int: Double] = [:]
@@ -167,7 +172,7 @@ final class GlyphDensities {
         guard let reader, let maker, loaded[density] == nil, !reading.contains(density), !givenUp.contains(density)
         else { return }
         reading.insert(density)
-        let inbox = self.inbox
+        let inbox = self.inbox, nudge = Nudge(self)
         queue.async {
             do {
                 let theme = try reader(density)
@@ -177,24 +182,45 @@ final class GlyphDensities {
             } catch {
                 inbox.put(density, .failure(GlyphFileError("\(error)")))
             }
+            // Nothing is drawn from here: the main thread takes the density, and asks for a redraw when a view
+            // wants it.
+            DispatchQueue.main.async { nudge.densities?.landed() }
         }
+    }
+
+    /// The densities as the queue may name them: looked at only on the main thread.
+    private final class Nudge: @unchecked Sendable {
+        weak var densities: GlyphDensities?
+        init(_ densities: GlyphDensities) { self.densities = densities }
+    }
+
+    /// On the main thread, after a read: what landed is taken, and a density some view wants asks for a redraw.
+    private func landed() {
+        if drain() { onLanded?() }
     }
 
     /// What the queue has made since the last frame, taken at the top of a frame on the thread that draws: a density
     /// some view wants is loaded, one that lands for nobody is dropped, and one that could not be read is given up
     /// with one line.
-    func drain() {
+    /// Whether a density some view wants was loaded.
+    @discardableResult
+    func drain() -> Bool {
+        var wanted = false
         for (density, made) in inbox.take() {
             reading.remove(density)
             switch made {
             case .success(let made):
-                if wantedBy.values.contains(density) { loaded[density] = made }
+                if wantedBy.values.contains(density) {
+                    loaded[density] = made
+                    wanted = true
+                }
             case .failure(let error):
                 givenUp.insert(density)
                 log("cozydev: the glyph theme's density \(GlyphScene.number(density)) cannot be read, and the one "
                     + "drawn is drawn larger: \(error.description)")
             }
         }
+        return wanted
     }
 
     /// The density `view` draws in a frame whose window wants `wanted`: that one when it is loaded, else what the view

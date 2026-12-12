@@ -756,16 +756,30 @@ import CozyCore
         #expect(image == (try alone(1.5, frame, make: make)), "\(only): not as a scene given the 1.5 draws it")
     }
 
-    @Test func aStillSceneIsDrawnAgainWhenItsDensityLands() throws {
+    /// What the scene's redraw was called with: how often, and whether each call was on the main thread.
+    final class Redraws: @unchecked Sendable {
+        private let lock = NSLock()
+        private var calls: [Bool] = []
+        func called() { lock.withLock { calls.append(Thread.isMainThread) } }
+        var onMain: [Bool] { lock.withLock { calls } }
+    }
+
+    @Test func aStillSceneIsDrawnAgainWhenItsDensityLands() async throws {
         let reader = Reader()
         reader.holdBack()
         let scene = Self.scene(reader: reader)
+        let redraws = Redraws()
+        scene.whenChanged { redraws.called() }
         _ = try draw(scene, Self.frame(1.5))
         let still = Scene.frame(1440, 900, textRight: 1080, tick: 1, still: true)
         let before = scene.revision(layer: 0, frame: still)
         #expect(scene.revision(layer: 0, frame: still) == before, "nothing has changed yet")
         reader.letGo()
         scene.densities.settle()
+        // The read's nudge was sent to the main queue before the read's block ended: anything sent there after it
+        // runs after it.
+        await MainActor.run {}
+        #expect(redraws.onMain == [true], "the windows asked to draw again once, on the main thread, with no frame drawn")
         #expect(scene.revision(layer: 0, frame: still) != before)
     }
 
