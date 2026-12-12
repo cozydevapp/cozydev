@@ -54,7 +54,7 @@ const LIGHTS = {
   night: { fill: [0.065, 0.09, 0.175], key: [0.16, 0.205, 0.35], moon: [0.12, 0.165, 0.30], under: [4, 6, 12],
     sky: [[4, 6, 13], [9, 13, 28]], star: [116, 126, 156],
     mi: [11, 20, 42], de: [5, 9, 22], gl: [140, 164, 208],
-    fall: [16, 22, 38], fallLight: [44, 56, 84], mist: [5, 7, 12], ring: [70, 88, 124] },
+    fall: [34, 46, 78], fallLight: [86, 106, 150], mist: [5, 7, 12], ring: [70, 88, 124] },
   dawn: { fill: [0.24, 0.25, 0.34], key: [0.60, 0.47, 0.43], moon: [0, 0, 0], under: [14, 16, 26],
     sky: [[30, 34, 56], [120, 96, 96]], star: [130, 120, 130],
     mi: [28, 46, 60], de: [11, 22, 36], gl: [236, 208, 196],
@@ -155,15 +155,17 @@ function stoneAt(x) {
 }
 // The first row of water in a column.
 const foot = WATER;
-const bankLine = poly([[-48, 97.5], [-22, 96.5], [0, 97], [4, 99], [8, 106], [12, 120], [19, 138], [26, 146], [32, 150],
+const bankLine = poly([[0, 97], [4, 99], [8, 106], [12, 120], [19, 138], [26, 146], [32, 150],
   [44, 152.5], [56, 152.5], [66, 150.5], [74, 147.5], [79, 145.5]]);
 const bankTopF = (x) => bankLine(x) + 1.1 * sn(x * 0.35, 5.7);
 const bankTop = (i) => Math.round(bankTopF(i + 0.5));
-// How much of the bank a strip column keeps: it dissolves over the strip's first ten columns, so its edge toward the
-// text is no ruled line, and nothing of it lies under the text.
-const keep = (x) => smooth(0, 10, x);
-// How much of the sky a column left of the strip keeps, 1 at the strip and 0 at the canvas's left edge.
-const skyKeep = (x) => clamp((x + OFF) / 40, 0, 1);
+// The bank is whole wherever it stands: nothing of it lies left of the strip.
+const keep = () => 1;
+// How far everything drawn has darkened toward ink 0 at a column, by the column alone: none from the strip's
+// fifteenth column, all of it at the strip's left edge. Sky, rock, bank and grass go into the dark together there,
+// so nothing is cut by the edge and nothing at all is drawn left of the strip, under the text.
+const VIGNETTE = 15;
+const dark = (x) => 1 - smooth(0, VIGNETTE, x);
 
 // The lantern: its middle column, standing on a flat stone on the crest. SY is the stone's top row, LY the lantern's
 // base's row: over it four rows of glass, a cap and a ring.
@@ -313,17 +315,47 @@ function generate() {
   });
   g.rim([[-10, 0], [-6, 0.4], [0, 0.65], [15, 0.9]]);
   g.stops(STOPS.map((s) => ({ elevation: s.elevation, side: s.side, light: hex(LIGHTS[s.name].key.map((v) => v * 255)) })));
-  const perStop = (f) => g.ink(STOPS.map((s) => hex(f(LIGHTS[s.name], s.name))));
+  // Each ink made here keeps its colours a stop, so it can be darkened toward ink 0 by `dim`.
+  const COLOURS = new Map();
+  const perStop = (f) => {
+    const colours = STOPS.map((s) => f(LIGHTS[s.name], s.name).map((c) => clamp(Math.round(c), 0, 255)));
+    const ink = g.ink(colours.map(hex));
+    COLOURS.set(ink, colours);
+    return ink;
+  };
+  // An ink darkened toward ink 0 by `t` 0…1, in twelfths; the ink itself at 0.
+  const dims = new Map();
+  const dim = (ink, t) => {
+    const q = Math.round(clamp(t, 0, 1) * 12) / 12;
+    if (q <= 0 || !COLOURS.has(ink)) return ink;
+    const key = ink + ":" + q;
+    let made = dims.get(key);
+    if (made === undefined) {
+      const own = COLOURS.get(ink);
+      made = g.ink(STOPS.map((s, n) => hex(own[n].map((c, k) => mix(c, LIGHTS[s.name].under[k], q)))));
+      dims.set(key, made);
+    }
+    return made;
+  };
   // Ink 0, what lies under everything and left of the canvas.
   perStop((L) => L.under);
   // The glow: the lantern's light spread wide over the bank and the water, its flame and the fireflies near.
   g.glow({ wide: { reach: 36, gain: 7 }, near: { reach: 9, gain: 3 }, haze: 0.1 });
   // A frame's api counting columns from the strip's left edge; a free mark's place is given in strip cells.
   const strip = (f) => ({
-    put: (i, j, cell) => f.put(i + OFF, j, cell), shade: (i, j, k) => f.shade(i + OFF, j, k),
+    put: (i, j, cell) => {
+      if (i < 0) return;
+      const t = dark(i + 0.5);
+      if (t >= 1) return;
+      f.put(i + OFF, j, t > 0 ? Object.assign({}, cell, { ink: dim(cell.ink, t) }) : cell);
+    }, shade: (i, j, k) => f.shade(i + OFF, j, k),
     light: (i, j, cell) => f.light(i + OFF, j, cell),
   });
-  const free = (f) => ({ mark: (x, y, m) => f.mark(P(x), y * CELL, m) });
+  const free = (f) => ({ mark: (x, y, m) => {
+    const t = dark(x);
+    if (t >= 1) return;
+    f.mark(P(x), y * CELL, t > 0 ? Object.assign({}, m, { ink: dim(m.ink, t) }) : m);
+  } });
 
   // A surface's ink: its own colour, how much key light it catches (to a twentieth) and how much of the moon's rim
   // light it keeps (to a quarter).
@@ -390,39 +422,14 @@ function generate() {
     if (land === "stone") return { lit: 0.35, moon: 0.5, wet: 0.5, t: 0.75 * fadeDown };
     return null;
   }
-  // Left of the strip a sky cell lets ink 0 through, more the further left, in dithered steps; 1 is no cell at all.
-  const thinSky = (i, j) => i >= 0 ? 0 : clamp(Math.round((1 - skyKeep(i + 0.5)) * 7 + h2(i * 1.3, j * 0.7) - 0.5), 0, 7) / 7;
-  // Near the strip's left edge and left of it the sky darkens toward ink 0 as it comes down to the bank's crest, in
-  // smooth steps of its ink, and under the crest left of the strip there is no sky at all: so under the text the sky
-  // only dims, and the bank's edge toward the text meets darkness rather than a lit sky.
-  const CREST = bankTop(0);
-  const skyDims = new Map();
-  const skyCell = (i, j) => {
-    if (i < 0 && j >= CREST - 1) return null;
-    const t = Math.round(smooth(58, CREST, j) * (1 - smooth(-4, 10, i + 0.5)) * 12) / 12;
-    if (t >= 1) return null;
-    if (t <= 0) return sky(j);
-    const key = j + ":" + t;
-    let ink = skyDims.get(key);
-    if (ink === undefined) {
-      ink = perStop((L) => {
-        const u = Math.pow(clamp(j / 100, 0, 1), 1.3);
-        return L.sky[0].map((v, k) => mix(mix(v, L.sky[1][k], u), L.under[k], t));
-      });
-      skyDims.set(key, ink);
-    }
-    return ink;
-  };
-
   // ---- the world that stands still: sky, rock, the wet foot and its stones, the pool, the bank, the stone and the
   // lantern's body ----
   g.still("world", (canvas) => {
     const f = strip(canvas);
-    for (let j = 0; j < ROWS; j++) for (let i = -OFF; i < COLS; i++) {
+    for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
       const land = landAt(i, j);
       if (land === "sky") {
-        const through = thinSky(i, j), ink = skyCell(i, j);
-        if (through < 1 && ink !== null) f.put(i, j, { mark: "dot", size: 0, ink, ground: 1, through });
+        f.put(i, j, { mark: "dot", size: 0, ink: sky(j), ground: 1 });
         continue;
       }
       if (land === "rock") {
@@ -446,9 +453,7 @@ function generate() {
         const r = mirrored(i, j), tone = waterTone(i, j);
         f.put(i, j, { mark: "dot", size: 0, ink: r ? reflection(tone, r.lit, r.moon, r.wet, r.t) : water(tone), ground: 1 });
       } else {
-        const d = j - bankTop(i), kept = keep(i + 0.5);
-        // Toward the text the bank dissolves into ink 0, in dithered steps.
-        if (h2(i * 2.1, j * 1.3) > kept) continue;
+        const d = j - bankTop(i);
         // The bank's body: low mounds lit from the upper left, darker with depth; strokes combed by a slow field,
         // close to their ground, so the body is one dark mass the free blades stand out of.
         const lit = clamp(0.13 + 0.16 * sn(i / 11 + 3, j / 7) + (d < 2 ? 0.08 : 0) - 0.05 * d / 50, 0.04, 0.4);
@@ -457,14 +462,12 @@ function generate() {
         f.put(i, j, { mark: "lens", angle: a, weight: h2(i * 0.7, j * 1.9) < 0.4 ? 1 : 2, ink, ground: 0.6 });
       }
     }
-    // The flat stone: its top catches the sun, less where the lantern's shadow falls by day.
+    // The flat stone: a lit top, less where the lantern's shadow falls by day, a front that darkens downward, and
+    // ends in shade, so it has an edge all round instead of one soft stroke.
     for (let r = 0; r < STONE.length; r++) for (let i = LX - STONE[r]; i <= LX + STONE[r]; i++) {
-      const off = Math.abs(i - LX);
-      if (r === 0) {
-        f.put(i, SY, { mark: "lens", angle: 0, weight: 3, ink: rock(i > LX && off <= 3 ? 0.3 : 0.75, 0.5, 0), ground: 0.45 });
-      } else {
-        f.put(i, SY + r, { mark: "dot", size: 0, ink: rock(0.32 - 0.03 * (i - LX) - 0.08 * r, 0, 0), ground: 1 });
-      }
+      const off = Math.abs(i - LX), end = off === STONE[r];
+      const lit = r === 0 ? (end ? 0.45 : i > LX && off <= 2 ? 0.4 : 0.85) : end ? 0.06 : 0.3 - 0.03 * (i - LX) - 0.13 * (r - 1);
+      f.put(i, SY + r, { mark: "dot", size: 0, ink: rock(lit, r === 0 ? 1 : 0, 0), ground: 1 });
     }
     // The lantern's body: a ring to carry it by, a dark cap wider than it, four rows of glass, dull when unlit, and a
     // dark base.
@@ -610,25 +613,25 @@ function generate() {
       if (s > 0 && d >= (from || 0) && d <= (to || 99)) f.light(i, j, { ink: ember, strength: s, lay: false, glow: "wide" });
     }
   };
-  // Lit when it is dark, and with it the stars, a few and faint; its glints on the water come and go beside it.
+  // When it is dark and nothing is asked, an ember: the glass barely lit and a small glow, so a question lights it. With
+  // it the stars, a few and faint; its glints on the water come and go beside it.
   const star = of("star");
   g.still("lantern-lit", (canvas) => {
     const f = strip(canvas);
-    glassLights(f, 0.7, 0.3);
-    halo(f, 0.1, 70);
+    glassLights(f, 0.16, 0.1);
     for (const [i, j, size] of [[8, 11, 0.34], [23, 5, 0.26], [36, 16, 0.3], [14, 31, 0.24], [44, 7, 0.22], [5, 54, 0.28],
-      [26, 44, 0.22], [-14, 22, 0.26]]) {
+      [26, 44, 0.22]]) {
       f.put(i, j, { mark: "dot", size, ink: star, ground: 0 });
     }
   }).when("dark");
-  g.freeLoop("lantern-water", { seconds: 4, every: 2 }, (canvas, k, t) => onWater(free(canvas), t / 4, 0.8)).when("dark");
+  g.freeLoop("lantern-water", { seconds: 4, every: 2 }, (canvas, k, t) => onWater(free(canvas), t / 4, 0.8)).when("dark", "asking");
 
-  // A question: the flame turned up, breathing slowly between most and a floor it never sinks under, so the question
-  // shows in every frame of it.
+  // A question: the lantern lit, its flame breathing slowly between most and a floor it never sinks under, its light
+  // wide over the stone, the grass and the water, so the question shows in every frame of it, at night as by day.
   g.loop("lantern-asking", { seconds: 4, every: 2 }, (canvas, k, t) => {
     const f = strip(canvas), breath = 0.5 - 0.5 * Math.cos(TAU * t / 4);
-    glassLights(f, 0.55 + 0.15 * breath, 0.22 + 0.06 * breath);
-    halo(f, 0.1 + 0.03 * breath, 60, 0, 12);
+    glassLights(f, 0.75 + 0.15 * breath, 0.3 + 0.06 * breath);
+    halo(f, 0.12 + 0.03 * breath, 70);
   }).when("asking");
   // An urgent one, over the question: the flame swells and sinks once a second, never under a floor that already
   // shows, and its light reaches out over the bank and the water, from lights that feed the wide reach without laying
@@ -677,9 +680,9 @@ function generate() {
   g.particles({ name: "fall-burst", count: 54, area: { column: OFF + 50, row: LEDGE - 4, columns: 9, rows: 8 },
     velocity: [0, -1.5], spread: 5.5, life: 0.5, fade: [0.1, 0.7], mark: "dot", ink: strand,
     free: { size: 1.0, sizeSpread: 0.4, add: true } });
-  g.particles(along(4.6, { name: "fall-strand-a", count: 80, area: { column: OFF + 51, row: UNDER, columns: 3, rows: FOOT - UNDER },
+  g.particles(along(4.6, { name: "fall-strand-a", count: 120, area: { column: OFF + 51, row: UNDER, columns: 3, rows: FOOT - UNDER },
     velocity: [-0.1, 30], spread: 1.0, life: (FOOT - UNDER) / 30, ink: fallInk }));
-  g.particles(along(4.4, { name: "fall-strand-b", count: 58, area: { column: OFF + 55, row: UNDER, columns: 3, rows: FOOT - UNDER },
+  g.particles(along(4.4, { name: "fall-strand-b", count: 90, area: { column: OFF + 55, row: UNDER, columns: 3, rows: FOOT - UNDER },
     velocity: [0.15, 33], spread: 1.0, life: (FOOT - UNDER) / 33, ink: strand }));
   g.particles({ name: "fall-lights", count: 12, area: { column: OFF + 53, row: UNDER, columns: 3, rows: FOOT - UNDER },
     velocity: [0, 34], spread: 0.8, life: 1.0, fade: [0.3, 0.45], mark: "lens", along: true, tail: 2, ink: fallLight,
@@ -694,7 +697,7 @@ function generate() {
     ink: perStop((L) => L.mist.map((v) => v * 0.45)), free: { size: 3.6, sizeSpread: 0.3, add: true, weight: 7 } });
 
   // ---- the fireflies: five, slow, over the grass at night, each feeding the glow's near reach ----
-  g.particles({ name: "fireflies", count: 5, area: { column: OFF + 6, row: 140, columns: 72, rows: 54 }, velocity: [0, 0],
+  g.particles({ name: "fireflies", count: 5, area: { column: OFF + 16, row: 140, columns: 62, rows: 54 }, velocity: [0, 0],
     spread: 0.35, life: 9, fade: [0.35, 0.45], sway: { amount: 1.6, period: 4.2 }, mark: "dot",
     ink: g.ink("#dcee6c"), free: { size: 1.5, add: true, glow: { strength: 2, reach: "near" } } }).when("dark");
 
