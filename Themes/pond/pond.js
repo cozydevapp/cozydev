@@ -511,8 +511,9 @@ function generate() {
 
   // ---- the rain: drops falling over everything, a little slanted, born only over the canvas where the pond is ----
   g.particles({
-    name: "rain", count: 120, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-5, 66], spread: 4,
-    life: 0.4, mark: "lens", along: true, weight: 1, tail: 3, fade: [0.15, 0.35], ink: inkOf("rain", (p) => p.gl.map((v, k) => v * 0.85 + p.mi[k] * 0.15)), over: true,
+    name: "rain", count: 240, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-12, 66], spread: 4,
+    life: 0.4, mark: "lens", along: true, weight: 2, tail: 4, fade: [0.1, 0.3],
+    ink: inkOf("rain", (p) => p.gl.map((v, k) => Math.min(255, (v * 0.85 + p.mi[k] * 0.15) * 0.6 + 255 * 0.4))), over: true,
   }).when("rain");
 
   return g.doc();
