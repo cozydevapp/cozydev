@@ -37,13 +37,26 @@ public struct TextWidth: Equatable, Sendable {
         return TextWidth(maxColumns: columns, sceneGap: gap)
     }
 
+    /// How many times `sceneGap` a scene `sceneHeight` points high is given: its height over 600 (the height the
+    /// setting is for), taken down to a whole sixth, and held to 1...4. 1 for a height that is not finite.
+    public static func gapFactor(sceneHeight: CGFloat) -> CGFloat {
+        guard sceneHeight.isFinite else { return 1 }
+        let sixths = (sceneHeight / 100).rounded(.down)
+        return min(max(sixths / 6, 1), 4)
+    }
+
     /// The text area's width in a window `available` points wide, for cells
     /// `cell` points wide. `padding` is what the terminal keeps beside its
     /// columns, left and right together: Ghostty's padding and the part of a
     /// cell left over, measured from the terminal as it stands. Without a
     /// cell width yet (no terminal laid out), the text takes the window.
-    public func width(available: CGFloat, cell: CGFloat, padding: CGFloat) -> CGFloat {
+    ///
+    /// With `sceneHeight`, the scene's height in points (a glyph theme's, which grows with its window), the gap is
+    /// `sceneGap` times `gapFactor(sceneHeight:)`, so the room for the scene grows with the scene as the text stays
+    /// between `minColumns` and `maxColumns`. Without one, the gap is `sceneGap` as it always was.
+    public func width(available: CGFloat, cell: CGFloat, padding: CGFloat, sceneHeight: CGFloat? = nil) -> CGFloat {
         guard cell > 0, available > 0 else { return max(available, 0) }
+        let sceneGap = sceneHeight.map { self.sceneGap * Self.gapFactor(sceneHeight: $0) } ?? self.sceneGap
         var width = available
         if maxColumns > 0 {
             width = min(width, padding + CGFloat(maxColumns) * cell)

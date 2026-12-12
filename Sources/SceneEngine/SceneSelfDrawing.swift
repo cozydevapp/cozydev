@@ -21,10 +21,14 @@ public protocol SceneSelfDrawing: SceneContent {
     /// when a glyph scene's density lands while its windows stand still; the engine hands it its windows' redraw.
     /// Nothing is called unless the content says.
     func whenChanged(_ redraw: @escaping () -> Void)
+    /// Whether the scene grows with its window, so that the window gives its strip room in proportion to the height
+    /// (`TextWidth.gapFactor`). False unless the content says.
+    var scalesWithWindow: Bool { get }
 }
 
 extension SceneSelfDrawing {
     public func alarmMoves(view: Int, now: Date, day: Date) -> Bool { false }
     public var timedPasses: Int { 0 }
     public func whenChanged(_ redraw: @escaping () -> Void) {}
+    public var scalesWithWindow: Bool { false }
 }

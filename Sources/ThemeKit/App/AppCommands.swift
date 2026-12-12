@@ -210,7 +210,7 @@ public enum AppCommands {
     /// with the default settings, in the studio's columns of 8.25 pt with 20 pt beside them (R11).
     static func desired(size: (Int, Int)) -> Double {
         let width = Double(size.0), height = Double(size.1)
-        let text = Double(TextWidth().width(available: CGFloat(width), cell: 8.25, padding: 20))
+        let text = Double(TextWidth().width(available: CGFloat(width), cell: 8.25, padding: 20, sceneHeight: CGFloat(height)))
         return GlyphFit.desired(width: width, height: height, textRight: text)
     }
 

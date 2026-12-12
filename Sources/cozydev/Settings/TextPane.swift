@@ -47,7 +47,10 @@ struct TextPane: View {
                             .labelsHidden()
                     }
                 }
-                SettingsRow(title: String(localized: "Room for the scene"), lock: model.lock(for: TextWidth.gapKey)) {
+                SettingsRow(
+                    title: String(localized: "Room for the scene"), lines: [String(localized: "For a window 600 points high; a glyph theme's window gives its scene more as it grows taller.")],
+                    lock: model.lock(for: TextWidth.gapKey)
+                ) {
                     HStack(spacing: 6) {
                         Text(String(localized: "\(Int(model.sceneGap)) pt")).monospacedDigit()
                         Stepper(String(localized: "Room for the scene"), value: $model.sceneGap, in: 0...600, step: 20)

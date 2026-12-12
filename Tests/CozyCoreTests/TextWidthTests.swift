@@ -60,4 +60,69 @@ import Testing
         defaults.set(-5, forKey: TextWidth.columnsKey)
         #expect(TextWidth.current(defaults).maxColumns == 0)
     }
+
+    // MARK: A strip that follows the scene's height
+
+    @Test func theStripFollowsTheScenesHeightInSteps() {
+        for height in stride(from: CGFloat(600), through: 3000, by: 7) {
+            let factor = TextWidth.gapFactor(sceneHeight: height)
+            let sixths = factor * 6
+            #expect(sixths == sixths.rounded(), "\(height)")
+            #expect(factor <= max(height / 600, 1), "\(height)")
+            #expect(factor + 1.0 / 6 > height / 600 || factor + 1.0 / 6 > 4, "\(height)")
+            // wide enough that neither 80 nor 120 columns bind (no column limit, window far wider than the gap)
+            let rule = TextWidth(maxColumns: 0, sceneGap: 240)
+            let width = rule.width(available: 6000, cell: 8, padding: 36, sceneHeight: height)
+            #expect(6000 - width == (240 * factor).rounded(.up), "\(height)")
+        }
+    }
+
+    @Test func aWindowSixHundredHighHasTodaysTextAtEveryWidth() {
+        for cell in [CGFloat(7), 8, 8.25, 10] {
+            for available in stride(from: CGFloat(300), through: 3000, by: 13) {
+                #expect(
+                    TextWidth().width(available: available, cell: cell, padding: 20, sceneHeight: 600)
+                        == TextWidth().width(available: available, cell: cell, padding: 20), "\(available) \(cell)")
+            }
+        }
+    }
+
+    @Test func aLowWindowNeverNarrowsTheStrip() {
+        for height in stride(from: CGFloat(1), through: 599, by: 1) {
+            #expect(TextWidth.gapFactor(sceneHeight: height) == 1)
+            #expect(
+                TextWidth().width(available: 960, cell: cell, padding: padding, sceneHeight: height)
+                    == TextWidth().width(available: 960, cell: cell, padding: padding), "\(height)")
+        }
+    }
+
+    @Test func theTextIsNeverUnderEightyColumnsNorOverItsMost() {
+        var heights = Array(stride(from: CGFloat(1), through: 3000, by: 37))
+        heights += [.infinity, .nan]
+        for height in heights {
+            for available in stride(from: CGFloat(300), through: 3000, by: 41) {
+                for cell in [CGFloat(7), 8, 9, 10] {
+                    let width = TextWidth().width(available: available, cell: cell, padding: 20, sceneHeight: height)
+                    let most = 20 + 120 * cell
+                    let least = min(20 + CGFloat(TextWidth.minColumns) * cell, available)
+                    #expect(width <= max(most, 0) && width >= least.rounded(.down) - 1, "\(height) \(available) \(cell)")
+                }
+            }
+        }
+    }
+
+    @Test func aGapOfZeroIsOffAtEveryHeight() {
+        for height in [CGFloat(300), 600, 900, 2400, .infinity] {
+            #expect(TextWidth(sceneGap: 0).width(available: 960, cell: cell, padding: padding, sceneHeight: height) == 960)
+        }
+    }
+
+    @Test func aHighWindowGivesTheSceneRoomInProportion() {
+        let rule = TextWidth()
+        // the studio's text: 8.25 pt a column and 20 pt beside them
+        let low = rule.width(available: 1200, cell: 8.25, padding: 20, sceneHeight: 600)
+        let high = rule.width(available: 1200, cell: 8.25, padding: 20, sceneHeight: 900)
+        #expect(1200 - low == 240 && 1200 - high == 360)
+        #expect(rule.width(available: 960, cell: 8.25, padding: 20, sceneHeight: 900) == 680)
+    }
 }

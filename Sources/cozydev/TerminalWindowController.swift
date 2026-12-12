@@ -269,6 +269,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         NSLayoutConstraint.activate(constraints)
         showGlassRow(tabBar.style == .glassRow)
         stage.onLayout = { [weak self] in self?.layoutText() }
+        sceneView?.onContentChange = { [weak self] in self?.layoutText() }
     }
 
     /// Puts the frosted glass under the tab row, or takes it away.
@@ -315,12 +316,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
     private func layoutText() {
         let rule = TextWidth.current()
         let bounds = stage.bounds
+        let sceneHeight: CGFloat? = sceneView.flatMap { $0.contentScales ? $0.bounds.height : nil }
         for surface in surfaces.values {
             for _ in 0..<2 {
                 let grid = surface.grid
                 let measured = surface.frame.width - CGFloat(grid.columns) * grid.cellWidth
                 let padding = grid.columns > 0 && measured >= 0 ? measured : 0
-                let width = rule.width(available: bounds.width, cell: grid.cellWidth, padding: padding)
+                let width = rule.width(available: bounds.width, cell: grid.cellWidth, padding: padding, sceneHeight: sceneHeight)
                 let frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
                 if surface.frame == frame { break }
                 surface.frame = frame

@@ -188,4 +188,17 @@ import CozyCore
         #expect(scene.alarmMoves(view: 1, now: december.addingTimeInterval(1), day: noon))
         #expect(!scene.alarmMoves(view: 1, now: december.addingTimeInterval(Director.sweep + 1), day: noon))
     }
+
+    /// Only a glyph scene grows with its window: the old themes' strip is today's.
+    @MainActor @Test func onlyAGlyphSceneScalesWithItsWindow() async throws {
+        let renderer = try SceneRenderer.make()
+        func scales(_ content: SceneContent) throws -> Bool {
+            let engine = try SceneEngine(renderer: renderer, content: content, system: SystemMotionState())
+            return engine.makeView().contentScales
+        }
+        #expect(try scales(GlyphScene(theme: GlyphSceneTests.flat(), world: { WorldInputs() })))
+        #expect(try scales(LoadedScene(GlyphScene(theme: GlyphSceneTests.flat(), world: { WorldInputs() }), iterations: 1)))
+        #expect(try !scales(InkContent()))
+        #expect(try !scales(DocScene.load(LighthouseLoadsTests.lighthouse, world: { WorldInputs() })))
+    }
 }

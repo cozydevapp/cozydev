@@ -97,6 +97,17 @@ public final class SceneView: NSView {
     /// How deep `update()` is, so `onAlarmCanMoveChange` waits for the outermost one to finish.
     private var updating = 0
 
+    /// Whether the content grows with its window, so that the text leaves its strip room in proportion to the height:
+    /// a glyph scene, also under `LoadedScene`. Every other content's strip is today's.
+    public var contentScales: Bool {
+        let content = engine.content
+        let inner = (content as? LoadedScene)?.content ?? content
+        return (inner as? SceneSelfDrawing)?.scalesWithWindow ?? false
+    }
+
+    /// Called on the main thread when the engine shows another content, so the window can lay its text out again.
+    public var onContentChange: (() -> Void)?
+
     /// Whether the content has a man's layer, whom the fireflies leave from.
     public var hasMan: Bool { engine.content.layers.contains(where: \.isMan) }
 
@@ -410,6 +421,7 @@ public final class SceneView: NSView {
         syncDrawableSize()
         invalidateAll()
         update()
+        onContentChange?()
     }
 
     /// Every layer is drawn again at once.
