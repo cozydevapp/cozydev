@@ -726,13 +726,25 @@ public final class StudioRun {
 
     // MARK: Reading a recipe
 
-    /// The text's right edge by the header's rule: the moment's own (none for `"none"`), else 720 at 960 × 600 and
-    /// 1010 at full.
-    static func textRight(width: Int, height: Int, given: Moment.TextRight?) -> Double? {
+    /// The text's right edge by the header's rule: the moment's own (none for `"none"`); else, for a glyph theme, the
+    /// app's in a window of any size (`glyphText`); else 720 at 960 × 600 and 1010 at full, and none in a window of
+    /// another size.
+    static func textRight(width: Int, height: Int, given: Moment.TextRight?, glyphs: Bool = false) -> Double? {
         if let given { return given.points }
+        if glyphs { return glyphText(width: width, height: height) }
         if (width, height) == (960, 600) { return 720 }
         if (width, height) == ShotOptions.fullSize { return 1010 }
         return nil
+    }
+
+    /// R11: the studio's text is 8.25 pt a column with 20 pt beside the columns.
+    static let textColumn: CGFloat = 8.25, textPadding: CGFloat = 20
+
+    /// The text's right edge the app gives a glyph theme's window of `width` × `height` points with the default
+    /// settings: `TextWidth` at its defaults, in R11's columns, its gap grown with the window's height.
+    static func glyphText(width: Int, height: Int) -> Double {
+        Double(TextWidth().width(
+            available: CGFloat(width), cell: textColumn, padding: textPadding, sceneHeight: CGFloat(height)))
     }
 
     static func parse(_ word: String, calendar: Calendar) throws -> RemoteCommand {

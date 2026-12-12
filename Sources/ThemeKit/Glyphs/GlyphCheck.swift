@@ -9,14 +9,24 @@ import SceneEngine
 /// (the text stays readable), `R-strip` (a warn over the strip, for a narrow window) and `moments` (the theme's own
 /// moments hold their form and what they expect, `GlyphMoments`).
 ///
-/// The drawn rules see the window a person sees by default, 960 × 600 pt, at two pixels a point as the app draws it on
-/// a Retina screen, with the text to 720 pt: the canvas's core (`GlyphGrid.core`) then lies wholly in the strip.
+/// The file's rules (`schema`, `budget`) and `moments` run once; the others once a density the bake keeps, on that
+/// density's theme, a finding naming its density when the theme has more than one. The drawn rules see density *d* in
+/// its own window (`window(at:)`): 960 × 600 pt times *d*, at two pixels a point as the app draws it on a Retina
+/// screen, with the text to the width less 240 × *d* pt, so the core (`GlyphGrid.core`) lies wholly in the strip at
+/// scale *d* and the window shows that density. Density 1's is today's: 960 × 600 with the text to 720.
 public enum GlyphCheck {
     /// The rules in the order they are told.
     public static let rules = ["schema", "budget", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip", GlyphMoments.rule]
 
-    /// The window the drawn rules see: its size in points, and where the text ends.
-    static let window = (width: 960, height: 600, textRight: 720.0)
+    /// The window the drawn rules see a density in: 960 × 600 pt times the density, each rounded up, with the text's
+    /// edge the width less 240 times the density rounded up, so the window always shows that density.
+    static func window(at density: Double) -> (width: Int, height: Int, textRight: Double) {
+        let d = density.isFinite ? min(max(density, 1), GlyphCaps.densest) : 1
+        // Rounded up past a last bit's error: 960 × 4/3 is 1280, not 1281.
+        func up(_ points: Double) -> Int { Int((points - 1e-9).rounded(.up)) }
+        let width = up(960 * d), height = up(600 * d)
+        return (width, height, Double(width - up(GlyphGrid.core.width * d)))
+    }
 
     /// The night moment of A3 and F1, and the day moment of A3, in Stockholm.
     static let day = "2026-06-21T13:00", night = "2026-12-21T22:00"
@@ -24,13 +34,18 @@ public enum GlyphCheck {
     /// Every finding for a glyph theme folder. `schema` and `budget` always run; `only` names which of the other rules
     /// run (none when empty), and a note says the rest were passed over. A folder whose bake cannot start (no manifest,
     /// a source missing) throws, as `bake` does; a bake the theme's code or the reader refuses is a `schema` fail.
-    public static func run(folder: URL, only: [String]? = nil) throws -> [Finding] {
-        try checked(folder: folder, only: only).findings
+    ///
+    /// `densities` names the densities judged, as `bake --densities` names them (1 always among them; nil for every one
+    /// the theme lists).
+    public static func run(folder: URL, only: [String]? = nil, densities: [Double]? = nil) throws -> [Finding] {
+        try checked(folder: folder, only: only, densities: densities).findings
     }
 
-    /// `run`, with the file that would ship when the bake gave one (nil when `schema` or the file's size failed it):
-    /// `export` writes these bytes, so a theme is baked once for both.
-    static func checked(folder: URL, only: [String]?) throws -> (findings: [Finding], theme: GlyphTheme?, file: Data?) {
+    /// `run`, with density 1's theme and the file that would ship when the bake gave one (nil when `schema` or the
+    /// file's size failed it): `export` writes these bytes, so a theme is baked once for both.
+    static func checked(folder: URL, only: [String]?, densities: [Double]? = nil) throws
+        -> (findings: [Finding], theme: GlyphTheme?, file: Data?)
+    {
         if let only {
             let unknown = only.filter { !rules.contains($0) }
             guard unknown.isEmpty else {
@@ -40,22 +55,23 @@ public enum GlyphCheck {
             }
         }
         let wanted = Set(only ?? rules)
-        let theme: GlyphTheme
+        let themes: [GlyphTheme]
         do {
-            theme = try GlyphBake.theme(folder: folder)
+            themes = try GlyphBake.themes(folder: folder, densities: densities)
         } catch let error as BakeError {
             if case .manifest = error { throw error }
             let lines = Bake.messages(for: error, budget: .glyphs).map { $0.hasPrefix("bake: ") ? String($0.dropFirst(6)) : $0 }
             return ([Finding(rule: "schema", severity: .fail, detail: lines.joined(separator: "; "))], nil, nil)
         }
+        let theme = themes[0]
         let file: Data
         do {
-            file = try GlyphFile.write(theme)
+            file = try GlyphFile.write(theme, denser: Array(themes.dropFirst()))
         } catch {
             return ([Finding(rule: "schema", severity: .fail, detail: "the theme cannot be written: \(error)")], theme, nil)
         }
 
-        var findings = budget(theme: theme, fileBytes: file.count)
+        var findings = budget(themes: themes, fileBytes: file.count)
         if Check.fails(findings) {
             findings.append(Finding(
                 rule: "budget", severity: .info,
@@ -64,26 +80,33 @@ public enum GlyphCheck {
         }
         // The file is read back as the app reads it, so what it refuses is refused here.
         do {
-            _ = try GlyphFile.read(file)
+            for one in themes { _ = try GlyphFile.read(file, density: one.density) }
         } catch {
             findings.append(Finding(rule: "schema", severity: .fail, detail: "\(error)"))
             return (sorted(findings), theme, nil)
         }
 
-        if wanted.contains("pure") { findings += try pure(folder: folder, whole: theme) }
-        if wanted.contains("G1") { findings += seams(theme) }
+        // The rules of the drawn theme, once a density, each in its own window.
+        let several = themes.count > 1
         let drawn = wanted.intersection(["F1", "A1", "A2", "A3", "R1", "R-strip"])
-        if !drawn.isEmpty {
-            findings += try Shot.withRenderer { renderer in
-                var found: [Finding] = []
-                if drawn.contains("F1") { found += try flashes(theme: theme, renderer: renderer) }
-                if !drawn.isDisjoint(with: ["A1", "A2", "R1", "R-strip"]) {
-                    found += try stills(theme: theme, rules: drawn, renderer: renderer)
+        for one in themes {
+            var found: [Finding] = []
+            if wanted.contains("pure") { found += try pure(folder: folder, whole: one) }
+            if wanted.contains("G1") { found += seams(one) }
+            if !drawn.isEmpty {
+                found += try Shot.withRenderer { renderer in
+                    var found: [Finding] = []
+                    if drawn.contains("F1") { found += try flashes(theme: one, renderer: renderer) }
+                    if !drawn.isDisjoint(with: ["A1", "A2", "R1", "R-strip"]) {
+                        found += try stills(theme: one, rules: drawn, tell: several, renderer: renderer)
+                    }
+                    if drawn.contains("A3") { found += try soon(theme: one, renderer: renderer) }
+                    return found
                 }
-                if drawn.contains("A3") { found += try soon(theme: theme, renderer: renderer) }
-                return found
             }
+            findings += several ? found.map { named(one.density, $0) } : found
         }
+        // A moment's expectations are of the theme's structure, the same in every density: run once, on density 1's.
         if wanted.contains(GlyphMoments.rule) { findings += try moments(folder: folder, theme: theme) }
         if let only {
             let passed = rules.filter { !["schema", "budget"].contains($0) && !only.contains($0) }
@@ -95,6 +118,13 @@ public enum GlyphCheck {
             }
         }
         return (sorted(findings), theme, file)
+    }
+
+    /// The finding, its line naming the density it was found in.
+    static func named(_ density: Double, _ finding: Finding) -> Finding {
+        var finding = finding
+        finding.detail = "density \(GlyphFile.word(density)): " + finding.detail
+        return finding
     }
 
     /// By rule in `rules`, the order found kept within a rule.
@@ -118,9 +148,10 @@ public enum GlyphCheck {
         return try own.flatMap { try GlyphMoments.run($0, theme: theme) }
     }
 
-    /// budget: a fail for each cap the theme passes, naming it with its use; otherwise one note a cap with its use.
-    static func budget(theme: GlyphTheme, fileBytes: Int) -> [Finding] {
-        let uses = GlyphCaps.use(of: theme, fileBytes: fileBytes)
+    /// budget: a fail for each cap the theme passes, naming it with its use; otherwise one note a cap with its use. The
+    /// caps are the whole file's and density 1's, then those each further density has of its own, as `bake` tells them.
+    static func budget(themes: [GlyphTheme], fileBytes: Int) -> [Finding] {
+        let uses = GlyphBake.caps(of: themes, fileBytes: fileBytes)
         let over = uses.filter { $0.used > $0.cap }
         if !over.isEmpty {
             return over.map { Finding(rule: "budget", severity: .fail, detail: "\($0.text): over the cap") }
@@ -131,14 +162,17 @@ public enum GlyphCheck {
     // MARK: The window
 
     /// The drawn rules' options at a moment as `--at` takes it, with a weather as `--weather` takes it (none for the
-    /// app's own with no feed), the signals, the seconds of the scene and whether the frame is still. The text ends at
-    /// `textRight`.
+    /// app's own with no feed), the signals, the seconds of the scene and whether the frame is still, in the window of
+    /// `density` (`window(at:)`). The text ends where that window's does, or at `textRight` when one is given (nil
+    /// within it for no text).
     static func options(
         at moment: String, weather: String? = nil, signals: String = "", seconds: Double = 0, still: Bool = false,
-        textRight: Double? = window.textRight
+        textRight: Double?? = nil, density: Double = 1
     ) throws -> ShotOptions {
         var options = try ShotOptions.parse(["--at", moment] + (weather.map { ["--weather", $0] } ?? []))
-        (options.width, options.height, options.textRight) = (window.width, window.height, textRight)
+        let window = window(at: density)
+        (options.width, options.height) = (window.width, window.height)
+        options.textRight = textRight ?? window.textRight
         options.signals = signals
         options.seconds = seconds
         options.still = still
@@ -156,7 +190,8 @@ public enum GlyphCheck {
         for (what, signals, at) in [("after the question arrives", "asking", 1.0), ("of an urgent question", "urgent", 0)] {
             let first = GlyphShot.tick(of: at)
             let options = try options(
-                at: night, signals: signals, seconds: Double(first + ticks) / 24, textRight: nil)
+                at: night, signals: signals, seconds: Double(first + ticks) / 24, textRight: .some(nil),
+                density: theme.density)
             let scale = GlyphShot.scale
             let grid = GlyphShot.grid(theme: theme, options: options, scale: scale)
             // Left of the strip the scene draws only ink 0, which never flashes; the grid's left edge in screen points.

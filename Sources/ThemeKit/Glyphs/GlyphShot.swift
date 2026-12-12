@@ -12,7 +12,8 @@ import SceneEngine
 ///
 /// The theme is baked in memory for the ticks drawn (`GlyphBake.theme(loopTicks:)`): a loop's draw function runs only
 /// for the frames those ticks show, and stills, parts and clips are whole. The frames the player steps over without
-/// drawing need no cells.
+/// drawing need no cells. The window is drawn as the app draws it (`window`): its text's edge the app's when the
+/// options give none, the theme baked once, in the density the window shows (R5), and drawn at the window's scale.
 public enum GlyphShot {
     /// The scene's pixels a point, as `GlyphScene.pixelsPerPoint` gives a Retina screen.
     public static let scale = 2
@@ -22,8 +23,9 @@ public enum GlyphShot {
     public static func render(folder: URL, options: ShotOptions, signalsAt: Double = 0, renderer: SceneRenderer) throws
         -> RGBAImage
     {
+        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
         return try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
     }
 
@@ -31,15 +33,41 @@ public enum GlyphShot {
     public static func frames(
         folder: URL, options: ShotOptions, signalsAt: Double = 0, ticks: ClosedRange<Int>, renderer: SceneRenderer
     ) throws -> [RGBAImage] {
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: ticks)
+        let (options, wanted) = window(options)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: ticks, wanted: wanted)
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
     /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells; a cloud's is the canvas).
     public static func region(_ name: String, of image: RGBAImage, folder: URL, options: ShotOptions) throws -> RGBAImage {
+        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
         return crop(image, to: try rect(name, theme: theme, options: options, tick: tick, scale: image.width / max(options.width, 1)))
+    }
+
+    /// The window as the app draws it: the options with the text's edge the app gives a window of their size
+    /// (`StudioRun.textRight`) when they give none, and the scale that window asks for (`GlyphFit.desired`), at which
+    /// a bake runs the density the window shows.
+    public static func window(_ options: ShotOptions) -> (options: ShotOptions, wanted: Double) {
+        var options = options
+        if options.textRight == nil {
+            options.textRight = StudioRun.textRight(
+                width: options.width, height: options.height, given: nil, glyphs: true)
+        }
+        let wanted = GlyphFit.desired(
+            width: Double(options.width), height: Double(options.height), textRight: options.textRight)
+        return (options, wanted)
+    }
+
+    /// What a picture of the theme in the window says of how it is drawn: "scale 1.5, density 1.5, the text to
+    /// 1010 pt" (or "no text").
+    static func said(theme: GlyphTheme, options: ShotOptions) -> String {
+        let fit = grid(theme: theme, options: options, scale: scale).fit
+        // Three decimals at most: a scale of 4/3 is said 1.333.
+        func number(_ x: Double) -> String { GlyphFile.word((x * 1000).rounded() / 1000) }
+        return "scale \(number(fit.scale)), density \(number(theme.density)), "
+            + (options.textRight.map { "the text to \(number($0)) pt" } ?? "no text")
     }
 
     // MARK: Inside the studio
@@ -67,14 +95,17 @@ public enum GlyphShot {
     }
 
     /// The shot as a PNG, with the prose test over it when the options ask for text: the theme baked first, then drawn
-    /// under the renderer's hold.
-    public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0) throws -> Data {
+    /// under the renderer's hold; and what it says of how it is drawn (`said`).
+    public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0) throws -> (png: Data, said: String) {
+        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
         let (image, scene, _) = try Shot.withRenderer { renderer in
             try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
         }
-        return try Shot.encode(try picture(image, text: options.text ? scene.textRim(at: options.at) : nil, options: options))
+        let png = try Shot.encode(
+            try picture(image, text: options.text ? scene.textRim(at: options.at) : nil, options: options))
+        return (png, said(theme: theme, options: options))
     }
 
     /// The image as an opaque picture, its alpha left out as the window's layer leaves it, with the prose test over it
@@ -112,9 +143,10 @@ public enum GlyphShot {
 
     /// A region's box in the image's pixels (`scale` a point), clipped to the image. The strip is every column the scene
     /// draws (its area and the fade), the whole height; the canvas is the canvas's cells where the grid lays them; the
-    /// core is the 240 × 600 pt of the canvas nearest its anchor, at the window's right edge; a layer's box is that of
-    /// its cells (a free layer's of its marks), over every frame of a still, parts or clip, and over the frame a loop
-    /// shows on `tick`.
+    /// core is 240 × 600 of the theme's points (its scale times that on the screen) at the window's right edge, by the
+    /// canvas's anchor, whatever the canvas's own size; a layer's box is that of its cells (a free layer's of its
+    /// marks), each at its place in the whole canvas (its tile's origin added), over every frame of a still, parts or
+    /// clip, and over the frame a loop shows on `tick`.
     static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
         let grid = Self.grid(theme: theme, options: options, scale: scale)
         guard grid.columns > 0, grid.rows > 0 else {
@@ -131,7 +163,7 @@ public enum GlyphShot {
         case "canvas":
             box = (canvasX, canvasY, canvasW, canvasH)
         case "core":
-            let w = min(GlyphGrid.core.width, canvasW), h = min(GlyphGrid.core.height, canvasH)
+            let (w, h) = GlyphGrid.core
             let y: Double
             switch theme.canvas.anchor {
             case .top: y = canvasY
@@ -184,9 +216,7 @@ public enum GlyphShot {
             }
             var low = (column: Int.max, row: Int.max), high = (column: Int.min, row: Int.min)
             for index in frames {
-                let frame = layer.frames[index]
-                for i in frame.first..<(frame.first + frame.cells) {
-                    let c = GlyphCell.at(i, in: layer.cells)
+                for c in GlyphCheck.placed(layer, frame: index, columns: theme.columns, rows: theme.rows) {
                     low = (min(low.column, c.column), min(low.row, c.row))
                     high = (max(high.column, c.column), max(high.row, c.row))
                 }
@@ -211,11 +241,11 @@ public enum GlyphShot {
     }
 
     /// The window's grid as the scene lays it in an image of `scale` pixels a point: at the window's fit, in the one
-    /// density the scene holds.
+    /// density the scene holds, the theme's.
     static func grid(theme: GlyphTheme, options: ShotOptions, scale: Int) -> GlyphGrid {
         GlyphGrid(
             width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas,
-            pixelsPerPoint: Double(scale), drawn: 1)
+            pixelsPerPoint: Double(scale), drawn: theme.density)
     }
 
     /// The part of the image inside `rect`.

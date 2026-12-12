@@ -89,6 +89,39 @@ import Testing
             h: Int((4 * reach).rounded())))
     }
 
+    static let dense = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/dense")
+
+    @Test func aShotOfALargerWindowShowsTheThemeAtItsScale() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-look-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let larger = try GlyphStudio.look(
+            folder: Self.dense, options: try ShotOptions.parse(["--size", "1440x900", "--time", "0"]), out: out)
+        #expect(larger.text.contains("scale 1.5, density 1.5"), "\(larger.text)")
+        // The core, 360 × 900 pt at the right edge, two pixels a point.
+        let zoom = larger.pictures.first { $0.kind == "zoom" }
+        #expect(zoom?.rect == PixelRect(x: 2 * (1440 - 360), y: 0, w: 2 * 360, h: 2 * 900), "\(String(describing: zoom?.rect))")
+
+        let full = try GlyphStudio.look(
+            folder: Self.dense, options: try ShotOptions.parse(["--size", "full", "--time", "0"]), out: out)
+        #expect(full.text.contains("scale 1.5, density 1.5"), "\(full.text)")
+        #expect(full.text.contains("the text to 1010 pt"), "\(full.text)")
+    }
+
+    @Test func theStudiosTextEdgeIsTheAppsInEveryWindow() throws {
+        // R11: the studio's text is 8.25 pt a column with 20 pt beside the columns.
+        for (w, h) in [(960, 600), (1200, 900), (960, 900), (2560, 1440), (1512, 982)] {
+            let app = Double(TextWidth().width(available: CGFloat(w), cell: 8.25, padding: 20, sceneHeight: CGFloat(h)))
+            let size = ["\(w)x\(h)"]
+            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size)).textRight == app, "\(w) × \(h)")
+            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: .at(500))).textRight == 500)
+            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: Moment.TextRight.none)).textRight == nil)
+        }
+        // A scene of the old kind: 720 at 960 × 600, 1010 at full, none in a window of another size.
+        #expect(StudioRun.textRight(width: 960, height: 600, given: nil) == 720)
+        #expect(StudioRun.textRight(width: 1512, height: 982, given: nil) == 1010)
+        #expect(StudioRun.textRight(width: 1200, height: 900, given: nil) == nil)
+    }
+
     @Test func aCommandWithNoGlyphWaySaysSoAndChangesNothing() throws {
         let names = ["manifest.json", "tiny.js"]
         let folder = try ThemeFolder(

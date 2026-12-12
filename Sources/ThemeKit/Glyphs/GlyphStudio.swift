@@ -40,17 +40,20 @@ public enum GlyphStudio {
 
     /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, and a
     /// ruled zoom of `region` (by default the core) at the largest whole scale that fits a picture. The rulers count the
-    /// frame's pixels, two a point. A frame over `Pictures.longestSide` a side is written at one pixel a point.
+    /// frame's pixels, two a point. A frame over `Pictures.longestSide` a side is written at one pixel a point. The
+    /// window is drawn as the app draws it (`GlyphShot.window`), and the text says its scale, density and text edge.
     public static func look(
         folder: URL, options: ShotOptions, signalsAt: Double = 0, region: String = "core", out: URL
     ) throws -> StudioOutput {
+        let (options, wanted) = GlyphShot.window(options)
         let tick = GlyphShot.tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in
             try GlyphShot.shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
         }
-        let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s), the world at \(stamp(options))"
+        let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s), the world at \(stamp(options)); "
+            + GlyphShot.said(theme: theme, options: options)
         return try looked(image, rect: rect, tick: tick, region: region, moment: "", landed: landed, out: out)
     }
 
@@ -65,7 +68,7 @@ public enum GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found))
         let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
@@ -73,6 +76,7 @@ public enum GlyphStudio {
         let state = run.samples.last?.state.filter { !$0.hasPrefix(GlyphScene.windPrefix) } ?? []
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
+            + "; " + GlyphShot.said(theme: theme, options: run.options)
         return try looked(image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, out: out)
     }
 
@@ -115,14 +119,16 @@ public enum GlyphStudio {
         region: String = "core", sheets: Int? = nil, out: URL
     ) throws -> StudioOutput {
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
-        var options = options
+        var (options, wanted) = GlyphShot.window(options)
         options.seconds = from
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last, wanted: wanted)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
             region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: "",
-            head: "the world at \(stamp(options)) at \(Check.seconds(from)) s", out: out
+            head: "the world at \(stamp(options)) at \(Check.seconds(from)) s; "
+                + GlyphShot.said(theme: theme, options: options),
+            out: out
         ) { ticks in
             try Shot.withRenderer { renderer in
                 try GlyphShot.frames(theme: theme, options: options, signalsAt: signalsAt, ticks: ticks, renderer: renderer)
@@ -137,19 +143,22 @@ public enum GlyphStudio {
         folder: URL, moment name: String, from: Double? = nil, to: Double? = nil, every: Int? = nil,
         region: String = "core", sheets: Int? = nil, out: URL
     ) throws -> StudioOutput {
-        let watch = try GlyphMoments.find(name, folder: folder).watch
+        let found = try GlyphMoments.find(name, folder: folder)
+        let watch = found.watch
         guard let from = from ?? watch?.from, let to = to ?? watch?.to else {
             throw StudioError("the moment \(Printable.name(name)) has no watch: give --from and --to")
         }
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last, wanted: try GlyphMoments.wanted(found))
         let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
             region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: moment.name,
-            head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s", out: out
+            head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s; "
+                + GlyphShot.said(theme: theme, options: run.options),
+            out: out
         ) { ticks in
             try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
         }

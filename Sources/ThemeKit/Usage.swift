@@ -63,7 +63,8 @@ public enum Usage {
                           [--place 59.33,18.07] [--weather code,°C,wind,cover] [--kp 7] [--signals asking,fish=6]
                           [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
                           [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
-                          a glyph theme folder takes --signals-at <s> too: no signal until that second of --time
+                          a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
+                          as the app draws it, the text to the app's edge without --text-right, in the density the window shows
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
@@ -73,6 +74,7 @@ public enum Usage {
                           --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
                           a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too;
                           a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes only --out
+                          and --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>

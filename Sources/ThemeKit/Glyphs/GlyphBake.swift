@@ -22,24 +22,10 @@ public enum GlyphBake {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValues(values, out: out, folder: folder)
-        let run = try self.run(folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1)
-        var theme = try judged(run)
-        let listed = theme.canvas.densities
-        let kept = try chosen(
-            densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: listed)] } ?? []) }, of: listed)
-        theme.canvas.densities = kept
-        var denser: [GlyphTheme] = []
-        for d in kept.dropFirst() {
-            var dense = try judged(try self.run(
-                folder: folder, manifest: manifest, budget: budget.scaled(by: d * d), values: values, loopTicks: nil,
-                wanted: d))
-            guard GlyphFile.same(dense.density, d) else {
-                throw BakeError.glyphs(
-                    "the run for density \(GlyphFile.word(d)) built density \(GlyphFile.word(dense.density))")
-            }
-            dense.canvas.densities = kept
-            denser.append(dense)
-        }
+        let (run, themes, listed) = try whole(
+            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, shown: shown)
+        let theme = themes[0], denser = Array(themes.dropFirst())
+        let kept = theme.canvas.densities
         let data: Data
         do {
             data = try GlyphFile.write(theme, denser: denser)
@@ -63,15 +49,60 @@ public enum GlyphBake {
         } catch {
             throw BakeError.manifest("cannot write \(output.path) and its map: \(error.localizedDescription)")
         }
-        // The caps of the whole file and density 1, then the rows each further density has of its own.
-        var caps = GlyphCaps.use(of: theme, fileBytes: data.count)
-        for dense in denser {
-            let named = Set(caps.map(\.name))
-            caps += GlyphCaps.use(of: dense, fileBytes: data.count).filter { !named.contains($0.name) }
-        }
+        let caps = Self.caps(of: themes, fileBytes: data.count)
         return BakeReport(
             outputPath: output.path, ticks: run.ticks, heapPeak: run.heapPeak, bytes: data.count, caps: caps,
             densities: kept, listed: listed)
+    }
+
+    /// The theme whole, every frame of it, once a density it keeps (R4), density 1 first: what a bake writes, and what
+    /// `check` judges. `densities` keeps to those named (1 always among them; nil for every density the theme lists),
+    /// and each theme's canvas lists the densities kept.
+    static func themes(
+        folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], densities: [Double]? = nil
+    ) throws -> [GlyphTheme] {
+        let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let manifest = try glyphManifest(in: folder)
+        try Bake.checkValueNames(values)
+        return try whole(
+            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, shown: nil).themes
+    }
+
+    /// The caps of the whole file and density 1, then the rows each further density has of its own.
+    static func caps(of themes: [GlyphTheme], fileBytes: Int) -> [CapUse] {
+        guard let first = themes.first else { return [] }
+        var caps = GlyphCaps.use(of: first, fileBytes: fileBytes)
+        for dense in themes.dropFirst() {
+            let named = Set(caps.map(\.name))
+            caps += GlyphCaps.use(of: dense, fileBytes: fileBytes).filter { !named.contains($0.name) }
+        }
+        return caps
+    }
+
+    /// The first run, at density 1, then one run a further density kept, each judged; the theme's own list beside.
+    private static func whole(
+        folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], densities: [Double]?,
+        shown: Double?
+    ) throws -> (run: Run, themes: [GlyphTheme], listed: [Double]) {
+        let run = try self.run(folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1)
+        var theme = try judged(run)
+        let listed = theme.canvas.densities
+        let kept = try chosen(
+            densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: listed)] } ?? []) }, of: listed)
+        theme.canvas.densities = kept
+        var themes = [theme]
+        for d in kept.dropFirst() {
+            var dense = try judged(try self.run(
+                folder: folder, manifest: manifest, budget: budget.scaled(by: d * d), values: values, loopTicks: nil,
+                wanted: d))
+            guard GlyphFile.same(dense.density, d) else {
+                throw BakeError.glyphs(
+                    "the run for density \(GlyphFile.word(d)) built density \(GlyphFile.word(dense.density))")
+            }
+            dense.canvas.densities = kept
+            themes.append(dense)
+        }
+        return (run, themes, listed)
     }
 
     /// The densities a bake keeps of those the theme lists: all of them for nil, else those named and 1; a named one

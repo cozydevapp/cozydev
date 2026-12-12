@@ -2,7 +2,10 @@
 // same shapes: a 20 × 40 canvas (60 × 120 pt; 30 × 60 cells in 1.5), a still disc, a loop of a box that swims across,
 // a particles field, a free loop of motes, a cloud, and a still each for the question and the urgency.
 //
-// Its values make it misbehave for the bake's tests: `only` set to a density makes the source throw when it is built at
+// Its value `question` 0 draws the question as a block of 20 × 3 cells whatever the density, so it does not grow with
+// the density as the rest does (the check's tests); 1, the default, draws it in points.
+//
+// Its other values make it misbehave for the bake's tests: `only` set to a density makes the source throw when it is built at
 // any other, and `disagree` makes its runs past density 1 differ from density 1's: "frames" draws the loop a frame
 // more, "name" names the loop otherwise, "field" gives the particles another count, "mark" lays one free mark more.
 function generate() {
@@ -64,7 +67,15 @@ function generate() {
   });
 
   // The question: a band 15 to 24 pt down; the urgency: one 30 to 39 pt down.
-  g.still("ask", (f) => { box(f, 0, 15, 60, 24, (c, r) => f.put(c, r, {mark: "dot", size: 1, ink: white})); }).when("asking");
+  const question = cozy.value("question", 1);
+  g.still("ask", (f) => {
+    const ask = (c, r) => f.put(c, r, {mark: "dot", size: 1, ink: white});
+    if (question === 0) {
+      for (let r = f.row(15); r < f.row(15) + 3; r++) for (let c = 0; c < 20; c++) ask(c, r);
+    } else {
+      box(f, 0, 15, 60, 24, ask);
+    }
+  }).when("asking");
   g.still("hot", (f) => { box(f, 0, 30, 60, 39, (c, r) => f.put(c, r, {mark: "dot", size: 1, ink: white})); }).when("urgent");
 
   return g.doc();

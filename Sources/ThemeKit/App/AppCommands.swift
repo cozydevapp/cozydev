@@ -209,9 +209,8 @@ public enum AppCommands {
     /// The scale a glyph scene is drawn at in a fresh window of `size` points: its text as wide as the app lays it out
     /// with the default settings, in the studio's columns of 8.25 pt with 20 pt beside them (R11).
     static func desired(size: (Int, Int)) -> Double {
-        let width = Double(size.0), height = Double(size.1)
-        let text = Double(TextWidth().width(available: CGFloat(width), cell: 8.25, padding: 20, sceneHeight: CGFloat(height)))
-        return GlyphFit.desired(width: width, height: height, textRight: text)
+        GlyphFit.desired(
+            width: Double(size.0), height: Double(size.1), textRight: StudioRun.glyphText(width: size.0, height: size.1))
     }
 
     /// `scripts/bundle.sh`, its output on stderr so that the command's own output stays what it says.

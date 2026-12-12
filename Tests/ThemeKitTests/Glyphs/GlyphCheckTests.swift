@@ -236,6 +236,90 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("tiny.cozytheme").path))
     }
 
+    // MARK: Densities
+
+    /// dense's question as a block of 20 × 3 cells whatever the density (`question` 0), not in points.
+    static let fixedQuestion = (#"cozy.value("question", 1)"#, #"cozy.value("question", 0)"#)
+
+    @Test func theCheckJudgesEachDensityInItsOwnWindow() throws {
+        let folder = try Self.edited([], fixture: "dense")
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A1"]).filter { $0.rule == "A1" }
+        #expect(found.contains { $0.detail.hasPrefix("density 1:") }, "\(found)")
+        let denser = found.filter { $0.detail.hasPrefix("density 1.5:") }
+        #expect(!denser.isEmpty, "\(found)")
+        #expect(denser.allSatisfy { $0.detail.contains("a window of 1440 × 900 pt") }, "\(found)")
+    }
+
+    @Test func aQuestionThatDoesNotGrowWithTheThemeFailsInItsDenserDensity() throws {
+        let fixedFolder = try Self.edited([Self.fixedQuestion], fixture: "dense")
+        let fixed = try GlyphCheck.run(folder: fixedFolder.url, only: ["A1"])
+        let fails = fixed.filter { $0.rule == "A1" && $0.severity == .fail }
+        #expect(!fails.isEmpty, "\(fixed)")
+        #expect(fails.allSatisfy { $0.detail.hasPrefix("density 1.5:") && $0.detail.contains("the question") }, "\(fails)")
+        let grownFolder = try Self.edited([], fixture: "dense")
+        let grown = try GlyphCheck.run(folder: grownFolder.url, only: ["A1"])
+        #expect(!Check.fails(grown), "\(grown.filter { $0.severity == .fail })")
+    }
+
+    @Test func theChecksBlocksAreThreePointsOnTheScreenWhateverTheCell() throws {
+        // The question a patch 12 × 12 pt at (60, 120) pt of a canvas 120 × 300 pt at the window's top right: fine's
+        // 2 × 2 cells, and the same canvas in cells of 4 × 6. The engine blends a cell into its neighbours over half a
+        // cell, so a patch of white would light the blocks around it in the larger cells; a mid grey's edge stays under
+        // the step a block must differ by, and the count is that of the blocks the patch covers.
+        let ask = #"g.still("ask", (f) => { for (let c = 0; c < f.columns; c++) f.put(c, 100, {mark: "dot", size: 1, ink: white}); })"#
+        let patch = #"g.still("ask", (f) => { for (let r = f.row(120); r < f.row(132); r++) for (let c = f.column(60); c < f.column(72); c++) f.put(c, r, {mark: "dot", size: 0, ink: grey, ground: 1}); })"#
+        let grey = (Self.whiteInk, Self.whiteInk + ##"\##n  const grey = g.ink("#606060");"##)
+        let fine = try Self.edited([grey, (ask, patch)], fixture: "fine")
+        let tall = try Self.edited([
+            grey, (ask, patch), ("columns: 60, rows: 150, anchor: \"top\", cell: [2, 2]", "columns: 30, rows: 50, anchor: \"top\", cell: [4, 6]"),
+            ("f.put(c, 110,", "f.put(c, 45,"),
+        ], fixture: "fine")
+        func blocks(_ folder: URL) throws -> (count: Int, changed: Int) {
+            let theme = try GlyphBake.theme(folder: folder)
+            let weather = Contrast.weathers[0].1
+            let quiet = try GlyphCheck.options(at: GlyphCheck.night, weather: weather, still: true, density: 1)
+            let asked = try GlyphCheck.options(at: GlyphCheck.night, weather: weather, signals: "asking", still: true, density: 1)
+            let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: 0, scale: GlyphShot.scale)
+            return try Shot.withRenderer { renderer in
+                let none = GlyphCheck.coreCells(
+                    try GlyphShot.shot(theme: theme, options: quiet, signalsAt: 0, renderer: renderer).image, core: core)
+                let shown = GlyphCheck.coreCells(
+                    try GlyphShot.shot(theme: theme, options: asked, signalsAt: 0, renderer: renderer).image, core: core)
+                return (none.count, GlyphCheck.difference(shown, none).cells)
+            }
+        }
+        let a = try blocks(fine.url), b = try blocks(tall.url)
+        #expect(a.count == 80 * 200 && b.count == 80 * 200, "\(a), \(b)")
+        #expect(a.changed > 0 && abs(a.changed - b.changed) <= 2, "\(a), \(b)")
+    }
+
+    @Test func aFlashInADenserDensityIsFound() throws {
+        // dense on a canvas of 64 × 80 cells (192 × 240 pt, 288 × 360 pt on the screen in its 1.5, more than the area a
+        // flash must cover), with a loop that in the 1.5 alone puts white over the whole canvas every other frame.
+        let folder = try Self.edited([
+            ("canvas: {columns: 20, rows: 40,", "canvas: {columns: 64, rows: 80,"),
+            ("  // The question:", """
+              g.loop("blink", {seconds: 0.5, every: 1}, (f, k) => {
+                if (g.density > 1 && k % 2 === 0) for (let r = 0; r < f.rows; r++) for (let c = 0; c < f.columns; c++) f.put(c, r, {mark: "square", size: 1, ink: white, ground: 1});
+              });
+              // The question:
+            """),
+        ], fixture: "dense")
+        let fails = try GlyphCheck.run(folder: folder.url, only: ["F1"]).filter { $0.severity == .fail }
+        #expect(fails.contains { $0.rule == "F1" && $0.detail.hasPrefix("density 1.5:") }, "\(fails)")
+        #expect(!fails.contains { $0.detail.hasPrefix("density 1:") }, "\(fails)")
+    }
+
+    @Test func aSeamInADenserDensityIsFound() throws {
+        // The fish swims out and back in density 1, so its last frame meets its first; in the 1.5 it swims out only.
+        let folder = try Self.edited([
+            ("box(f, 3 + 3 * k, 45, 12 + 3 * k, 51,", "const s = g.density > 1 ? k : Math.min(k, 11 - k);\n    box(f, 3 + 3 * s, 45, 12 + 3 * s, 51,")
+        ], fixture: "dense")
+        let fails = try GlyphCheck.run(folder: folder.url, only: ["G1"]).filter { $0.severity == .fail }
+        #expect(fails.contains { $0.rule == "G1" && $0.detail.hasPrefix("density 1.5:") && $0.detail.contains("fish") }, "\(fails)")
+        #expect(!fails.contains { $0.detail.hasPrefix("density 1:") }, "\(fails)")
+    }
+
     @Test func theTinyThemePasses() throws {
         let findings = try GlyphCheck.run(folder: Self.tiny)
         #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail })")

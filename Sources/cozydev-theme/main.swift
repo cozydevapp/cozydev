@@ -212,13 +212,14 @@ case "shot", "sheet":
                 rest.removeSubrange(at...(at + 1))
             }
             let options = try ShotOptions.parse(rest)
-            let png = glyphs
+            // A glyph theme's shot says how its window is drawn: its scale, its density and its text's edge.
+            let (png, said) = glyphs
                 ? try GlyphShot.png(folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt)
-                : try Shot.png(scene: URL(fileURLWithPath: scene), options: options)
+                : (try Shot.png(scene: URL(fileURLWithPath: scene), options: options), nil)
             // An atomic write makes no folder, so the one the picture lies in is made first.
             try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
             try png.write(to: out, options: .atomic)
-            print("shot: wrote \(out.path)")
+            print("shot: wrote \(out.path)" + (said.map { " (\($0))" } ?? ""))
         } else {
             guard rest.isEmpty else { fail("sheet: takes only --out, not \(rest.joined(separator: " "))", code: 2) }
             let names = try ContactSheet.make(scene: URL(fileURLWithPath: scene), into: out)
@@ -239,6 +240,7 @@ case "check":
     rest.removeFirst()
     var only: [String]?, out: URL?, moments: URL?
     var values: [String: String] = [:]
+    var densities: [Double]?, densitiesGiven = false
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         guard let value = rest.first, !value.hasPrefix("--") else { fail("check: \(flag) takes a value", code: 2) }
@@ -252,18 +254,26 @@ case "check":
         case "--moments": moments = URL(fileURLWithPath: value)
         case "--value": addValue(value, to: &values, flag, "check")
         case "--out": out = URL(fileURLWithPath: value)
-        default: fail("check: takes --moment, --moments, --value and --out, not \(flag)", code: 2)
+        case "--densities":
+            do {
+                densities = try GlyphBake.densities(value)
+                densitiesGiven = true
+            } catch {
+                fail("check: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
+            }
+        default: fail("check: takes --moment, --moments, --value, --densities and --out, not \(flag)", code: 2)
         }
     }
     // A glyph theme folder has no moments and no values yet: its rules are GlyphCheck's.
     let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
     if glyphs, only != nil || moments != nil || !values.isEmpty {
-        fail("check: a glyph theme takes only --out", code: 2)
+        fail("check: a glyph theme takes only --densities and --out", code: 2)
     }
+    if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
     do {
         var origin: Origin?
         let findings = glyphs
-            ? try GlyphCheck.run(folder: URL(fileURLWithPath: scene))
+            ? try GlyphCheck.run(folder: URL(fileURLWithPath: scene), densities: densities)
             : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
         var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
         if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }

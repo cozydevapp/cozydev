@@ -344,7 +344,8 @@ public enum GlyphMoments {
         return moment
     }
 
-    /// The window a moment is run in: its first size, else 960 × 600, and the text's edge by the size's rule.
+    /// The window a moment is run in: its first size, else 960 × 600, and the text's edge by the size's rule for a
+    /// glyph theme (the moment's own, else the app's in that window).
     static func window(_ moment: Moment) throws -> (width: Int, height: Int, textRight: Double?) {
         var size = (width: 960, height: 600)
         if let first = moment.sizes?.first {
@@ -353,7 +354,17 @@ public enum GlyphMoments {
             }
             size = (options.width, options.height)
         }
-        return (size.width, size.height, StudioRun.textRight(width: size.width, height: size.height, given: moment.textRight))
+        return (
+            size.width, size.height,
+            StudioRun.textRight(width: size.width, height: size.height, given: moment.textRight, glyphs: true)
+        )
+    }
+
+    /// The scale the moment's window asks for (`GlyphFit.desired`), at which a bake runs the density it shows (R5).
+    static func wanted(_ moment: Moment) throws -> Double {
+        let window = try window(moment)
+        return GlyphFit.desired(
+            width: Double(window.width), height: Double(window.height), textRight: window.textRight)
     }
 }
 
