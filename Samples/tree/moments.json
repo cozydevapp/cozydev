@@ -1,0 +1,23 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: a star of light comes on at the tree's top and breathes, standing still as the tree turns under it, and more lights come on among the boughs.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "shows:star", "shows:asking-lights"]},
+        {"never": true, "holds": ["shows:star-urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the star beats once a second with its arms reaching out, and a ring of warm lights glows round the tree's foot.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:star", "shows:star-urgent", "shows:urgent-ring"]}]
+    }
+  ]
+}

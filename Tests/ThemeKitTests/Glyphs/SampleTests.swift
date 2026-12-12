@@ -19,6 +19,19 @@ import Testing
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
 
+    static let tree = repo.appendingPathComponent("Samples/tree")
+
+    /// The turning conifer of light, the step's sample of a point cloud: it bakes, its clouds fit the clouds' caps and
+    /// every other, and it passes its check, the question and the urgency in its own moments included.
+    @Test func theTreeBakesFitsItsCapsAndPassesItsCheck() throws {
+        let theme = try GlyphBake.theme(folder: Self.tree)
+        let file = try GlyphFile.write(theme)
+        let over = GlyphCaps.use(of: theme, fileBytes: file.count).filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let fails = try GlyphCheck.run(folder: Self.tree).filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
+    }
+
     static let caps = repo.appendingPathComponent("Samples/caps-1")
 
     /// The scene the step's cost is measured on stands at its caps: the stack, the cells and free marks a frame, the
