@@ -339,8 +339,9 @@ public enum GlyphFields {
         }
         let mark = GlyphFreeMark.marks.contains(field.mark) ? field.mark : .dot
         let weight = min(max(free.weight, 0), 7)
-        // A lens's angle in its size's low four bits, sixteenths of a half turn, as GlyphMark.lensSize packs it.
-        let angle = Double(field.size & 15) * .pi / 16
+        // A lens's angle in its size's low four bits, sixteenths of a half turn, as GlyphMark.lensSize packs it; every
+        // other mark's size byte holds no angle, so it stands square to the grid.
+        let angle = mark == .lens ? Double(field.size & 15) * .pi / 16 : 0
         let salted = UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1
 
         u.area = SIMD4(Float(area.column), Float(area.row), Float(area.columns), Float(area.rows))

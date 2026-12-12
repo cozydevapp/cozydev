@@ -100,6 +100,32 @@ import CozyCore
         #expect((10...14).contains(twelve), "over twelve ticks: \(twelve)")
     }
 
+    @Test func aSquareGrainStandsSquareToTheGrid() throws {
+        // A bug that happened: a field's size byte is 63 beside `free`, and its low bits were read as a lens's angle,
+        // so every square grain stood turned by eleven degrees. A still square of 4 pt, 8 pixels, in the middle of the
+        // canvas fills nearly all of the box round its half-red pixels; turned by eleven degrees it fills 85 % of it.
+        let theme = Self.theme(Self.grains {
+            $0.velocity = [0, 0]
+            $0.area = GlyphParticles.Area(column: 40, row: 50, columns: 1, rows: 1)
+            $0.mark = .square
+            $0.free = .init(size: 4)
+        })
+        let image = try render(theme, tick: 48)
+        var peak = 0
+        for y in 0..<image.height { for x in 0..<image.width { peak = max(peak, Self.redness(Scene.pixel(image, x, y))) } }
+        #expect(peak > 0, "no red drawn")
+        var xs: [Int] = [], ys: [Int] = []
+        for y in 0..<image.height {
+            for x in 0..<image.width where Self.redness(Scene.pixel(image, x, y)) * 2 >= peak {
+                xs.append(x)
+                ys.append(y)
+            }
+        }
+        let box = (xs.max()! - xs.min()! + 1) * (ys.max()! - ys.min()! + 1)
+        let fullness = Double(xs.count) / Double(box)
+        #expect(fullness >= 0.95, "\(xs.count) of \(box) pixels in its box")
+    }
+
     @Test func aGrainMovesAsEvenlyAfterDaysAsAtTheStart() throws {
         // A life of 100 s; a step past 10 pixels is a birth or a turn round the area's edge, and is left out. A week
         // in, a float of the scene's seconds holds them to a sixteenth of a second, so a grain placed from it steps
