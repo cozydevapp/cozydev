@@ -281,8 +281,8 @@ The format's rules that decide a build's ways (`vocabulary.md` has each in full)
 
 Six rules, each found in a scene that broke it or kept it. The scenes named here (the gorge, the moss, the tree, the
 path, the heron, the koi, the rain b and the glade) come from the trial of this step and do not ship with the app, so
-do not look for them. The calls are in `vocabulary.md`, "A glyph theme's free
-marks and light".
+do not look for them; the tree and the path were redrawn afterwards as point clouds, and those two do not ship either.
+The calls are in `vocabulary.md`, "A glyph theme's free marks and light" and "A glyph theme's point clouds".
 
 - **The largest surface is the calmest.** Dark, sparse, light only where it is caught; a third to half of the frame
   is quiet, and no shape is evenly bright (the glade's pool and bank, the rain b scene's water).
@@ -307,6 +307,39 @@ Two more were learnt on the way:
 - **A reach is where the light has gone to nothing.** At the reach the light is about 1 % of its peak. It falls off
   as a Gaussian whose spread is a third of the reach: about 60 % of the peak at a third of the reach, about 15 % at
   two thirds. Choose a reach for where the light should end, not where it should be seen.
+
+What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.md`'s terms:
+
+- **A cloud's question shows in cells.** The check's A1 to A3 read the core's cells, and a cloud's small points do not
+  count. Put the question where the camera's motion leaves it standing: a light on a turning axis, or at the point a
+  drift looks at, lands on one column and stays put. A star of bare light cells changed 17 to 28 cells; a soft halo
+  of light laid on the sky round it took it past 40. The path's oval of light cells at 0.3 + 0.2 strength carried it,
+  one at 0.78 read as a solid egg. The cloud's own lights may stand on top, but the cells carry the check.
+- **Light marks, not dots, for a lamp of cells.** Dots on lit cells read as hollow rings and loose specks at 2 px/pt.
+- **A light's edge is round and goes to nothing.** The path's question light, cut off at the edge of its square of
+  cells while still at 0.04, read as a darker veil behind it; let the fall reach zero inside the square.
+- **`back` and the fog are what stand in for occlusion.** A low side light with a large sideways part and little up
+  (`[-0.9, 0.25, -0.35]`) divides a turning tree's lit side from its shaded side far more than one from above, and a
+  point turned away from the eye keeps `back` of its light. Because `back` is per cloud, a far lamp wants two clouds,
+  its heart with a `back` of 0.12 and its halo with 0 or 0.02, or the far side shows a ghost of every halo. The fog
+  fades what is far; it does not hide it.
+- **What made foliage read as varied.** Each kind of growth its own build and its own mark: the tree's boughs as
+  fronds with needles thick at the tip and thin and shaded toward the trunk, in four inks, with snow caps; the path's
+  broadleaf crowns as lobes' skins with noise holes, its spruces as falling strokes with a needle curtain, its ferns as
+  arching fronds with paired leaflets. A third kind that read as nothing (bushes) was better taken out. Short boughs
+  read as dashes until the twigs along the spine sat closer toward the top; more droop moved the tiers and left the
+  dashes. Day is in the inks' colours, not in a brighter ground: the dark the cloud stands in is ink 0, and a day
+  that is lit sky wants a layer of cells.
+- **A narrow strip is a long lens.** At depth z a 240 pt strip shows only about a quarter of z to each side. Place what
+  frames the scene by where it lands on screen, not by metres from the path, thin it toward the strip's edge with a
+  ragged edge rather than a cut, and fade a cloud's ground out well before the strip's edges.
+- **The scarce thing is points, not area.** A cloud holds 32 768 points and a theme 65 536, and the path reached 65 458
+  while using 335 000 of the 576 000 pt²; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
+  own. Draw small shining points with a large `sizeAt` and spend the points on what has to read. Cull at bake what the
+  camera can never show: a drift toward `look` moves things outward only, so culling at the authored pose is safe; a
+  sway is not.
+- **Bake the light when the eye never turns.** Without normals the direction's light does not shape a point, and
+  `back` has nothing to do; a drift along the line of sight needs neither.
 
 ## Learned in Sea Railway
 

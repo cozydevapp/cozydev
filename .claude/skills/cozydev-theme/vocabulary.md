@@ -693,6 +693,82 @@ The caps, as the reader holds them:
 The free area a frame is each free layer's largest frame's marks (each mark's own area) and, for a free field, its
 grains × tail × size². A frame's cells and free marks count together in the 8 000.
 
+## A glyph theme's point clouds
+
+A cloud is points in space seen through a camera, laid onto the frame beside the cells: a tree of light, a wood, a
+turning thing the grid cannot draw. It is data like the rest: the bake calls `draw` once and writes the points, and the
+engine moves the camera. Every number below is what the call takes; outside it the bake refuses. A theme without a
+cloud pays nothing for them.
+
+**The world** is left-handed: x to the right, y up, z away from a camera that looks along +z, in metres or whatever
+unit the theme keeps (a point's step is the cloud's `unit`).
+
+**The camera**, `g.camera({eye, look, fov, centre, motion})`, made before the layers and given to one cloud or several:
+- `eye` and `look`, `[x, y, z]`, each coordinate within ±512; at least 0.25 apart; the view no steeper than 0.98 of
+  straight down or up (a view straight down has no horizon to turn about).
+- `fov` 10...100, in degrees over the canvas's height.
+- `centre` `[x, y]` in points from the canvas's top-left, within the canvas: where `look` lands (the canvas's middle
+  when left out).
+- `motion`, none or one of three, each coming back to where it began, `period` in seconds kept to the nearest tick:
+  `{turn: {period, pivot, reverse}}` turns the cloud about the vertical axis through `pivot` `[x, z]` (`[0, 0]`;
+  `reverse` false), `period` 30 s or more; `{sway: {degrees, period}}` swings to each side of the camera as written
+  about the vertical axis through `look`, `degrees` over 0 to 8, `period` 12 s or more; `{drift: {along, period}}` goes
+  from the camera as written to `along` `[x, y, z]` away and back, `along` at most a tenth of the distance from `eye`
+  to `look`, `period` 12 s or more. A turn goes counter-clockwise seen from above.
+- A frame that stands still (the studio's `still`) shows the camera as written; a pose depends on the tick alone.
+
+**A cloud**, `g.cloud(name, {camera, sizeAt, unit, fog, light, ambient, back, lit}, draw)`:
+- `camera` from `g.camera`, and `sizeAt` 0.01...1024, the distance at which a point has its own size: both given.
+- `unit` 1/4096...1/64 (1/1024), a step of a point's place; a place is within 32 767 steps of the origin.
+- `fog` `[start, length]`, start 0...1024, length 0.01...1024 ([0, 1024]): the light falls with the distance past
+  `start`.
+- `light` `[x, y, z]`, the direction toward the light, each coordinate within ±1000 and a length of at least 0.001
+  (none); `ambient` 0...1 (0), what a point facing away from it keeps.
+- `back` 0...1 (1): what a point whose normal faces away from the eye keeps of its light, shining or not, with a
+  `light` or without. A flat point (no normal) is spared. It is per cloud.
+- `lit` 0...1 (0): how much of the theme's glow a point that does not shine takes (below). 0 reads no glow at all.
+- A cloud has at least one point, and `when` and `emits`, nothing else of a layer's: no `enter`, `exit`, `on` or
+  `count`. A cloud is a still.
+
+**A point**, `c.point(x, y, z, {ink, size, light, normal, emit})` in `draw(c)`:
+- `x`, `y`, `z` in the cloud's units, kept to steps of its `unit`.
+- `ink`, up to 4 095.
+- `size` in points, 0.125...31.875, kept to the nearest eighth (it is drawn at `size` times `sizeAt` over its depth,
+  at most 4 times, so a dot is at most 32 pt across).
+- `light` 0...1 (1): the point's own brightness.
+- `normal` `[x, y, z]` of any length over 0: the way it faces. Without one the point is flat: the direction's light does
+  not shape it and `back` spares it.
+- `emit: true`: the point shines.
+
+**What a shining point is.** It is drawn as a light, a soft core in a halo three times its size, and feeds the glow
+like an emitting cell. The cloud's shining points are written first, in the order given, so they are its first
+`emitters`. A cloud with one needs `.emits({strength, reach})` (the layer's emit, above), and `.emits` without a shining
+point is refused. `lit` lets that glow lie on the cloud's other points: each adds its ink times the glow's light at its
+centre, times `lit`, its fog and its fade.
+
+**What a cloud does not do.** It is added onto the frame: nothing is sorted and nothing in it hides anything, so a far
+point shows through a near one. `back` is what stands in occlusion's place: a point turned away goes dim instead of
+being covered. As it is per cloud, a light whose halo should drop when turned away has the halo in a cloud of its own,
+with a lower `back` than its heart. A point outside the canvas is not drawn, and the fade toward the text reaches every
+point: thinned and darkened as the cells are. The canvas does not scale with the window today; the cloud is drawn on it.
+
+**Time.** The scene's tick, 24 a second. Light mode keeps that pace; the guard's coarse level draws a cloud every
+second tick.
+
+**What the check sees.** A cloud's draw is held to the same purity as a layer's: the points it makes must not depend on
+what an earlier call left. A1 to A3 read the core's cells, and a cloud's small points are not cells: a question must
+show in whole cells, a cloud's lights alone do not count.
+
+| | cap | | cap |
+|---|---|---|---|
+| points a cloud | 32 768 | points in a theme's clouds | 65 536 |
+| area, all clouds | 576 000 pt² | a point's bytes | 12 |
+
+The area is each point's own size squared over 64, `(size / 8)²` pt², a shining point nine times that for its halo. It is
+counted at the points' own size, not as drawn: a camera near its cloud draws up to sixteen times more, and nothing
+gauges that. The stack's 24 and the 8 000 cells and free marks a frame hold as before; a cloud's points are not counted
+among the 8 000.
+
 ## The man's poses
 
 `stand`, `walk`, `run`, `turn`, `look`, `gaze`, `point`, `wave`, `light`, `lantern`, `fish`, `cast`, `bite`, `land`,
