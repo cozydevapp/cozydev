@@ -40,14 +40,14 @@ const STOPS = [
 const byStop = (night, gold, day) => ({
   night, dawn: night.map((v, k) => mix(v, day[k], 0.4)), dusk: night.map((v, k) => mix(v, gold[k], 0.4)), gold, day,
 });
-const DARK = byStop([4, 6, 11], [16, 12, 12], [11, 18, 27]);
+const DARK = byStop([4, 6, 11], [16, 12, 12], [16, 26, 38]);
 const NEEDLES = [
-  byStop([24, 98, 56], [70, 104, 40], [66, 126, 98]),
-  byStop([42, 126, 70], [100, 128, 46], [94, 158, 124]),
-  byStop([80, 160, 94], [146, 156, 64], [148, 200, 166]),
-  byStop([34, 106, 90], [80, 108, 58], [76, 136, 118]),
+  byStop([24, 98, 56], [70, 104, 40], [86, 136, 78]),
+  byStop([42, 126, 70], [100, 128, 46], [118, 170, 98]),
+  byStop([80, 160, 94], [146, 156, 64], [176, 208, 128]),
+  byStop([34, 106, 90], [80, 108, 58], [96, 144, 92]),
 ];
-const SNOW = byStop([208, 224, 246], [255, 224, 196], [236, 244, 250]);
+const SNOW = byStop([208, 224, 246], [255, 224, 196], [234, 234, 220]);
 const WOOD = byStop([112, 84, 62], [150, 100, 64], [126, 96, 72]);
 // The lights: full at night, dimmer by day, when the daylight is on the tree; their hot hearts likewise.
 const LAMP = [byStop([255, 196, 102], [255, 204, 118], [150, 128, 92]), byStop([255, 156, 82], [255, 166, 92], [150, 106, 72])];
@@ -116,9 +116,9 @@ function generate() {
   // Lit low from the left and a little from before; what faces away from the light keeps little, what faces away
   // from the eye little more, and the glow lies on the needles by a third.
   const look = { camera, unit: 1 / 2048, sizeAt: 6.5, fog: [5, 9], light: [-0.9, 0.25, -0.35], ambient: 0.04, back: 0.12 };
-  // A light's halo is a cloud of its own that keeps almost nothing turned away from the eye, so a light on the far side
+  // A light's halo is a cloud of its own that keeps nothing turned away from the eye, so a light on the far side
   // of the tree is only its small dim heart, which keeps what the needles keep.
-  const halos = Object.assign({}, look, { back: 0.02 });
+  const halos = Object.assign({}, look, { back: 0 });
 
   // A warm light hanging on a bough: its halo in one cloud, its hot heart in another, both shining.
   const halo = (c, p) => c.point(p.x, p.y, p.z, { ink: p.warm, light: 1, emit: true, size: p.size, normal: p.out });
@@ -151,10 +151,11 @@ function generate() {
 
     // The boughs: tiers up the trunk, each a whorl of fronds that droop; a frond is a spine with twigs both ways, its
     // needles thick toward the tip and thin and shaded toward the trunk, where the light of the tree hardly reaches.
+    // The lowest tier is drawn in near the next one's width: at full width it read as a ledge on the ground.
     const tiers = 20;
     for (let i = 0; i < tiers; i++) {
       const f = i / (tiers - 1), y0 = Y0 + (Y1 - Y0 - 0.14) * Math.pow(f, 0.9);
-      const R = envelope(y0) * (i % 2 ? 0.84 : 1.0), boughs = Math.round(5 + 7 * (1 - f));
+      const R = envelope(y0) * (i === 0 ? 0.86 : i % 2 ? 0.84 : 1.0), boughs = Math.round(5 + 7 * (1 - f));
       for (let b = 0; b < boughs; b++) {
         const a = TAU * b / boughs + i * 0.618 * TAU + 0.14 * gauss(), L = R * (0.74 + 0.34 * r());
         const y = y0 + 0.05 * gauss();
