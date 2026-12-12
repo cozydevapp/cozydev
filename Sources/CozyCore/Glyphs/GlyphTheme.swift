@@ -188,7 +188,7 @@ public struct GlyphGlow: Equatable, Sendable {
 }
 
 /// How a layer's emitting puts feed the glow: their ink times `strength` 0...4, to `reach`.
-public struct GlyphEmit: Equatable, Sendable {
+public struct GlyphEmit: Equatable, Sendable, Codable {
     public var strength: Double, reach: GlyphReach
 
     public init(strength: Double, reach: GlyphReach) {
@@ -391,6 +391,28 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
     public var along: Bool?
     /// A sway sideways to its path.
     public var sway: Sway?
+    /// Grains that lie anywhere rather than in the cells, drawn over the marks as free marks are; nil is a field of the
+    /// grid. With it the mark is a dot, a lens, a square or a ring, `count` is at most `GlyphCaps.grains`, `over` is
+    /// false, and `along` turns the lens to its path's own angle.
+    public var free: Free?
+
+    /// How a free field's grains look: `size` in points over 0 to `GlyphCaps.freeMarkPoints`; `sizeSpread` 0...1, a
+    /// grain's size `size × (1 − sizeSpread × its own number 0..<1)`; `add` its ink added to what lies under it, as a
+    /// free mark's; `weight` 0...7 as a free mark's; `glow` how its grains feed the theme's glow, nil when they do not.
+    public struct Free: Equatable, Sendable, Codable {
+        public var size: Double, sizeSpread: Double
+        public var add: Bool
+        public var weight: Int
+        public var glow: GlyphEmit?
+
+        public init(size: Double, sizeSpread: Double = 0, add: Bool = false, weight: Int = 3, glow: GlyphEmit? = nil) {
+            self.size = size
+            self.sizeSpread = sizeSpread
+            self.add = add
+            self.weight = weight
+            self.glow = glow
+        }
+    }
 
     /// A particle moves sideways to its path by `amount × sin(2π × age / period + its own phase)`: `amount` in cells
     /// 0...16, `period` in seconds 0.5...120.
@@ -405,7 +427,8 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
 
     public init(
         count: Int, area: Area?, velocity: [Double], spread: Double, life: Double, mark: GlyphMark, size: Int,
-        ink: Int, over: Bool, fade: [Double]? = nil, tail: Int? = nil, along: Bool? = nil, sway: Sway? = nil
+        ink: Int, over: Bool, fade: [Double]? = nil, tail: Int? = nil, along: Bool? = nil, sway: Sway? = nil,
+        free: Free? = nil
     ) {
         self.count = count
         self.area = area
@@ -420,11 +443,12 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
         self.tail = tail
         self.along = along
         self.sway = sway
+        self.free = free
     }
 
     /// Whether it fades, trails, turns along its path or sways: drawn by the particles' second pipeline, whose points
-    /// carry how much each shows and which way its lens lies.
-    public var animated: Bool { fade != nil || tail != nil || along == true || sway != nil }
+    /// carry how much each shows and which way its lens lies. A free field is drawn by neither of the grid's.
+    public var animated: Bool { free == nil && (fade != nil || tail != nil || along == true || sway != nil) }
 }
 
 public enum GlyphField: Equatable, Sendable { case waves(GlyphWaves), tone(GlyphTone), particles(GlyphParticles) }

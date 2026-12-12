@@ -20,6 +20,8 @@ final class GlyphLight {
     private let emitPoints, emitPlate, blur, lit: MTLRenderPipelineState
     /// The wide reach's horizontal pass, which halves the grid as it blurs: made only for a glow with a wide reach.
     private let blurDown: MTLRenderPipelineState?
+    /// The grains of a free field that feeds the glow, a tent of two cells a side each: made only for a theme with one.
+    private let emitGrains: MTLRenderPipelineState?
 
     static let emitFormat = MTLPixelFormat.rgba16Float
     /// The most passes `encode` makes: the emit pass, two for each reach, the lit pass.
@@ -78,6 +80,19 @@ final class GlyphLight {
             encoder.drawPrimitives(type: .point, vertexStart: first, vertexCount: count)
         }
 
+        /// A free field's grains that feed the glow at `emit`, each at the latest place of its tail, its light shared
+        /// between the cells around it by how near it is.
+        func grains(_ field: GlyphFields.GrainUniforms, emit: GlyphEmit?) {
+            guard let pipeline = light.emitGrains, field.drawn > 0 else { return }
+            var draw = light.draw(emit)
+            var uniforms = field
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFields.GrainUniforms>.stride, index: 2)
+            encoder.setFragmentBytes(&draw, length: MemoryLayout<EmitDraw>.stride, index: 0)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFields.GrainUniforms>.stride, index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: field.drawn)
+        }
+
         /// A still's cells from its plate, over the whole grid.
         func plate(_ plate: MTLTexture, emit: GlyphEmit?) {
             var draw = light.draw(emit)
@@ -88,7 +103,8 @@ final class GlyphLight {
         }
     }
 
-    init(glow given: GlyphGlow, device: MTLDevice, library: MTLLibrary) throws {
+    /// `grains`: whether a free field of the theme feeds the glow, so its grains' emit pipeline is made.
+    init(glow given: GlyphGlow, grains: Bool = false, device: MTLDevice, library: MTLLibrary) throws {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
         }
@@ -137,6 +153,10 @@ final class GlyphLight {
         emitPoints = try make("glyph_point_vertex", pair ? "glyph_emit_pair_fragment" : "glyph_emit_fragment", emits)
         emitPlate = try make(
             "glyph_full_vertex", pair ? "glyph_emit_plate_pair_fragment" : "glyph_emit_plate_fragment", emits)
+        emitGrains = grains
+            ? try make(
+                "glyph_grain_emit_vertex", pair ? "glyph_grain_emit_pair_fragment" : "glyph_grain_emit_fragment", emits)
+            : nil
         blur = try make("glyph_full_vertex", "glyph_blur_fragment", [(Self.emitFormat, .none)])
         blurDown = glow.wide == nil
             ? nil : try make("glyph_full_vertex", "glyph_blur_down_fragment", [(Self.emitFormat, .none)])

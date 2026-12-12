@@ -225,6 +225,7 @@ public enum GlyphFile {
 
         var cellsAFrame = 0
         var freeArea = 0.0
+        var grains = 0
         for entry in theme.stack {
             let at = "\(entry.name)"
             for atom in entry.when { try signal(atom.hasPrefix("!") ? String(atom.dropFirst()) : atom, "\(at): when") }
@@ -324,7 +325,29 @@ public enum GlyphFile {
                     }
                 case .particles(let particles):
                     params = ["count", "velocity"]
-                    try within(Double(particles.count), 0...Double(GlyphCaps.particles), "\(at): count")
+                    if let free = particles.free {
+                        try within(Double(particles.count), 0...Double(GlyphCaps.grains), "\(at): count")
+                        guard GlyphFreeMark.marks.contains(particles.mark) else {
+                            throw GlyphFileError("\(at): its grains are free, so its mark is a dot, a lens, a square or a ring")
+                        }
+                        guard !particles.over else {
+                            throw GlyphFileError("\(at): its grains are free and drawn over the marks; it has no over")
+                        }
+                        guard free.size > 0, free.size <= GlyphCaps.freeMarkPoints else {
+                            throw GlyphFileError(
+                                "\(at): a grain's size \(free.size) pt, it must be over 0 to \(GlyphCaps.freeMarkPoints)")
+                        }
+                        try within(free.sizeSpread, 0...1, "\(at): size spread")
+                        try within(Double(free.weight), 0...7, "\(at): weight")
+                        if let glow = free.glow {
+                            try within(glow.strength, GlyphCaps.emitStrength, "\(at): glow strength")
+                            try glows(glow.reach, "\(at): glow")
+                        }
+                        grains += GlyphCaps.grains(particles, follows: follows)
+                        freeArea += GlyphCaps.grainArea(particles, follows: follows)
+                    } else {
+                        try within(Double(particles.count), 0...Double(GlyphCaps.particles), "\(at): count")
+                    }
                     try within(particles.spread, 0...Double.greatestFiniteMagnitude, "\(at): spread")
                     // At least a tick: a shorter life would have the engine count more lives than a number holds.
                     let tick = 1 / Double(GlyphCaps.ticksASecond)
@@ -370,8 +393,10 @@ public enum GlyphFile {
                         try within(follow.from, 0...1, "\(at): follows live from")
                         try within(follow.to, 0...1, "\(at): follows live to")
                     case "count":
-                        try within(follow.from, 0...Double(GlyphCaps.particles), "\(at): follows count from")
-                        try within(follow.to, 0...Double(GlyphCaps.particles), "\(at): follows count to")
+                        var cap = GlyphCaps.particles
+                        if case .particles(let particles) = field, particles.free != nil { cap = GlyphCaps.grains }
+                        try within(follow.from, 0...Double(cap), "\(at): follows count from")
+                        try within(follow.to, 0...Double(cap), "\(at): follows count to")
                     default: break
                     }
                 }
@@ -381,6 +406,11 @@ public enum GlyphFile {
             throw GlyphFileError(
                 "stack: loops, clips and free layers draw \(cellsAFrame) cells a frame, over the \(GlyphCaps.cellsAFrame) "
                     + "of the cap on cells a frame")
+        }
+        guard grains <= GlyphCaps.grainsATheme else {
+            throw GlyphFileError(
+                "stack: the free particles fields hold \(grains) grains, over the \(GlyphCaps.grainsATheme) of the cap on "
+                    + "free grains")
         }
         guard freeArea <= Double(GlyphCaps.freeArea) else {
             throw GlyphFileError(
@@ -551,6 +581,13 @@ public enum GlyphFile {
                     if let tail = particles.tail { params["tail"] = tail }
                     if let along = particles.along { params["along"] = along }
                     if let sway = particles.sway { params["sway"] = ["amount": sway.amount, "period": sway.period] }
+                    if let free = particles.free {
+                        var object: [String: Any] = [
+                            "size": free.size, "sizeSpread": free.sizeSpread, "add": free.add, "weight": free.weight,
+                        ]
+                        if let glow = free.glow { object["glow"] = ["strength": glow.strength, "reach": glow.reach.rawValue] }
+                        params["free"] = object
+                    }
                     object["params"] = params
                 }
                 if !follows.isEmpty {
@@ -823,7 +860,7 @@ private struct GlyphShape {
                 case "particles@1":
                     let p = try entry.object("params", keys: [
                         "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over", "fade", "tail",
-                        "along", "sway",
+                        "along", "sway", "free",
                     ])
                     var area: GlyphParticles.Area?
                     if p.has("area") {
@@ -845,6 +882,17 @@ private struct GlyphShape {
                         sway: p.has("sway") ? try {
                             let sway = try p.object("sway", keys: ["amount", "period"])
                             return .init(amount: try sway.double("amount"), period: try sway.double("period"))
+                        }() : nil,
+                        free: p.has("free") ? try {
+                            let free = try p.object("free", keys: ["size", "sizeSpread", "add", "weight", "glow"])
+                            return .init(
+                                size: try free.double("size"), sizeSpread: try free.double("sizeSpread"),
+                                add: try free.bool("add"), weight: try free.int("weight"),
+                                glow: free.has("glow") ? try {
+                                    let glow = try free.object("glow", keys: ["strength", "reach"])
+                                    return GlyphEmit(
+                                        strength: try glow.double("strength"), reach: try glow.choice("reach", GlyphReach.self))
+                                }() : nil)
                         }() : nil))
                 default:
                     throw GlyphFileError("\(named): field \"\(kind)\" is not one the engine has")

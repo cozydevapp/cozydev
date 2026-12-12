@@ -118,6 +118,13 @@ import Testing
             count: 12, area: nil, velocity: [1, 3], spread: 0.5, life: 6, mark: .lens,
             size: GlyphMark.lensSize(angle: 0, weight: 2), ink: 1, over: false, fade: [0.2, 0.3], tail: 3, along: true,
             sway: .init(amount: 2.5, period: 4))), when: [], follows: []))
+        // Motes whose grains lie anywhere, of spread sizes, added, and feeding the glow's near reach.
+        theme.glow = GlyphGlow(near: .init(reach: 6, gain: 1))
+        theme.stack.append(.field(name: "motes", .particles(GlyphParticles(
+            count: 900, area: nil, velocity: [0.5, -1], spread: 0.25, life: 5, mark: .square, size: 63, ink: 1,
+            over: false, fade: [0.1, 0.4], tail: 2,
+            free: .init(size: 1.75, sizeSpread: 0.5, add: true, weight: 6, glow: GlyphEmit(strength: 1.5, reach: .near)))),
+            when: [], follows: [GlyphFollows(of: .wind, param: "count", from: 100, to: 2000, low: 0, high: 10)]))
         #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
     }
 
@@ -467,6 +474,99 @@ import Testing
         let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
         #expect(uses.first { $0.name == "free marks' area a frame" }?.used == Int(Double(count - 1) * largest))
         #expect(uses.first { $0.name == "cells a frame" }?.used == count - 1)
+    }
+
+    // MARK: Free grains
+
+    /// A free particles field of `count` dots of `size` points.
+    private func grains(
+        _ name: String, count: Int, size: Double = 1, _ change: (inout GlyphParticles) -> Void = { _ in }
+    ) -> GlyphEntry {
+        var field = GlyphParticles(
+            count: count, area: nil, velocity: [0, 1], spread: 0, life: 2, mark: .dot, size: 63, ink: 1, over: false,
+            free: .init(size: size))
+        change(&field)
+        return .field(name: name, .particles(field), when: [], follows: [])
+    }
+
+    @Test func aFreeFieldOverItsGrainsIsRefused() throws {
+        var theme = tiny()
+        theme.stack.append(grains("motes", count: GlyphCaps.grains))
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+        theme.stack[theme.stack.count - 1] = grains("motes", count: GlyphCaps.grains + 1)
+        let line = try refusal(theme)
+        #expect(line?.contains("motes") == true && line?.contains("count") == true, "\(line ?? "")")
+    }
+
+    @Test func aThemeOverItsGrainsIsRefused() throws {
+        // Fields that each hold no more than a field may, together one grain past a theme's cap.
+        var counts: [Int] = []
+        var left = GlyphCaps.grainsATheme + 1
+        while left > 0 {
+            counts.append(min(left, GlyphCaps.grains))
+            left -= counts.last!
+        }
+        var theme = tiny()
+        theme.stack += counts.enumerated().map { grains("motes-\($0.offset)", count: $0.element) }
+        let line = try refusal(theme)
+        #expect(line?.contains("\(GlyphCaps.grainsATheme)") == true && line?.contains("grains") == true, "\(line ?? "")")
+        // One fewer is within the cap, and the caps' use counts the theme's grains and names its fullest field.
+        theme.stack[theme.stack.count - 1] = grains("motes-\(counts.count - 1)", count: counts.last! - 1)
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        #expect(uses.first { $0.name == "free grains" }?.used == GlyphCaps.grainsATheme)
+        #expect(uses.first { $0.name == "free grains in a field" }?.used == GlyphCaps.grains)
+    }
+
+    @Test func grainsCountTowardTheFreeArea() throws {
+        // Grains of the largest size, each at four places of its tail: one more than the area's cap takes is refused.
+        let size = GlyphCaps.freeMarkPoints, tail = GlyphCaps.tail
+        let each = Double(tail) * size * size
+        let count = Int(Double(GlyphCaps.freeArea) / each) + 1
+        var theme = tiny()
+        theme.stack.append(grains("motes", count: count, size: size) { $0.tail = tail })
+        let line = try refusal(theme)
+        #expect(line?.contains("free marks' area a frame") == true, "\(line ?? "")")
+        theme.stack[theme.stack.count - 1] = grains("motes", count: count - 1, size: size) { $0.tail = tail }
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        #expect(uses.first { $0.name == "free marks' area a frame" }?.used == Int(Double(count - 1) * each))
+    }
+
+    /// A grain's size, its spread or its glow's strength just past its bound.
+    enum PastGrain: CaseIterable { case noSize, largeSize, negativeSpread, wideSpread, strongGlow }
+
+    @Test(arguments: PastGrain.allCases) func aGrainsSizeOrSpreadOutsideItsBoundsIsRefused(past: PastGrain) throws {
+        var theme = tiny()
+        theme.glow = GlyphGlow(near: .init(reach: 6, gain: 1))
+        theme.stack.append(grains("motes", count: 10) {
+            $0.free?.glow = GlyphEmit(strength: 1, reach: .near)
+            switch past {
+            case .noSize: $0.free?.size = 0
+            case .largeSize: $0.free?.size = GlyphCaps.freeMarkPoints + 0.25
+            case .negativeSpread: $0.free?.sizeSpread = -0.1
+            case .wideSpread: $0.free?.sizeSpread = 1.1
+            case .strongGlow: $0.free?.glow?.strength = GlyphCaps.emitStrength.upperBound + 0.25
+            }
+        })
+        let line = try refusal(theme)
+        #expect(line?.contains("motes") == true, "\(line ?? "")")
+    }
+
+    @Test func aFreeFieldThatIsNoFreeMarkOrIsDrawnOverIsRefused() throws {
+        for (change, says) in [
+            ({ (p: inout GlyphParticles) in p.mark = .dash }, "dot, a lens"),
+            ({ (p: inout GlyphParticles) in p.over = true }, "over"),
+            ({ (p: inout GlyphParticles) in p.free?.glow = GlyphEmit(strength: 1, reach: .wide) }, "wide"),
+        ] {
+            var theme = tiny()
+            theme.glow = GlyphGlow(near: .init(reach: 6, gain: 1))
+            theme.stack.append(grains("motes", count: 10, change))
+            let line = try refusal(theme)
+            #expect(line?.contains("motes") == true && line?.contains(says) == true, "\(line ?? "")")
+        }
     }
 
     // MARK: The rim and the inks, held to format 1's rules

@@ -214,6 +214,51 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: out.url.appendingPathComponent("tiny.scene.bin").path))
     }
 
+    @Test func aFreeFieldBakesToTheFieldTheEngineDraws() throws {
+        let folder = try Self.tiny(adding: """
+              g.glow({near: {reach: 9, gain: 4}});
+              g.particles({name: "motes", count: 3000, area: "scene", velocity: [0.5, -1], spread: 0.2, life: 4, mark: "lens", angle: Math.PI / 4, ink: white, fade: [0.2, 0.3], free: {size: 1.5, sizeSpread: 0.4, glow: {strength: 2, reach: "near"}}});
+              g.particles({name: "dust", count: 10, area: "scene", velocity: [0, 1], spread: 0, life: 2, mark: "ring", ink: dim, free: {size: 3, add: true, weight: 6}});
+            """)
+        let theme = try GlyphBake.theme(folder: folder.url)
+        #expect(theme.stack.first { $0.name == "motes" } == .field(
+            name: "motes",
+            .particles(GlyphParticles(
+                count: 3000, area: nil, velocity: [0.5, -1], spread: 0.2, life: 4, mark: .lens,
+                size: GlyphMark.lensSize(angle: .pi / 4, weight: 1), ink: 3, over: false, fade: [0.2, 0.3],
+                free: .init(size: 1.5, sizeSpread: 0.4, glow: GlyphEmit(strength: 2, reach: .near)))),
+            when: [], follows: []))
+        #expect(theme.stack.first { $0.name == "dust" } == .field(
+            name: "dust",
+            .particles(GlyphParticles(
+                count: 10, area: nil, velocity: [0, 1], spread: 0, life: 2, mark: .ring, size: 63, ink: 1, over: false,
+                free: .init(size: 3, add: true, weight: 6))),
+            when: [], follows: []))
+    }
+
+    @Test(arguments: [
+        ("mark: \"dash\", free: {size: 1}", "free grains are a dot"),
+        ("mark: \"dot\", over: true, free: {size: 1}", "no over"),
+        ("mark: \"dot\", size: 0.5, free: {size: 1}", "no size"),
+        ("mark: \"dot\", count: 4097, free: {size: 1}", "0...4096"),
+        ("mark: \"dot\", free: {size: 0}", "over 0 pt"),
+        ("mark: \"dot\", free: {size: 1, sizeSpread: 1.1}", "sizeSpread is"),
+        ("mark: \"dot\", free: {size: 1, glow: {strength: 1, reach: \"wide\"}}", "wide reach"),
+    ])
+    func aFreeFieldPastItsBoundsIsRefusedByTheBake(given: String, says: String) throws {
+        let folder = try Self.tiny(adding: """
+              g.glow({near: {reach: 9, gain: 4}});
+              g.particles(Object.assign({name: "motes", count: 40, area: "scene", velocity: [0, 1], spread: 0, life: 1, ink: white}, {\(given)}));
+            """)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: folder.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("\(given) was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains(says), "\(line)")
+        }
+    }
+
     @Test func aFreeMarkBakesToTheRecordTheEngineReads() throws {
         // On the 60 pt canvas: one mark inside it, one whose centre lies past its right edge, which is left out.
         let folder = try Self.tiny(adding: """

@@ -225,6 +225,101 @@ public enum GlyphFields {
         }
     }
 
+    // MARK: Free grains
+
+    /// `GlyphGrainField` in GlyphShared.h: a free field's numbers for one frame, from which the grains' vertex stage
+    /// places each grain by its number with `walk`'s arithmetic, so no grain is walked or uploaded on the CPU.
+    struct GrainUniforms {
+        /// x, y: the area's left column and top row in grid cells; z, w: its columns and rows.
+        var area: SIMD4<Float> = .zero
+        /// x, y: the velocity in cells a second, the world's speed in it; z: the spread, the same; w: the life in s.
+        var motion: SIMD4<Float> = .zero
+        /// x: the tick's seconds into its cycle of lives, `phase`; y: the seconds between two places of a tail; z, w:
+        /// the fade's in and out shares.
+        var time: SIMD4<Float> = .zero
+        /// x: the sway's amount in cells, 0 for none; y: its period in s; z: a grain's size in points; w: its spread.
+        var look: SIMD4<Float> = .zero
+        /// x: a lens's angle in radians, counter-clockwise on the screen; y: 1 when it turns along its path; z, w: the
+        /// grid's columns and rows.
+        var turn: SIMD4<Float> = .zero
+        /// x: the tick's whole lives, `cycle`, folded to 32 bits; y: the grains; z: the places a grain has, its tail;
+        /// w: every how many grains one is drawn, 2 in light mode.
+        var count: SIMD4<UInt32> = .zero
+        /// x: the mark, its add and its weight as a free mark's high word holds them; y: the ink; z: the seed a grain's
+        /// number is mixed with, as `walk`'s; w: the salt its number is kept or dropped by in the fade.
+        var mark: SIMD4<UInt32> = .zero
+
+        /// The grains drawn, every `count.w`th of `count.y`.
+        var drawn: Int { count.w == 0 ? 0 : (Int(count.y) + Int(count.w) - 1) / Int(count.w) }
+        /// The quads the grains' draw makes: each drawn grain at each place of its tail.
+        var instances: Int { drawn * Int(count.z) }
+    }
+
+    /// The most a grain's velocity or spread may be, in cells a second, and the longest a life, in seconds: past them a
+    /// float's place loses its grain, and no scene shows a difference.
+    static let grainPace = 1e4, grainLife = 1e7
+
+    /// A free particles field's uniforms at `tick` on `grid`: `count` and `speed` as the world moves them, `salt` its
+    /// stack index, `light` light mode, which draws every second grain and no tail. The time is split in `Double`
+    /// into `phase = seconds mod life` and `cycle = ⌊seconds / life⌋` folded to 32 bits, so the shader never holds
+    /// the scene's seconds in a float and places its grains as exactly after days as at the start. Every number is
+    /// bounded here again, so a field made by hand cannot trap the engine; a field that cannot draw has no grains.
+    static func grains(
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, light: Bool
+    ) -> GrainUniforms {
+        var u = GrainUniforms()
+        guard let free = field.free else { return u }
+        let area: (column: Int, row: Int, columns: Int, rows: Int) = field.area.map {
+            ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
+        } ?? (0, 0, grid.columns, grid.rows)
+        guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return u }
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isNaN ? 0 : min(max(value, range.lowerBound), range.upperBound)
+        }
+        func share(_ value: Double) -> Double { bounded(value, 0...1) }
+        let life = min(field.life, grainLife)
+        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        var phase = seconds.truncatingRemainder(dividingBy: life)
+        if phase < 0 { phase += life }
+        if !(phase < life) { phase = 0 }
+        // Whole lives: what is left once the phase is taken off is a whole number of them, so rounding finds it.
+        let cycle = ((seconds - phase) / life).rounded()
+        // Folded to 32 bits in floating point, so no life however short and no tick however late can trap the engine.
+        var folded = cycle.isFinite ? cycle.truncatingRemainder(dividingBy: 4_294_967_296) : 0
+        if folded < 0 { folded += 4_294_967_296 }
+        let pace = -grainPace...grainPace
+        let vx = field.velocity.count > 0 ? field.velocity[0] : 0, vy = field.velocity.count > 1 ? field.velocity[1] : 0
+        let tail = light ? 1 : min(max(field.tail ?? 1, 1), GlyphCaps.tail)
+        let fade = field.fade.map { $0.count == 2 ? (share($0[0]), share($0[1])) : (0, 0) } ?? (0, 0)
+        var sway = (amount: 0.0, period: 1.0)
+        if let given = field.sway, given.amount.isFinite, given.period.isFinite {
+            sway = (bounded(given.amount, GlyphCaps.swayAmount), bounded(given.period, GlyphCaps.swayPeriod))
+        }
+        let mark = GlyphFreeMark.marks.contains(field.mark) ? field.mark : .dot
+        let weight = min(max(free.weight, 0), 7)
+        // A lens's angle in its size's low four bits, sixteenths of a half turn, as GlyphMark.lensSize packs it.
+        let angle = Double(field.size & 15) * .pi / 16
+        let salted = UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1
+
+        u.area = SIMD4(Float(area.column), Float(area.row), Float(area.columns), Float(area.rows))
+        u.motion = SIMD4(
+            Float(bounded(vx * speed, pace)), Float(bounded(vy * speed, pace)),
+            Float(bounded(field.spread * speed, 0...grainPace)), Float(max(life, 1e-3)))
+        u.time = SIMD4(
+            Float(phase), Float(1 / Double(tail * GlyphCaps.ticksASecond)), Float(fade.0), Float(fade.1))
+        u.look = SIMD4(
+            Float(sway.amount), Float(sway.period), Float(bounded(free.size, 0...GlyphCaps.freeMarkPoints)),
+            Float(share(free.sizeSpread)))
+        u.turn = SIMD4(Float(angle), field.along == true ? 1 : 0, Float(grid.columns), Float(grid.rows))
+        u.count = SIMD4(
+            UInt32(min(folded, 4_294_967_295)), UInt32(min(max(count, 0), GlyphCaps.grains)), UInt32(tail),
+            light ? 2 : 1)
+        u.mark = SIMD4(
+            UInt32(mark.rawValue) | (free.add ? 1 << 28 : 0) | UInt32(weight) << 29,
+            UInt32(min(max(field.ink, 0), GlyphCaps.inks - 1)), hash(salted), salted)
+        return u
+    }
+
     /// Glyphs.metal's `glyphHash`.
     static func hash(_ value: UInt32) -> UInt32 {
         var x = value

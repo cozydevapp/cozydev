@@ -12,7 +12,8 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var glowPasses: Int
     /// Whether the view holds light textures after the frame: made the first frame the glow runs.
     public var lightTextures: Bool
-    /// The free marks' instanced draws in the marks' pass: one a showing free layer's frame that holds marks.
+    /// The free marks' instanced draws in the marks' pass: one a showing free layer's frame that holds marks, and one
+    /// a showing free particles field with grains to draw.
     public var freeDraws: Int
 
     public init(
@@ -147,6 +148,9 @@ public final class GlyphScene: SceneSelfDrawing {
         /// The free marks, and the free marks of a frame with a glow: made only for a theme with a free layer, the lit
         /// one only for a theme whose glow has something to feed it.
         let free, freeLit: MTLRenderPipelineState?
+        /// A free particles field's grains, and its grains in a frame with a glow: made only for a theme with a free
+        /// field, the lit one as the free marks' is.
+        let grain, grainLit: MTLRenderPipelineState?
         /// The particles that fade, trail, turn or sway, their ink laid over by how much they show: made only for a
         /// theme with such a field.
         let particlesLook: MTLRenderPipelineState?
@@ -264,13 +268,13 @@ public final class GlyphScene: SceneSelfDrawing {
         let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
         let light = [(cell, Blend.add), (cell, .add), (cell, .masked)]
         let lights = !traits.lights.isEmpty
-        // The free marks' pipelines, their vertex stage told which reaches of the glow it reads.
-        func free(near: Bool, wide: Bool) throws -> MTLRenderPipelineState {
+        // The free marks' and the grains' pipelines, their vertex stage told which reaches of the glow it reads.
+        func free(_ vertex: String, near: Bool, wide: Bool) throws -> MTLRenderPipelineState {
             let values = MTLFunctionConstantValues()
             var near = near, wide = wide
             values.setConstantValue(&near, type: .bool, index: 3)
             values.setConstantValue(&wide, type: .bool, index: 4)
-            let v = try library.makeFunction(name: "glyph_free_vertex", constantValues: values)
+            let v = try library.makeFunction(name: vertex, constantValues: values)
             guard let f = library.makeFunction(name: "glyph_free_fragment") else {
                 throw SceneRendererError.missingFunction("glyph_free_fragment")
             }
@@ -288,6 +292,9 @@ public final class GlyphScene: SceneSelfDrawing {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
         let glows = theme.glow != nil && !traits.emitters.isEmpty
+        let freeLayers = !firstFree.isEmpty, grains = !traits.grains.isEmpty
+        // The reaches GlyphLight makes textures for: a glow of neither, made by hand, gets the near one.
+        let near = theme.glow?.near != nil || theme.glow?.wide == nil, wide = theme.glow?.wide != nil
         let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
         let markOnly = [(cell, Blend.none), (cell, .masked), (cell, .none)]
         let made = Pipelines(
@@ -305,11 +312,10 @@ public final class GlyphScene: SceneSelfDrawing {
                 ? nil : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)]),
             light: lights ? try make("glyph_point_vertex", "glyph_light_fragment", light) : nil,
             plateLight: lights ? try make("glyph_full_vertex", "glyph_plate_light_fragment", light) : nil,
-            free: traits.free ? try free(near: false, wide: false) : nil,
-            freeLit: traits.free && glows
-                // The reaches GlyphLight makes textures for: a glow of neither, made by hand, gets the near one.
-                ? try free(near: theme.glow?.near != nil || theme.glow?.wide == nil, wide: theme.glow?.wide != nil)
-                : nil,
+            free: freeLayers ? try free("glyph_free_vertex", near: false, wide: false) : nil,
+            freeLit: freeLayers && glows ? try free("glyph_free_vertex", near: near, wide: wide) : nil,
+            grain: grains ? try free("glyph_grain_vertex", near: false, wide: false) : nil,
+            grainLit: grains && glows ? try free("glyph_grain_vertex", near: near, wide: wide) : nil,
             particlesLook: traits.animatedParticles
                 ? try make("glyph_particle_look_vertex", "glyph_particle_look_fragment", [
                     (cell, .over), (cell, .masked), (cell, .none),
@@ -334,7 +340,8 @@ public final class GlyphScene: SceneSelfDrawing {
         pendingFree = nil
         self.device = device
         if glows, let glow = theme.glow {
-            self.light = try GlyphLight(glow: glow, device: device, library: library)
+            let feeding = traits.grains.contains { traits.emitters.contains($0) }
+            self.light = try GlyphLight(glow: glow, grains: feeding, device: device, library: library)
         }
         pipelines = made
     }
@@ -586,8 +593,9 @@ public final class GlyphScene: SceneSelfDrawing {
                         }
                         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     case .particles(let particles):
-                        // Light mode keeps its pace and lets the particles go.
-                        guard !frame.light else { continue }
+                        // A free field's grains are the marks' pass's; light mode keeps its pace and lets the grid's
+                        // particles go.
+                        guard particles.free == nil, !frame.light else { continue }
                         if particles.over {
                             over.append(draw.entry)
                         } else {
@@ -650,7 +658,21 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.endEncoding()
         }
 
-        // The glow, in a frame where a layer that feeds it shows; its lit ink and ground are what the marks read.
+        // Each showing free field's numbers for the frame, which its grains' draws and their glow read.
+        var grains: [Int: GlyphFields.GrainUniforms] = [:]
+        for draw in draws where traits.grains.contains(draw.entry) {
+            guard case .field(_, .particles(let field), _, _) = theme.stack[draw.entry] else { continue }
+            let followed = moment.followed[draw.entry] ?? [:]
+            // Bounded before it is made a whole number.
+            let count = followed["count"].flatMap {
+                $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.grains)).rounded()) : nil
+            } ?? field.count
+            grains[draw.entry] = GlyphFields.grains(
+                field, count: count, speed: followed["velocity"] ?? 1, salt: draw.entry, tick: moment.tick, grid: grid,
+                light: frame.light)
+        }
+
+        // The glow, in a frame where an entry that feeds it shows; its lit ink and ground are what the marks read.
         var glowPasses = 0
         var lit: Lit?
         if let light, draws.contains(where: { traits.emitters.contains($0.entry) }) {
@@ -660,30 +682,34 @@ public final class GlyphScene: SceneSelfDrawing {
                 into: buffer, textures: lightTextures, ink: textures.ink, ground: textures.ground, inks: inks,
                 span: span, timing: timing
             ) { emitter in
-                encodeEmitters(draws, textures: textures, place: &place, cells: cells, into: emitter)
+                encodeEmitters(draws, grains: grains, textures: textures, place: &place, cells: cells, into: emitter)
             }
             lit = Lit(light: light, textures: lightTextures)
         }
 
         // 3. The marks, and over them the free marks.
         let freeDraws = encodeMarks(
-            textures, lit: lit, rich: rich, draws: draws, frame: frame, clear: clear, inks: inks, target: target,
-            timing: timing, into: buffer)
+            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, clear: clear, inks: inks,
+            target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
             lightTextures: textures.light != nil, freeDraws: freeDraws)
         return buffer
     }
 
-    /// Each showing layer that feeds the glow drawn again into the glow's emit pass: a still from its plate, a loop's
-    /// or clip's frames as points, as the cells' pass draws them.
+    /// Each showing entry that feeds the glow drawn again into the glow's emit pass: a still from its plate, a loop's
+    /// or clip's frames as points, as the cells' pass draws them, and a free field's grains by its frame's numbers.
     private func encodeEmitters(
-        _ draws: [GlyphDraw], textures: CellTextures, place: inout LayerPlace, cells: MTLBuffer,
-        into emitter: GlyphLight.Emitter
+        _ draws: [GlyphDraw], grains: [Int: GlyphFields.GrainUniforms], textures: CellTextures,
+        place: inout LayerPlace, cells: MTLBuffer, into emitter: GlyphLight.Emitter
     ) {
         emitter.encoder.setVertexBuffer(cells, offset: 0, index: 0)
         emitter.encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
         for draw in draws where traits.emitters.contains(draw.entry) {
+            if case .field(_, .particles(let field), _, _) = theme.stack[draw.entry], let uniforms = grains[draw.entry] {
+                emitter.grains(uniforms, emit: field.free?.glow)
+                continue
+            }
             guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
             if layer.kind == .still, let plate = textures.plates[draw.entry] {
                 emitter.plate(plate, emit: layer.emit)
@@ -849,7 +875,8 @@ public final class GlyphScene: SceneSelfDrawing {
     /// glow's lit ink and ground when the frame has them; the rest is the pass's clear, ink 0. Without cells (no
     /// strip), the clear alone. Then, under the same scissor, each showing free layer's frame: how many such draws.
     private func encodeMarks(
-        _ textures: CellTextures?, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [], frame: SceneFrame,
+        _ textures: CellTextures?, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
+        grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame,
         clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) -> Int {
@@ -881,7 +908,7 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.setFragmentTexture(lit?.textures.ground ?? textures.ground, index: 1)
         encoder.setFragmentTexture(textures.mark, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        guard let records = freeMarks, let inks else { return 0 }
+        guard freeMarks != nil || !grains.isEmpty, let inks else { return 0 }
         // A free mark is weighed by the fade at its centre, but its quad reaches further: nothing of it is drawn left
         // of where the fade begins.
         let fadeStart = Int((max(0, grid.sceneLeft - GlyphGrid.fade) * scale).rounded(.down))
@@ -889,18 +916,18 @@ public final class GlyphScene: SceneSelfDrawing {
         guard xFree < target.width else { return 0 }
         encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
         return encodeFree(
-            draws, records: records, lit: lit, pipelines: pipelines, grid: grid, frame: frame, scale: scale,
-            inks: inks, target: target, into: encoder)
+            draws, records: freeMarks, grains: grains, lit: lit, pipelines: pipelines, grid: grid, frame: frame,
+            scale: scale, inks: inks, target: target, into: encoder)
     }
 
-    /// Each showing free layer's frame that holds marks, one instanced draw of a four-vertex strip a mark, in stack
+    /// Each showing free layer's frame that holds marks, one instanced draw of a four-vertex strip a mark, and each
+    /// showing free field with grains to draw, one instanced draw of a strip a grain at each place of its tail, in stack
     /// order; read lit by the frame's glow when it has one. How many draws it encoded.
     private func encodeFree(
-        _ draws: [GlyphDraw], records: MTLBuffer, lit: Lit?, pipelines: Pipelines, grid: GlyphGrid,
-        frame: SceneFrame, scale: Double, inks: MTLTexture, target: MTLTexture, into encoder: MTLRenderCommandEncoder
+        _ draws: [GlyphDraw], records: MTLBuffer?, grains: [Int: GlyphFields.GrainUniforms], lit: Lit?,
+        pipelines: Pipelines, grid: GlyphGrid, frame: SceneFrame, scale: Double, inks: MTLTexture, target: MTLTexture,
+        into encoder: MTLRenderCommandEncoder
     ) -> Int {
-        guard let plain = pipelines.free else { return 0 }
-        let pipeline = lit != nil ? pipelines.freeLit ?? plain : plain
         let width = Double(frame.width)
         let canvasTop = grid.top + Double(grid.canvasRow) * GlyphGrid.cell
         let glow = lit?.light.glow
@@ -913,8 +940,35 @@ public final class GlyphScene: SceneSelfDrawing {
                 Float(GlyphGrid.cell)),
             salt: .zero)
         var count = 0
+        var current: MTLRenderPipelineState?
+        // The pipeline for a draw, lit in a frame with a glow; the textures every free draw reads, bound once.
+        func use(_ plain: MTLRenderPipelineState, _ litPipeline: MTLRenderPipelineState?) {
+            let pipeline = lit != nil ? litPipeline ?? plain : plain
+            if count == 0 {
+                encoder.setVertexTexture(inks, index: 0)
+                if let lit {
+                    if let near = lit.textures.near { encoder.setVertexTexture(near.emit, index: 1) }
+                    if let wide = lit.textures.wide { encoder.setVertexTexture(wide.blurred, index: 2) }
+                }
+            }
+            if pipeline !== current {
+                encoder.setRenderPipelineState(pipeline)
+                current = pipeline
+            }
+        }
         for draw in draws {
-            guard case .layer(let layer) = theme.stack[draw.entry], layer.free, let free = firstFree[draw.entry]
+            if var field = grains[draw.entry], let plain = pipelines.grain {
+                guard field.instances > 0 else { continue }
+                use(plain, pipelines.grainLit)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
+                encoder.setVertexBytes(&field, length: MemoryLayout<GlyphFields.GrainUniforms>.stride, index: 2)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: field.instances)
+                count += 1
+                continue
+            }
+            guard case .layer(let layer) = theme.stack[draw.entry], layer.free, let free = firstFree[draw.entry],
+                let records, let plain = pipelines.free
             else { continue }
             let (base, held) = free
             for index in draw.frames where layer.frames.indices.contains(index) {
@@ -922,14 +976,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 // A frame made by hand may claim marks its layer does not hold; it draws those it does.
                 let marks = min(shown.cells, held - shown.first)
                 guard shown.first >= 0, marks > 0 else { continue }
-                if count == 0 {
-                    encoder.setRenderPipelineState(pipeline)
-                    encoder.setVertexTexture(inks, index: 0)
-                    if pipeline !== plain, let lit {
-                        if let near = lit.textures.near { encoder.setVertexTexture(near.emit, index: 1) }
-                        if let wide = lit.textures.wide { encoder.setVertexTexture(wide.blurred, index: 2) }
-                    }
-                }
+                use(plain, pipelines.freeLit)
                 uniforms.salt = SIMD4(UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, 0, 0, 0)
                 encoder.setVertexBuffer(records, offset: (base + shown.first) * GlyphFreeMark.bytes, index: 0)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)

@@ -4,10 +4,11 @@ using namespace metal;
 
 // A glyph theme's glow (GlyphLight.swift), drawn between the cells' pass and the marks' in a frame where something
 // feeding it shows, all at cell resolution:
-//   1. emit: each showing emitter layer's frame drawn again, as points or a still from its plate, into one
-//      `rgba16Float` texture a reach the theme declares, added up in linear light: a feeding light its ink times its
-//      strength to its reach, an emitting put its ink times its layer's emit strength to its layer's reach. Nothing
-//      else writes there;
+//   1. emit: each showing emitter layer's frame drawn again, as points or a still from its plate, and each showing
+//      free field's grains that feed it, into one `rgba16Float` texture a reach the theme declares, added up in linear
+//      light: a feeding light its ink times its strength to its reach, an emitting put its ink times its layer's emit
+//      strength to its layer's reach, a grain its ink times its field's strength to its field's reach. Nothing else
+//      writes there;
 //   2. blur: each reach a separable Gaussian, the near one at the grid's size, the wide one at half of it, its
 //      horizontal pass sampling the emit texture between texels;
 //   3. lit: every cell's ink and ground with the light added, weighed by the fade, into the pair the marks' pass reads.
@@ -91,6 +92,59 @@ fragment GlyphEmitPair glyph_emit_plate_pair_fragment(GlyphFullOut in [[stage_in
     uint2 cell = plate.read(uint2(in.position.xy)).xy;
     if ((cell.y & 0x10000u) == 0u) discard_fragment();
     return glyphEmittedPair(glyphEmitted(cell.x, cell.y & 0xffffu, d, inks));
+}
+
+// A free particles field's grains that feed the glow (GlyphFields.grains): each drawn grain at the latest place of its
+// tail, a quad two cells a side around it whose fragment weighs each cell by a tent, one at the grain's centre and
+// none a cell from it, so the cells around a grain share its light by how near it is and its light moves smoothly
+// between them. Its ink times the field's strength times how much it shows, to the field's reach.
+struct GlyphGrainEmitOut {
+    float4 position [[position]];
+    // Cells from the grain's centre.
+    float2 local;
+    float shown [[flat]];
+};
+
+vertex GlyphGrainEmitOut glyph_grain_emit_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                                 constant GlyphGrainField &f [[buffer(2)]]) {
+    GlyphGrainEmitOut out;
+    uint grain = iid * f.count.w;
+    GlyphGrainAt g = glyphGrainAt(f, grain, max(f.count.z, 1u) - 1u);
+    if (grain >= f.count.y || g.shown <= 0.0) {
+        out.position = float4(-2.0, -2.0, 0.0, 1.0);
+        out.local = float2(0.0);
+        out.shown = 0.0;
+        return out;
+    }
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0 - 1.0;
+    float2 cell = g.at + corner;
+    out.position = float4(cell.x / f.turn.z * 2.0 - 1.0, 1.0 - cell.y / f.turn.w * 2.0, 0.0, 1.0);
+    out.local = corner;
+    out.shown = g.shown;
+    return out;
+}
+
+static inline GlyphEmitted glyphGrainEmitted(GlyphGrainEmitOut in, constant GlyphEmitDraw &d,
+                                             constant GlyphGrainField &f, texture2d<float, access::read> inks) {
+    float2 tent = max(1.0 - abs(in.local), 0.0);
+    float3 light = pow(inks.read(uint2(min(f.mark.y, inks.get_width() - 1u), 0u)).rgb, 2.2) * d.put.x * in.shown
+        * tent.x * tent.y;
+    GlyphEmitted out = {float3(0.0), float3(0.0)};
+    if (d.put.y > 0.5) out.wide = light; else out.near = light;
+    return out;
+}
+
+fragment float4 glyph_grain_emit_fragment(GlyphGrainEmitOut in [[stage_in]], constant GlyphEmitDraw &d [[buffer(0)]],
+                                          constant GlyphGrainField &f [[buffer(1)]],
+                                          texture2d<float, access::read> inks [[texture(0)]]) {
+    return glyphEmittedOne(glyphGrainEmitted(in, d, f, inks), d);
+}
+
+fragment GlyphEmitPair glyph_grain_emit_pair_fragment(GlyphGrainEmitOut in [[stage_in]],
+                                                      constant GlyphEmitDraw &d [[buffer(0)]],
+                                                      constant GlyphGrainField &f [[buffer(1)]],
+                                                      texture2d<float, access::read> inks [[texture(0)]]) {
+    return glyphEmittedPair(glyphGrainEmitted(in, d, f, inks));
 }
 
 // 2. Blur -----------------------------------------------------------------------------------------------------------

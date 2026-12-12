@@ -2794,6 +2794,8 @@
   const GLYPH_REACHES = ["near", "wide"];
   // The marks a free mark may be (GlyphFreeMark.marks), and the largest it may be in points (GlyphCaps.freeMarkPoints).
   const GLYPH_FREE_MARKS = ["dot", "lens", "square", "ring"], GLYPH_FREE_POINTS = 32;
+  // The grains a free particles field may have (GlyphCaps.grains).
+  const GLYPH_GRAINS = 4096;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -3396,19 +3398,33 @@
       // over that share at its end (each 0...1, summing to at most 1); `tail` 1...4 draws it at as many times within
       // the tick, the earlier fainter; `along: true` turns its lens along its path (the path gives the angle); `sway:
       // {amount, period}` moves it sideways to its path, `amount` cells (0...16) over `period` seconds (0.5...120).
+      // `free: {size, sizeSpread, add, weight, glow}` lets its grains lie anywhere, drawn over the marks as free marks
+      // are: up to 4 096 of them, a dot, a lens, a square or a ring of `size` points over 0 to 32, each smaller by its
+      // own share of `sizeSpread` 0...1 (0), `add` (false) and `weight` 0...7 (3) as a free mark's, and `glow:
+      // {strength, reach}` feeding that reach of the theme's glow with their ink times `strength` 0...4. A free field
+      // has no `over`, and its size and weight are given in `free`; a lens takes its angle, or turns along its path.
       particles(params) {
         const chain = chainHere();
         const at = "g.particles";
         fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "angle", "weight", "ink",
-          "over", "fade", "tail", "along", "sway"], at, "a particles field");
+          "over", "fade", "tail", "along", "sway", "free"], at, "a particles field");
         fresh(params.name, at);
         const here = "g.particles(" + show(params.name) + ")";
         list(params.velocity, 2, 2, here, "the velocity [x, y]");
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
         const mark = markOf(params.mark, here);
+        const free = params.free !== undefined;
+        if (free) {
+          if (!GLYPH_FREE_MARKS.includes(params.mark)) {
+            fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);
+          }
+          for (const key of ["over", "size", "weight"]) {
+            if (params[key] !== undefined) fail(here, "free grains have no " + key + " beside free; give it in free");
+          }
+        }
         const made = {
-          count: wholeWithin(params.count, 0, GLYPH_PARTICLES, here, "count"),
+          count: wholeWithin(params.count, 0, free ? GLYPH_GRAINS : GLYPH_PARTICLES, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
           spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
           mark, size: glyphSize(params, mark, here),
@@ -3440,6 +3456,26 @@
             period: within(
               params.sway.period, GLYPH_SWAY_PERIOD[0], GLYPH_SWAY_PERIOD[1], here, "the sway's period", " s"),
           };
+        }
+        if (free) {
+          const given = params.free;
+          fields(given, ["size", "sizeSpread", "add", "weight", "glow"], here + ".free", "free grains");
+          const size = within(given.size, 0, GLYPH_FREE_POINTS, here + ".free", "a size", " pt");
+          if (!(size > 0)) fail(here + ".free", "a size is over 0 pt, not " + size);
+          made.free = {
+            size,
+            sizeSpread: given.sizeSpread === undefined ? 0 : within(given.sizeSpread, 0, 1, here + ".free", "sizeSpread"),
+            add: given.add === undefined ? false : flag(given.add, here + ".free", "add"),
+            weight: given.weight === undefined ? 3 : wholeWithin(given.weight, 0, 7, here + ".free", "a weight"),
+          };
+          if (given.glow !== undefined) {
+            const g = here + ".free.glow";
+            fields(given.glow, ["strength", "reach"], g, "a glow");
+            made.free.glow = {
+              strength: within(given.glow.strength, 0, GLYPH_EMIT, g, "strength"),
+              reach: oneOf(given.glow.reach, GLYPH_REACHES, g, "a reach of the glow"),
+            };
+          }
         }
         if (params.area !== "scene") {
           fields(params.area, ["column", "row", "columns", "rows"], here, "the area, or \"scene\",");
@@ -3526,9 +3562,14 @@
         });
         if (glow !== null) made.glow = glow;
         const bytes = [];
+        const has = (reach) => glow !== null && glow[reach] !== undefined;
         for (const entry of stack) {
+          const grains = entry.head.field === "particles@1" ? entry.head.params.free : undefined;
+          if (grains !== undefined && grains.glow !== undefined && !has(grains.glow.reach)) {
+            fail("g.particles(" + show(entry.head.name) + ").free.glow",
+              "the glow's " + grains.glow.reach + " reach is not given by g.glow");
+          }
           if (entry.feeding !== undefined) {
-            const has = (reach) => glow !== null && glow[reach] !== undefined;
             for (const reach of entry.feeding.reaches) {
               if (!has(reach)) fail(entry.owner, "a light feeds the glow's " + reach + " reach, which g.glow does not give");
             }

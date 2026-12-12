@@ -24,8 +24,12 @@ public enum GlyphCaps {
     public static let swayAmount: ClosedRange<Double> = 0...16
     public static let swayPeriod: ClosedRange<Double> = 0.5...120
     public static let rampSteps = 8
-    /// What the free marks may cover a frame, in square points: the sum over the free layers of the largest summed
-    /// `GlyphFreeMark.area` of any of a layer's frames. Four times a strip of 240 × 600 pt.
+    /// The grains a free particles field may have, its count as the world may move it too, and a theme's in all.
+    public static let grains = 4096
+    public static let grainsATheme = 8192
+    /// What the free marks and grains may cover a frame, in square points: the sum over the free layers of the largest
+    /// summed `GlyphFreeMark.area` of any of a layer's frames, and over the free fields of `grains × tail × size²`.
+    /// Four times a strip of 240 × 600 pt.
     public static let freeArea = 576_000
     /// The largest a free mark may be, in points across.
     public static let freeMarkPoints: Double = 32
@@ -39,10 +43,32 @@ public enum GlyphCaps {
     /// The bounds of a reach of the glow, in points.
     public static func reach(_ reach: GlyphReach) -> ClosedRange<Double> { reach == .near ? nearReach : wideReach }
 
-    /// What a theme's free marks may cover a frame, in square points: each free layer's largest summed area of a
-    /// frame, added up. A frame reaching past its layer's records counts only those it holds.
+    /// The most grains a free field may draw: its count, or more when the world moves its count (`follows`) higher.
+    /// Held to twice a theme's cap, which is past every cap, so no count made by hand overflows a sum of them.
+    public static func grains(_ particles: GlyphParticles, follows: [GlyphFollows]) -> Int {
+        let most = Double(2 * grainsATheme)
+        return follows.filter { $0.param == "count" }.reduce(min(max(particles.count, 0), 2 * grainsATheme)) {
+            let top = max($1.from, $1.to)
+            return top.isFinite ? max($0, Int(min(max(top, 0), most).rounded(.up))) : $0
+        }
+    }
+
+    /// What a free field's grains may cover a frame, in square points: its most grains, each at every place of its
+    /// tail, at its largest size.
+    public static func grainArea(_ particles: GlyphParticles, follows: [GlyphFollows]) -> Double {
+        guard let free = particles.free else { return 0 }
+        let tail = min(max(particles.tail ?? 1, 1), Self.tail)
+        return Double(grains(particles, follows: follows)) * Double(tail) * free.size * free.size
+    }
+
+    /// What a theme's free marks and grains may cover a frame, in square points: each free layer's largest summed area
+    /// of a frame and each free field's `grainArea`, added up. A frame reaching past its layer's records counts only
+    /// those it holds.
     public static func freeArea(of theme: GlyphTheme) -> Double {
-        theme.layers.filter(\.free).reduce(0) { sum, layer in
+        theme.stack.reduce(0) { sum, entry in
+            guard case .field(_, .particles(let particles), _, let follows) = entry else { return sum }
+            return sum + grainArea(particles, follows: follows)
+        } + theme.layers.filter(\.free).reduce(0) { sum, layer in
             let held = layer.cells.count / GlyphFreeMark.bytes
             return sum + (layer.frames.map { frame in
                 let first = max(0, min(frame.first, held))
@@ -74,11 +100,16 @@ public enum GlyphCaps {
             if layer.kind == .loop { see("ticks a loop plays", ticks, layer.name) }
             if layer.kind == .clip { see("ticks a clip plays", ticks, layer.name) }
         }
+        var freeGrains = 0
         for entry in theme.stack {
-            guard case .field(let name, let field, _, _) = entry else { continue }
+            guard case .field(let name, let field, _, let follows) = entry else { continue }
             switch field {
             case .waves(let waves): see("waves in a field", waves.waves.count, name)
             case .tone(let tone): see("steps in a ramp", tone.ramp.count, name)
+            case .particles(let particles) where particles.free != nil:
+                let count = grains(particles, follows: follows)
+                see("free grains in a field", count, name)
+                freeGrains += count
             case .particles(let particles): see("particles in a field", particles.count, name)
             }
         }
@@ -88,6 +119,7 @@ public enum GlyphCaps {
             whole("decoded bytes", layers.reduce(0) { $0 + $1.cells.count }, decodedBytes),
             whole("cells a frame", drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
+            whole("free grains", freeGrains, grainsATheme),
             whole("canvas columns", theme.canvas.columns, columns),
             whole("canvas rows", theme.canvas.rows, rows),
             whole("stack entries", theme.stack.count, stack),
@@ -98,6 +130,7 @@ public enum GlyphCaps {
             held("waves in a field", waves),
             held("steps in a ramp", rampSteps),
             held("particles in a field", particles),
+            held("free grains in a field", grains),
         ]
     }
 }

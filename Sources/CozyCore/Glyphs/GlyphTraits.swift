@@ -10,23 +10,28 @@ public struct GlyphTraits: Equatable, Sendable {
     public var lights: Set<Int>
     /// Whether any layer holds a light at all, one that lays, feeds or both: the shades' pass then leaves lights alone.
     public var anyLight: Bool
-    /// The layers that feed the glow: those holding a light that feeds or a put that emits.
+    /// The entries that feed the glow: the layers holding a light that feeds or a put that emits, and the free
+    /// particles fields with a `glow`.
     public var emitters: Set<Int>
-    /// Whether any layer is free, its marks drawn by the free marks' pipeline from a buffer of their own.
+    /// Whether any layer or particles field is free, drawn over the marks in the marks' pass: a free layer's marks by
+    /// the free marks' pipeline from a buffer of their own, a free field's grains by the grains' pipeline.
     public var free: Bool
+    /// The free particles fields, by stack index: their grains are placed by the grains' pipeline.
+    public var grains: Set<Int>
     /// Whether any particles field fades, trails, turns along its path or sways, drawn by the particles' second
     /// pipeline.
     public var animatedParticles: Bool
 
     public init(
         rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
-        animatedParticles: Bool = false
+        grains: Set<Int> = [], animatedParticles: Bool = false
     ) {
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
         self.emitters = emitters
         self.free = free
+        self.grains = grains
         self.animatedParticles = animatedParticles
     }
 
@@ -35,7 +40,7 @@ public struct GlyphTraits: Equatable, Sendable {
 
     public init(of theme: GlyphTheme) {
         var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
-        var animatedParticles = false
+        var animatedParticles = false, grains = Set<Int>()
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .layer(let layer) where layer.free:
@@ -49,6 +54,11 @@ public struct GlyphTraits: Equatable, Sendable {
                 if found.feeds || Self.hasEmittingPut(layer.cells) { emitters.insert(i) }
             case .field(_, .tone(let tone), _, _):
                 if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
+            case .field(_, .particles(let particles), _, _) where particles.free != nil:
+                // Its grains are drawn by their own shapes over the marks, not in the cells.
+                free = true
+                grains.insert(i)
+                if particles.free?.glow != nil { emitters.insert(i) }
             case .field(_, .particles(let particles), _, _):
                 if Self.isRich(particles.mark) { rich.insert(i) }
                 if particles.animated { animatedParticles = true }
@@ -61,6 +71,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.anyLight = anyLight
         self.emitters = emitters
         self.free = free
+        self.grains = grains
         self.animatedParticles = animatedParticles
     }
 

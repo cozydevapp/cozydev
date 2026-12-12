@@ -48,3 +48,66 @@ struct GlyphPointOut {
 // The shade flag (bit 16), and a light: a shade with the light flag (bit 25).
 static inline bool glyphCellIsShade(uint lo) { return ((lo >> 16u) & 1u) == 1u; }
 static inline bool glyphCellIsLight(uint lo) { return glyphCellIsShade(lo) && ((lo >> 25u) & 1u) == 1u; }
+
+// A hash as a share 0..<1, as GlyphFields.unit gives it.
+static inline float glyphUnit(uint h) { return float(h >> 8u) / 16777216.0; }
+
+// A free particles field's numbers for one frame (GlyphFields.GrainUniforms), from which each grain's place is worked
+// out by its number alone: the grains' draw in the marks' pass and their quads in the glow's emit pass.
+struct GlyphGrainField {
+    float4 area;   // x, y: the area's left column and top row in grid cells; z, w: its columns and rows
+    float4 motion; // x, y: the velocity in cells a second, the world's speed in it; z: the spread, the same; w: life, s
+    float4 time;   // x: the tick's seconds into its cycle of lives; y: seconds between two places of a tail; z, w: the
+                   // fade's in and out shares
+    float4 look;   // x: the sway's amount in cells, 0 for none; y: its period, s; z: a grain's size, pt; w: its spread
+    float4 turn;   // x: a lens's angle in radians; y: 1 when it turns along its path; z, w: the grid's columns and rows
+    uint4 count;   // x: the tick's whole lives folded to 32 bits; y: the grains; z: the places of a tail; w: every how
+                   // many grains one is drawn
+    uint4 mark;    // x: mark, add and weight as a free mark's high word; y: ink; z: the seed; w: the fade's salt
+};
+
+// One grain at one place of its tail: where it is in grid cells, its velocity in cells a second (its sway's in it),
+// how much it shows 0...1, and its own hash.
+struct GlyphGrainAt {
+    float2 at;
+    float2 u;
+    float shown;
+    uint own;
+};
+
+// Within the span, never at its far edge.
+static inline float glyphWrap(float x, float span) {
+    float r = fmod(x, span);
+    if (r < 0.0) r += span;
+    return min(r, span * 0.99999994);
+}
+
+// Grain `grain` at place `k` of its tail, by GlyphFields.walk's arithmetic: its number gives it a phase in its life and
+// each life (its generation) a birth place, a velocity within the spread and a phase of its sway. The tick's seconds
+// come as `phase` and `cycle`, so its age and generation are worked out from numbers no larger than a life: the
+// generation is the cycle and the carry of the phase plus its own share of a life, which is -1, 0 or 1.
+static inline GlyphGrainAt glyphGrainAt(constant GlyphGrainField &f, uint grain, uint k) {
+    GlyphGrainAt out;
+    uint own = glyphHash(grain ^ f.mark.z);
+    float life = f.motion.w;
+    float t = f.time.x - float(f.count.z - 1u - k) * f.time.y + glyphUnit(own) * life;
+    float carry = clamp(floor(t / life), -1.0, 1.0);
+    float age = clamp(t - carry * life, 0.0, life);
+    uint born = glyphHash(own ^ glyphHash(f.count.x + uint(int(carry))));
+    float2 u = f.motion.xy + f.motion.z * (2.0 * float2(glyphUnit(glyphHash(born + 2u)), glyphUnit(glyphHash(born + 3u))) - 1.0);
+    float2 p = float2(glyphUnit(born) * f.area.z, glyphUnit(glyphHash(born + 1u)) * f.area.w) + u * age;
+    if (f.look.x > 0.0) {
+        float speed = length(u);
+        float2 side = speed > 1e-9 ? float2(-u.y, u.x) / speed : float2(1.0, 0.0);
+        float w = 2.0 * M_PI_F / f.look.y, phase = 2.0 * M_PI_F * glyphUnit(glyphHash(born + 4u));
+        p += side * (f.look.x * sin(w * age + phase));
+        u += side * (f.look.x * w * cos(w * age + phase));
+    }
+    float lived = age / life;
+    float faded = (f.time.z > 0.0 ? min(1.0, lived / f.time.z) : 1.0) * (f.time.w > 0.0 ? min(1.0, (1.0 - lived) / f.time.w) : 1.0);
+    out.at = f.area.xy + float2(glyphWrap(p.x, f.area.z), glyphWrap(p.y, f.area.w));
+    out.u = u;
+    out.shown = clamp(faded, 0.0, 1.0) * float(k + 1u) / float(f.count.z);
+    out.own = own;
+    return out;
+}
