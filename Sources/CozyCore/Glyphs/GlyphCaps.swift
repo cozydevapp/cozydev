@@ -81,6 +81,46 @@ public enum GlyphCaps {
     public static let haze: ClosedRange<Double> = 0...1
     public static let emitStrength: ClosedRange<Double> = 0...4
 
+    /// A theme's densities: at most four, the first 1, rising, none over `densest`.
+    public static let densities = 4
+    public static let densest = 4.0
+
+    /// A density bounded to 1...`densest`, 1 when it is not finite, so no cap traps on a hand-made number.
+    private static func bounded(_ density: Double) -> Double {
+        density.isFinite ? min(max(density, 1), densest) : 1
+    }
+
+    private static func squares(_ densities: [Double]) -> Double {
+        densities.prefix(Self.densities).reduce(0) { $0 + bounded($1) * bounded($1) }
+    }
+
+    /// The blocks a file may hold: the stack's cap a density.
+    public static func blocks(for densities: [Double]) -> Int { stack * min(max(densities.count, 1), Self.densities) }
+
+    /// Cells and free marks drawn a frame in density `density`: `cellsAFrame` × d², rounded down.
+    public static func cellsAFrame(at density: Double) -> Int {
+        Int(Double(cellsAFrame) * bounded(density) * bounded(density))
+    }
+
+    /// What density `density`'s blocks and the shared ones may unpack to: `decodedBytes` × d², rounded down.
+    public static func decodedBytes(at density: Double) -> Int {
+        Int(Double(decodedBytes) * bounded(density) * bounded(density))
+    }
+
+    /// A file of `densities`: `fileBytes` × the sum of d² over them, rounded down.
+    public static func fileBytes(for densities: [Double]) -> Int { Int(Double(fileBytes) * max(1, squares(densities))) }
+
+    /// A head of `densities`: `headBytes` a density.
+    public static func headBytes(for densities: [Double]) -> Int { headBytes * min(max(densities.count, 1), Self.densities) }
+
+    /// A grid particles field's count in density `density`: `particles` × d², rounded down.
+    public static func particles(at density: Double) -> Int {
+        Int(Double(particles) * bounded(density) * bounded(density))
+    }
+
+    /// A grid particle's places a tick in density `density`: ⌈`tail` × d⌉.
+    public static func tail(at density: Double) -> Int { Int((Double(tail) * bounded(density)).rounded(.up)) }
+
     /// The bounds of a reach of the glow, in points.
     public static func reach(_ reach: GlyphReach) -> ClosedRange<Double> { reach == .near ? nearReach : wideReach }
 
@@ -132,8 +172,11 @@ public enum GlyphCaps {
         }
     }
 
-    /// What the theme uses of each counted cap, the whole scene's first.
+    /// What the theme uses of each counted cap, the whole scene's first: the file's caps for the densities its canvas
+    /// lists, and the caps of its own density, those rows named with the density when it is not 1.
     public static func use(of theme: GlyphTheme, fileBytes: Int) -> [CapUse] {
+        let d = bounded(theme.density), densities = theme.canvas.densities
+        func dense(_ name: String) -> String { d == 1 ? name : "\(name) in density \(GlyphFile.word(d))" }
         func whole(_ name: String, _ used: Int, _ cap: Int) -> CapUse {
             CapUse(name: name, used: used, cap: cap, wholeScene: true)
         }
@@ -173,16 +216,16 @@ public enum GlyphCaps {
             }
         }
         return [
-            whole("file bytes", fileBytes, Self.fileBytes),
-            whole("head bytes", GlyphFile.headBytes(of: theme), headBytes),
-            whole("decoded bytes", layers.reduce(0) { $0 + $1.cells.count }, decodedBytes),
-            whole("cells a frame", drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame),
+            whole("file bytes", fileBytes, Self.fileBytes(for: densities)),
+            whole("head bytes", GlyphFile.headBytes(of: theme), headBytes(for: densities)),
+            whole(dense("decoded bytes"), layers.reduce(0) { $0 + $1.cells.count }, decodedBytes(at: d)),
+            whole(dense("cells a frame"), drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame(at: d)),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
             whole("cloud points", cloudTotal, cloudPointsATheme),
             whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
-            whole("canvas columns", theme.canvas.columns, columns),
-            whole("canvas rows", theme.canvas.rows, rows),
+            whole(dense("canvas columns"), theme.columns, Int(Double(columns) * d)),
+            whole(dense("canvas rows"), theme.rows, Int(Double(rows) * d)),
             whole("stack entries", theme.stack.count, stack),
             whole("inks", theme.inks.count, inks),
             whole("ink stops", theme.inks.stops.count, inkStops),

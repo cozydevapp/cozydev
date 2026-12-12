@@ -167,14 +167,27 @@ public struct GlyphCell: Equatable, Sendable {
 }
 
 /// One frame of a layer: `shades` cells from `first` in the layer's cells (its shades and its lights), then `puts`
-/// more.
+/// more. In a density whose canvas is more than one tile (`GlyphTiles`), each run lies tile by tile and `tiles` holds
+/// each tile's two counts, summing to `shades` and `puts`; in a density of one tile it is empty.
 public struct GlyphFrame: Equatable, Sendable {
-    public var first: Int, shades: Int, puts: Int
+    /// One tile's part of a frame: its shades, then (after every tile's shades) its puts.
+    public struct Tile: Equatable, Sendable {
+        public var shades: Int, puts: Int
 
-    public init(first: Int, shades: Int, puts: Int) {
+        public init(shades: Int, puts: Int) {
+            self.shades = shades
+            self.puts = puts
+        }
+    }
+
+    public var first: Int, shades: Int, puts: Int
+    public var tiles: [Tile]
+
+    public init(first: Int, shades: Int, puts: Int, tiles: [Tile] = []) {
         self.first = first
         self.shades = shades
         self.puts = puts
+        self.tiles = tiles
     }
 
     public var cells: Int { shades + puts }
@@ -557,10 +570,13 @@ public struct GlyphTheme: Equatable, Sendable {
     public var canvas: GlyphCanvas, rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry]
     /// The glow the theme's feeding lights and emitting puts spread; nil for a theme without one.
     public var glow: GlyphGlow?
+    /// The density its cell layers' cells are in, one of `canvas.densities`; its free layers, clouds and fields are
+    /// the same in every density.
+    public var density: Double
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
-        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil
+        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1
     ) {
         self.name = name
         self.title = title
@@ -572,7 +588,13 @@ public struct GlyphTheme: Equatable, Sendable {
         self.inks = inks
         self.stack = stack
         self.glow = glow
+        self.density = density
     }
+
+    /// The canvas's columns in the cells of the theme's density.
+    public var columns: Int { canvas.columns(at: density) }
+    /// The canvas's rows in the cells of the theme's density.
+    public var rows: Int { canvas.rows(at: density) }
 
     /// The theme's layers, in stack order.
     public var layers: [GlyphLayer] {

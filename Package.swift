@@ -91,7 +91,7 @@ let package = Package(
         .testTarget(
             name: "CozyCoreTests", dependencies: ["CozyCore"],
             resources: [.copy("World/Fixtures"), .copy("SceneDoc/Fixtures/minimal.scene.json"),
-                .copy("SceneDoc/Fixtures/JSONTestSuite")]),
+                .copy("SceneDoc/Fixtures/JSONTestSuite"), .copy("Fixtures/one-density.scene.bin")]),
         .testTarget(name: "TerminalKitTests", dependencies: ["TerminalKit", "CozyCore"]),
         .testTarget(name: "SceneEngineTests", dependencies: ["SceneEngine", "CozyCore"], exclude: ["References"]),
         .testTarget(name: "ThemeKitTests", dependencies: ["ThemeKit", "CozyCore"], resources: [.copy("Fixtures")]),

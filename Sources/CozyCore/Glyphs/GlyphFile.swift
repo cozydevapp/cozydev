@@ -9,8 +9,14 @@ public struct GlyphFileError: Error, Equatable, CustomStringConvertible {
 }
 
 /// Format 2: `"CZG2"`, a `u32` head length, the head as UTF-8 JSON, a `u32` block count, a table of `(u32 packed
-/// length, u32 unpacked length)` a block, then the blocks, zlib (raw deflate, as `COMPRESSION_ZLIB` makes it). One
-/// block a layer, in stack order. All integers little-endian.
+/// length, u32 unpacked length)` a block, then the blocks, zlib (raw deflate, as `COMPRESSION_ZLIB` makes it). All
+/// integers little-endian.
+///
+/// The blocks go in stack order (R3): a free layer and a cloud have one, the same in every density, and a cell layer
+/// one a density, in the densities' order. The head's `canvas.densities` lists them (left out for `[1]`); a cell
+/// layer's `frames` are density 1's, and its `dense` holds one table a further density, each frame an array of its
+/// tiles' counts `[shades₀, puts₀, shades₁, puts₁, …]` (R1, `GlyphTiles`). A file of one density is byte for byte
+/// what it was before densities.
 ///
 /// `write` does not judge the theme; `read` does, and refuses whatever it cannot trust before it is used.
 public enum GlyphFile {
@@ -22,32 +28,114 @@ public enum GlyphFile {
 
     // MARK: Reading
 
-    /// The theme in `data`, or a `GlyphFileError`. `knows` says whether a word of a `when` (without its "!"), an
-    /// `on` or a `count` is one the engine has.
-    public static func read(_ data: Data, knows: (String) -> Bool = GlyphConditions.knows) throws -> GlyphTheme {
-        guard data.count <= GlyphCaps.fileBytes else {
-            throw GlyphFileError("the file is \(data.count) bytes, over 6 MiB")
+    /// Whether two densities are the same one: a file's list read back may differ from a caller's in the last bit.
+    static func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 1e-9 }
+
+    /// A density as a line names it: 1.5, or 2 for a whole one.
+    static func word(_ density: Double) -> String {
+        density.isFinite && density == density.rounded() && abs(density) < 1e9 ? "\(Int(density))" : "\(density)"
+    }
+
+    /// What is wrong with a canvas's densities, or nil: at most `GlyphCaps.densities`, the first 1, rising, none over
+    /// `GlyphCaps.densest`, each giving a canvas of `columns` × `rows` a whole number of columns and rows (each within
+    /// 10⁻⁶ of one).
+    static func densityProblem(_ list: [Double], columns: Int, rows: Int) -> String? {
+        guard !list.isEmpty else { return "canvas: densities is empty; the first density is 1" }
+        guard list.count <= GlyphCaps.densities else {
+            return "canvas: \(list.count) densities, over the \(GlyphCaps.densities) a theme may have"
         }
+        for (i, d) in list.enumerated() {
+            guard d.isFinite else { return "canvas: densities[\(i)] is not finite" }
+            if i == 0 {
+                guard d == 1 else { return "canvas: densities begin at \(d); the first density is 1" }
+                continue
+            }
+            guard d > list[i - 1] else { return "canvas: densities[\(i)] \(d) does not rise from \(list[i - 1])" }
+            guard d <= GlyphCaps.densest else {
+                return "canvas: densities[\(i)] \(d) is over the densest, \(word(GlyphCaps.densest))"
+            }
+            let c = Double(columns) * d, r = Double(rows) * d
+            guard abs(c - c.rounded()) <= 1e-6, abs(r - r.rounded()) <= 1e-6 else {
+                return "canvas: densities[\(i)] \(d) gives \(c) columns and \(r) rows, not a whole number of each"
+            }
+        }
+        return nil
+    }
+
+    /// The head's bytes: what follows the magic and the head's length, held to the head of the most densities a
+    /// theme may have; the head's own densities hold it to less once they are read.
+    private static func headSlice(_ data: Data) throws -> Data {
         guard isGlyphFile(data) else { throw GlyphFileError("not a glyph theme: it does not begin with CZG2") }
+        let start = data.startIndex
+        guard data.count >= 8 else { throw GlyphFileError("the file ends inside the head's length") }
+        let length = (4..<8).reduce(0) { $0 | Int(data[start + $1]) << (8 * ($1 - 4)) }
+        let most = GlyphCaps.headBytes(for: Array(repeating: 1, count: GlyphCaps.densities))
+        guard length <= most else {
+            throw GlyphFileError("the head is \(length) bytes, over the \(most) of a head of \(GlyphCaps.densities) densities")
+        }
+        guard 8 + length <= data.count else { throw GlyphFileError("the head reaches past the end of the file") }
+        return Data(data[(start + 8)..<(start + 8 + length)])
+    }
+
+    /// A head's densities, judged: read from its canvas alone, after its format.
+    private static func densities(head headBytes: Data) throws -> [Double] {
+        let head = try json(headBytes)
+        let canvas = try GlyphHead(head["canvas"], at: "head: canvas", keys: [], open: true)
+        let columns = try canvas.int("columns"), rows = try canvas.int("rows")
+        try checkCanvas(columns: columns, rows: rows)
+        let list = canvas.has("densities") ? try canvas.doubles("densities") : [1]
+        if let problem = densityProblem(list, columns: columns, rows: rows) { throw GlyphFileError(problem) }
+        return list
+    }
+
+    /// The densities a file holds, from its head alone, judged as `read` judges them.
+    public static func densities(of data: Data) throws -> [Double] { try densities(head: headSlice(data)) }
+
+    /// The cap on a file of the densities its head lists, from its first bytes: `8 +
+    /// GlyphCaps.headBytes(for:)` of four densities hold the head of any file the reader takes.
+    public static func fileLimit(ofHead prefix: Data) throws -> Int {
+        GlyphCaps.fileBytes(for: try densities(of: prefix))
+    }
+
+    /// The theme in `data` at `density`, one of the densities the file lists, or a `GlyphFileError`. Only that
+    /// density's blocks and the shared ones are unpacked and their cells judged; the head, every density's frame
+    /// tables and the caps they tell are judged at every read (R2). `knows` says whether a word of a `when` (without
+    /// its "!"), an `on` or a `count` is one the engine has.
+    public static func read(_ data: Data, density: Double = 1, knows: (String) -> Bool = GlyphConditions.knows) throws
+        -> GlyphTheme
+    {
+        let headBytes = try headSlice(data)
+        let densities = try densities(head: headBytes)
+        guard headBytes.count <= GlyphCaps.headBytes(for: densities) else {
+            throw GlyphFileError(densities.count == 1
+                ? "the head is \(headBytes.count) bytes, over 1 MiB"
+                : "the head is \(headBytes.count) bytes, over the \(GlyphCaps.headBytes(for: densities)) of a head of "
+                    + "\(densities.count) densities")
+        }
+        guard data.count <= GlyphCaps.fileBytes(for: densities) else {
+            throw GlyphFileError(densities.count == 1
+                ? "the file is \(data.count) bytes, over 6 MiB"
+                : "the file is \(data.count) bytes, over the \(GlyphCaps.fileBytes(for: densities)) of a file of "
+                    + "densities \(densities.map(word).joined(separator: ", "))")
+        }
+        guard let k = densities.firstIndex(where: { same($0, density) }) else {
+            throw GlyphFileError(
+                "the file holds densities \(densities.map(word).joined(separator: ", ")), not density \(word(density))")
+        }
         let bytes = [UInt8](data)
-        var at = 4
+        var at = 8 + headBytes.count
         func u32(_ what: String) throws -> Int {
             guard at + 4 <= bytes.count else { throw GlyphFileError("the file ends inside \(what)") }
             defer { at += 4 }
             return Int(bytes[at]) | Int(bytes[at + 1]) << 8 | Int(bytes[at + 2]) << 16 | Int(bytes[at + 3]) << 24
         }
 
-        let headLength = try u32("the head's length")
-        guard headLength <= GlyphCaps.headBytes else {
-            throw GlyphFileError("the head is \(headLength) bytes, over 1 MiB")
-        }
-        guard at + headLength <= bytes.count else { throw GlyphFileError("the head reaches past the end of the file") }
-        let headBytes = Data(bytes[at..<(at + headLength)])
-        at += headLength
-
         let blockCount = try u32("the block count")
-        guard blockCount <= GlyphCaps.stack else {
-            throw GlyphFileError("the file has \(blockCount) blocks, over the \(GlyphCaps.stack) a stack may hold")
+        let mostBlocks = GlyphCaps.blocks(for: densities)
+        guard blockCount <= mostBlocks else {
+            throw GlyphFileError(densities.count == 1
+                ? "the file has \(blockCount) blocks, over the \(GlyphCaps.stack) a stack may hold"
+                : "the file has \(blockCount) blocks, over the \(mostBlocks) a stack of \(densities.count) densities may hold")
         }
         guard at + blockCount * 8 <= bytes.count else { throw GlyphFileError("the block table reaches past the end") }
         var table: [(packed: Int, unpacked: Int)] = []
@@ -63,50 +151,77 @@ public enum GlyphFile {
             at += entry.packed
         }
         guard at == bytes.count else { throw GlyphFileError("\(bytes.count - at) bytes follow the last block") }
-        let unpacked = table.reduce(0) { $0 + $1.unpacked }
-        guard unpacked <= GlyphCaps.decodedBytes else {
-            throw GlyphFileError("the blocks unpack to \(unpacked) bytes, over 16 MiB")
+
+        let shape = try GlyphShape(json(headBytes), run: false)
+        guard shape.blocks == blockCount else {
+            throw GlyphFileError(densities.count == 1
+                ? "the head has \(shape.layers.count) layers and the file \(blockCount) blocks"
+                : "the head's \(shape.layers.count) layers in \(densities.count) densities need \(shape.blocks) blocks, "
+                    + "the file has \(blockCount)")
+        }
+        // Every density's caps that its frame tables and the block table tell, before any block is unpacked.
+        for (j, d) in densities.enumerated() {
+            let unpacked = shape.layers.reduce(0) { $0 + table[$1.block(j)].unpacked }
+            guard unpacked <= GlyphCaps.decodedBytes(at: d) else {
+                throw GlyphFileError(j == 0
+                    ? "the blocks unpack to \(unpacked) bytes, over 16 MiB"
+                    : "density \(word(d))'s blocks and the shared ones unpack to \(unpacked) bytes, over the "
+                        + "\(GlyphCaps.decodedBytes(at: d)) of its cap on decoded bytes")
+            }
+        }
+        for (j, d) in densities.enumerated() {
+            for place in shape.layers {
+                guard case .layer(let layer) = shape.theme.stack[place.entry] else { continue }
+                let want = place.cells(j) * layer.recordBytes, got = table[place.block(j)].unpacked
+                guard got == want else {
+                    throw GlyphFileError(place.shared || j == 0
+                        ? "layer \(layer.name): its block unpacks to \(got) bytes, its frames hold \(want)"
+                        : "layer \(layer.name): its block for density \(word(d)) unpacks to \(got) bytes, its frames "
+                            + "there hold \(want)")
+                }
+            }
+            let drawn = shape.cellsAFrame(j)
+            guard drawn <= GlyphCaps.cellsAFrame(at: d) else { throw cellsAFrameError(drawn, at: d) }
         }
 
-        let shape = try shape(of: headBytes)
-        guard shape.layers.count == blockCount else {
-            throw GlyphFileError("the head has \(shape.layers.count) layers and the file \(blockCount) blocks")
-        }
-        var theme = shape.theme
-        for (n, place) in shape.layers.enumerated() {
+        var theme = shape.theme(at: k)
+        for place in shape.layers {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
-            let want = place.cells * layer.recordBytes
-            guard table[n].unpacked == want else {
-                throw GlyphFileError(
-                    "layer \(layer.name): its block unpacks to \(table[n].unpacked) bytes, its frames hold \(want)")
-            }
-            layer.cells = try unpack(bytes, from: starts[n], packed: table[n].packed, to: want, layer: layer.name)
+            let n = place.block(k)
+            layer.cells = try unpack(
+                bytes, from: starts[n], packed: table[n].packed, to: place.cells(k) * layer.recordBytes,
+                layer: layer.name)
             theme.stack[place.entry] = .layer(layer)
         }
         try judge(theme, knows: knows)
         return theme
     }
 
-    /// The theme a head and its layers' cells describe, unpacked, one `Data` a layer in stack order, judged as `read`
-    /// judges a file: what a bake has before it writes one.
+    /// The theme a run's head and its layers' cells describe, unpacked, one `Data` a layer in stack order, judged as
+    /// `read` judges a file: what a bake has before it writes one. A run's head alone may carry `density`, the one its
+    /// cells are in (1 without it), and its layers' frames are that density's.
     public static func theme(head headBytes: Data, cells: [Data], knows: (String) -> Bool = GlyphConditions.knows)
         throws -> GlyphTheme
     {
         guard headBytes.count <= GlyphCaps.headBytes else {
             throw GlyphFileError("the head is \(headBytes.count) bytes, over 1 MiB")
         }
+        let shape = try GlyphShape(json(headBytes), run: true)
+        let density = shape.theme.density
         let unpacked = cells.reduce(0) { $0 + $1.count }
-        guard unpacked <= GlyphCaps.decodedBytes else {
-            throw GlyphFileError("the layers' cells come to \(unpacked) bytes, over 16 MiB")
+        guard unpacked <= GlyphCaps.decodedBytes(at: density) else {
+            throw GlyphFileError(density == 1
+                ? "the layers' cells come to \(unpacked) bytes, over 16 MiB"
+                : "the layers' cells come to \(unpacked) bytes, over the \(GlyphCaps.decodedBytes(at: density)) of "
+                    + "density \(word(density))'s cap on decoded bytes")
         }
-        let shape = try shape(of: headBytes)
         guard shape.layers.count == cells.count else {
             throw GlyphFileError("the head has \(shape.layers.count) layers and \(cells.count) blocks of cells are given")
         }
-        var theme = shape.theme
+        var theme = shape.theme(at: 0)
         for (n, place) in shape.layers.enumerated() {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
-            let want = place.cells * layer.recordBytes
+            let want = place.cells(0) * layer.recordBytes
             guard cells[n].count == want else {
                 throw GlyphFileError("layer \(layer.name): its cells are \(cells[n].count) bytes, its frames hold \(want)")
             }
@@ -117,15 +232,28 @@ public enum GlyphFile {
         return theme
     }
 
-    /// The head's JSON read as far as the model, its format first: a newer one may have keys this reader does not know.
-    private static func shape(of headBytes: Data) throws -> GlyphShape {
+    /// The head's JSON as an object, its format first: a newer one may have keys this reader does not know.
+    private static func json(_ headBytes: Data) throws -> [String: Any] {
         guard let tree = try? JSONSerialization.jsonObject(with: headBytes), let head = tree as? [String: Any] else {
             throw GlyphFileError("the head is not a JSON object")
         }
         let format = try GlyphHead(head, at: "head", keys: [], open: true).int("format")
         guard format <= Self.format else { throw GlyphFileError("needs a newer cozydev (format \(format))") }
         guard format == Self.format else { throw GlyphFileError("head: format \(format) is not a glyph format (2)") }
-        return try GlyphShape(head)
+        return head
+    }
+
+    static func checkCanvas(columns: Int, rows: Int) throws {
+        guard (1...GlyphCaps.columns).contains(columns), (1...GlyphCaps.rows).contains(rows) else {
+            throw GlyphFileError(
+                "canvas: \(columns) × \(rows) cells, it must be 1 to \(GlyphCaps.columns) × 1 to \(GlyphCaps.rows)")
+        }
+    }
+
+    static func cellsAFrameError(_ drawn: Int, at density: Double) -> GlyphFileError {
+        GlyphFileError(
+            "stack: loops, clips and free layers draw \(drawn) cells a frame\(density == 1 ? "" : " in density \(word(density))"), "
+                + "over the \(GlyphCaps.cellsAFrame(at: density)) of the cap on cells a frame")
     }
 
     /// Exactly `count` bytes from the block, or a refusal: one more byte of room shows a block that holds more.
@@ -154,10 +282,16 @@ public enum GlyphFile {
     /// Everything the head says that the bytes alone do not: caps, names, cells, inks, fields and signals.
     private static func judge(_ theme: GlyphTheme, knows: (String) -> Bool) throws {
         let canvas = theme.canvas
-        guard (1...GlyphCaps.columns).contains(canvas.columns), (1...GlyphCaps.rows).contains(canvas.rows) else {
-            throw GlyphFileError(
-                "canvas: \(canvas.columns) × \(canvas.rows) cells, it must be 1 to \(GlyphCaps.columns) × 1 to \(GlyphCaps.rows)")
+        try checkCanvas(columns: canvas.columns, rows: canvas.rows)
+        if let problem = densityProblem(canvas.densities, columns: canvas.columns, rows: canvas.rows) {
+            throw GlyphFileError(problem)
         }
+        guard canvas.densities.contains(where: { same($0, theme.density) }) else {
+            throw GlyphFileError("density \(word(theme.density)) is not one of the canvas's densities")
+        }
+        // The canvas of the theme's density, and its tiles.
+        let columns = theme.columns, rows = theme.rows
+        let across = GlyphTiles.across(columns), tileCount = GlyphTiles.count(columns: columns, rows: rows)
         let cell = canvas.cell
         guard GlyphCaps.cellSide.contains(cell.width), GlyphCaps.cellSide.contains(cell.height) else {
             throw GlyphFileError(
@@ -274,32 +408,51 @@ public enum GlyphFile {
                     continue
                 }
                 for (f, frame) in layer.frames.enumerated() {
-                    for i in frame.first..<(frame.first + frame.cells) {
-                        let cell = GlyphCell.at(i, in: layer.cells)
-                        let place = "\(at): frame \(f), cell \(i - frame.first)"
-                        let shade = i < frame.first + frame.shades
-                        guard cell.isShade == shade else {
-                            throw GlyphFileError("\(place) is a \(cell.isShade ? "shade" : "put") where a \(shade ? "shade" : "put") belongs")
-                        }
-                        guard !cell.hasSpareBits else { throw GlyphFileError("\(place) has spare bits set") }
-                        guard cell.column < canvas.columns, cell.row < canvas.rows else {
-                            throw GlyphFileError(
-                                "\(place) at column \(cell.column), row \(cell.row) lies outside the canvas of \(canvas.columns) × \(canvas.rows)")
-                        }
-                        if cell.isLight {
-                            guard cell.lays || cell.feeds != nil else {
-                                throw GlyphFileError("\(place) is a light that neither lays nor feeds, and so does nothing")
+                    // The frame's runs tile by tile: every tile's shades, then every tile's puts (R1).
+                    let tiles = frame.tiles.isEmpty ? [GlyphFrame.Tile(shades: frame.shades, puts: frame.puts)] : frame.tiles
+                    guard tiles.count == tileCount else {
+                        throw GlyphFileError("\(at): frame \(f) has \(tiles.count) tiles, the canvas of its density \(tileCount)")
+                    }
+                    guard tiles.reduce(0, { $0 + $1.shades }) == frame.shades, tiles.reduce(0, { $0 + $1.puts }) == frame.puts else {
+                        throw GlyphFileError("\(at): frame \(f)'s tiles do not sum to its shades and puts")
+                    }
+                    var runs: [(tile: Int, shade: Bool, count: Int)] = []
+                    for (t, tile) in tiles.enumerated() { runs.append((t, true, tile.shades)) }
+                    for (t, tile) in tiles.enumerated() { runs.append((t, false, tile.puts)) }
+                    var i = frame.first
+                    for run in runs {
+                        let size = GlyphTiles.size(run.tile, columns: columns, rows: rows)
+                        let origin = GlyphTiles.origin(run.tile, across: across)
+                        for _ in 0..<run.count {
+                            defer { i += 1 }
+                            let cell = GlyphCell.at(i, in: layer.cells)
+                            let place = "\(at): frame \(f), cell \(i - frame.first)"
+                            let shade = run.shade
+                            guard cell.isShade == shade else {
+                                throw GlyphFileError("\(place) is a \(cell.isShade ? "shade" : "put") where a \(shade ? "shade" : "put") belongs")
                             }
-                            if let reach = cell.feeds { try glows(reach, "\(place), a light,") }
-                            try ink(cell.lightInk, place)
-                        }
-                        if !shade {
-                            guard GlyphMark(rawValue: cell.markNumber) != nil else {
-                                throw GlyphFileError("\(place) has mark \(cell.markNumber), which the engine does not have")
+                            guard !cell.hasSpareBits else { throw GlyphFileError("\(place) has spare bits set") }
+                            guard cell.column < size.columns, cell.row < size.rows else {
+                                throw GlyphFileError(tileCount == 1
+                                    ? "\(place) at column \(cell.column), row \(cell.row) lies outside the canvas of \(columns) × \(rows)"
+                                    : "\(place) at column \(cell.column), row \(cell.row) lies outside tile \(run.tile) of "
+                                        + "\(size.columns) × \(size.rows) at column \(origin.column), row \(origin.row)")
                             }
-                            try ink(cell.ink, place)
-                            if cell.emits, layer.emit == nil {
-                                throw GlyphFileError("\(place) is a put that emits in a layer without emit")
+                            if cell.isLight {
+                                guard cell.lays || cell.feeds != nil else {
+                                    throw GlyphFileError("\(place) is a light that neither lays nor feeds, and so does nothing")
+                                }
+                                if let reach = cell.feeds { try glows(reach, "\(place), a light,") }
+                                try ink(cell.lightInk, place)
+                            }
+                            if !shade {
+                                guard GlyphMark(rawValue: cell.markNumber) != nil else {
+                                    throw GlyphFileError("\(place) has mark \(cell.markNumber), which the engine does not have")
+                                }
+                                try ink(cell.ink, place)
+                                if cell.emits, layer.emit == nil {
+                                    throw GlyphFileError("\(place) is a put that emits in a layer without emit")
+                                }
                             }
                         }
                     }
@@ -428,10 +581,8 @@ public enum GlyphFile {
                 }
             }
         }
-        guard cellsAFrame <= GlyphCaps.cellsAFrame else {
-            throw GlyphFileError(
-                "stack: loops, clips and free layers draw \(cellsAFrame) cells a frame, over the \(GlyphCaps.cellsAFrame) "
-                    + "of the cap on cells a frame")
+        guard cellsAFrame <= GlyphCaps.cellsAFrame(at: theme.density) else {
+            throw cellsAFrameError(cellsAFrame, at: theme.density)
         }
         guard grains <= GlyphCaps.grainsATheme else {
             throw GlyphFileError(
@@ -621,13 +772,36 @@ public enum GlyphFile {
 
     // MARK: Writing
 
-    /// The file for `theme`, the same bytes for the same theme. It throws only for a theme it cannot write: frames
-    /// that do not lie end to end over the layer's cells, or a block that does not pack.
-    public static func write(_ theme: GlyphTheme) throws -> Data {
-        let head = try headJSON(theme)
-        let layers = theme.layers
+    /// The file for `theme` at density 1 and `denser`, the further densities, rising: the same bytes for the same
+    /// themes. The file lists the densities it is given, whatever the themes' canvases list. It throws for themes it
+    /// cannot write: `theme` not at 1, `denser` not rising, themes that differ in anything but their canvases' lists,
+    /// their cell layers' frames' counts and cells and their density, frames that do not lie end to end over a
+    /// layer's cells, or a block that does not pack. It does not judge them otherwise; `read` does.
+    public static func write(_ theme: GlyphTheme, denser: [GlyphTheme] = []) throws -> Data {
+        guard theme.density == 1 else {
+            throw GlyphFileError("the theme is at density \(word(theme.density)); a file is written from density 1")
+        }
+        var last = 1.0
+        for other in denser {
+            guard other.density > last else {
+                throw GlyphFileError("density \(word(other.density)) does not rise from \(word(last))")
+            }
+            last = other.density
+            if let what = difference(theme, other) {
+                throw GlyphFileError("density \(word(other.density)) differs from density 1 in \(what)")
+            }
+        }
+        let head = try headJSON(theme, denser: denser)
         var blocks: [(packed: Data, unpacked: Int)] = []
-        for layer in layers { blocks.append((try pack(layer.cells, layer: layer.name), layer.cells.count)) }
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(let layer) = entry else { continue }
+            blocks.append((try pack(layer.cells, layer: layer.name), layer.cells.count))
+            guard !layer.free, layer.cloud == nil else { continue }
+            for other in denser {
+                guard case .layer(let dense) = other.stack[i] else { continue }
+                blocks.append((try pack(dense.cells, layer: dense.name), dense.cells.count))
+            }
+        }
         var file = Data(magic)
         func u32(_ value: Int) { file.append(contentsOf: [0, 8, 16, 24].map { UInt8(truncatingIfNeeded: value >> $0) }) }
         u32(head.count)
@@ -641,8 +815,96 @@ public enum GlyphFile {
         return file
     }
 
-    /// The head's length for `theme`, 0 when it cannot be written.
-    public static func headBytes(of theme: GlyphTheme) -> Int { (try? headJSON(theme))?.count ?? 0 }
+    /// The head's length for `theme` written alone, 0 when it cannot be written.
+    public static func headBytes(of theme: GlyphTheme) -> Int { (try? headJSON(theme, denser: []))?.count ?? 0 }
+
+    /// What `other`, a further density of `theme`, differs from it in beyond what a density may change, or nil.
+    static func difference(_ theme: GlyphTheme, _ other: GlyphTheme) -> String? {
+        // `other` with what a density may change taken from `theme`: if they are then the same, nothing else differs.
+        var same = other
+        same.density = theme.density
+        same.canvas.densities = theme.canvas.densities
+        for (i, entry) in theme.stack.enumerated() where i < same.stack.count {
+            guard case .layer(let mine) = entry, !mine.free, mine.cloud == nil,
+                  case .layer(var theirs) = same.stack[i], !theirs.free, theirs.cloud == nil,
+                  theirs.frames.count == mine.frames.count
+            else { continue }
+            theirs.frames = mine.frames
+            theirs.cells = mine.cells
+            same.stack[i] = .layer(theirs)
+        }
+        guard same != theme else { return nil }
+
+        for (what, a, b) in [
+            ("name", theme.name, same.name), ("title", theme.title, same.title), ("author", theme.author, same.author),
+            ("license", theme.license, same.license), ("version", theme.version, same.version),
+        ] where a != b { return "the head's \(what)" }
+        if theme.canvas != same.canvas { return "the canvas" }
+        if theme.rim != same.rim { return "the rim" }
+        if theme.inks != same.inks { return "the inks" }
+        if theme.glow != same.glow { return "the glow" }
+        let names = theme.stack.map(\.name), others = same.stack.map(\.name)
+        if names != others {
+            if names.sorted() == others.sorted() { return "the stack's order" }
+            guard names.count == others.count else {
+                return "the stack's length, \(names.count) entries against \(others.count)"
+            }
+            let i = names.indices.first { names[$0] != others[$0] } ?? 0
+            return "stack[\(i)]'s name, \(names[i]) against \(others[i])"
+        }
+        for (a, b) in zip(theme.stack, same.stack) where a != b {
+            let name = a.name
+            switch (a, b) {
+            case (.field(_, let x, let xWhen, let xFollows), .field(_, let y, let yWhen, let yFollows)):
+                if xWhen != yWhen { return "\(name)'s when" }
+                if xFollows != yFollows { return "\(name)'s follows" }
+                return x == y ? "field \(name)" : "field \(name)'s numbers"
+            case (.layer(let x), .layer(let y)):
+                if x.kind != y.kind { return "\(name)'s kind" }
+                if x.every != y.every { return "\(name)'s every" }
+                if x.frames.count != y.frames.count {
+                    return "\(name)'s frames, \(x.frames.count) against \(y.frames.count)"
+                }
+                if x.when != y.when { return "\(name)'s when" }
+                if x.enter != y.enter || x.exit != y.exit || x.on != y.on || x.count != y.count {
+                    return "\(name)'s enter, exit, on or count"
+                }
+                if x.emit != y.emit { return "\(name)'s emit" }
+                if x.free != y.free { return "whether \(name) is free" }
+                if x.cloud != y.cloud { return "\(name)'s cloud" }
+                if x.frames != y.frames { return "\(name)'s frames" }
+                return x.cloud != nil ? "the points of \(name)" : "the marks of \(name)"
+            default:
+                return "\(name), a field in one and a layer in the other"
+            }
+        }
+        return "what it holds"
+    }
+
+    /// A frame's counts as the head holds them: `[shades, puts]`, or each tile's two in a density of several tiles.
+    private static func counts(_ frame: GlyphFrame) -> [Int] {
+        frame.tiles.isEmpty ? [frame.shades, frame.puts] : frame.tiles.flatMap { [$0.shades, $0.puts] }
+    }
+
+    /// Whether a layer's frames lie end to end over its cells, their tiles summing to their counts.
+    private static func checkFrames(_ layer: GlyphLayer, density: Double) throws {
+        let what = density == 1 ? "" : " in density \(word(density))"
+        var next = 0
+        for frame in layer.frames {
+            let tilesHold = frame.tiles.isEmpty
+                || (frame.tiles.allSatisfy { $0.shades >= 0 && $0.puts >= 0 }
+                    && frame.tiles.reduce(0) { $0 + $1.shades } == frame.shades
+                    && frame.tiles.reduce(0) { $0 + $1.puts } == frame.puts)
+            guard frame.first == next, frame.shades >= 0, frame.puts >= 0, tilesHold else {
+                throw GlyphFileError("layer \(layer.name)\(what): its frames do not lie end to end from 0")
+            }
+            next += frame.cells
+        }
+        guard next * layer.recordBytes == layer.cells.count else {
+            throw GlyphFileError(
+                "layer \(layer.name)\(what): its frames hold \(next) cells, its data \(layer.cells.count) bytes")
+        }
+    }
 
     private static func pack(_ data: Data, layer: String) throws -> Data {
         guard !data.isEmpty else { return Data() }
@@ -657,29 +919,27 @@ public enum GlyphFile {
         return Data(out[0..<made])
     }
 
-    private static func headJSON(_ theme: GlyphTheme) throws -> Data {
+    private static func headJSON(_ theme: GlyphTheme, denser: [GlyphTheme]) throws -> Data {
         var stack: [[String: Any]] = []
         var block = 0
-        for entry in theme.stack {
+        for (i, entry) in theme.stack.enumerated() {
             var object: [String: Any]
             switch entry {
             case .layer(let layer):
-                var next = 0
-                for frame in layer.frames {
-                    guard frame.first == next, frame.shades >= 0, frame.puts >= 0 else {
-                        throw GlyphFileError("layer \(layer.name): its frames do not lie end to end from 0")
-                    }
-                    next += frame.cells
-                }
-                guard next * layer.recordBytes == layer.cells.count else {
-                    throw GlyphFileError(
-                        "layer \(layer.name): its frames hold \(next) cells, its data \(layer.cells.count) bytes")
-                }
+                try checkFrames(layer, density: 1)
                 object = [
                     "layer": layer.name, "kind": layer.kind.rawValue, "every": layer.every, "block": block,
-                    "frames": layer.frames.map { [$0.shades, $0.puts] },
+                    "frames": layer.frames.map(counts),
                 ]
                 block += 1
+                if !layer.free, layer.cloud == nil, !denser.isEmpty {
+                    object["dense"] = try denser.map { other -> [[Int]] in
+                        guard case .layer(let dense) = other.stack[i] else { return [] }
+                        try checkFrames(dense, density: other.density)
+                        return dense.frames.map(counts)
+                    }
+                    block += denser.count
+                }
                 for (key, value) in [("enter", layer.enter), ("exit", layer.exit), ("on", layer.on), ("count", layer.count)] {
                     if let value { object[key] = value }
                 }
@@ -774,6 +1034,8 @@ public enum GlyphFile {
             "columns": theme.canvas.columns, "rows": theme.canvas.rows, "anchor": theme.canvas.anchor.rawValue,
         ]
         if theme.canvas.cell != .standard { canvas["cell"] = [theme.canvas.cell.width, theme.canvas.cell.height] }
+        // The densities the file is given; `[1]`, the one a file without them has, is written without them.
+        if !denser.isEmpty { canvas["densities"] = [1.0] + denser.map(\.density) }
         var head: [String: Any] = [
             "format": format, "name": theme.name, "title": theme.title, "author": theme.author,
             "license": theme.license, "version": theme.version,
@@ -905,10 +1167,94 @@ private struct GlyphHead {
     }
 }
 
-/// The theme as the head describes it, its layers' cells still empty, and where each layer stands in the stack.
+/// The theme as the head describes it at density 1 (a run's head at its own density), its layers' cells still empty,
+/// and where each layer stands in the stack and in the blocks.
 private struct GlyphShape {
+    /// A layer: its stack index, its frames a density (one list for a shared layer and in a run), and its first block.
+    struct Place {
+        var entry: Int
+        var shared: Bool
+        var frames: [[GlyphFrame]]
+        var first: Int
+
+        /// The index of its block in density `j`.
+        func block(_ j: Int) -> Int { first + (shared ? 0 : j) }
+        /// Its frames in density `j`.
+        func frames(_ j: Int) -> [GlyphFrame] { frames[shared ? 0 : j] }
+        /// The cells its frames hold in density `j`.
+        func cells(_ j: Int) -> Int { frames(j).reduce(0) { $0 + $1.cells } }
+    }
+
     var theme: GlyphTheme
-    var layers: [(entry: Int, cells: Int)] = []
+    var layers: [Place] = []
+    /// The blocks the head's layers need.
+    var blocks = 0
+    /// The densities the head lists.
+    var densities: [Double] = [1]
+
+    /// The theme in density `j`: its cell layers' frames that density's, its cells still empty.
+    func theme(at j: Int) -> GlyphTheme {
+        var theme = theme
+        if j > 0 { theme.density = densities[j] }
+        for place in layers where !place.shared {
+            guard case .layer(var layer) = theme.stack[place.entry] else { continue }
+            layer.frames = place.frames(j)
+            theme.stack[place.entry] = .layer(layer)
+        }
+        return theme
+    }
+
+    /// What the loops, clips and free layers draw a frame in density `j`: each one's largest frame.
+    func cellsAFrame(_ j: Int) -> Int {
+        layers.reduce(0) { sum, place in
+            guard case .layer(let layer) = theme.stack[place.entry],
+                  layer.cloud == nil, layer.free || layer.kind == .loop || layer.kind == .clip
+            else { return sum }
+            return sum + (place.frames(j).map(\.cells).max() ?? 0)
+        }
+    }
+
+    /// One frame's counts at a density of `tiles` tiles: `[shades, puts]` a tile, in order.
+    static func frame(_ any: Any, tiles: Int, first: Int, at: String) throws -> GlyphFrame {
+        guard let list = any as? [Any], list.count == 2 * tiles else {
+            throw GlyphFileError(tiles == 1
+                ? "\(at) is not [shades, puts]"
+                : "\(at) is not [shades, puts] for each of its density's \(tiles) tiles")
+        }
+        var counts: [Int] = []
+        for value in list {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
+                throw GlyphFileError("\(at) is not [shades, puts]")
+            }
+            let n = try GlyphHead.int(number, at: at)
+            guard n >= 0 else { throw GlyphFileError("\(at) has a count under 0") }
+            counts.append(n)
+        }
+        let parts = stride(from: 0, to: counts.count, by: 2).map { GlyphFrame.Tile(shades: counts[$0], puts: counts[$0 + 1]) }
+        return GlyphFrame(
+            first: first, shades: parts.reduce(0) { $0 + $1.shades }, puts: parts.reduce(0) { $0 + $1.puts },
+            tiles: tiles == 1 ? [] : parts)
+    }
+
+    /// A layer's frames at `density`, each held to the density's cap on decoded bytes.
+    static func frames(
+        _ list: [Any], density: Double, tiles: Int, recordBytes: Int, at named: String
+    ) throws -> [GlyphFrame] {
+        var frames: [GlyphFrame] = []
+        var cells = 0
+        let what = density == 1 ? "" : " in density \(GlyphFile.word(density))"
+        for (f, any) in list.enumerated() {
+            let frame = try frame(any, tiles: tiles, first: cells, at: "\(named): frame \(f)\(what)")
+            frames.append(frame)
+            cells += frame.cells
+            guard cells * recordBytes <= GlyphCaps.decodedBytes(at: density) else {
+                throw GlyphFileError(density == 1
+                    ? "\(named): its frames hold more cells than 16 MiB"
+                    : "\(named): its frames\(what) hold more cells than its \(GlyphCaps.decodedBytes(at: density)) bytes")
+            }
+        }
+        return frames
+    }
 
     /// A layer's `cloud` object, as the model holds it; the judge holds its numbers to their bounds.
     static func cloud(_ c: GlyphHead) throws -> GlyphCloud {
@@ -940,9 +1286,11 @@ private struct GlyphShape {
             back: try c.double("back"), lit: try c.double("lit"), emitters: try c.int("emitters"))
     }
 
-    init(_ json: [String: Any]) throws {
+    /// A file's head (`run` false), which lists every density and names none, or a run's, which may name the one
+    /// density its frames are in.
+    init(_ json: [String: Any], run: Bool) throws {
         let head = try GlyphHead(json, at: "head", keys: [
-            "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow",
+            "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow", "density",
         ])
         var glow: GlyphGlow?
         if head.has("glow") {
@@ -954,7 +1302,32 @@ private struct GlyphShape {
             }
             glow = GlyphGlow(near: try spread("near"), wide: try spread("wide"), haze: g.has("haze") ? try g.double("haze") : 0)
         }
-        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell"])
+        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell", "densities"])
+        let columns = try canvas.int("columns"), rows = try canvas.int("rows")
+        try GlyphFile.checkCanvas(columns: columns, rows: rows)
+        let densities = canvas.has("densities") ? try canvas.doubles("densities") : [1]
+        if let problem = GlyphFile.densityProblem(densities, columns: columns, rows: rows) {
+            throw GlyphFileError(problem)
+        }
+        var density = 1.0
+        if head.has("density") {
+            guard run else {
+                throw GlyphFileError(
+                    "head: density belongs in a run's head; a file's head lists its densities in canvas and names none")
+            }
+            density = try head.double("density")
+            guard let listed = densities.first(where: { GlyphFile.same($0, density) }) else {
+                throw GlyphFileError("head: density \(GlyphFile.word(density)) is not one of the canvas's densities")
+            }
+            density = listed
+        }
+        // The densities whose frames the head holds: a file's every one, a run's its own.
+        let held = run ? [density] : densities
+        let tiles = held.map {
+            GlyphTiles.count(
+                columns: GlyphCanvas(columns: columns, rows: rows, anchor: .top).columns(at: $0),
+                rows: GlyphCanvas(columns: columns, rows: rows, anchor: .top).rows(at: $0))
+        }
         var cell = GlyphCellSize.standard
         if canvas.has("cell") {
             let sides = try canvas.ints("cell")
@@ -986,13 +1359,15 @@ private struct GlyphShape {
             throw GlyphFileError("stack: \(entries.count) entries, over \(GlyphCaps.stack)")
         }
         var stack: [GlyphEntry] = []
-        var layers: [(entry: Int, cells: Int)] = []
+        var layers: [Place] = []
+        var blocks = 0
         for (i, any) in entries.enumerated() {
             let at = "stack[\(i)]"
             guard let object = any as? [String: Any] else { throw GlyphFileError("\(at) is not an object") }
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
                     "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free", "cloud",
+                    "dense",
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
@@ -1007,25 +1382,51 @@ private struct GlyphShape {
                 }
                 let name = try entry.string("layer")
                 let named = "\(at) (\(name))"
-                guard try entry.int("block") == layers.count else {
-                    throw GlyphFileError("\(named): block \(try entry.int("block")), the layers' blocks go 0, 1, 2 in stack order")
+                guard try entry.int("block") == blocks else {
+                    throw GlyphFileError(
+                        "\(named): block \(try entry.int("block")), the layers' blocks go in stack order from 0, a cell "
+                            + "layer's one a density")
                 }
-                var frames: [GlyphFrame] = []
-                var cells = 0
-                for (f, pair) in try entry.list("frames").enumerated() {
-                    guard let pair = pair as? [Any], pair.count == 2, let shades = pair[0] as? NSNumber,
-                          let puts = pair[1] as? NSNumber
-                    else { throw GlyphFileError("\(named): frame \(f) is not [shades, puts]") }
-                    let s = try GlyphHead.int(shades, at: "\(named): frame \(f)")
-                    let p = try GlyphHead.int(puts, at: "\(named): frame \(f)")
-                    guard s >= 0, p >= 0 else { throw GlyphFileError("\(named): frame \(f) has a count under 0") }
-                    frames.append(GlyphFrame(first: cells, shades: s, puts: p))
-                    cells += s + p
-                    guard cells * recordBytes <= GlyphCaps.decodedBytes else {
-                        throw GlyphFileError("\(named): its frames hold more cells than 16 MiB")
+                // A free layer and a cloud are the same in every density; a cell layer's cells are a density's.
+                let shared = free || cloud != nil
+                let frames = try Self.frames(
+                    entry.list("frames"), density: held[0], tiles: shared ? 1 : tiles[0], recordBytes: recordBytes,
+                    at: named)
+                var all = [frames]
+                if shared {
+                    if entry.has("dense") {
+                        throw GlyphFileError(
+                            "\(named): \(cloud != nil ? "a cloud" : "a free layer") has no dense; it is the same in every density")
+                    }
+                } else if run {
+                    if entry.has("dense") {
+                        throw GlyphFileError("\(named): dense belongs in a file's head; a run's head holds one density")
+                    }
+                } else if held.count > 1 || entry.has("dense") {
+                    guard entry.has("dense") else {
+                        throw GlyphFileError("\(named): dense is missing; a cell layer has a table for each density past 1")
+                    }
+                    let dense = try entry.list("dense")
+                    guard dense.count == held.count - 1 else {
+                        throw GlyphFileError(
+                            "\(named): dense has \(dense.count) tables, the densities past 1 are \(held.count - 1)")
+                    }
+                    for (j, any) in dense.enumerated() {
+                        let d = held[j + 1]
+                        guard let table = any as? [Any] else {
+                            throw GlyphFileError("\(named): dense's table for density \(GlyphFile.word(d)) is not a list")
+                        }
+                        guard table.count == frames.count else {
+                            throw GlyphFileError(
+                                "\(named): dense's table for density \(GlyphFile.word(d)) has \(table.count) frames, "
+                                    + "its frames are \(frames.count)")
+                        }
+                        all.append(try Self.frames(
+                            table, density: d, tiles: tiles[j + 1], recordBytes: recordBytes, at: named))
                     }
                 }
-                layers.append((stack.count, cells))
+                layers.append(Place(entry: stack.count, shared: shared, frames: all, first: blocks))
+                blocks += shared || run ? 1 : held.count
                 stack.append(.layer(GlyphLayer(
                     name: name, kind: try entry.choice("kind", GlyphLayer.Kind.self), every: try entry.int("every"),
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
@@ -1139,12 +1540,14 @@ private struct GlyphShape {
             }
         }
         self.layers = layers
+        self.blocks = blocks
+        self.densities = densities
         theme = GlyphTheme(
             name: try head.string("name"), title: try head.string("title"), author: try head.string("author"),
             license: try head.string("license"), version: try head.string("version"),
             canvas: GlyphCanvas(
-                columns: try canvas.int("columns"), rows: try canvas.int("rows"),
-                anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self), cell: cell),
-            rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow)
+                columns: columns, rows: rows, anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self), cell: cell,
+                densities: densities),
+            rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow, density: held[0])
     }
 }
