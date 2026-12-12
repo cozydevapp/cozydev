@@ -404,7 +404,8 @@ function generate() {
     const W = Math.ceil(w * 2), H = Math.ceil(h * 2);
     for (let dy = -H; dy <= H; dy++) for (let dx = -W; dx <= W; dx++) {
       const q = (dx * dx) / (w * w) + ((dy + h * 0.2) * (dy + h * 0.2)) / (h * h);
-      const l = most * (0.12 * Math.exp(-q * 2.2) + 0.36 * Math.exp(-q * 0.42));
+      // Held to nothing well inside the cells it walks, so it ends round and soft, never at the edge of its square.
+      const l = most * (0.12 * Math.exp(-q * 2.2) + 0.36 * Math.exp(-q * 0.42)) * (1 - smooth(1.1, 3.2, q));
       const strength = Math.round(clamp(l, 0, 1) * 40) / 40;
       if (strength < 0.03) continue;
       const cell = { ink: colour, strength };
