@@ -42,6 +42,31 @@ public enum GlyphCaps {
     public static let freeArea = 576_000
     /// The largest a free mark may be, in points across.
     public static let freeMarkPoints: Double = 32
+    /// Point clouds: the points of one cloud and of a theme's clouds together, the area they cover at their own size
+    /// (each point `(size / 8)²` pt², a shining one nine times that for its halo), and the most a drawn point may be
+    /// magnified by its nearness.
+    public static let cloudPoints = 32_768
+    public static let cloudPointsATheme = 65_536
+    public static let cloudArea = 576_000.0
+    public static let cloudScale = 4.0
+    /// A point's step in world units, and the camera's bounds: every coordinate of `eye`, `look` and a turn's `pivot`
+    /// within `±cloudReach`, the least distance from `eye` to `look`, the most of the view direction's `|y|` (a view
+    /// straight down has no horizon to turn about), the field of view in degrees over the canvas's height.
+    public static let cloudUnit: ClosedRange<Double> = (1.0 / 4096)...(1.0 / 64)
+    public static let cloudReach = 512.0
+    public static let cloudLookDistance = 0.25
+    public static let cloudSteep = 0.98
+    public static let cloudFov: ClosedRange<Double> = 10...100
+    /// The calm's bounds, in ticks: a turn takes at least 30 s; a sway and a drift at least 12 s; a sway is at most
+    /// `swayDegrees` to each side and a drift moves the camera at most `driftShare` of the distance to what it looks at.
+    public static let turnTicks = 720...86_400
+    public static let swingTicks = 288...86_400
+    public static let swayDegrees = 8.0
+    public static let driftShare = 0.1
+    /// A cloud's fog (where it starts and how long its fall takes, in world units) and its `sizeAt`.
+    public static let cloudFogStart: ClosedRange<Double> = 0...1024
+    public static let cloudFogLength: ClosedRange<Double> = 0.01...1024
+    public static let cloudSizeAt: ClosedRange<Double> = 0.01...1024
     /// The glow's bounds: a near reach and a wide one in points, a reach's gain, the haze, and a layer's emit strength.
     public static let nearReach: ClosedRange<Double> = 3...16
     public static let wideReach: ClosedRange<Double> = 16...64
@@ -88,6 +113,18 @@ public enum GlyphCaps {
         }
     }
 
+    /// What a theme's clouds cover, in square points at the points' own size: each point `(size / 8)²`, a shining one
+    /// (the first `emitters` of its cloud) nine times that. Points past the records the layer holds count for nothing.
+    public static func cloudCover(of theme: GlyphTheme) -> Double {
+        theme.layers.reduce(0) { sum, layer in
+            guard let cloud = layer.cloud else { return sum }
+            let held = layer.cells.count / GlyphCloudPoint.bytes
+            return sum + (0..<held).reduce(0) { total, i in
+                total + GlyphCloudPoint.at(i, in: layer.cells).area * (i < cloud.emitters ? 9 : 1)
+            }
+        }
+    }
+
     /// What the theme uses of each counted cap, the whole scene's first.
     public static func use(of theme: GlyphTheme, fileBytes: Int) -> [CapUse] {
         func whole(_ name: String, _ used: Int, _ cap: Int) -> CapUse {
@@ -103,6 +140,12 @@ public enum GlyphCaps {
         }
 
         let layers = theme.layers
+        var cloudTotal = 0
+        for layer in layers where layer.cloud != nil {
+            let points = layer.cells.count / GlyphCloudPoint.bytes
+            see("points in a cloud", points, layer.name)
+            cloudTotal += points
+        }
         let drawn = layers.filter { $0.free || $0.kind == .loop || $0.kind == .clip }
         for layer in layers {
             let ticks = layer.frames.count * layer.every
@@ -129,6 +172,8 @@ public enum GlyphCaps {
             whole("cells a frame", drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
+            whole("cloud points", cloudTotal, cloudPointsATheme),
+            whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
             whole("canvas columns", theme.canvas.columns, columns),
             whole("canvas rows", theme.canvas.rows, rows),
             whole("stack entries", theme.stack.count, stack),
@@ -140,6 +185,7 @@ public enum GlyphCaps {
             held("steps in a ramp", rampSteps),
             held("particles in a field", particles),
             held("free grains in a field", grains),
+            held("points in a cloud", Self.cloudPoints),
         ]
     }
 }

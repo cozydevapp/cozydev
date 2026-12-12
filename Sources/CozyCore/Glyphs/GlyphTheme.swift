@@ -204,7 +204,7 @@ public struct GlyphLayer: Equatable, Sendable {
     public var every: Int
     /// Laid end to end in `cells`, the first from 0.
     public var frames: [GlyphFrame]
-    /// `GlyphCell.bytes` a cell, or for a free layer `GlyphFreeMark.bytes` a mark.
+    /// `GlyphCell.bytes` a cell, for a free layer `GlyphFreeMark.bytes` a mark, for a cloud `GlyphCloudPoint.bytes` a point.
     public var cells: Data
     public var when: [String], enter: String?, exit: String?, on: String?, count: String?
     /// How the layer's emitting puts feed the glow; a layer with an emitting put has one.
@@ -212,11 +212,14 @@ public struct GlyphLayer: Equatable, Sendable {
     /// A free layer: a still, a loop or a clip whose `cells` are `GlyphFreeMark` records, `GlyphFreeMark.bytes` each,
     /// and whose frames hold no shades, only marks (`GlyphFrame(first:, shades: 0, puts: n)`).
     public var free: Bool
+    /// A cloud layer: a still of one frame, `GlyphFrame(first: 0, shades: 0, puts: n)`, whose `cells` are
+    /// `GlyphCloudPoint` records, seen through the cloud's camera. Its `emit` is its shining points' strength and reach.
+    public var cloud: GlyphCloud?
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
         enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
-        free: Bool = false
+        free: Bool = false, cloud: GlyphCloud? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -230,10 +233,13 @@ public struct GlyphLayer: Equatable, Sendable {
         self.count = count
         self.emit = emit
         self.free = free
+        self.cloud = cloud
     }
 
-    /// The bytes one of the layer's cells or free marks takes.
-    public var recordBytes: Int { free ? GlyphFreeMark.bytes : GlyphCell.bytes }
+    /// The bytes one of the layer's cells, free marks or cloud points takes.
+    public var recordBytes: Int {
+        cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes : GlyphCell.bytes
+    }
 }
 
 /// One of a field's numbers moved by the world: linearly from `from` to `to` as the wind (m/s) or the cover (0...1)

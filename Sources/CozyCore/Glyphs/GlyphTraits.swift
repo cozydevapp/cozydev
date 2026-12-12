@@ -21,10 +21,13 @@ public struct GlyphTraits: Equatable, Sendable {
     /// Whether any particles field fades, trails, turns along its path or sways, drawn by the particles' second
     /// pipeline.
     public var animatedParticles: Bool
+    /// The entries that are clouds of points, by stack index. A cloud's bytes are points, read by nothing that reads
+    /// cells: it sets none of `rich`, `lights`, `anyLight` or `free`, and a cloud with shining points is in `emitters`.
+    public var clouds: Set<Int>
 
     public init(
         rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
-        grains: Set<Int> = [], animatedParticles: Bool = false
+        grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = []
     ) {
         self.rich = rich
         self.lights = lights
@@ -33,6 +36,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.free = free
         self.grains = grains
         self.animatedParticles = animatedParticles
+        self.clouds = clouds
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring.
@@ -40,9 +44,13 @@ public struct GlyphTraits: Equatable, Sendable {
 
     public init(of theme: GlyphTheme) {
         var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
-        var animatedParticles = false, grains = Set<Int>()
+        var animatedParticles = false, grains = Set<Int>(), clouds = Set<Int>()
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
+            case .layer(let layer) where layer.cloud != nil:
+                // Its records are points: nothing of the cells' passes is read from them.
+                clouds.insert(i)
+                if (layer.cloud?.emitters ?? 0) > 0 { emitters.insert(i) }
             case .layer(let layer) where layer.free:
                 // Its records are no cells: nothing of the cells' passes is read from them.
                 free = true
@@ -73,6 +81,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.free = free
         self.grains = grains
         self.animatedParticles = animatedParticles
+        self.clouds = clouds
     }
 
     /// Whether any cell in a layer's cells is a light, whether any is one that lays, and whether any feeds the glow:

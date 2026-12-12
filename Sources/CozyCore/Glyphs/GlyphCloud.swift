@@ -1,0 +1,149 @@
+import Foundation
+
+/// The slow movement of a cloud's camera, one a camera, each coming back to where it began. Its periods are whole
+/// ticks; the calm's bounds are `GlyphCaps.turnTicks`, `swingTicks`, `swayDegrees` and `driftShare`.
+public enum GlyphCloudMotion: Equatable, Sendable {
+    /// The cloud turns about the vertical axis through `pivot` (its x and z), counter-clockwise seen from above
+    /// unless `reverse`.
+    case turn(ticks: Int, pivot: [Double], reverse: Bool)
+    /// The camera swings `degrees` to each side about the vertical axis through what it looks at.
+    case sway(ticks: Int, degrees: Double)
+    /// The camera goes `along` away and back, three world coordinates.
+    case drift(ticks: Int, along: [Double])
+
+    public var ticks: Int {
+        switch self {
+        case .turn(let ticks, _, _), .sway(let ticks, _), .drift(let ticks, _): ticks
+        }
+    }
+}
+
+/// A cloud's camera: `eye` and `look` are world coordinates, `fov` the degrees over the canvas's height and `centre`
+/// where `look` lands, in points from the canvas's top-left.
+public struct GlyphCamera: Equatable, Sendable {
+    public var eye: [Double], look: [Double], fov: Double, centre: [Double], motion: GlyphCloudMotion?
+
+    public init(eye: [Double], look: [Double], fov: Double, centre: [Double], motion: GlyphCloudMotion? = nil) {
+        self.eye = eye
+        self.look = look
+        self.fov = fov
+        self.centre = centre
+        self.motion = motion
+    }
+}
+
+/// A point cloud: the layer's points seen through `camera`. `unit` is a step of a point's x, y and z in world units;
+/// `fog` is `[start, length]` in world units (a point's light falls as `exp(−max(d − start, 0) / length)` of its
+/// distance `d` from the eye); `sizeAt` the distance at which a point has its own size; `light` the direction toward
+/// the light, nil for a cloud its normals' direction does not light; `ambient` what a point facing away from the light
+/// keeps; `back` what a point facing away from the eye keeps (1 is all of it); `lit` how much of the glow a point that
+/// does not shine takes; `emitters` how many of the first points shine.
+public struct GlyphCloud: Equatable, Sendable {
+    public var camera: GlyphCamera
+    public var unit: Double
+    public var fog: [Double]
+    public var sizeAt: Double
+    public var light: [Double]?
+    public var ambient: Double, back: Double, lit: Double
+    public var emitters: Int
+
+    public init(
+        camera: GlyphCamera, unit: Double, fog: [Double], sizeAt: Double, light: [Double]? = nil, ambient: Double,
+        back: Double, lit: Double, emitters: Int
+    ) {
+        self.camera = camera
+        self.unit = unit
+        self.fog = fog
+        self.sizeAt = sizeAt
+        self.light = light
+        self.ambient = ambient
+        self.back = back
+        self.lit = lit
+        self.emitters = emitters
+    }
+}
+
+/// One point of a cloud, 12 bytes (three little-endian `UInt32`). Word 0: `x | y << 16`. Word 1: `z | light << 16 |
+/// size << 24`. Word 2: `ink` 12 bits, a `flat` bit (12), five bits that must be zero (13–17) and the normal's 14
+/// bits (18–31). `x`, `y` and `z` are `Int16` steps of the cloud's `unit`; `size` is in eighths of a point. Whether a
+/// point shines is its place in the cloud, not a bit.
+public struct GlyphCloudPoint: Equatable, Sendable {
+    public static let bytes = 12
+
+    public var x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int
+    /// The 14-bit octahedral code of the point's normal; nil is a flat point, which has none.
+    public var normal: Int?
+    /// What the bits held that no point of the model has: set only by `at`, for the reader to refuse.
+    public private(set) var hasSpareBits = false, flatHasNormal = false
+
+    /// A point, each part held to its bits (a size of 0 is the reader's to refuse, as a free mark's is).
+    public init(x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int, normal: Int? = nil) {
+        precondition([x, y, z].allSatisfy { (-32768...32767).contains($0) }, "a cloud point's place out of range")
+        precondition((0...255).contains(light) && (0...255).contains(size), "a cloud point's light or size out of range")
+        precondition((0...4095).contains(ink), "a cloud point's ink out of range")
+        precondition(normal.map { (0..<(1 << 14)).contains($0) } ?? true, "a cloud point's normal out of range")
+        self.x = x
+        self.y = y
+        self.z = z
+        self.light = light
+        self.size = size
+        self.ink = ink
+        self.normal = normal
+    }
+
+    /// Points across, as the point has its own size.
+    public var points: Double { Double(size) / 8 }
+    /// What the point covers at its own size, in square points.
+    public var area: Double { points * points }
+
+    /// The point at `index` of a cloud's records. The caller keeps `index` inside `data.count / bytes`.
+    public static func at(_ index: Int, in data: Data) -> GlyphCloudPoint {
+        let start = data.startIndex + index * bytes
+        func word(_ n: Int) -> UInt32 {
+            (0..<4).reduce(UInt32(0)) { $0 | UInt32(data[start + 4 * n + $1]) << (8 * UInt32($1)) }
+        }
+        let w0 = word(0), w1 = word(1), w2 = word(2)
+        func signed(_ bits: UInt32) -> Int { Int(Int16(bitPattern: UInt16(truncatingIfNeeded: bits))) }
+        let flat = w2 >> 12 & 1 == 1, code = Int(w2 >> 18)
+        var point = GlyphCloudPoint(
+            x: signed(w0), y: signed(w0 >> 16), z: signed(w1), light: Int(w1 >> 16 & 0xff), size: Int(w1 >> 24),
+            ink: Int(w2 & 0xfff), normal: flat ? nil : code)
+        point.hasSpareBits = w2 >> 13 & 0x1f != 0
+        point.flatHasNormal = flat && code != 0
+        return point
+    }
+
+    /// Appends the point's twelve bytes, lowest first.
+    public func append(to data: inout Data) {
+        func u16(_ value: Int) -> UInt32 { UInt32(UInt16(bitPattern: Int16(value))) }
+        let w0 = u16(x) | u16(y) << 16
+        let w1 = u16(z) | UInt32(light) << 16 | UInt32(size) << 24
+        let w2 = UInt32(ink) | (normal == nil ? 1 << 12 : UInt32(normal ?? 0) << 18)
+        for word in [w0, w1, w2] { for i in 0..<4 { data.append(UInt8(truncatingIfNeeded: word >> (8 * UInt32(i)))) } }
+    }
+
+    /// The octahedral code (7 + 7 bits) of a direction; a direction of no length is the one along z.
+    public static func code(of direction: SIMD3<Double>) -> Int {
+        let sum = abs(direction.x) + abs(direction.y) + abs(direction.z)
+        guard sum.isFinite, sum > 0 else { return code(of: SIMD3(0, 0, 1)) }
+        var u = direction.x / sum, v = direction.y / sum
+        if direction.z < 0 {
+            let folded = ((1 - abs(v)) * (u < 0 ? -1 : 1), (1 - abs(u)) * (v < 0 ? -1 : 1))
+            (u, v) = folded
+        }
+        func step(_ value: Double) -> Int { min(127, max(0, Int(((value * 0.5 + 0.5) * 127).rounded()))) }
+        return step(u) | step(v) << 7
+    }
+
+    /// The unit direction a code names.
+    public static func direction(of code: Int) -> SIMD3<Double> {
+        var u = Double(code & 127) / 127 * 2 - 1, v = Double(code >> 7 & 127) / 127 * 2 - 1
+        let z = 1 - abs(u) - abs(v)
+        if z < 0 {
+            let folded = ((1 - abs(v)) * (u < 0 ? -1 : 1), (1 - abs(u)) * (v < 0 ? -1 : 1))
+            (u, v) = folded
+        }
+        let length = (u * u + v * v + z * z).squareRoot()
+        return SIMD3(u, v, z) / length
+    }
+}
