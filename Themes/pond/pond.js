@@ -434,24 +434,33 @@ function generate() {
   // ---- the urgency's ink, the dragonfly and the rain's ink ----
   // Warm light in every light, a little warmer where it is dark.
   const ringInk = inkOf("urgent-ring", (p) => Math.max(...p.li) < 0.8 ? [255, 214, 140] : [255, 226, 170]);
-  // The dragonfly: head, body and four wings, lit a little by the day. Its measures are in points: a body of four of
-  // density 1's cells, its head the first of them, and each wing two of them out from the body, the fore wings 0.4 of
-  // one behind the head and the hind wings 1.5; in a denser density each is drawn in as many of its cells as cover it.
+  // The dragonfly: head, body and four wings, lit a little by the day. Its measures are in points: a body reaching
+  // three of density 1's cells back from its head, a head half of one, and each wing from the body out to two of them,
+  // the fore wings 0.4 of one behind the head and the hind wings 1.5. Each is a stroke laid down at `fill` steps a cell
+  // of the density (one in density 1, two in 1.5), so in a denser density it is the same shape filled in with its
+  // finer cells, closed as in density 1, and not the same few marks spread apart; the wings there have a row between
+  // the fore and the hind. Each later mark lies over an earlier one in the same cell, the body over the wings.
   const flyInk = (rgb) => {
     const c = qrgb(rgb);
     return inkOf("fly:" + c, (p) => c.map((v) => v * (0.5 + 0.5 * Math.max(p.li[0], p.li[1], p.li[2]))));
   };
-  const FLY_BODY = 4, FLY_HEAD = 1, FLY_WING = 2;  // in density 1's cells
+  const FLY_BODY = 3, FLY_HEAD = 0.5, FLY_WING = 2, FLY_FORE = 0.4, FLY_HIND = 1.5;  // in density 1's cells
   function drawFly(f, x, y, heading, wings, spread) {
-    const one = ONE / SW, step = CELL / SW, hx = Math.cos(heading), hy = Math.sin(heading);
-    const body = Math.round(FLY_BODY * ONE / CELL), wing = Math.round(FLY_WING * ONE / CELL);
-    if (wings) for (const side of [-1, 1]) for (const back of [0.4, 1.5]) for (let d = 1; d <= wing; d++) {
-      const c = cellOf(x - hx * one * back - hy * side * d * step * spread, y - hy * one * back + hx * side * d * step * spread);
-      if (c) f.put(c[0], c[1], { mark: dirMark(heading + side * (back < 1 ? 1.25 : 1.75)), ink: flyInk([214, 240, 255]), ground: 0.25 });
+    const fill = Math.ceil(ONE / CELL - 1e-9), one = ONE / SW, step = CELL / fill / SW;
+    const hx = Math.cos(heading), hy = Math.sin(heading);
+    if (wings) {
+      const backs = [];
+      for (let n = 0; n <= fill; n++) backs.push(n === 0 ? FLY_FORE : n === fill ? FLY_HIND : FLY_FORE + (FLY_HIND - FLY_FORE) * n / fill);
+      const last = Math.round(FLY_WING * ONE / CELL * fill);
+      for (const side of [-1, 1]) for (const back of backs) for (let d = fill; d <= last; d++) {
+        const c = cellOf(x - hx * one * back - hy * side * d * step * spread, y - hy * one * back + hx * side * d * step * spread);
+        if (c) f.put(c[0], c[1], { mark: dirMark(heading + side * (back < 1 ? 1.25 : 1.75)), ink: flyInk([214, 240, 255]), ground: 0.25 });
+      }
     }
-    for (let b = 0; b < body; b++) {
+    const last = Math.round(FLY_BODY * ONE / CELL * fill);
+    for (let b = 0; b <= last; b++) {
       const c = cellOf(x - hx * step * b, y - hy * step * b);
-      if (c) f.put(c[0], c[1], (b + 0.5) * CELL <= FLY_HEAD * ONE
+      if (c) f.put(c[0], c[1], b * CELL / fill < FLY_HEAD * ONE
         ? { mark: "dot", size: dot(0.4), ink: flyInk([130, 222, 255]), ground: 0.3 }
         : { mark: dirMark(heading), ink: flyInk([60, 150, 255]), ground: 0.3 });
     }
