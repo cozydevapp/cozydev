@@ -39,11 +39,18 @@ final class GlyphClouds {
     /// holds none has neither.
     let first: [Int: Int]
     let count: [Int: Int]
+    /// The points' draw, and its draw in a frame with a glow: the lit one made only for a theme with a glow.
+    private let plain: MTLRenderPipelineState
+    private let lit: MTLRenderPipelineState?
 
     /// `points` are each cloud's records by stack entry. A cloud holds as many points as its frame claims, held to the
     /// whole records its bytes hold, to `GlyphCaps.cloudPoints`, and to what is left of `GlyphCaps.cloudPointsATheme`;
-    /// nil when no cloud holds one (Metal makes no buffer of no length).
-    init?(theme: GlyphTheme, points: [Int: Data], device: MTLDevice) throws {
+    /// nil when no cloud holds one (Metal makes no buffer of no length). `lit` names the reaches of the theme's glow,
+    /// nil for a theme without one.
+    init?(
+        theme: GlyphTheme, points: [Int: Data], device: MTLDevice, library: MTLLibrary,
+        lit: (near: Bool, wide: Bool)?
+    ) throws {
         var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(let layer) = entry, layer.cloud != nil, let records = points[i] else { continue }
@@ -66,6 +73,52 @@ final class GlyphClouds {
         buffer = made
         self.first = first
         self.count = count
+        plain = try Self.pipeline(near: false, wide: false, device: device, library: library)
+        self.lit = try lit.map { try Self.pipeline(near: $0.near, wide: $0.wide, device: device, library: library) }
+    }
+
+    /// The points' pipeline, its vertex stage told which reaches of the glow it reads, blended as the free marks' are:
+    /// one, one − source alpha, and a point that gives no alpha is added.
+    private static func pipeline(near: Bool, wide: Bool, device: MTLDevice, library: MTLLibrary) throws
+        -> MTLRenderPipelineState
+    {
+        let values = MTLFunctionConstantValues()
+        var near = near, wide = wide
+        values.setConstantValue(&near, type: .bool, index: 5)
+        values.setConstantValue(&wide, type: .bool, index: 6)
+        let v = try library.makeFunction(name: "glyph_cloud_vertex", constantValues: values)
+        guard let f = library.makeFunction(name: "glyph_cloud_fragment") else {
+            throw SceneRendererError.missingFunction("glyph_cloud_fragment")
+        }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.label = "glyph_cloud_fragment"
+        descriptor.vertexFunction = v
+        descriptor.fragmentFunction = f
+        let attachment = descriptor.colorAttachments[0]!
+        attachment.pixelFormat = .bgra8Unorm
+        attachment.isBlendingEnabled = true
+        attachment.sourceRGBBlendFactor = .one
+        attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        attachment.sourceAlphaBlendFactor = .one
+        attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        return try device.makeRenderPipelineState(descriptor: descriptor)
+    }
+
+    /// The cloud at stack entry `entry` drawn into the marks' pass, lit by the frame's glow when `lit`: its points at
+    /// vertex buffer index 0, `view` at vertex and fragment index 2 and `salt` at vertex index 3, one four-vertex strip
+    /// a point from its first. The caller has bound the frame (`GlyphFreeFrame`) at index 1, the inks at vertex texture
+    /// 0 and, in a lit frame, the glow's textures at 1 and 2; this sets its own pipeline. Nothing for an entry that
+    /// holds no points.
+    func encode(entry: Int, view: GlyphCloudView, lit: Bool, salt: UInt32, into encoder: MTLRenderCommandEncoder) {
+        guard let first = first[entry], let count = count[entry], count > 0 else { return }
+        encoder.setRenderPipelineState(lit ? self.lit ?? plain : plain)
+        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        var view = view, salt = salt
+        encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
+        encoder.setFragmentBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
+        encoder.setVertexBytes(&salt, length: MemoryLayout<UInt32>.stride, index: 3)
+        encoder.drawPrimitives(
+            type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
     }
 
     /// The uniforms for drawing `cloud`, whose points begin at `first` in the buffer, on `canvas`. Every number is

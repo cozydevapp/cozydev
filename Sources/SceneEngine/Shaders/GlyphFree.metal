@@ -21,17 +21,6 @@ constant bool glyphFreeLit = glyphFreeNear || glyphFreeWide;
 // The marks' numbers a free mark may have, GlyphMark's raw values.
 constant uint GLYPH_FREE_LENS = 7, GLYPH_FREE_SQUARE = 8, GLYPH_FREE_RING = 9;
 
-// One free layer's frame: where the canvas lies, the fade, the grid the glow is held in, and the glow's look.
-struct GlyphFreeDraw {
-    float4 place;  // x: the canvas's right edge in target pixels, y: its top in target pixels, z: target pixels a
-                   // point, w: unused
-    float4 span;   // x: the canvas's right edge in points from the window's left, y: where the fade begins, z: its
-                   // width, w: the canvas's top in points from the window's top
-    float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
-    float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell
-    uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with
-};
-
 struct GlyphFreeOut {
     float4 position [[position]];
     // Pixels from the mark's centre along its own axes.

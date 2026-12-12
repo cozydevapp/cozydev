@@ -2,7 +2,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-// What the glyph scene's shaders share across their files (Glyphs.metal, GlyphLight.metal, GlyphFree.metal).
+// What the glyph scene's shaders share across their files (Glyphs.metal, GlyphLight.metal, GlyphFree.metal,
+// GlyphCloud.metal).
 
 // The fade's weight toward the text at a point `x` (in points from the window's left edge): 0 where the fade begins
 // and left of it, 1 where the scene's area does, `begins` and `width` the fade's start and width in points. The fade
@@ -30,6 +31,18 @@ static inline float3 glyphLitColour(float3 c, float3 light, float haze) {
     float3 d = pow(c, 2.2);
     return pow(d + light * ((1.0 - haze) * (0.12 + 14.0 * d) + haze), 1.0 / 2.2);
 }
+
+// One free draw's frame (GlyphFreeFrame in GlyphScene.swift): where the canvas lies, the fade, the grid the glow is
+// held in, and the glow's look. The free marks, the grains and the clouds read it.
+struct GlyphFreeDraw {
+    float4 place;  // x: the canvas's right edge in target pixels, y: its top in target pixels, z: target pixels a
+                   // point, w: unused
+    float4 span;   // x: the canvas's right edge in points from the window's left, y: where the fade begins, z: its
+                   // width, w: the canvas's top in points from the window's top
+    float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
+    float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell
+    uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with
+};
 
 // A full-grid draw's fragment: `glyph_full_vertex`'s triangle, larger than the target.
 struct GlyphFullOut {

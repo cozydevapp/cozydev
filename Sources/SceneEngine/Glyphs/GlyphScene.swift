@@ -15,16 +15,31 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The free marks' instanced draws in the marks' pass: one a showing free layer's frame that holds marks, and one
     /// a showing free particles field with grains to draw.
     public var freeDraws: Int
+    /// The clouds' instanced draws among the free draws: one a showing cloud that holds points.
+    public var cloudDraws: Int
 
     public init(
-        passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0
+        passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
+        cloudDraws: Int = 0
     ) {
         self.passes = passes
         self.richMarks = richMarks
         self.glowPasses = glowPasses
         self.lightTextures = lightTextures
         self.freeDraws = freeDraws
+        self.cloudDraws = cloudDraws
     }
+}
+
+/// One free draw's frame, `GlyphFreeDraw` in GlyphShared.h: where the canvas lies, the fade, the grid the glow is held
+/// in and the glow's look, and the salt a free layer's marks are kept or dropped by. The free marks, the grains and the
+/// clouds read it at vertex and fragment buffer index 1.
+struct GlyphFreeFrame {
+    var place: SIMD4<Float>
+    var span: SIMD4<Float>
+    var target: SIMD4<Float>
+    var look: SIMD4<Float>
+    var salt: SIMD4<UInt32>
 }
 
 /// A glyph theme as a scene: a grid of 3 pt cells right of the text, each one mark in one ink, drawn in the window's
@@ -177,15 +192,6 @@ public final class GlyphScene: SceneSelfDrawing {
     private struct Marks {
         var place: SIMD4<Float>
         var grid: SIMD4<Float>
-    }
-
-    /// `GlyphFreeDraw` in GlyphFree.metal.
-    private struct FreeDraw {
-        var place: SIMD4<Float>
-        var span: SIMD4<Float>
-        var target: SIMD4<Float>
-        var look: SIMD4<Float>
-        var salt: SIMD4<UInt32>
     }
 
     /// `world` is asked once a tick; `pinnedDate` fixes the clock the world is seen at, as a studio render's is.
@@ -347,7 +353,8 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         pendingFree = nil
         if !traits.clouds.isEmpty, let points = pendingClouds {
-            clouds = try GlyphClouds(theme: theme, points: points, device: device)
+            clouds = try GlyphClouds(
+                theme: theme, points: points, device: device, library: library, lit: glows ? (near, wide) : nil)
         }
         pendingClouds = nil
         self.device = device
@@ -701,11 +708,11 @@ public final class GlyphScene: SceneSelfDrawing {
 
         // 3. The marks, and over them the free marks.
         let freeDraws = encodeMarks(
-            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, clear: clear, inks: inks,
-            target: target, timing: timing, into: buffer)
+            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, tick: moment.tick, clear: clear,
+            inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
-            lightTextures: textures.light != nil, freeDraws: freeDraws)
+            lightTextures: textures.light != nil, freeDraws: freeDraws.free, cloudDraws: freeDraws.clouds)
         return buffer
     }
 
@@ -887,31 +894,32 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// The marks into the target, scissored to the grid's columns, by the rich marks pass when `rich`, from the
     /// glow's lit ink and ground when the frame has them; the rest is the pass's clear, ink 0. Without cells (no
-    /// strip), the clear alone. Then, under the same scissor, each showing free layer's frame: how many such draws.
+    /// strip), the clear alone. Then, under the same scissor, each showing free layer's frame and each showing cloud:
+    /// how many draws of each.
     private func encodeMarks(
         _ textures: CellTextures?, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
-        grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame,
+        grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame, tick: Int = 0,
         clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
-    ) -> Int {
+    ) -> (free: Int, clouds: Int) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clear
         pass.colorAttachments[0].storeAction = .store
         timing?.sample(pass, layer: -1)
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return 0 }
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return (0, 0) }
         encoder.label = "glyph marks"
         defer { encoder.endEncoding() }
         guard let textures, let pipelines else {
             timing?.drewNothing(-1)
-            return 0
+            return (0, 0)
         }
         let grid = textures.grid
         let scale = Double(target.width) / Double(max(frame.width, 1))
         let left = grid.left * scale
         let x0 = min(max(Int(left.rounded(.down)), 0), target.width)
-        guard x0 < target.width else { return 0 }
+        guard x0 < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
         var marks = Marks(
             place: SIMD4(Float(left), Float(grid.top * scale), Float(GlyphGrid.cell * scale), 0),
@@ -922,30 +930,32 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.setFragmentTexture(lit?.textures.ground ?? textures.ground, index: 1)
         encoder.setFragmentTexture(textures.mark, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        guard freeMarks != nil || !grains.isEmpty, let inks else { return 0 }
-        // A free mark is weighed by the fade at its centre, but its quad reaches further: nothing of it is drawn left
-        // of where the fade begins.
+        let showsCloud = clouds.map { clouds in draws.contains { clouds.first[$0.entry] != nil } } ?? false
+        guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0) }
+        // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
+        // it is drawn left of where the fade begins.
         let fadeStart = Int((max(0, grid.sceneLeft - GlyphGrid.fade) * scale).rounded(.down))
         let xFree = min(max(x0, fadeStart), target.width)
-        guard xFree < target.width else { return 0 }
+        guard xFree < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
         return encodeFree(
             draws, records: freeMarks, grains: grains, lit: lit, pipelines: pipelines, grid: grid, frame: frame,
-            scale: scale, inks: inks, target: target, into: encoder)
+            tick: tick, scale: scale, inks: inks, target: target, into: encoder)
     }
 
-    /// Each showing free layer's frame that holds marks, one instanced draw of a four-vertex strip a mark, and each
-    /// showing free field with grains to draw, one instanced draw of a strip a grain at each place of its tail, in stack
-    /// order; read lit by the frame's glow when it has one. How many draws it encoded.
+    /// Each showing free layer's frame that holds marks, one instanced draw of a four-vertex strip a mark, each
+    /// showing free field with grains to draw, one instanced draw of a strip a grain at each place of its tail, and
+    /// each showing cloud, one instanced draw of a strip a point, in stack order; read lit by the frame's glow when it
+    /// has one. How many free draws and cloud draws it encoded.
     private func encodeFree(
         _ draws: [GlyphDraw], records: MTLBuffer?, grains: [Int: GlyphFields.GrainUniforms], lit: Lit?,
-        pipelines: Pipelines, grid: GlyphGrid, frame: SceneFrame, scale: Double, inks: MTLTexture, target: MTLTexture,
-        into encoder: MTLRenderCommandEncoder
-    ) -> Int {
+        pipelines: Pipelines, grid: GlyphGrid, frame: SceneFrame, tick: Int, scale: Double, inks: MTLTexture,
+        target: MTLTexture, into encoder: MTLRenderCommandEncoder
+    ) -> (free: Int, clouds: Int) {
         let width = Double(frame.width)
         let canvasTop = grid.top + Double(grid.canvasRow) * GlyphGrid.cell
         let glow = lit?.light.glow
-        var uniforms = FreeDraw(
+        var uniforms = GlyphFreeFrame(
             place: SIMD4(Float(width * scale), Float(canvasTop * scale), Float(scale), 0),
             span: SIMD4(Float(width), Float(grid.sceneLeft - GlyphGrid.fade), Float(GlyphGrid.fade), Float(canvasTop)),
             target: SIMD4(Float(target.width), Float(target.height), Float(grid.left), Float(grid.top)),
@@ -953,29 +963,50 @@ public final class GlyphScene: SceneSelfDrawing {
                 Float(glow?.near?.gain ?? 0), Float(glow?.wide?.gain ?? 0), Float(glow?.haze ?? 0),
                 Float(GlyphGrid.cell)),
             salt: .zero)
-        var count = 0
+        var count = 0, cloudCount = 0
         var current: MTLRenderPipelineState?
-        // The pipeline for a draw, lit in a frame with a glow; the textures every free draw reads, bound once.
+        // The textures every free draw and every cloud reads, bound once.
+        var bound = false
+        func bind() {
+            guard !bound else { return }
+            encoder.setVertexTexture(inks, index: 0)
+            if let lit {
+                if let near = lit.textures.near { encoder.setVertexTexture(near.emit, index: 1) }
+                if let wide = lit.textures.wide { encoder.setVertexTexture(wide.blurred, index: 2) }
+            }
+            bound = true
+        }
+        // The pipeline for a draw, lit in a frame with a glow.
         func use(_ plain: MTLRenderPipelineState, _ litPipeline: MTLRenderPipelineState?) {
             let pipeline = lit != nil ? litPipeline ?? plain : plain
-            if count == 0 {
-                encoder.setVertexTexture(inks, index: 0)
-                if let lit {
-                    if let near = lit.textures.near { encoder.setVertexTexture(near.emit, index: 1) }
-                    if let wide = lit.textures.wide { encoder.setVertexTexture(wide.blurred, index: 2) }
-                }
-            }
+            bind()
             if pipeline !== current {
                 encoder.setRenderPipelineState(pipeline)
                 current = pipeline
             }
         }
         for draw in draws {
+            if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
+                let cloud = layer.cloud
+            {
+                // A cloud sets its own pipeline and binds its points at vertex buffer index 0, where a free layer's
+                // records are bound again before its next draw.
+                bind()
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+                let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
+                clouds.encode(
+                    entry: draw.entry, view: view, lit: lit != nil,
+                    salt: UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, into: encoder)
+                current = nil
+                cloudCount += 1
+                continue
+            }
             if var field = grains[draw.entry], let plain = pipelines.grain {
                 guard field.instances > 0 else { continue }
                 use(plain, pipelines.grainLit)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
-                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.setVertexBytes(&field, length: MemoryLayout<GlyphFields.GrainUniforms>.stride, index: 2)
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: field.instances)
                 count += 1
@@ -993,12 +1024,12 @@ public final class GlyphScene: SceneSelfDrawing {
                 use(plain, pipelines.freeLit)
                 uniforms.salt = SIMD4(UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, 0, 0, 0)
                 encoder.setVertexBuffer(records, offset: (base + shown.first) * GlyphFreeMark.bytes, index: 0)
-                encoder.setVertexBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
-                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: marks)
                 count += 1
             }
         }
-        return count
+        return (count, cloudCount)
     }
 }
