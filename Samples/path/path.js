@@ -56,9 +56,9 @@ const byStop = (night, gold, day) => ({
 });
 const DARK = byStop([4, 6, 8], [18, 13, 10], [14, 22, 16]);
 const LEAF = [
-  byStop([46, 68, 54], [112, 104, 44], [92, 150, 60]),
-  byStop([60, 80, 58], [132, 118, 50], [124, 176, 70]),
-  byStop([38, 58, 52], [92, 88, 46], [70, 124, 56]),
+  byStop([46, 68, 54], [112, 104, 44], [70, 104, 56]),
+  byStop([60, 80, 58], [132, 118, 50], [92, 124, 64]),
+  byStop([38, 58, 52], [92, 88, 46], [56, 90, 50]),
 ];
 const LEAF_LIT = byStop([170, 192, 150], [255, 206, 120], [214, 232, 140]);   // leaves that catch the end's light
 const NEEDLE = [byStop([46, 70, 62], [92, 92, 56], [58, 112, 78]), byStop([56, 80, 68], [110, 104, 60], [72, 128, 88])];
@@ -72,7 +72,7 @@ const MOSS = byStop([44, 60, 48], [96, 96, 46], [64, 100, 52]);
 const EARTH_LIT = byStop([176, 186, 172], [255, 210, 150], [220, 214, 170]);
 const PALE = byStop([206, 222, 232], [255, 226, 170], [240, 242, 222]);       // the light at the path's end
 const HEART = byStop([236, 244, 250], [255, 240, 210], [252, 252, 240]);
-const ASK = byStop([214, 230, 240], [255, 232, 186], [246, 248, 230]);         // the question's light in cells
+const ASK = byStop([150, 170, 188], [200, 168, 124], [160, 166, 150]);         // the question's light in cells
 const WARM = byStop([255, 178, 96], [255, 170, 92], [255, 168, 96]);           // the urgency's
 
 // ---- the camera ----------------------------------------------------------------------------------------------------
@@ -83,21 +83,31 @@ const EYE = [0, 1.6, 0], END = [0, 1.5, 26], FOV = 86;
 const CENTRE = [(OFF + COLS / 2) * CELL, HEIGHT - 228];
 const FOCAL = HEIGHT / 2 / Math.tan(FOV / 2 * Math.PI / 180);
 const WALK = 1.3, PERIOD = 40;
-// Where a place lands on the canvas, in points from its top-left, and its depth, at the authored pose.
-function project(p) {
+// Where a place lands on the canvas, in points from its top-left, and its depth, at the authored pose or `walked`
+// metres up the path.
+function project(p, walked = 0) {
   const f = unit(END.map((v, k) => v - EYE[k]));
   const r = unit([f[2], 0, -f[0]]);
   const u = [f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]];
-  const v = p.map((c, k) => c - EYE[k]);
+  const v = p.map((c, k) => c - EYE[k] - f[k] * walked);
   const depth = v[0] * f[0] + v[1] * f[1] + v[2] * f[2];
   return [CENTRE[0] + (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]) / depth * FOCAL,
     CENTRE[1] - (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]) / depth * FOCAL, depth];
 }
-// Whether the window can ever show a place: on the canvas at the authored pose, which is the walk's farthest, and
-// right of the fade's far end; nearer in the walk everything moves outward from the light, never in.
-function shown(x, y, z) {
+// Where the wood is kept, and how much of its light: on the canvas at the authored pose, which is the walk's
+// farthest (nearer in the walk everything moves outward from the light, never in), and within the strip right of the
+// text. Its left edge is ragged and thins out over some 60 pt round the strip's left edge, wandering with the height
+// so no straight cut slides by as the camera walks; and toward the top of a 600 pt window the wood's light falls
+// away to a third, so the canopy goes quiet over the path. 0 is not kept.
+const STRIP = OFF * CELL, TOP = HEIGHT - 600;
+function kept(x, y, z) {
   const [sx, sy, d] = project([x, y, z]);
-  return d > 1.4 && sx > OFF * CELL - 150 && sx < WIDTH + 2 && sy > -2 && sy < HEIGHT + 2;
+  if (!(d > 1.4 && sx < WIDTH + 2 && sy > -2 && sy < HEIGHT + 2)) return 0;
+  const edge = STRIP + 6 + 34 * (vnoise(sy / 46, 3.1) - 0.5) + 14 * (vnoise(sy / 11, 8.7) - 0.5);
+  // Thinned where it stands at the walk's nearest, its leftmost, so a near trunk thins as it nears the edge.
+  const side = smooth(edge - 30, edge + 30, Math.min(sx, project([x, y, z], WALK)[0]));
+  if (h3(x * 91.7, y * 53.3, z * 17.9) > side * side) return 0;
+  return 0.34 + 0.66 * smooth(TOP + 10, TOP + 240, sy);
 }
 
 // The path: its middle wanders a little and comes to the light; its half-width narrows a little into the wood.
@@ -138,8 +148,11 @@ function generate() {
   // points carry no normal; the fog takes the far wood to the dark, and the glow of the end lies a little on it all.
   const wood = { camera, unit: 1 / 512, sizeAt: SIZE_AT, fog: [8, 16], lit: 0.3 };
 
-  // One point of the wood, kept only where the window can show it.
-  const put = (c, x, y, z, p) => { if (shown(x, y, z)) c.point(x, y, z, p); };
+  // One point of the wood, kept only where the strip can show it, its light held down toward the top.
+  const put = (c, x, y, z, p) => {
+    const k = kept(x, y, z);
+    if (k > 0) c.point(x, y, z, Object.assign({}, p, { light: clamp(p.light * k, 0, 1) }));
+  };
 
   // ---- the trees: where they stand ----------------------------------------------------------------------------------
   // Broadleaf trees close by on both sides and a few over the path's far bends, spruces further in, each place drawn
@@ -161,7 +174,7 @@ function generate() {
   // Two spruces nearer, one each side, where the way goes in among them.
   stands.push({ kind: "spruce", x: pathX(11) - pathW(11) - 1.1, z: 11, room: 1, seed: 4417 });
   stands.push({ kind: "spruce", x: pathX(14.5) + pathW(14.5) + 1.3, z: 14.5, room: 1, seed: 9013 });
-  for (let tries = 0; stands.filter((t) => t.kind === "spruce").length < 11 && tries < 900; tries++) {
+  for (let tries = 0; stands.filter((t) => t.kind === "spruce").length < 14 && tries < 900; tries++) {
     const z = 12 + 30 * Math.pow(r0(), 0.8), side = r0() < 0.5 ? -1 : 1;
     const x = pathX(z) + side * (pathW(z) + 0.6 + reachAt(z) * 1.2 * Math.pow(r0(), 0.9));
     if (free(x, z, 0.7)) stands.push({ kind: "spruce", x, z, room: 0.6 + 0.5 * r0(), seed: Math.floor(r0() * 1e6) });
@@ -196,7 +209,7 @@ function generate() {
       if (onPath) {
         const leafy = vnoise(x * 1.7 + 9, z * 0.55) > 0.62 && r() < 0.5;
         colour = got > 0.18 && r() < got * 1.6 ? earthLit : leafy ? litter : earth;
-        light = 0.2 + 0.55 * trodden + 1.1 * got;
+        light = (0.2 + 0.55 * trodden) * (0.4 + 0.6 * smooth(4, 12, z)) + 1.1 * got;
         if (r() < 0.025) { size *= 1.7; light += 0.12; }   // a small stone
       } else {
         colour = r() < 0.55 ? moss : litter;
@@ -346,7 +359,7 @@ function generate() {
     const broad = stands.filter((t) => t.kind === "broad");
     // Leaves a crown gets: more for a nearer and larger crown, but sparser per square of the window the nearer it is.
     const want = broad.map((t) => t.crown * t.crown * Math.pow(t.z, -0.55));
-    const total = want.reduce((s, w) => s + w, 0), budget = 16800;
+    const total = want.reduce((s, w) => s + w, 0), budget = 19500;
     broad.forEach((t, i) => {
       const rt = mulberry(t.seed + 7);
       // The crown's lobes: round the limbs' ends and over them, each its own size, a few hanging lower on one side.
@@ -391,22 +404,22 @@ function generate() {
     const W = Math.ceil(w * 2), H = Math.ceil(h * 2);
     for (let dy = -H; dy <= H; dy++) for (let dx = -W; dx <= W; dx++) {
       const q = (dx * dx) / (w * w) + ((dy + h * 0.2) * (dy + h * 0.2)) / (h * h);
-      const l = most * (0.3 * Math.exp(-q * 2.2) + 0.2 * Math.exp(-q * 0.5));
+      const l = most * (0.12 * Math.exp(-q * 2.2) + 0.36 * Math.exp(-q * 0.42));
       const strength = Math.round(clamp(l, 0, 1) * 40) / 40;
       if (strength < 0.03) continue;
       const cell = { ink: colour, strength };
-      if (q < 0.2) cell.glow = "wide";
+      if (q < 0.08) cell.glow = "wide";
       f.light(END_AT[0] + dx, END_AT[1] + dy, cell);
     }
   };
   g.loop("end-asking", { seconds: 4, every: 2 }, (f, k, t) => {
     const breath = 0.5 - 0.5 * Math.cos(TAU * t / 4);
-    endCells(f, ask, 0.78 + 0.22 * breath, 4.5, 8);
+    endCells(f, ask, 0.6 + 0.4 * breath, 6.75, 12);
   }).when("asking");
   g.cloud("asking-light", { camera, unit: 1 / 1024, sizeAt: 78 }, (c) => {
     const r = mulberry(3), bell = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(TAU * r());
     for (let k = 0; k < 60; k++) {
-      c.point(bell() * 0.6, Math.max(0.2, 1.8 + bell() * 0.9), 26.4 + r() * 1.6, { ink: pale, size: 3, light: 0.045, emit: true });
+      c.point(bell() * 0.6, Math.max(0.2, 1.8 + bell() * 0.9), 26.4 + r() * 1.6, { ink: pale, size: 3, light: 0.025, emit: true });
     }
   }).when("asking").emits({ strength: 1.4, reach: "wide" });
 
