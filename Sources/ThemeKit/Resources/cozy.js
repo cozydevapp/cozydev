@@ -2789,6 +2789,10 @@
   // A grid particle's places a tick, its sway's reach in cells and its sway's period in seconds (GlyphCaps.tail,
   // .swayAmount, .swayPeriod).
   const GLYPH_TAIL = 4, GLYPH_SWAY = [0, 16], GLYPH_SWAY_PERIOD = [0.5, 120];
+  // A waves field's drops (GlyphCaps.dropRate, .dropLife, .dropSpeed, .dropWavelength, .dropStrength) and the most
+  // rings one place of the water may hold at once (GlyphCaps.ringsAPlace).
+  const GLYPH_DROPS = {rate: [0, 200], life: [0.2, 4], speed: [1, 40], wavelength: [1, 12], strength: [0, 8]};
+  const GLYPH_RINGS = 4;
   // The glow's bounds (GlyphCaps.nearReach, .wideReach, .glowGain, .haze, .emitStrength): reaches in points.
   const GLYPH_REACH = {near: [3, 16], wide: [16, 64]}, GLYPH_GAIN = 16, GLYPH_EMIT = 4;
   const GLYPH_REACHES = ["near", "wide"];
@@ -3324,11 +3328,16 @@
       },
 
       // A field of travelling waves (`waves@1`): its waves {kx, ky, speed, slope, phase}, a caustic of four numbers,
-      // live, spark and dashBelow 0...1, and four inks.
+      // live, spark and dashBelow 0...1, and four inks. `drops: {rate, life, speed, wavelength, strength}` scatters the
+      // rings of falling drops over it: `rate` drops a second over 100 × 100 cells (0...200), each ring living `life`
+      // seconds (0.2...4), growing `speed` cells a second (1...40), a wave train `wavelength` cells long (1...12), its
+      // slope added to the waves' times `strength` (0...8); a rate or a strength of 0 is no rings. One place of the
+      // water holds at most 4 rings at once: life × rate × (the larger of 8 and speed × life + wavelength)² / 10 000.
       waves(params) {
         const chain = chainHere();
         const at = "g.waves";
-        fields(params, ["name", "waves", "caustic", "live", "inks", "spark", "dashBelow"], at, "a waves field");
+        fields(
+          params, ["name", "waves", "caustic", "live", "inks", "spark", "dashBelow", "drops"], at, "a waves field");
         fresh(params.name, at);
         const here = "g.waves(" + show(params.name) + ")";
         list(params.waves, 1, 16, here, "the waves");
@@ -3348,14 +3357,28 @@
           if (ink < 0 || ink >= inks.length) fail(here, "ink " + ink + " is not one of the theme's; make it with g.ink");
           return ink;
         };
-        return field({
-          field: "waves@1", name: params.name,
-          params: {
-            waves, caustic, live: within(params.live, 0, 1, here, "live"),
-            shallow: inkAt("shallow"), middle: inkAt("middle"), deep: inkAt("deep"), glint: inkAt("glint"),
-            spark: within(params.spark, 0, 1, here, "spark"), dashBelow: within(params.dashBelow, 0, 1, here, "dashBelow"),
-          },
-        }, here, chain);
+        const made = {
+          waves, caustic, live: within(params.live, 0, 1, here, "live"),
+          shallow: inkAt("shallow"), middle: inkAt("middle"), deep: inkAt("deep"), glint: inkAt("glint"),
+          spark: within(params.spark, 0, 1, here, "spark"), dashBelow: within(params.dashBelow, 0, 1, here, "dashBelow"),
+        };
+        if (params.drops !== undefined) {
+          const d = here + ".drops";
+          const keys = ["rate", "life", "speed", "wavelength", "strength"];
+          fields(params.drops, keys, d, "drops");
+          const drops = {};
+          for (const key of keys) {
+            drops[key] = within(params.drops[key], GLYPH_DROPS[key][0], GLYPH_DROPS[key][1], d, "the " + key);
+          }
+          const coarse = Math.max(8, drops.speed * drops.life + drops.wavelength);
+          const rings = drops.life * drops.rate * coarse * coarse / 10000;
+          if (rings > GLYPH_RINGS) {
+            fail(d, "they ask for " + rings + " rings at once in one place, where the water holds " + GLYPH_RINGS
+              + "; lower the rate, the life or the speed");
+          }
+          made.drops = drops;
+        }
+        return field({field: "waves@1", name: params.name, params: made}, here, chain);
       },
 
       // A tone (`tone@1`): a gradient 0...1 over `length` cells from the canvas's top row, its left column or a

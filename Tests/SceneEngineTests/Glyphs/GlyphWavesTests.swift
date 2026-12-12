@@ -74,6 +74,42 @@ import CozyCore
         return inputs
     }
 
+    /// Still water: one wave of no slope and a caustic that does not move, no sparks; so a cell changes only where a
+    /// ring passes. With `drops`, rings of a wavelength of 3 cells growing 8 cells a second for a second and a half.
+    static func rainy(rate: Double? = nil, _ change: (inout GlyphWaves.Drops) -> Void = { _ in }) -> GlyphWaves {
+        var drops = rate.map { GlyphWaves.Drops(rate: $0, life: 1.5, speed: 8, wavelength: 3, strength: 2) }
+        if drops != nil { change(&drops!) }
+        return GlyphWaves(
+            waves: [GlyphWaves.Wave(kx: 3, ky: 1, speed: 1, slope: 0, phase: 0)], caustic: [0, 0, 0, 0], live: 0.4,
+            shallow: 1, middle: 2, deep: 3, glint: 4, spark: 0, dashBelow: 0.24, drops: drops)
+    }
+
+    func water(_ waves: GlyphWaves, tick: Int) throws -> RGBAImage {
+        try render(GlyphScene(theme: Self.theme(waves: waves), world: { WorldInputs() }),
+                   Self.frame(960, 600, textRight: 720, tick: tick))
+    }
+
+    /// The cells of the 960 × 600 window's grid in which some pixel of `a` and `b` differs.
+    static func differingCells(_ a: RGBAImage, _ b: RGBAImage) -> Int {
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: theme().canvas)
+        let side = Int(GlyphGrid.cell) * 2, left = Int((grid.left * 2).rounded()), top = Int((grid.top * 2).rounded())
+        var cells = 0
+        for row in 0..<grid.rows {
+            for column in 0..<grid.columns {
+                let x0 = left + column * side, y0 = top + row * side
+                let differs = (y0..<min(y0 + side, a.height)).contains { y in
+                    (max(x0, 0)..<min(x0 + side, a.width)).contains { x in
+                        let i = (y * a.width + x) * 4
+                        return a.pixels[i] != b.pixels[i] || a.pixels[i + 1] != b.pixels[i + 1]
+                            || a.pixels[i + 2] != b.pixels[i + 2]
+                    }
+                }
+                if differs { cells += 1 }
+            }
+        }
+        return cells
+    }
+
     // MARK: Tests
 
     @Test func moreWindGivesLivelierWaterWithinTheThemesBounds() {
@@ -135,5 +171,72 @@ import CozyCore
         let wet = try render(rain, Self.frame(960, 600, textRight: 720))
         let anyWet = Self.lit(wet, x: 1440..<1920, y: 0..<1200)
         #expect(anyWet)
+    }
+
+    // MARK: Rings
+
+    @Test func moreRainMakesMoreOfTheWaterDifferFromStillWater() throws {
+        let still = try water(Self.rainy(), tick: 200)
+        let light = Self.differingCells(still, try water(Self.rainy(rate: 10), tick: 200))
+        let heavy = Self.differingCells(still, try water(Self.rainy(rate: 100), tick: 200))
+        #expect(light > 0)
+        #expect(heavy > light, "rate 10: \(light) cells, rate 100: \(heavy)")
+    }
+
+    @Test func ringsMove() throws {
+        let now = try water(Self.rainy(rate: 40), tick: 200), later = try water(Self.rainy(rate: 40), tick: 203)
+        #expect(Self.differingCells(now, later) > 0)
+    }
+
+    @Test func ringsAreTheSameOnTheSameTick() throws {
+        let one = try water(Self.rainy(rate: 40), tick: 200), other = try water(Self.rainy(rate: 40), tick: 200)
+        #expect(one.pixels == other.pixels)
+        #expect(Self.differingCells(try water(Self.rainy(), tick: 200), one) > 0)
+    }
+
+    @Test func ringsDoNotStartOverTogether() throws {
+        // The probe kept its seconds mod 3 600, so at the hour every ring began again in a new place at once.
+        let hour = 3600 * GlyphCaps.ticksASecond
+        let rain = Self.rainy(rate: 20)
+        let across = Self.differingCells(try water(rain, tick: hour - 1), try water(rain, tick: hour))
+        var elsewhere = 0
+        for tick in [600, 1900, 50_000] {
+            let apart = Self.differingCells(try water(rain, tick: tick), try water(rain, tick: tick + 1))
+            elsewhere = max(elsewhere, apart)
+        }
+        #expect(elsewhere > 0)
+        #expect(across <= elsewhere, "across the hour \(across) cells, a tick apart elsewhere at most \(elsewhere)")
+    }
+
+    @Test func aRingFieldWithExtremeNumbersDoesNotTrapTheEngine() {
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.theme().canvas)
+        for rate in [1e-300, 1e308] {
+            let field = Self.rainy(rate: rate) { $0.life = 1e308 }
+            var u = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
+            GlyphFields.waves(field, flow: 0, tick: 200, grid: grid, width: 960, into: &u)
+            let finite = u.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
+            #expect(finite, "rate \(rate)")
+        }
+    }
+
+    @Test func aRingLivesItsWholeLifeHoweverHardItRains() throws {
+        // Past the reader's refusal: a square of this water would hold thousands of rings at once.
+        func flicker(_ rate: Double) throws -> Int {
+            let field = Self.rainy(rate: rate) {
+                $0.life = 4
+                $0.speed = 40
+            }
+            return Self.differingCells(try water(field, tick: 200), try water(field, tick: 201))
+        }
+        let hard = GlyphWaves.Drops(rate: 200, life: 4, speed: 40, wavelength: 3, strength: 2)
+        #expect(hard.rings > Double(GlyphCaps.ringsAPlace))
+        let taken = 0.3
+        #expect(GlyphWaves.Drops(rate: taken, life: 4, speed: 40, wavelength: 3, strength: 2).rings
+            <= Double(GlyphCaps.ringsAPlace))
+        // Rings that lived their whole lives, four to a square, move as the most rain the reader takes does. Born
+        // again every tick they would be only splashes where they fell (cut short), or noise (born too often).
+        let pouring = try flicker(hard.rate), steady = try flicker(taken)
+        #expect(
+            pouring > steady / 2 && pouring < steady * 2, "rate 200: \(pouring) cells a tick, rate \(taken): \(steady)")
     }
 }

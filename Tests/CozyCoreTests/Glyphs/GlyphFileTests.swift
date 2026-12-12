@@ -375,6 +375,53 @@ import Testing
         #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(try GlyphFile.write(theme)) }
     }
 
+    /// tiny() with a waves field whose drops are changed by `change`.
+    private func raining(_ change: (inout GlyphWaves.Drops) -> Void) -> GlyphTheme {
+        var drops = GlyphWaves.Drops(rate: 20, life: 1.5, speed: 8, wavelength: 3, strength: 2)
+        change(&drops)
+        var theme = tiny()
+        theme.stack.insert(.field(name: "pond", .waves(GlyphWaves(
+            waves: [.init(kx: 0.3, ky: -0.1, speed: 1.5, slope: 0.25, phase: 1.25)], caustic: [0.1, 0.2, 0.3, 0.4],
+            live: 0.6, shallow: 0, middle: 1, deep: 0, glint: 1, spark: 0.02, dashBelow: 0.35, drops: drops)),
+            when: [], follows: []), at: 0)
+        return theme
+    }
+
+    /// Each of the drops' five numbers just past each of its bounds, a rate that is no number, and drops within every
+    /// bound that ask for more rings than the water holds.
+    enum PastDrops: CaseIterable {
+        case lowRate, highRate, shortLife, longLife, slow, fast, shortWave, longWave, weak, strong, rateNotANumber
+        case tooManyRings
+    }
+
+    @Test(arguments: PastDrops.allCases) func dropsOutsideTheirBoundsAreRefused(past: PastDrops) throws {
+        let rain = raining { _ in }
+        #expect(try GlyphFile.read(GlyphFile.write(rain)) == rain)
+        let over = 0.25
+        let theme = raining {
+            switch past {
+            case .lowRate: $0.rate = GlyphCaps.dropRate.lowerBound - over
+            case .highRate: $0.rate = GlyphCaps.dropRate.upperBound + over
+            case .shortLife: $0.life = GlyphCaps.dropLife.lowerBound - over / 4
+            case .longLife: $0.life = GlyphCaps.dropLife.upperBound + over
+            case .slow: $0.speed = GlyphCaps.dropSpeed.lowerBound - over
+            case .fast: $0.speed = GlyphCaps.dropSpeed.upperBound + over
+            case .shortWave: $0.wavelength = GlyphCaps.dropWavelength.lowerBound - over
+            case .longWave: $0.wavelength = GlyphCaps.dropWavelength.upperBound + over
+            case .weak: $0.strength = GlyphCaps.dropStrength.lowerBound - over
+            case .strong: $0.strength = GlyphCaps.dropStrength.upperBound + over
+            case .rateNotANumber: $0.rate = .nan
+            case .tooManyRings:
+                $0 = .init(
+                    rate: GlyphCaps.dropRate.upperBound, life: GlyphCaps.dropLife.upperBound,
+                    speed: GlyphCaps.dropSpeed.upperBound, wavelength: 3, strength: 2)
+            }
+        }
+        // A number JSON cannot hold is refused as the file is written; any other as it is read.
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(try GlyphFile.write(theme)) }
+        if past == .tooManyRings { #expect(error?.description.contains("lower the rate") == true) }
+    }
+
     // MARK: Free layers
 
     /// A free layer of `kind` whose one frame holds `marks`.

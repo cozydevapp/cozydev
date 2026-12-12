@@ -140,6 +140,42 @@ import Testing
         }
     }
 
+    /// A pond of one wave whose water is inks dim and white, with `drops` written into it.
+    static func pond(drops: String) throws -> ThemeFolder {
+        try with("""
+              g.waves({name: "pond", waves: [{kx: 3, ky: 1, speed: 1, slope: 0.2, phase: 0}], caustic: [0, 0, 0, 0], live: 0.5, inks: {shallow: dim, middle: dim, deep: dim, glint: white}, spark: 0, dashBelow: 0.3, drops: \(drops)});
+            """)
+    }
+
+    @Test func dropsOnTheWaterBakeToTheFieldTheEngineDraws() throws {
+        let folder = try Self.pond(drops: "{rate: 20, life: 1.5, speed: 8, wavelength: 3, strength: 2}")
+        let theme = try GlyphBake.theme(folder: folder.url)
+        guard case .field(_, .waves(let waves), _, _)? = theme.stack.first(where: { $0.name == "pond" }) else {
+            Issue.record("no pond")
+            return
+        }
+        #expect(waves.drops == GlyphWaves.Drops(rate: 20, life: 1.5, speed: 8, wavelength: 3, strength: 2))
+    }
+
+    @Test(arguments: [
+        ("{rate: 200.5, life: 1, speed: 4, wavelength: 3, strength: 1}", "rate"),
+        ("{rate: 1, life: 0.1, speed: 4, wavelength: 3, strength: 1}", "life"),
+        ("{rate: 1, life: 1, speed: 4, wavelength: 3, strength: NaN}", "strength"),
+        ("{rate: 200, life: 4, speed: 40, wavelength: 3, strength: 1}", "lower the rate"),
+    ])
+    func dropsPastTheirBoundsOrAskingForMoreRingsThanTheWaterHoldsAreRefusedByTheBake(drops: String, says: String)
+        throws
+    {
+        let folder = try Self.pond(drops: drops)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: folder.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("\(drops) was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains(says), "\(line)")
+        }
+    }
+
     @Test func anAngleOnAMarkThatIsNotALensIsRefused() throws {
         let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
         let lenses = """

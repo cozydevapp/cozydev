@@ -22,9 +22,50 @@ public enum GlyphFields {
     /// The width of the strip the water is laid out in, in points: the probe's unit, so a window of any size shows
     /// more of the same water rather than the same water stretched.
     static let strip = 240.0
-    /// How many `float4` `GlyphWavesField` in Glyphs.metal holds: 16 waves, 16 slopes, then caustic, place, look and
-    /// inks.
-    static let wavesUniforms = 2 * GlyphCaps.waves + 4
+    /// How many `float4` `GlyphWavesField` in Glyphs.metal holds: 16 waves, 16 slopes, then caustic, place, look,
+    /// inks and the drops' two.
+    static let wavesUniforms = 2 * GlyphCaps.waves + 6
+
+    /// The longest a slot of the drops waits between two of its rings, in seconds: a day. A rate so low that a square
+    /// would wait longer gets a drop a day there, which no one sees as rain; past it the shader's float would lose the
+    /// rings' ages.
+    static let longestRingPeriod = 86_400.0
+
+    /// The drops' two uniforms at `tick`, both zero when the field has none. Each square of `coarse` cells holds
+    /// `slots = min(4, ⌈life / period⌉)` slots, `period = 10 000 / (coarse² × rate)` the seconds between two of its
+    /// drops; a slot lays a ring every `P = max(period × slots, life)` seconds at its own offset, so a square never
+    /// holds more than four rings and none is cut short however hard it rains. The time is split in `Double` into
+    /// `seconds mod P` and `⌊seconds / P⌋` folded to 24 bits, which a float holds exactly and the shader counts in
+    /// round, so a slot's generation follows on across the fold and the rings never start over together. Every number
+    /// is bounded here again, so drops made by hand cannot trap the engine; the rate is left unbounded above, since a
+    /// harder rain only shortens `period`, which the slots and `P` already hold.
+    static func rings(_ drops: GlyphWaves.Drops?, tick: Int) -> (SIMD4<Float>, SIMD4<Float>) {
+        guard let drops else { return (.zero, .zero) }
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isNaN ? range.lowerBound : min(max(value, range.lowerBound), range.upperBound)
+        }
+        let strength = bounded(drops.strength, GlyphCaps.dropStrength)
+        guard strength > 0, drops.rate > 0 else { return (.zero, .zero) }
+        let life = bounded(drops.life, GlyphCaps.dropLife), speed = bounded(drops.speed, GlyphCaps.dropSpeed)
+        let wavelength = bounded(drops.wavelength, GlyphCaps.dropWavelength)
+        let coarse = GlyphWaves.Drops(rate: 0, life: life, speed: speed, wavelength: wavelength, strength: 0).coarse
+        // Over 0 and possibly infinite (a rate too small) or 0 (a rate too large); both are held below.
+        let period = 10_000 / (coarse * coarse * drops.rate)
+        // In floating point before it is a whole number, so no rate can make it one past what an integer holds.
+        let slots = min(Double(GlyphCaps.ringsAPlace), max(1, (life / period).rounded(.up)))
+        let p = min(max(period * slots, life), longestRingPeriod)
+        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        var now = seconds.truncatingRemainder(dividingBy: p)
+        if now < 0 { now += p }
+        if !(now < p) { now = 0 }
+        // Whole periods: what is left once `now` is taken off is a whole number of them, so rounding finds it.
+        let cycle = ((seconds - now) / p).rounded()
+        var folded = cycle.isFinite ? cycle.truncatingRemainder(dividingBy: 16_777_216) : 0
+        if folded < 0 { folded += 16_777_216 }
+        return (
+            SIMD4(Float(slots), Float(p), Float(life), Float(speed)),
+            SIMD4(Float(wavelength), Float(strength), Float(now), Float(folded)))
+    }
 
     /// The uniforms of a waves field into `u`, which holds `wavesUniforms` of them: `flow` is the water's own seconds,
     /// its seconds times its liveliness summed as they passed (so a change of `live` changes the pace, not the place).
@@ -60,6 +101,7 @@ public enum GlyphFields {
             Float(min(max(field.spark, 0), 1)), Float(field.dashBelow), Float((tick / 3) & 0xffffff),
             Float(grid.columns))
         u[base + 3] = SIMD4(Float(field.shallow), Float(field.middle), Float(field.deep), Float(field.glint))
+        (u[base + 4], u[base + 5]) = rings(field.drops, tick: tick)
     }
 
     // MARK: tone@1

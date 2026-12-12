@@ -55,10 +55,59 @@ struct GlyphWavesField {
                        // z: row 0's top in strip widths from the canvas's top, w: how many waves
     float4 look;       // x: the share of cells that may spark, y: dashBelow, z: the sparks' tick, w: the grid's columns
     float4 inks;       // shallow, middle, deep, glint
+    float4 rings;      // the drops (GlyphFields.rings): x: slots a square, y: a slot's period in s, z: a ring's life in
+                       // s, w: its speed in cells a second
+    float4 rings2;     // x: its wavelength in cells, y: its strength, 0 for no drops; z: the seconds into the slots'
+                       // period, w: the whole periods before it, folded to 24 bits
 };
 
 static inline float glyphWaterDepth(float2 p) {
     return clamp(0.12 + 0.36 * p.y + 0.12 * sin(p.x * 3.1 + 1.2) * sin(p.y * 2.3 + 0.4), 0.0, 1.0);
+}
+
+// The rings of falling drops at a cell `pc`, in cells from the strip's left edge and the canvas's top: the probe's
+// glyphDrops. The water is cut into squares of `coarse` cells, which hold a ring's whole reach, so a cell looks only at
+// the 3 × 3 squares around its own, each of `slots` (at most 4) slots: at most 36 rings a cell, however hard it rains.
+// A slot lays a ring every period at its own offset, each generation somewhere else in its square; a ring is a short
+// wave train at `speed × age` from where it fell, and what it adds is the train's radial slope, falling with the
+// square of its age over its life. A slot is passed over early when its ring is dead or cannot reach the cell, before
+// any of the wave train is worked out.
+static inline float2 glyphRings(float2 pc, constant GlyphWavesField &w) {
+    int slots = min(int(w.rings.x), 4);
+    float period = w.rings.y, life = w.rings.z, speed = w.rings.w;
+    float lambda = w.rings2.x, strength = w.rings2.y, now = w.rings2.z;
+    uint cycle = uint(w.rings2.w);
+    float coarse = max(8.0, speed * life + lambda);
+    float k = 2.0 * M_PI_F / lambda, sigma = 0.7 * lambda;
+    float2 square = floor(pc / coarse), sum = float2(0.0);
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            int2 c = int2(square) + int2(dx, dy);
+            uint place = uint(c.x + 0x8000) * 73856093u ^ uint(c.y + 0x8000) * 19349663u;
+            for (int s = 0; s < slots; s++) {
+                uint h = glyphHash(place ^ uint(s) * 83492791u);
+                // Its ring now, born `age` seconds ago in generation `born`; before its offset in this period, the
+                // last period's, counted on round the 24-bit fold.
+                float age = now - glyphRand(h) * period;
+                uint born = cycle;
+                if (age < 0.0) {
+                    age += period;
+                    born = (cycle + 0xFFFFFFu) & 0xFFFFFFu;
+                }
+                if (age >= life) continue;
+                uint h2 = glyphHash(h ^ (born * 0x9E3779B1u));
+                float2 d = pc - (float2(c) + float2(glyphRand(h2), glyphRand(h2 + 1u))) * coarse;
+                float front = speed * age, reach = front + lambda, r2 = dot(d, d);
+                if (r2 > reach * reach) continue;
+                float r = sqrt(r2), x = r - front;
+                float env = exp(-(x * x) / (sigma * sigma));
+                float slope = (-sin(k * x) - 2.0 * x / (k * sigma * sigma) * cos(k * x)) * env;
+                float fall = 1.0 - age / life;
+                sum += fall * fall * slope * d / max(r, 0.5);
+            }
+        }
+    }
+    return strength * sum;
 }
 
 static inline float glyphWaterLight(float2 cell, float2 p, constant GlyphWavesField &w) {
@@ -67,6 +116,8 @@ static inline float glyphWaterLight(float2 cell, float2 p, constant GlyphWavesFi
     for (int k = 0; k < count; k++) {
         g += w.slope[k].xy * cos(w.wave[k].x * p.x + w.wave[k].y * p.y + w.wave[k].z);
     }
+    // The drops' rings, in cells; a field without drops passes them by here and is lit as before.
+    if (w.rings2.y > 0.0) g += glyphRings(p / w.place.y, w);
     float s = g.x * -0.6 + g.y * -0.8;
     float shal = 1.0 - glyphWaterDepth(p);
     float xw = p.x + 0.12 * sin(p.y * 5.1 + w.caustic.x), yw = p.y + 0.12 * cos(p.x * 4.3 - w.caustic.y);

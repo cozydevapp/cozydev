@@ -307,6 +307,18 @@ public enum GlyphFile {
                     for (name, value) in [
                         ("shallow", waves.shallow), ("middle", waves.middle), ("deep", waves.deep), ("glint", waves.glint),
                     ] { try ink(value, "\(at): \(name)") }
+                    if let drops = waves.drops {
+                        try within(drops.rate, GlyphCaps.dropRate, "\(at): the drops' rate")
+                        try within(drops.life, GlyphCaps.dropLife, "\(at): the drops' life")
+                        try within(drops.speed, GlyphCaps.dropSpeed, "\(at): the drops' speed")
+                        try within(drops.wavelength, GlyphCaps.dropWavelength, "\(at): the drops' wavelength")
+                        try within(drops.strength, GlyphCaps.dropStrength, "\(at): the drops' strength")
+                        guard drops.rings <= Double(GlyphCaps.ringsAPlace) else {
+                            throw GlyphFileError(
+                                "\(at): its drops ask for \(drops.rings) rings at once in one place, where the water "
+                                    + "holds \(GlyphCaps.ringsAPlace); lower the rate, the life or the speed")
+                        }
+                    }
                 case .tone(let tone):
                     guard (1...GlyphCaps.rampSteps).contains(tone.ramp.count) else {
                         throw GlyphFileError("\(at): a ramp of \(tone.ramp.count) steps, it must be 1 to \(GlyphCaps.rampSteps)")
@@ -548,14 +560,21 @@ public enum GlyphFile {
                 switch field {
                 case .waves(let waves):
                     object["field"] = "waves@1"
-                    object["params"] = [
+                    var params: [String: Any] = [
                         "waves": waves.waves.map {
                             ["kx": $0.kx, "ky": $0.ky, "speed": $0.speed, "slope": $0.slope, "phase": $0.phase]
                         },
                         "caustic": waves.caustic, "live": waves.live, "shallow": waves.shallow,
                         "middle": waves.middle, "deep": waves.deep, "glint": waves.glint, "spark": waves.spark,
                         "dashBelow": waves.dashBelow,
-                    ] as [String: Any]
+                    ]
+                    if let drops = waves.drops {
+                        params["drops"] = [
+                            "rate": drops.rate, "life": drops.life, "speed": drops.speed,
+                            "wavelength": drops.wavelength, "strength": drops.strength,
+                        ]
+                    }
+                    object["params"] = params
                 case .tone(let tone):
                     object["field"] = "tone@1"
                     let from: Any = switch tone.from {
@@ -818,7 +837,7 @@ private struct GlyphShape {
                 switch kind {
                 case "waves@1":
                     let p = try entry.object("params", keys: [
-                        "waves", "caustic", "live", "shallow", "middle", "deep", "glint", "spark", "dashBelow",
+                        "waves", "caustic", "live", "shallow", "middle", "deep", "glint", "spark", "dashBelow", "drops",
                     ])
                     let waves = try p.list("waves")
                     guard waves.count <= GlyphCaps.waves else {
@@ -835,7 +854,13 @@ private struct GlyphShape {
                         },
                         caustic: caustic, live: try p.double("live"), shallow: try p.int("shallow"),
                         middle: try p.int("middle"), deep: try p.int("deep"), glint: try p.int("glint"),
-                        spark: try p.double("spark"), dashBelow: try p.double("dashBelow")))
+                        spark: try p.double("spark"), dashBelow: try p.double("dashBelow"),
+                        drops: p.has("drops") ? try {
+                            let d = try p.object("drops", keys: ["rate", "life", "speed", "wavelength", "strength"])
+                            return .init(
+                                rate: try d.double("rate"), life: try d.double("life"), speed: try d.double("speed"),
+                                wavelength: try d.double("wavelength"), strength: try d.double("strength"))
+                        }() : nil))
                 case "tone@1":
                     let p = try entry.object("params", keys: ["from", "length", "ramp"])
                     let from: GlyphTone.From

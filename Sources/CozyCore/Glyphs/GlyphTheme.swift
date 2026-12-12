@@ -281,10 +281,37 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
     public var spark: Double
     /// Under this light the mark is a dash; over it a dot sized by the light. 0...1.
     public var dashBelow: Double
+    /// The rings of falling drops, scattered over the water; nil is none.
+    public var drops: Drops?
+
+    /// Drops falling on the water, each a ring that grows from where it lands: `rate` drops a second over a patch of
+    /// 100 × 100 cells, `life` the seconds a ring lives, `speed` the cells a second it grows, `wavelength` its wave
+    /// train's in cells, and `strength` how much its slope adds to the waves'. A rate or a strength of 0 is no rings.
+    /// Their bounds are `GlyphCaps.dropRate` and the four beside it; a field may not ask for more than
+    /// `GlyphCaps.ringsAPlace` rings at once in one place (`rings`).
+    public struct Drops: Equatable, Sendable, Codable {
+        public var rate, life, speed, wavelength, strength: Double
+
+        public init(rate: Double, life: Double, speed: Double, wavelength: Double, strength: Double) {
+            self.rate = rate
+            self.life = life
+            self.speed = speed
+            self.wavelength = wavelength
+            self.strength = strength
+        }
+
+        /// The side of the square of water, in cells, that holds a ring's whole reach: the engine lays its drops a
+        /// few to each such square, so a cell need only look at the squares around its own.
+        public var coarse: Double { max(8, speed * life + wavelength) }
+
+        /// The rings one square of `coarse` holds at once, its life over the seconds between two of its drops
+        /// (`10 000 / (coarse² × rate)`). Over `GlyphCaps.ringsAPlace` a ring would be born again before it had lived.
+        public var rings: Double { life * rate * coarse * coarse / 10_000 }
+    }
 
     public init(
         waves: [Wave], caustic: [Double], live: Double, shallow: Int, middle: Int, deep: Int, glint: Int,
-        spark: Double, dashBelow: Double
+        spark: Double, dashBelow: Double, drops: Drops? = nil
     ) {
         self.waves = waves
         self.caustic = caustic
@@ -295,6 +322,7 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
         self.glint = glint
         self.spark = spark
         self.dashBelow = dashBelow
+        self.drops = drops
     }
 }
 

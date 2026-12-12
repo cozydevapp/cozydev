@@ -23,6 +23,15 @@ public enum GlyphCaps {
     public static let tail = 4
     public static let swayAmount: ClosedRange<Double> = 0...16
     public static let swayPeriod: ClosedRange<Double> = 0.5...120
+    /// A waves field's drops (`GlyphWaves.Drops`): drops a second over 100 × 100 cells, a ring's life in seconds, its
+    /// speed in cells a second, its wavelength in cells and its strength; and the most rings one of its squares may
+    /// hold at once, past which a ring would be born again every tick.
+    public static let dropRate: ClosedRange<Double> = 0...200
+    public static let dropLife: ClosedRange<Double> = 0.2...4
+    public static let dropSpeed: ClosedRange<Double> = 1...40
+    public static let dropWavelength: ClosedRange<Double> = 1...12
+    public static let dropStrength: ClosedRange<Double> = 0...8
+    public static let ringsAPlace = 4
     public static let rampSteps = 8
     /// The grains a free particles field may have, its count as the world may move it too, and a theme's in all.
     public static let grains = 4096
