@@ -57,10 +57,11 @@ public enum AppCommands {
     /// a nil theme) turns a theme switch's dip into a cut. A running app of the same kind is reloaded (a folder) or
     /// left as it is (the bundle's themes); one of the other kind is stopped and started anew. A checkout's app is
     /// built again when it is older than its sources; a bundle's is the app the tool ships in, never stale and never
-    /// built. The apps' folders lie under `root`.
+    /// built. The apps' folders lie under `root`. A glyph theme is baked in density 1, the density a window of `size`
+    /// shows and those `densities` names; nil names every density the theme lists (R5).
     public static func start(
         theme: URL?, name: String, values: [String: String], size: (Int, Int), saving: String, home: ToolHome,
-        cut: Bool = false, root: URL = AppFolder.root
+        cut: Bool = false, root: URL = AppFolder.root, densities: [Double]? = []
     ) throws -> StudioOutput {
         guard ["full", "saver"].contains(saving) else { throw StudioError("app start: --saving is full or saver") }
         if theme == nil, !values.isEmpty { throw StudioError("app start: --bundled takes no --value") }
@@ -91,12 +92,20 @@ public enum AppCommands {
         var origin: Origin?
         // A glyph theme's sources as they are before the bake, so an edit made during it is not taken for the bake's.
         let sources = glyphs ? try themeFolder.map(GlyphBake.sourcesDigest(folder:)) : nil
+        var baked: (kept: [Double], listed: [Double]) = ([], [])
         if let themeFolder {
-            let (_, baked) = try Origin.baking(sceneFile) {
-                URL(fileURLWithPath: try Bake.bake(folder: themeFolder, values: values, out: sceneFile).outputPath)
+            let (_, scene) = try Origin.baking(sceneFile) {
+                let report = try Bake.bake(
+                    folder: themeFolder, values: values, out: sceneFile, densities: glyphs ? densities : nil,
+                    shown: glyphs ? desired(size: size) : nil)
+                baked = (report.densities, report.listed)
+                return URL(fileURLWithPath: report.outputPath)
             }
-            origin = Origin(scenes: [baked])
+            origin = Origin(scenes: [scene])
         }
+        let bakedLine = baked.listed.isEmpty ? nil
+            : "app \(name): baked densities \(baked.kept.map(GlyphFile.word).joined(separator: ", ")) of "
+                + baked.listed.map(GlyphFile.word).joined(separator: ", ")
         let stale: Bool
         switch home {
         case .checkout(let checkout): stale = AppLaunch.isStale(checkout: checkout)
@@ -135,7 +144,7 @@ public enum AppCommands {
                 "app \(name): reloaded, pid \(record.pid), scene \(sceneDigest.prefix(12)); the app shows it", origin: origin)
         }
 
-        var lines: [String] = []
+        var lines: [String] = bakedLine.map { [$0] } ?? []
         if stale, case .checkout(let checkout) = home {
             let others = Quiet.now(checkout: checkout).apps.count - (running ? 1 : 0)
             guard others <= 0 else {
@@ -195,6 +204,14 @@ public enum AppCommands {
         return try output(
             Output(name: name, status: "started", pid: pid, socket: folder.socket, folder: folder.url.path, digest: sceneDigest),
             lines.joined(separator: "\n"), origin: origin)
+    }
+
+    /// The scale a glyph scene is drawn at in a fresh window of `size` points: its text as wide as the app lays it out
+    /// with the default settings, in the studio's columns of 8.25 pt with 20 pt beside them (R11).
+    static func desired(size: (Int, Int)) -> Double {
+        let width = Double(size.0), height = Double(size.1)
+        let text = Double(TextWidth().width(available: CGFloat(width), cell: 8.25, padding: 20))
+        return GlyphFit.desired(width: width, height: height, textRight: text)
     }
 
     /// `scripts/bundle.sh`, its output on stderr so that the command's own output stays what it says.

@@ -867,7 +867,7 @@ func runPixels(_ arguments: [String]) -> Never {
 }
 
 /// `cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size WxH] [--saving full|saver]
-/// [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
+/// [--densities <list>|all] [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
 /// app on the bundle's own themes with its theme menu on, and `app stop [--app <name>] [--json]`.
 func runApp(_ arguments: [String]) -> Never {
     var rest = arguments
@@ -879,7 +879,7 @@ func runApp(_ arguments: [String]) -> Never {
         rest.removeFirst()
     }
     var name = AppFolder.defaultName, values: [String: String] = [:], size = (960, 600), saving = "full", json = false
-    var bundled = false, cut = false
+    var bundled = false, cut = false, densities: [Double]? = [], allDensities = false
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func argument() -> String {
@@ -892,6 +892,13 @@ func runApp(_ arguments: [String]) -> Never {
         case ("--json", _): json = true
         case ("--bundled", "start"): bundled = true
         case ("--cut", "start"): cut = true
+        case ("--densities", "start"):
+            do {
+                densities = try GlyphBake.densities(argument())
+                allDensities = densities == nil
+            } catch {
+                fail("app start: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
+            }
         case ("--value", "start"): addValue(argument(), to: &values, flag, "app start")
         case ("--saving", "start"):
             saving = argument()
@@ -904,7 +911,7 @@ func runApp(_ arguments: [String]) -> Never {
             size = (parts[0], parts[1])
         default:
             fail(
-                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving and --json" : "--app and --json"), not \(flag)",
+                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities and --json" : "--app and --json"), not \(flag)",
                 code: 2)
         }
     }
@@ -913,6 +920,9 @@ func runApp(_ arguments: [String]) -> Never {
             fail("app start: --bundled starts the bundle's own themes and takes no theme folder and no --value", code: 2)
         }
         if cut, !bundled { fail("app start: --cut goes with --bundled", code: 2) }
+        if bundled, allDensities || densities?.isEmpty == false {
+            fail("app start: --densities goes with a theme folder", code: 2)
+        }
         if !bundled, theme == nil { fail("app start: takes a theme folder, or --bundled", code: 2) }
     }
     do {
@@ -920,7 +930,7 @@ func runApp(_ arguments: [String]) -> Never {
             finish(
                 try AppCommands.start(
                     theme: theme.map { URL(fileURLWithPath: $0) }, name: name, values: values, size: size, saving: saving,
-                    home: ToolHome.current, cut: cut),
+                    home: ToolHome.current, cut: cut, densities: densities),
                 json: json)
         }
         finish(try AppCommands.stop(name: name), json: json)

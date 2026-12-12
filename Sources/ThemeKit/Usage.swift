@@ -10,6 +10,7 @@ public enum Usage {
     public static let commands: [(name: String, lines: String)] = [
         (name: "bake", lines: """
                    cozydev-theme bake <folder> [--value <name>=<value>]… [--out <file>]   (--value needs --out, outside the folder)
+                          [--densities <list>|all]   a glyph theme's densities to bake, like 1,1.5 (1 always); all by default
             """),
         (name: "values", lines: """
                    cozydev-theme values <theme folder> [--json]
@@ -47,8 +48,10 @@ public enum Usage {
             """),
         (name: "app", lines: """
                    cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size 960x600] [--saving full|saver]
-                          [--json]      the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
-                                        run again, it reloads the scene in the running app
+                          [--densities <list>|all] [--json]
+                                        the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
+                                        run again, it reloads the scene in the running app; a glyph theme is baked in
+                                        density 1 and the one --size shows, and in those --densities names too
                    cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
                                         the app on the bundle's own themes, its theme menu on and no doc named; --cut
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind

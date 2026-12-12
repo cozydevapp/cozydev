@@ -13,12 +13,29 @@ public struct JSBudget: Sendable {
     /// between polls of the interrupt handler, or never poll at all; the clock bounds those. It only
     /// ever ends a run, so a run that succeeds is as deterministic as before.
     public var seconds = 30.0
+    /// What a run may hand out as bytes, all its buffers together (`JSSandbox.bytesCap` unless scaled).
+    public var bytes = JSSandbox.bytesCap
 
-    public init(interruptTicks: Int = 20_000, heapBytes: Int = 256 << 20, stackBytes: Int = 1 << 20, seconds: Double = 30) {
+    public init(
+        interruptTicks: Int = 20_000, heapBytes: Int = 256 << 20, stackBytes: Int = 1 << 20, seconds: Double = 30,
+        bytes: Int = JSSandbox.bytesCap
+    ) {
         self.interruptTicks = interruptTicks
         self.heapBytes = heapBytes
         self.stackBytes = stackBytes
         self.seconds = seconds
+        self.bytes = bytes
+    }
+
+    /// The budget for a run of a denser density: its ticks, heap, seconds and the bytes it hands out times `factor`
+    /// (a density's square), each rounded up; the stack as it was. The factor is held to 1...16 (density 4's square),
+    /// 1 when it is not finite, so no budget is made smaller or overflows.
+    public func scaled(by factor: Double) -> JSBudget {
+        let f = factor.isFinite ? min(max(factor, 1), 16) : 1
+        func times(_ n: Int) -> Int { Int((Double(n) * f).rounded(.up)) }
+        return JSBudget(
+            interruptTicks: times(interruptTicks), heapBytes: times(heapBytes), stackBytes: stackBytes,
+            seconds: seconds * f, bytes: times(bytes))
     }
 
     /// What a glyph bake may spend: twice what the probe's pond spent, drawn whole and held (5 861 frames, 2.1 million
@@ -46,8 +63,9 @@ public enum JSSandboxError: Error, Equatable {
 public final class JSSandbox {
     public let budget: JSBudget
 
-    /// The most bytes a run hands out, all its buffers together [mitt]: a glyph theme's decoded cap is 16 MiB, and a
-    /// ruling may raise it to 24 MiB for a theme that does not fit. More is an error.
+    /// The most bytes a run hands out, all its buffers together, unless its budget is scaled [mitt]: a glyph theme's
+    /// decoded cap is 16 MiB, and a ruling may raise it to 24 MiB for a theme that does not fit. A denser density's run
+    /// has this times the density's square (`JSBudget.scaled(by:)`). More is an error.
     public static let bytesCap = 24 << 20
 
     public init(budget: JSBudget) {
@@ -59,7 +77,7 @@ public final class JSSandbox {
     /// makes of the result, which must be a string. With `also` (a function's path, as `layout`'s), that function is
     /// called with no argument after `call`, and `also` is JSON.stringify of what it returned. `argument` is JSON.
     /// When the result has a key `bytes`, it must be a list of ArrayBuffers: they are copied out, in order, as `bytes`,
-    /// and the key is taken off the result before it is made JSON; together they may not pass `bytesCap`. `ticks` is
+    /// and the key is taken off the result before it is made JSON; together they may not pass the budget's `bytes`. `ticks` is
     /// the interrupt ticks spent; `heapPeak` is the largest heap that JS_ComputeMemoryUsage reported after a script,
     /// after the call and after the JSON was made, which is a lower bound of the true peak (garbage made and freed
     /// within a script or a call is not seen).
@@ -203,7 +221,7 @@ private struct Run {
         ]
         guard intrinsics.allSatisfy({ $0 == 0 }) else { return .failure(.memory) }
 
-        var session = Session(ctx: ctx, rt: rt, counter: counter)
+        var session = Session(ctx: ctx, rt: rt, counter: counter, bytesCap: budget.bytes)
         if case .failure(let error) = session.evaluate(lockdown, name: "<sandbox>") {
             return .failure(error)
         }
@@ -246,6 +264,8 @@ private struct Session {
     let ctx: OpaquePointer
     let rt: OpaquePointer
     let counter: TickCounter
+    /// The most bytes the result may hand out, the budget's.
+    let bytesCap: Int
     var heapPeak = 0
     /// The buffers the call's result handed out under `bytes`, copied while the runtime lives.
     var bytes: [Data] = []
@@ -333,8 +353,8 @@ private struct Session {
             // A detached buffer throws; an empty one may have no storage at all.
             if start == nil, JS_HasException(ctx) { return .failure(pendingError()) }
             total += size
-            guard total <= JSSandbox.bytesCap else {
-                return .failure(.exception("bytes come to more than \(JSSandbox.bytesCap) bytes"))
+            guard total <= bytesCap else {
+                return .failure(.exception("bytes come to more than \(bytesCap) bytes"))
             }
             taken.append(start.map { Data(bytes: $0, count: size) } ?? Data())
         }

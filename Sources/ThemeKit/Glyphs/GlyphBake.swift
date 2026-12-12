@@ -9,20 +9,46 @@ public enum GlyphBake {
     /// Bakes <folder> to <folder>/<name>.scene.bin (format 2), or to `out`, with its source map beside it
     /// (`SourceMap`, each layer's and field's rows as "layer:<name>" and "field:<name>"). A bake with values writes
     /// only to an `out` outside the folder, as `Bake` does.
+    ///
+    /// The source runs once a density (R4): first at 1, which gives the theme's list, then at each further density, its
+    /// budget scaled by the density's square. `densities` keeps to those named (1 always among them; nil for every
+    /// density the theme lists), and the file's canvas lists the densities it holds. Runs that differ in what the file
+    /// holds once are refused with a line naming what differs. The source map is the first run's. With `shown`, a
+    /// window's desired scale, the density it shows is kept too (`app start`, R5).
     public static func bake(
-        folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil
+        folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil,
+        densities: [Double]? = nil, shown: Double? = nil
     ) throws -> BakeReport {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValues(values, out: out, folder: folder)
-        let run = try self.run(folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil)
-        let theme = try judged(run)
+        let run = try self.run(folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1)
+        var theme = try judged(run)
+        let listed = theme.canvas.densities
+        let kept = try chosen(
+            densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: listed)] } ?? []) }, of: listed)
+        theme.canvas.densities = kept
+        var denser: [GlyphTheme] = []
+        for d in kept.dropFirst() {
+            var dense = try judged(try self.run(
+                folder: folder, manifest: manifest, budget: budget.scaled(by: d * d), values: values, loopTicks: nil,
+                wanted: d))
+            guard GlyphFile.same(dense.density, d) else {
+                throw BakeError.glyphs(
+                    "the run for density \(GlyphFile.word(d)) built density \(GlyphFile.word(dense.density))")
+            }
+            dense.canvas.densities = kept
+            denser.append(dense)
+        }
         let data: Data
         do {
-            data = try GlyphFile.write(theme)
+            data = try GlyphFile.write(theme, denser: denser)
             // The file is read back as the app reads it, so what it refuses is refused here.
-            guard try GlyphFile.read(data) == theme else {
-                throw BakeError.glyphs("the file read back is not the theme that was baked")
+            for one in [theme] + denser {
+                guard try GlyphFile.read(data, density: one.density) == one else {
+                    throw BakeError.glyphs(
+                        "the file read back at density \(GlyphFile.word(one.density)) is not the theme that was baked")
+                }
             }
         } catch let error as GlyphFileError {
             throw BakeError.glyphs(error.description)
@@ -37,21 +63,54 @@ public enum GlyphBake {
         } catch {
             throw BakeError.manifest("cannot write \(output.path) and its map: \(error.localizedDescription)")
         }
+        // The caps of the whole file and density 1, then the rows each further density has of its own.
+        var caps = GlyphCaps.use(of: theme, fileBytes: data.count)
+        for dense in denser {
+            let named = Set(caps.map(\.name))
+            caps += GlyphCaps.use(of: dense, fileBytes: data.count).filter { !named.contains($0.name) }
+        }
         return BakeReport(
-            outputPath: output.path, ticks: run.ticks, heapPeak: run.heapPeak, bytes: data.count,
-            caps: GlyphCaps.use(of: theme, fileBytes: data.count))
+            outputPath: output.path, ticks: run.ticks, heapPeak: run.heapPeak, bytes: data.count, caps: caps,
+            densities: kept, listed: listed)
     }
 
-    /// The theme in memory. With `loopTicks`, a loop's draw function is called only for the frames those ticks show
-    /// (`GlyphPlayer.loopFrame`) and its other frames are empty; stills, parts and clips are always whole. For a
-    /// picture, never for a file that ships.
+    /// The densities a bake keeps of those the theme lists: all of them for nil, else those named and 1; a named one
+    /// the theme does not list is refused.
+    static func chosen(_ named: [Double]?, of listed: [Double]) throws -> [Double] {
+        guard let named else { return listed }
+        for d in named where !listed.contains(where: { GlyphFile.same($0, d) }) {
+            throw BakeError.glyphs(
+                "density \(GlyphFile.word(d)) is not one of the theme's, which are "
+                    + listed.map(GlyphFile.word).joined(separator: ", "))
+        }
+        return listed.enumerated().filter { i, d in i == 0 || named.contains { GlyphFile.same($0, d) } }.map(\.element)
+    }
+
+    /// The densities `--densities` names: "all" (nil, every density the theme lists) or numbers split by commas.
+    public static func densities(_ text: String) throws -> [Double]? {
+        if text == "all" { return nil }
+        let parts = text.split(separator: ",", omittingEmptySubsequences: false)
+        let numbers = parts.compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }.filter(\.isFinite)
+        guard !parts.isEmpty, numbers.count == parts.count else {
+            throw BakeError.manifest("--densities is all or a list of densities split by commas, like 1,1.5; not \(text)")
+        }
+        return numbers
+    }
+
+    /// The theme in memory, from one run at the density `wanted` picks (the densest the theme lists not over it, as
+    /// `GlyphFit.density` picks), its budget scaled by the square of `wanted` held to 1...4. With `loopTicks`, a loop's
+    /// draw function is called only for the frames those ticks show (`GlyphPlayer.loopFrame`) and its other frames are
+    /// empty; stills, parts and clips are always whole. For a picture, never for a file that ships.
     public static func theme(
-        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1
     ) throws -> GlyphTheme {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
-        return try judged(try run(folder: folder, manifest: manifest, budget: .glyphs, values: values, loopTicks: loopTicks))
+        let w = wanted.isFinite ? min(max(wanted, 1), GlyphCaps.densest) : 1
+        return try judged(try run(
+            folder: folder, manifest: manifest, budget: JSBudget.glyphs.scaled(by: w * w), values: values,
+            loopTicks: loopTicks, wanted: wanted.isFinite ? wanted : 1))
     }
 
     /// SHA-256 (lower-case hex) of what a bake of the folder reads of it: the manifest's bytes, then each source's name
@@ -95,7 +154,8 @@ public enum GlyphBake {
     }
 
     private static func run(
-        folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], loopTicks: ClosedRange<Int>?
+        folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], loopTicks: ClosedRange<Int>?,
+        wanted: Double
     ) throws -> Run {
         guard let library = Bake.library else {
             throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources")
@@ -108,11 +168,12 @@ public enum GlyphBake {
         let given = (name: "values.js", source: Bake.constantScript("COZY_VALUES", String(decoding: overrides, as: UTF8.self)))
         let shown = loopTicks.map { "[\($0.lowerBound), \($0.upperBound)]" } ?? "null"
         let ticks = (name: "ticks.js", source: Bake.constantScript("COZY_GLYPH_TICKS", shown))
+        let scale = (name: "wanted.js", source: Bake.constantScript("COZY_GLYPH_WANTED", "\(wanted)"))
 
         let result: (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data])
         do {
             result = try JSSandbox(budget: budget).run(
-                scripts: [library[0], given, ticks, library[1]] + sources, call: "generate", argument: #"{"seed": 1}"#,
+                scripts: [library[0], given, ticks, scale, library[1]] + sources, call: "generate", argument: #"{"seed": 1}"#,
                 also: "cozy.rows")
         } catch let error as JSSandboxError {
             throw BakeError.script(error)

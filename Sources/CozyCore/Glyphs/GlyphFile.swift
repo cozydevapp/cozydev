@@ -29,10 +29,10 @@ public enum GlyphFile {
     // MARK: Reading
 
     /// Whether two densities are the same one: a file's list read back may differ from a caller's in the last bit.
-    static func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 1e-9 }
+    public static func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= 1e-9 }
 
     /// A density as a line names it: 1.5, or 2 for a whole one.
-    static func word(_ density: Double) -> String {
+    public static func word(_ density: Double) -> String {
         density.isFinite && density == density.rounded() && abs(density) < 1e9 ? "\(Int(density))" : "\(density)"
     }
 

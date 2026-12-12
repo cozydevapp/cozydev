@@ -2770,8 +2770,11 @@
   const holdFrame = Object.freeze(Object.assign({}, HEADINGS.holdFrame));
   const leadFrame = Object.freeze(Object.assign({}, HEADINGS.leadFrame));
 
-  // A glyph theme (format 2): a grid of 3 pt cells, each holding one mark in one ink, counted from the window's right
-  // edge and the canvas's anchor. cozy.glyphs gives a builder; its layers' draw functions put marks and shades in cells,
+  // A glyph theme (format 2): a grid of cells (3 × 3 pt unless the canvas's `cell` says otherwise), each holding one
+  // mark in one ink, counted from the window's right edge and the canvas's anchor. A theme may list densities, each the
+  // whole theme in a finer grid, and the bake runs the source once a density: g.density says which, and g and a frame's
+  // f say that density's columns and rows and where its cells lie in points (R4). cozy.glyphs gives a builder; its
+  // layers' draw functions put marks and shades in cells,
   // and g.doc() returns the head the reader takes (GlyphFile) with every layer's cells as bytes, which the bake checks
   // and writes. Caps, signals and the rules that need the whole theme are the reader's: the bake reads its own output
   // back and refuses with the reader's line.
@@ -2818,6 +2821,16 @@
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
+  // A theme's densities, as GlyphCaps holds them: at most four, the first 1, rising, none over 4, each giving a whole
+  // number of columns and rows (within 10⁻⁶ of one); a cell's side in whole points (GlyphCaps.cellSide); and the cells
+  // a loop's or a clip's frame may draw in density 1 (GlyphCaps.cellsAFrame), d² times that in density d.
+  const GLYPH_DENSITIES = 4, GLYPH_DENSEST = 4, GLYPH_CELL_SIDE = [2, 8], GLYPH_FRAME_CELLS = 8000;
+  // A density's cells lie in tiles of 128 × 512 (GlyphTiles), a cell's column and row its place within its tile.
+  const GLYPH_TILE_COLUMNS = 128, GLYPH_TILE_ROWS = 512;
+  // The bake gives the scale it wants the theme for as COZY_GLYPH_WANTED, and the theme is built at the densest of its
+  // densities not over it, as GlyphFit.density picks one; 1 without it.
+  const GLYPH_WANTED = typeof globalThis.COZY_GLYPH_WANTED === "number" && Number.isFinite(globalThis.COZY_GLYPH_WANTED)
+    ? globalThis.COZY_GLYPH_WANTED : 1;
   const TWO_32 = 4294967296;
 
   // A name as the reader takes one: 1 to 40 of a-z, 0-9 and -.
@@ -2955,7 +2968,7 @@
   function glyphs(options) {
     const where = "cozy.glyphs";
     fields(options, ["name", "title", "author", "version", "license", "canvas"], where, "a glyph theme");
-    fields(options.canvas, ["columns", "rows", "anchor"], where, "the canvas");
+    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities"], where, "the canvas");
     const head = {
       format: 2,
       name: glyphName(options.name, where, "the name"),
@@ -2969,7 +2982,58 @@
         anchor: oneOf(options.canvas.anchor, GLYPH_ANCHORS, where, "the canvas's anchor"),
       },
     };
+    // Density 1's canvas, in its cells; the cell in the theme's points.
     const columns = head.canvas.columns, rowCount = head.canvas.rows;
+    let cellWidth = 3, cellHeight = 3;
+    if (options.canvas.cell !== undefined) {
+      list(options.canvas.cell, 2, 2, where, "the canvas's cell [width, height]");
+      cellWidth = wholeWithin(options.canvas.cell[0], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's width in points");
+      cellHeight = wholeWithin(options.canvas.cell[1], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's height in points");
+      if (cellWidth !== 3 || cellHeight !== 3) head.canvas.cell = [cellWidth, cellHeight];
+    }
+    let densities = [1];
+    if (options.canvas.densities !== undefined) {
+      const given = options.canvas.densities;
+      if (!Array.isArray(given)) throw new TypeError(where + ": the canvas's densities is a list, not " + show(given));
+      if (given.length === 0) fail(where, "the canvas's densities is empty; the first density is 1");
+      if (given.length > GLYPH_DENSITIES) {
+        fail(where, "the canvas has " + given.length + " densities, over the " + GLYPH_DENSITIES + " a theme may have");
+      }
+      given.forEach((d, i) => {
+        const what = "the canvas's densities[" + i + "]";
+        number(d, where, what);
+        if (i === 0) {
+          if (d !== 1) fail(where, "the canvas's densities begin at " + d + "; the first density is 1");
+          return;
+        }
+        if (!(d > given[i - 1])) fail(where, what + " " + d + " does not rise from " + given[i - 1]);
+        if (d > GLYPH_DENSEST) fail(where, what + " " + d + " is over the densest, " + GLYPH_DENSEST);
+        const c = columns * d, r = rowCount * d;
+        if (Math.abs(c - Math.round(c)) > 1e-6 || Math.abs(r - Math.round(r)) > 1e-6) {
+          fail(where, what + " " + d + " gives " + c + " columns and " + r + " rows, not a whole number of each");
+        }
+      });
+      densities = given.slice();
+      if (densities.length > 1) head.canvas.densities = densities;
+    }
+    // The density this run builds, the densest not over the scale wanted (the first when none is), and its canvas.
+    const density = densities.filter((d) => d <= GLYPH_WANTED + 1e-9).reduce((a, b) => Math.max(a, b), densities[0]);
+    if (density !== 1) head.density = density;
+    const denseColumns = Math.round(columns * density), denseRows = Math.round(rowCount * density);
+    const across = Math.ceil(denseColumns / GLYPH_TILE_COLUMNS), tileCount = across * Math.ceil(denseRows / GLYPH_TILE_ROWS);
+    const frameCells = Math.floor(GLYPH_FRAME_CELLS * density * density);
+    // The canvas in the theme's points, the same in every density; a density's cell in them.
+    const width = columns * cellWidth, height = rowCount * cellHeight;
+    const denseCell = Object.freeze({width: cellWidth / density, height: cellHeight / density});
+    // Where a cell of the density lies and which cell a point lies in, in the theme's points from the canvas's
+    // top-left: a cell's centre, and the cell a point lies in (which may lie outside the canvas).
+    const grid = Object.freeze({
+      density, columns: denseColumns, rows: denseRows, cell: denseCell,
+      x: (column) => (number(column, "g.x", "a column") + 0.5) * denseCell.width,
+      y: (row) => (number(row, "g.y", "a row") + 0.5) * denseCell.height,
+      column: (x) => Math.floor(number(x, "g.column", "x") / denseCell.width),
+      row: (y) => Math.floor(number(y, "g.row", "y") / denseCell.height),
+    });
     let rim = null, stops = null, glow = null;
     // Each ink's colours, one a stop, and the ink's number by its colours, so equal inks are one.
     const inks = [], inkNumbers = new Map();
@@ -3025,13 +3089,22 @@
     // What a light may give.
     const LIGHT_KEYS = ["ink", "strength", "lay", "glow"];
 
+    // The tile a place of the density's canvas lies in (GlyphTiles), row-major.
+    const tileOf = (place) => {
+      const row = Math.floor(place / denseColumns), column = place - row * denseColumns;
+      return Math.floor(column / GLYPH_TILE_COLUMNS) + across * Math.floor(row / GLYPH_TILE_ROWS);
+    };
+
     // A frame's api: the last write to a place wins, a put, a shade or a light, and a frame keeps one cell a place,
     // since the engine draws a still from a plate that holds one cell a place. `feeding` gathers what the layer's
-    // frames give the glow: the reaches its lights feed and whether a put emits.
+    // frames give the glow: the reaches its lights feed and whether a put emits. Columns and rows are the density's,
+    // and the frame says its density, its canvas and where its cells lie in points as g does.
     function frameOf(owner, feeding) {
       const placed = new Map();
       let open = true;
       const api = {
+        density, columns: denseColumns, rows: denseRows, cell: denseCell,
+        x: grid.x, y: grid.y, column: grid.column, row: grid.row,
         put(column, row, cell) {
           const at = owner + ", put";
           if (!open) fail(at, "a frame's f works only while its draw runs");
@@ -3052,9 +3125,10 @@
           const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
           const tile = cell.tile === undefined ? false : flag(cell.tile, at, "tile");
           const emits = cell.emit === undefined ? false : flag(cell.emit, at, "emit");
-          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          if (column < 0 || column >= denseColumns || row < 0 || row >= denseRows) return;
           if (emits) feeding.emits = true;
-          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground, tile, emits));
+          placed.set(row * denseColumns + column,
+            packPut(column % GLYPH_TILE_COLUMNS, row % GLYPH_TILE_ROWS, mark, size, ink, through, ground, tile, emits));
         },
         shade(column, row, factor) {
           const at = owner + ", shade";
@@ -3062,8 +3136,8 @@
           whole(column, at, "a column");
           whole(row, at, "a row");
           const steps255 = steps(factor, 255, at, "a factor");
-          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
-          placed.set(row * GLYPH_COLUMNS + column, packShade(column, row, steps255));
+          if (column < 0 || column >= denseColumns || row < 0 || row >= denseRows) return;
+          placed.set(row * denseColumns + column, packShade(column % GLYPH_TILE_COLUMNS, row % GLYPH_TILE_ROWS, steps255));
         },
         // A light: its ink times its strength 0...1 added to the ink and ground under it, the mark left as it lies;
         // `lay` (true when not given) lays it on its own cell, `glow` ("near" or "wide") feeds that reach of the
@@ -3083,21 +3157,32 @@
           const lays = cell.lay === undefined ? true : flag(cell.lay, at, "lay");
           const feeds = cell.glow === undefined ? null : oneOf(cell.glow, GLYPH_REACHES, at, "a reach of the glow");
           if (!lays && feeds === null) fail(at, "a light that neither lays nor feeds a glow does nothing");
-          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          if (column < 0 || column >= denseColumns || row < 0 || row >= denseRows) return;
           if (feeds !== null) feeding.reaches.add(feeds);
-          placed.set(row * GLYPH_COLUMNS + column, packLight(column, row, ink, strength, lays, feeds));
+          placed.set(row * denseColumns + column,
+            packLight(column % GLYPH_TILE_COLUMNS, row % GLYPH_TILE_ROWS, ink, strength, lays, feeds));
         },
       };
       return {
         api: Object.freeze(api),
-        // Packs the frame's cells, shades and lights before puts, and gives [shades, puts].
+        // Packs the frame's cells, shades and lights before puts, each run tile by tile, and gives [shades, puts],
+        // or in a density of several tiles each tile's two: [shades₀, puts₀, shades₁, puts₁, …].
         close(bytes) {
           open = false;
-          let shades = 0;
-          for (const cell of placed.values()) if (isShadeCell(cell)) { bytes.push(cell); shades++; }
-          for (const cell of placed.values()) if (!isShadeCell(cell)) bytes.push(cell);
-          return [shades, placed.size - shades];
+          if (tileCount === 1) {
+            let shades = 0;
+            for (const cell of placed.values()) if (isShadeCell(cell)) { bytes.push(cell); shades++; }
+            for (const cell of placed.values()) if (!isShadeCell(cell)) bytes.push(cell);
+            return [shades, placed.size - shades];
+          }
+          const runs = [];
+          for (let t = 0; t < tileCount; t++) runs.push({shades: [], puts: []});
+          for (const [place, cell] of placed) (isShadeCell(cell) ? runs[tileOf(place)].shades : runs[tileOf(place)].puts).push(cell);
+          for (const run of runs) for (const cell of run.shades) bytes.push(cell);
+          for (const run of runs) for (const cell of run.puts) bytes.push(cell);
+          return runs.flatMap((run) => [run.shades.length, run.puts.length]);
         },
+        size: () => placed.size,
       };
     }
 
@@ -3109,13 +3194,20 @@
       const feeding = {reaches: new Set(), emits: false};
       drawing = owner;
       try {
+        const empty = new Array(2 * tileCount).fill(0);
+        // A loop's and a clip's frame is held to the cells a frame may draw in the density; a still and parts are not.
+        const capped = kind === "loop" || kind === "clip";
         for (let k = 0; k < count; k++) {
-          if (!wanted(k)) { frames.push([0, 0]); continue; }
+          if (!wanted(k)) { frames.push(empty.slice()); continue; }
           const frame = frameOf(owner + " frame " + k, feeding);
           try {
             draw(frame.api, k);
           } finally {
             frames.push(frame.close(bytes));
+          }
+          if (capped && frame.size() > frameCells) {
+            fail(at + " frame " + k, "draws " + frame.size() + " cells, over the " + frameCells + " a frame may draw"
+              + (density === 1 ? "" : " in density " + density));
           }
         }
       } finally {
@@ -3175,7 +3267,6 @@
       if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
       const bytes = freeBytes(), frames = [];
       const owner = "free " + kind + " " + show(layerName);
-      const width = columns * 3, height = rowCount * 3;
       drawing = owner;
       try {
         for (let k = 0; k < count; k++) {
@@ -3211,6 +3302,11 @@
               const weight = given.weight === undefined ? 3 : wholeWithin(given.weight, 0, 7, here, "a weight");
               const fromRight = Math.round((width - x) * 4), down = Math.round(y * 4);
               if (fromRight < 0 || fromRight > width * 4 || down < 0 || down > height * 4) return;
+              // A free mark's place holds 2047 quarter points from the right edge and 8191 down (GlyphFreeMark).
+              if (fromRight > 2047 || down > 8191) {
+                fail(here, "lies " + (width - x) + " pt from the canvas's right edge and " + y + " pt down, past the "
+                  + "511.75 × 2047.75 pt a free mark's place holds");
+              }
               const lo = (fromRight | down << 11 | v << 24) >>> 0;
               const hi = (mark | turned << 4 | ink << 12 | alpha << 24 | (add ? 1 << 28 : 0) | weight << 29) >>> 0;
               bytes.push(lo, hi);
@@ -3436,6 +3532,11 @@
     }
 
     const g = {
+      // The density this run builds and its canvas: its columns and rows, its cell {width, height} in the theme's
+      // points, a cell's centre in points from the canvas's top-left (x, y), and the cell a point lies in (column, row).
+      density, columns: denseColumns, rows: denseRows, cell: denseCell,
+      x: grid.x, y: grid.y, column: grid.column, row: grid.row,
+
       // The glyph rim by the sun's elevation: [[elevation, alpha], …], rising.
       rim(given) {
         const at = "g.rim";
@@ -3764,9 +3865,9 @@
         const look = numbersWithin(given.look, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "look");
         const fov = within(given.fov, GLYPH_CLOUD_FOV[0], GLYPH_CLOUD_FOV[1], at, "fov", " degrees");
         const centre = given.centre === undefined
-          ? [columns * 1.5, rowCount * 1.5]
-          : [within(list(given.centre, 2, 2, at, "centre")[0], 0, columns * 3, at, "centre[0]", " pt"),
-             within(given.centre[1], 0, rowCount * 3, at, "centre[1]", " pt")];
+          ? [width / 2, height / 2]
+          : [within(list(given.centre, 2, 2, at, "centre")[0], 0, width, at, "centre[0]", " pt"),
+             within(given.centre[1], 0, height, at, "centre[1]", " pt")];
         const view = [0, 1, 2].map((k) => look[k] - eye[k]);
         const distance = view.reduce((sum, n) => sum + n * n, 0) ** 0.5;
         if (!(distance >= GLYPH_CLOUD_LOOK)) {

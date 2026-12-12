@@ -9,6 +9,9 @@ public struct BakeReport: Sendable {
     public var bytes: Int
     /// What the doc uses of each counted cap the reader holds it to; `CapUses.line` says those near.
     public var caps: [CapUse]
+    /// A glyph theme's densities the file holds, and those its source lists; empty for a scene.
+    public var densities: [Double] = []
+    public var listed: [Double] = []
 }
 
 public enum BakeError: Error {
@@ -103,15 +106,18 @@ public enum Bake {
     /// lays its result out as cozy.text does (compact JSON, each object of a list and each entry of a map of objects on
     /// a line of its own), reads that text with SceneDocReader and writes it to <folder>/<name>.scene.json. `budget` is
     /// the default one (`JSBudget()`) except in tests and cozydev-theme's own `--seconds`. A folder whose manifest's
-    /// kind is "glyphs" is baked by `GlyphBake` instead, with `JSBudget.glyphs` unless a budget is given.
+    /// kind is "glyphs" is baked by `GlyphBake` instead, with `JSBudget.glyphs` unless a budget is given, in the
+    /// `densities` named (every one its source lists for nil) and the one a window of the desired scale `shown`
+    /// shows; a scene takes none.
     public static func bake(
-        folder: URL, budget: JSBudget? = nil, values: [String: String] = [:], out: URL? = nil
+        folder: URL, budget: JSBudget? = nil, values: [String: String] = [:], out: URL? = nil,
+        densities: [Double]? = nil, shown: Double? = nil
     ) throws -> BakeReport {
         guard let library else { throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources") }
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try readManifest(in: folder)
         if manifest.kind == Manifest.glyphs {
-            return try GlyphBake.bake(folder: folder, budget: budget ?? .glyphs, values: values, out: out)
+            return try GlyphBake.bake(folder: folder, budget: budget ?? .glyphs, values: values, out: out, densities: densities, shown: shown)
         }
         let budget = budget ?? JSBudget()
         try checkValues(values, out: out, folder: folder)
