@@ -371,9 +371,9 @@ full screen (`--size full`): at full screen nothing that carries the question or
   bake. A still, a short clip or a light costs little. Add a density only where the look is worth that, and give the
   theme only the densities it needs.
 - **The cell's size.** 3 pt is the default; a finer cell (down to 2 pt) draws finer shapes at density 1 and costs the
-  engine more glow work (a 2 pt cell in density 4 takes six times a 3 pt cell's taps). The scale never falls to where
-  the cell's shorter side is under 2 pt on the screen; a window that small has the canvas cut from the edge farthest
-  from its anchor.
+  engine more glow work (a 2 pt cell in density 4 is half a point, and takes six times the taps of a 3 pt cell in
+  density 1). The scale never falls to where the theme's cell (density 1's) has its shorter side under 2 pt on the
+  screen; a window that small has the canvas cut from the edge farthest from its anchor.
 - **The steps.** A density needs whole columns and rows, so the canvas's sides decide which densities exist: 1.5 needs
   both sides even, 1.25 both divisible by 4, 4/3 by 3, a whole density any. Sides that share a factor give finer
   steps (128 × 400 takes 1.25, 1.5 and 2; 127 × 400 only whole ones).

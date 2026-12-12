@@ -88,6 +88,23 @@ public enum GlyphFile {
         return list
     }
 
+    /// A head's densities, and the head held to the cap they give it: a file's and a run's alike, so a bake never
+    /// refuses a run whose file the reader would take (a denser run's frames carry two counts a tile).
+    private static func judgedDensities(head headBytes: Data) throws -> [Double] {
+        let most = GlyphCaps.headBytes(for: Array(repeating: 1, count: GlyphCaps.densities))
+        guard headBytes.count <= most else {
+            throw GlyphFileError("the head is \(headBytes.count) bytes, over the \(most) of a head of \(GlyphCaps.densities) densities")
+        }
+        let densities = try densities(head: headBytes)
+        guard headBytes.count <= GlyphCaps.headBytes(for: densities) else {
+            throw GlyphFileError(densities.count == 1
+                ? "the head is \(headBytes.count) bytes, over 1 MiB"
+                : "the head is \(headBytes.count) bytes, over the \(GlyphCaps.headBytes(for: densities)) of a head of "
+                    + "\(densities.count) densities")
+        }
+        return densities
+    }
+
     /// The densities a file holds, from its head alone, judged as `read` judges them.
     public static func densities(of data: Data) throws -> [Double] { try densities(head: headSlice(data)) }
 
@@ -105,13 +122,7 @@ public enum GlyphFile {
         -> GlyphTheme
     {
         let headBytes = try headSlice(data)
-        let densities = try densities(head: headBytes)
-        guard headBytes.count <= GlyphCaps.headBytes(for: densities) else {
-            throw GlyphFileError(densities.count == 1
-                ? "the head is \(headBytes.count) bytes, over 1 MiB"
-                : "the head is \(headBytes.count) bytes, over the \(GlyphCaps.headBytes(for: densities)) of a head of "
-                    + "\(densities.count) densities")
-        }
+        let densities = try judgedDensities(head: headBytes)
         guard data.count <= GlyphCaps.fileBytes(for: densities) else {
             throw GlyphFileError(densities.count == 1
                 ? "the file is \(data.count) bytes, over 6 MiB"
@@ -203,9 +214,7 @@ public enum GlyphFile {
     public static func theme(head headBytes: Data, cells: [Data], knows: (String) -> Bool = GlyphConditions.knows)
         throws -> GlyphTheme
     {
-        guard headBytes.count <= GlyphCaps.headBytes else {
-            throw GlyphFileError("the head is \(headBytes.count) bytes, over 1 MiB")
-        }
+        _ = try judgedDensities(head: headBytes)
         let shape = try GlyphShape(json(headBytes), run: true)
         let density = shape.theme.density
         let unpacked = cells.reduce(0) { $0 + $1.count }

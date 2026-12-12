@@ -602,10 +602,11 @@ public final class GlyphScene: SceneSelfDrawing {
         }
     }
 
-    /// `redraw` is called on the main thread when a density some view wants has landed, so a still window draws it
-    /// at once.
+    /// A glyph scene grows with its window, so the text leaves it room by the window's height.
     public var scalesWithWindow: Bool { true }
 
+    /// `redraw` is called on the main thread when a density some view wants has landed, so a still window draws it
+    /// at once.
     public func whenChanged(_ redraw: @escaping () -> Void) {
         densities.onLanded = redraw
     }

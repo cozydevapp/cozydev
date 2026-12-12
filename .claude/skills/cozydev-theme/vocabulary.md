@@ -712,7 +712,8 @@ cell over the density); `g.x(column)` and `g.y(row)`, a cell's centre in points 
 A field has two units. Its places (a particle field's `area`, a tone's start) are in **density 1's cells**, in every
 density: an area of `{column: 100, row: 20, columns: 20, rows: 10}` is the same patch of the canvas whichever density
 is built. Its measures (a tone's length, a grain's `velocity`, `sway`'s amount, the waves' and rings' speed and
-wavelength) are in **units of 3 of the theme's points**, so a 2 pt cell does not make a grain slower. `g.cell` is the
+wavelength) are in **units of 3 of the theme's points**, so a 2 pt cell does not make a grain slower. A particle field's `velocity: [0, 4]` moves its
+grains 12 of the theme's points a second downward in every density and every cell. `g.cell` is the
 way to turn either into the density's own cells.
 
 ## A glyph theme's point clouds

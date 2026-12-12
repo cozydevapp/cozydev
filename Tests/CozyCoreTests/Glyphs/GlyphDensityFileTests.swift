@@ -405,6 +405,26 @@ import Testing
         #expect(try GlyphFile.read(Self.write(denser), density: 1.5) == denser[1])
     }
 
+    /// A bug the branch's review found: a bake judged a run's head against one density's cap while the reader allows
+    /// the file's head the cap of every density it lists, so a dense run (two counts a tile) could be refused for a
+    /// file the reader would take.
+    @Test func aRunsHeadHasTheRoomItsFileHas() throws {
+        let theme = Self.pair()[0]
+        let bytes = [UInt8](try GlyphFile.write(theme))
+        let length = Int(bytes[4]) | Int(bytes[5]) << 8 | Int(bytes[6]) << 16 | Int(bytes[7]) << 24
+        var head = try #require(try JSONSerialization.jsonObject(with: Data(bytes[8..<(8 + length)])) as? [String: Any])
+        var canvas = try #require(head["canvas"] as? [String: Any])
+        canvas["densities"] = [1, 1.5]
+        head["canvas"] = canvas
+        let json = try JSONSerialization.data(withJSONObject: head, options: [.sortedKeys])
+        func padded(to count: Int) -> Data { json + Data(repeating: 0x20, count: count - json.count) }
+        let cells = theme.layers.map(\.cells)
+        let room = GlyphCaps.headBytes(for: [1, 1.5])
+        #expect(try GlyphFile.theme(head: padded(to: GlyphCaps.headBytes + 1), cells: cells) == theme)
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.theme(head: padded(to: room + 1), cells: cells) }
+        #expect(error?.description.contains("\(room)") == true)
+    }
+
     @Test func readingOneDensityDoesNotUnpackAnother() throws {
         let themes = Self.pair()
         var parts = Parts(try Self.write(themes))
