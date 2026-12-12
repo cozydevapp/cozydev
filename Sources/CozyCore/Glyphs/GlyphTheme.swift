@@ -204,15 +204,19 @@ public struct GlyphLayer: Equatable, Sendable {
     public var every: Int
     /// Laid end to end in `cells`, the first from 0.
     public var frames: [GlyphFrame]
-    /// `GlyphCell.bytes` a cell.
+    /// `GlyphCell.bytes` a cell, or for a free layer `GlyphFreeMark.bytes` a mark.
     public var cells: Data
     public var when: [String], enter: String?, exit: String?, on: String?, count: String?
     /// How the layer's emitting puts feed the glow; a layer with an emitting put has one.
     public var emit: GlyphEmit?
+    /// A free layer: a still, a loop or a clip whose `cells` are `GlyphFreeMark` records, `GlyphFreeMark.bytes` each,
+    /// and whose frames hold no shades, only marks (`GlyphFrame(first:, shades: 0, puts: n)`).
+    public var free: Bool
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
-        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil
+        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
+        free: Bool = false
     ) {
         self.name = name
         self.kind = kind
@@ -225,7 +229,11 @@ public struct GlyphLayer: Equatable, Sendable {
         self.on = on
         self.count = count
         self.emit = emit
+        self.free = free
     }
+
+    /// The bytes one of the layer's cells or free marks takes.
+    public var recordBytes: Int { free ? GlyphFreeMark.bytes : GlyphCell.bytes }
 }
 
 /// One of a field's numbers moved by the world: linearly from `from` to `to` as the wind (m/s) or the cover (0...1)

@@ -29,15 +29,6 @@ vertex GlyphFullOut glyph_full_vertex(uint vid [[vertex_id]]) {
     return out;
 }
 
-static inline uint glyphHash(uint x) {
-    x ^= x >> 16u; x *= 0x7feb352du;
-    x ^= x >> 15u; x *= 0x846ca68bu;
-    x ^= x >> 16u;
-    return x;
-}
-
-static inline float glyphRand(uint n) { return float(glyphHash(n) >> 8u) / 16777216.0; }
-
 // A cell in the cells' three textures, as a field or a layer writes it.
 struct GlyphCells {
     float4 ink [[color(0)]];

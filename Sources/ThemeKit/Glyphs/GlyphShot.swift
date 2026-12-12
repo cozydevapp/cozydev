@@ -113,7 +113,8 @@ public enum GlyphShot {
     /// A region's box in the image's pixels (`scale` a point), clipped to the image. The strip is every column the scene
     /// draws (its area and the fade), the whole height; the canvas is the canvas's cells where the grid lays them; the
     /// core is the 240 × 600 pt of the canvas nearest its anchor, at the window's right edge; a layer's box is that of
-    /// its cells, over every frame of a still, parts or clip, and over the frame a loop shows on `tick`.
+    /// its cells (a free layer's of its marks), over every frame of a still, parts or clip, and over the frame a loop
+    /// shows on `tick`.
     static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
         let grid = GlyphGrid(width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas)
         guard grid.columns > 0, grid.rows > 0 else {
@@ -151,6 +152,25 @@ public enum GlyphShot {
             let frames = layer.kind == .loop
                 ? [GlyphPlayer.loopFrame(of: layer, tick: tick)].filter(layer.frames.indices.contains)
                 : Array(layer.frames.indices)
+            if layer.free {
+                // Its marks' own boxes, each its size across about its centre.
+                var low = (x: Double.infinity, y: Double.infinity), high = (x: -Double.infinity, y: -Double.infinity)
+                for index in frames {
+                    let frame = layer.frames[index]
+                    for i in frame.first..<(frame.first + frame.cells) {
+                        let mark = GlyphFreeMark.at(i, in: layer.cells)
+                        let x = canvasX + canvasW - mark.fromRight, y = canvasY + mark.y, half = mark.size / 2
+                        low = (min(low.x, x - half), min(low.y, y - half))
+                        high = (max(high.x, x + half), max(high.y, y + half))
+                    }
+                }
+                guard low.x <= high.x else {
+                    throw StudioError(
+                        "\(Printable.name(wanted)) has no marks" + (layer.kind == .loop ? " in the frame tick \(tick) shows" : ""))
+                }
+                box = (low.x, low.y, high.x - low.x, high.y - low.y)
+                break
+            }
             var low = (column: Int.max, row: Int.max), high = (column: Int.min, row: Int.min)
             for index in frames {
                 let frame = layer.frames[index]

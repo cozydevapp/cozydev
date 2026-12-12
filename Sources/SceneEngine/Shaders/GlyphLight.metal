@@ -146,13 +146,6 @@ struct GlyphLitCells {
     float4 ground [[color(1)]];
 };
 
-// A cell's ink or ground with the light L added in linear light: most where it is drawn bright, a little on the dark,
-// and with haze the same on everything.
-static inline float3 glyphLitColour(float3 c, float3 light, float haze) {
-    float3 d = pow(c, 2.2);
-    return pow(d + light * ((1.0 - haze) * (0.12 + 14.0 * d) + haze), 1.0 / 2.2);
-}
-
 fragment GlyphLitCells glyph_lit_fragment(GlyphFullOut in [[stage_in]], constant GlyphLit &l [[buffer(0)]],
                                           texture2d<float, access::read> inkCells [[texture(0)]],
                                           texture2d<float, access::read> groundCells [[texture(1)]],

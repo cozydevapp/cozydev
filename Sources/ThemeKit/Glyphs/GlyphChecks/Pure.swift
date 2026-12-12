@@ -30,6 +30,18 @@ extension GlyphCheck {
             feeds: cell.feeds, colours: colours)
     }
 
+    /// What a free mark draws: everything its bits hold but its ink's number, and its ink's colour at every stop.
+    struct FreeDrawn: Equatable {
+        var raw: UInt64
+        var colours: [RGB]
+    }
+
+    static func drawn(_ mark: GlyphFreeMark, inks: GlyphInks) -> FreeDrawn {
+        FreeDrawn(
+            raw: mark.raw & ~(UInt64(0xfff) << 44),
+            colours: inks.stops.map { $0.colours.indices.contains(mark.ink) ? $0.colours[mark.ink] : RGB(r: 0, g: 0, b: 0) })
+    }
+
     /// The first, middle and last frame of a layer.
     static func ends(_ layer: GlyphLayer) -> [Int] {
         let n = layer.frames.count
@@ -53,9 +65,13 @@ extension GlyphCheck {
                 case .still, .parts: frames = Array(layer.frames.indices)
                 }
                 for frame in frames {
-                    let differs = changed(
-                        places(layer, frame: frame) { drawn($0, inks: whole.inks) },
-                        places(other, frame: frame) { drawn($0, inks: alone.inks) })
+                    let differs = layer.free
+                        ? changed(
+                            records(layer, frame: frame) { drawn($0, inks: whole.inks) },
+                            records(other, frame: frame) { drawn($0, inks: alone.inks) })
+                        : changed(
+                            places(layer, frame: frame) { drawn($0, inks: whole.inks) },
+                            places(other, frame: frame) { drawn($0, inks: alone.inks) })
                     guard differs > 0 else { continue }
                     order.append(layer.name)
                     found[layer.name] = Finding(

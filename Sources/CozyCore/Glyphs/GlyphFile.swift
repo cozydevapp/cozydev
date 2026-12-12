@@ -75,7 +75,7 @@ public enum GlyphFile {
         var theme = shape.theme
         for (n, place) in shape.layers.enumerated() {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
-            let want = place.cells * GlyphCell.bytes
+            let want = place.cells * layer.recordBytes
             guard table[n].unpacked == want else {
                 throw GlyphFileError(
                     "layer \(layer.name): its block unpacks to \(table[n].unpacked) bytes, its frames hold \(want)")
@@ -106,7 +106,7 @@ public enum GlyphFile {
         var theme = shape.theme
         for (n, place) in shape.layers.enumerated() {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
-            let want = place.cells * GlyphCell.bytes
+            let want = place.cells * layer.recordBytes
             guard cells[n].count == want else {
                 throw GlyphFileError("layer \(layer.name): its cells are \(cells[n].count) bytes, its frames hold \(want)")
             }
@@ -224,6 +224,7 @@ public enum GlyphFile {
         }
 
         var cellsAFrame = 0
+        var freeArea = 0.0
         for entry in theme.stack {
             let at = "\(entry.name)"
             for atom in entry.when { try signal(atom.hasPrefix("!") ? String(atom.dropFirst()) : atom, "\(at): when") }
@@ -250,7 +251,13 @@ public enum GlyphFile {
                 }
                 if let on = layer.on { try signal(on, "\(at): on") }
                 if let count = layer.count { try signal(count, "\(at): count") }
-                if layer.kind == .loop || layer.kind == .clip { cellsAFrame += layer.frames.map(\.cells).max() ?? 0 }
+                if layer.free || layer.kind == .loop || layer.kind == .clip {
+                    cellsAFrame += layer.frames.map(\.cells).max() ?? 0
+                }
+                if layer.free {
+                    freeArea += try judgeFree(layer, at: at, canvas: canvas, ink: ink)
+                    continue
+                }
                 for (f, frame) in layer.frames.enumerated() {
                     for i in frame.first..<(frame.first + frame.cells) {
                         let cell = GlyphCell.at(i, in: layer.cells)
@@ -352,7 +359,14 @@ public enum GlyphFile {
             }
         }
         guard cellsAFrame <= GlyphCaps.cellsAFrame else {
-            throw GlyphFileError("stack: loops and clips draw \(cellsAFrame) cells a frame, over \(GlyphCaps.cellsAFrame)")
+            throw GlyphFileError(
+                "stack: loops, clips and free layers draw \(cellsAFrame) cells a frame, over the \(GlyphCaps.cellsAFrame) "
+                    + "of the cap on cells a frame")
+        }
+        guard freeArea <= Double(GlyphCaps.freeArea) else {
+            throw GlyphFileError(
+                "stack: the free marks cover \(Int(freeArea.rounded(.up))) pt² a frame, over the \(GlyphCaps.freeArea) "
+                    + "of the cap on free marks' area a frame")
         }
         guard theme.stack.contains(where: { $0.when.contains("asking") }) else {
             throw GlyphFileError("stack: no entry shows when asking, so the question would not show")
@@ -360,6 +374,39 @@ public enum GlyphFile {
         guard theme.stack.contains(where: { $0.when.contains("urgent") }) else {
             throw GlyphFileError("stack: no entry shows when urgent, so urgency would not show")
         }
+    }
+
+    /// A free layer's frames and marks: no shades, and each mark one of the free marks, of one of the theme's inks,
+    /// of a size over 0, its centre inside the canvas. The largest summed area of a frame, in square points.
+    private static func judgeFree(
+        _ layer: GlyphLayer, at: String, canvas: GlyphCanvas, ink: (Int, String) throws -> Void
+    ) throws -> Double {
+        guard layer.kind != .parts else { throw GlyphFileError("\(at): a free layer is a still, a loop or a clip, not parts") }
+        let width = Double(canvas.columns) * GlyphGrid.cell, height = Double(canvas.rows) * GlyphGrid.cell
+        var largest = 0.0
+        for (f, frame) in layer.frames.enumerated() {
+            guard frame.shades == 0 else {
+                throw GlyphFileError("\(at): frame \(f) has \(frame.shades) shades; a free layer's frames hold only marks")
+            }
+            var area = 0.0
+            for i in frame.first..<(frame.first + frame.cells) {
+                let mark = GlyphFreeMark.at(i, in: layer.cells)
+                let place = "\(at): frame \(f), mark \(i - frame.first)"
+                guard GlyphFreeMark.marks.contains(where: { $0.rawValue == mark.markNumber }) else {
+                    throw GlyphFileError("\(place) has mark \(mark.markNumber), which is not a dot, a lens, a square or a ring")
+                }
+                try ink(mark.ink, place)
+                guard mark.sizeStep > 0 else { throw GlyphFileError("\(place) has size 0; a free mark's size is over 0") }
+                guard mark.fromRight <= width, mark.y <= height else {
+                    throw GlyphFileError(
+                        "\(place) at \(mark.fromRight) pt from the right edge and \(mark.y) pt down lies outside the "
+                            + "canvas of \(width) × \(height) pt")
+                }
+                area += mark.area
+            }
+            largest = max(largest, area)
+        }
+        return largest
     }
 
     private static func within(_ value: Double, _ range: ClosedRange<Double>, _ at: String) throws {
@@ -428,7 +475,7 @@ public enum GlyphFile {
                     }
                     next += frame.cells
                 }
-                guard next * GlyphCell.bytes == layer.cells.count else {
+                guard next * layer.recordBytes == layer.cells.count else {
                     throw GlyphFileError(
                         "layer \(layer.name): its frames hold \(next) cells, its data \(layer.cells.count) bytes")
                 }
@@ -443,6 +490,7 @@ public enum GlyphFile {
                 if let emit = layer.emit {
                     object["emit"] = ["strength": emit.strength, "reach": emit.reach.rawValue] as [String: Any]
                 }
+                if layer.free { object["free"] = true }
             case .field(let name, let field, _, let follows):
                 object = ["name": name]
                 switch field {
@@ -663,8 +711,10 @@ private struct GlyphShape {
             guard let object = any as? [String: Any] else { throw GlyphFileError("\(at) is not an object") }
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
-                    "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit",
+                    "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free",
                 ])
+                let free = entry.has("free") ? try entry.bool("free") : false
+                let recordBytes = free ? GlyphFreeMark.bytes : GlyphCell.bytes
                 var emit: GlyphEmit?
                 if entry.has("emit") {
                     let e = try entry.object("emit", keys: ["strength", "reach"])
@@ -686,7 +736,7 @@ private struct GlyphShape {
                     guard s >= 0, p >= 0 else { throw GlyphFileError("\(named): frame \(f) has a count under 0") }
                     frames.append(GlyphFrame(first: cells, shades: s, puts: p))
                     cells += s + p
-                    guard cells * GlyphCell.bytes <= GlyphCaps.decodedBytes else {
+                    guard cells * recordBytes <= GlyphCaps.decodedBytes else {
                         throw GlyphFileError("\(named): its frames hold more cells than 16 MiB")
                     }
                 }
@@ -695,7 +745,7 @@ private struct GlyphShape {
                     name: name, kind: try entry.choice("kind", GlyphLayer.Kind.self), every: try entry.int("every"),
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
-                    on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit)))
+                    on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free)))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")

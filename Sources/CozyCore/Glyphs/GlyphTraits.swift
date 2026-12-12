@@ -12,21 +12,29 @@ public struct GlyphTraits: Equatable, Sendable {
     public var anyLight: Bool
     /// The layers that feed the glow: those holding a light that feeds or a put that emits.
     public var emitters: Set<Int>
+    /// Whether any layer is free, its marks drawn by the free marks' pipeline from a buffer of their own.
+    public var free: Bool
 
-    public init(rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = []) {
+    public init(
+        rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false
+    ) {
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
         self.emitters = emitters
+        self.free = free
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring.
     static func isRich(_ mark: GlyphMark) -> Bool { mark == .lens || mark == .square || mark == .ring }
 
     public init(of theme: GlyphTheme) {
-        var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>()
+        var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
+            case .layer(let layer) where layer.free:
+                // Its records are no cells: nothing of the cells' passes is read from them.
+                free = true
             case .layer(let layer):
                 if Self.hasRichPut(layer.cells) { rich.insert(i) }
                 let found = Self.lights(layer.cells)
@@ -45,6 +53,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.lights = lights
         self.anyLight = anyLight
         self.emitters = emitters
+        self.free = free
     }
 
     /// Whether any cell in a layer's cells is a light, whether any is one that lays, and whether any feeds the glow:

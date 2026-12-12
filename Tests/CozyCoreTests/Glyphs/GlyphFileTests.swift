@@ -285,19 +285,20 @@ import Testing
     }
 
     @Test func aThemeOverItsCellsAFrameIsRefused() throws {
+        let half = GlyphCaps.cellsAFrame / 2 + 1
         func loop(_ name: String) -> GlyphEntry {
             var data = Data()
-            for i in 0..<2001 {
+            for i in 0..<half {
                 GlyphCell.put(column: i % 8, row: (i / 8) % 8, mark: .dot, size: 1, ink: 0, through: 0, ground: 0)
                     .append(to: &data)
             }
             return .layer(GlyphLayer(
-                name: name, kind: .loop, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 2001)], cells: data))
+                name: name, kind: .loop, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: half)], cells: data))
         }
         var theme = tiny()
         theme.stack += [loop("ripples"), loop("reeds")]
         let line = try refusal(theme)
-        #expect(line?.contains("4000") == true)
+        #expect(line?.contains("\(GlyphCaps.cellsAFrame)") == true)
     }
 
     @Test func particlesThatLiveLessThanATickAreRefused() throws {
@@ -311,6 +312,97 @@ import Testing
             when: [], follows: []))
         let line = try refusal(theme)
         #expect(line?.contains("life") == true)
+    }
+
+    // MARK: Free layers
+
+    /// A free layer of `kind` whose one frame holds `marks`.
+    private func free(_ name: String, kind: GlyphLayer.Kind = .still, _ marks: [GlyphFreeMark]) -> GlyphEntry {
+        var data = Data()
+        for mark in marks { mark.append(to: &data) }
+        return .layer(GlyphLayer(
+            name: name, kind: kind, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: marks.count)], cells: data,
+            free: true))
+    }
+
+    private func mark(fromRight: Double = 4, y: Double = 4, size: Double = 2, ink: Int = 1) -> GlyphFreeMark {
+        GlyphFreeMark(fromRight: fromRight, y: y, size: size, mark: .dot, angle: 0, ink: ink, alpha: 1, add: false, weight: 3)
+    }
+
+    @Test func aFreeLayerComesBackAsItWasWritten() throws {
+        var theme = tiny()
+        theme.stack.append(free("motes", [mark(), mark(fromRight: 24, y: 0, size: 32)]))
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+    }
+
+    @Test func aFreeLayerWhoseBlockIsNotWholeRecordsIsRefused() throws {
+        var theme = tiny()
+        theme.stack.append(free("motes", [mark()]))
+        let head = split(try GlyphFile.write(theme)).head
+        let json = try JSONSerialization.data(withJSONObject: head, options: [.sortedKeys])
+        var cells = theme.layers.map(\.cells)
+        // Twelve bytes where the frames hold one mark of eight: a mark and a half.
+        cells[cells.count - 1] += Data([1, 2, 3, 4])
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphFile.theme(head: json, cells: cells) }
+        #expect(error?.description.contains("motes") == true && error?.description.contains("12 bytes") == true)
+    }
+
+    @Test func aFreeMarkOutsideTheCanvasIsRefused() throws {
+        // The canvas is 8 × 8 cells, 24 pt each way; a mark may lie on its edges but not past them.
+        var edge = tiny()
+        edge.stack.append(free("motes", [mark(fromRight: 24, y: 24)]))
+        #expect(try GlyphFile.read(GlyphFile.write(edge)) == edge)
+        for (fromRight, y) in [(24.25, 4.0), (4.0, 24.25)] {
+            var theme = tiny()
+            theme.stack.append(free("motes", [mark(fromRight: fromRight, y: y)]))
+            let line = try refusal(theme)
+            #expect(line?.contains("motes") == true && line?.contains("outside the canvas") == true, "\(line ?? "")")
+        }
+    }
+
+    @Test func aFreeMarkThatIsNoFreeMarkOrHasNoSizeIsRefused() throws {
+        // A dash where a free mark is a dot, a lens, a square or a ring, and a size of step 0.
+        let dash = GlyphFreeMark(raw: mark().raw & ~(UInt64(0xf) << 32) | UInt64(GlyphMark.dash.rawValue) << 32)
+        let none = GlyphFreeMark(raw: mark().raw & ~(UInt64(0xff) << 24))
+        let foreign = GlyphFreeMark(raw: mark(ink: 1).raw | UInt64(0xff0) << 44)
+        for (bad, says) in [(dash, "mark 2"), (none, "size 0"), (foreign, "ink")] {
+            var theme = tiny()
+            theme.stack.append(free("motes", [bad]))
+            let line = try refusal(theme)
+            #expect(line?.contains("motes") == true && line?.contains(says) == true, "\(line ?? "")")
+        }
+    }
+
+    @Test func aFreeLayerOfPartsIsRefused() throws {
+        var theme = tiny()
+        theme.stack.append(free("motes", kind: .parts, [mark()]))
+        let line = try refusal(theme)
+        #expect(line?.contains("motes") == true && line?.contains("parts") == true, "\(line ?? "")")
+    }
+
+    @Test func freeMarksCountTowardWhatAFrameDraws() throws {
+        let marks = (0...GlyphCaps.cellsAFrame).map { mark(fromRight: Double($0 % 24), y: Double($0 / 24 % 24), size: 0.5) }
+        var theme = tiny()
+        theme.stack.append(free("motes", marks))
+        let line = try refusal(theme)
+        #expect(line?.contains("cells a frame") == true && line?.contains("\(GlyphCaps.cellsAFrame)") == true, "\(line ?? "")")
+    }
+
+    @Test func freeMarksOverTheAreaCapAreRefused() throws {
+        let largest = GlyphCaps.freeMarkPoints * GlyphCaps.freeMarkPoints
+        let count = Int(Double(GlyphCaps.freeArea) / largest) + 1
+        let marks = (0..<count).map { _ in mark(fromRight: 12, y: 12, size: GlyphCaps.freeMarkPoints) }
+        var theme = tiny()
+        theme.stack.append(free("motes", marks))
+        let line = try refusal(theme)
+        #expect(line?.contains("free marks' area a frame") == true, "\(line ?? "")")
+        // One fewer is within the cap, and the caps' use counts the marks and what they cover.
+        theme.stack[theme.stack.count - 1] = free("motes", Array(marks.dropFirst()))
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        #expect(uses.first { $0.name == "free marks' area a frame" }?.used == Int(Double(count - 1) * largest))
+        #expect(uses.first { $0.name == "cells a frame" }?.used == count - 1)
     }
 
     // MARK: The rim and the inks, held to format 1's rules

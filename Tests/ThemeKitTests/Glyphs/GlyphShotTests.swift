@@ -60,6 +60,22 @@ import Testing
         #expect(asked.image != quiet)
     }
 
+    @Test func aFreeLayersRegionIsTheBoxOfItsMarks() throws {
+        // On tiny's 60 pt canvas at the right edge of a 960 pt window: a dot of 2 pt at (10, 20) pt and a square of
+        // 4 pt at (30, 6) pt, so the box reaches from (909, 4) to (932, 21) pt.
+        var data = Data()
+        for mark in [
+            GlyphFreeMark(fromRight: 50, y: 20, size: 2, mark: .dot, angle: 0, ink: 1, alpha: 1, add: false, weight: 3),
+            GlyphFreeMark(fromRight: 30, y: 6, size: 4, mark: .square, angle: 0, ink: 1, alpha: 1, add: false, weight: 3),
+        ] { mark.append(to: &data) }
+        var theme = Self.whole
+        theme.stack.append(.layer(GlyphLayer(
+            name: "motes", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 2)], cells: data,
+            free: true)))
+        let rect = try GlyphShot.rect("layer:motes", theme: theme, options: Self.options(seconds: 0), tick: 0, scale: 2)
+        #expect(rect == PixelRect(x: 1818, y: 8, w: 46, h: 34))
+    }
+
     @Test func aCommandWithNoGlyphWaySaysSoAndChangesNothing() throws {
         let names = ["manifest.json", "tiny.js"]
         let folder = try ThemeFolder(

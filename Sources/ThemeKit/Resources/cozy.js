@@ -2789,6 +2789,8 @@
   // The glow's bounds (GlyphCaps.nearReach, .wideReach, .glowGain, .haze, .emitStrength): reaches in points.
   const GLYPH_REACH = {near: [3, 16], wide: [16, 64]}, GLYPH_GAIN = 16, GLYPH_EMIT = 4;
   const GLYPH_REACHES = ["near", "wide"];
+  // The marks a free mark may be (GlyphFreeMark.marks), and the largest it may be in points (GlyphCaps.freeMarkPoints).
+  const GLYPH_FREE_MARKS = ["dot", "lens", "square", "ring"], GLYPH_FREE_POINTS = 32;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -2868,6 +2870,25 @@
         bytes[length + 4] = hi & 0xff;
         bytes[length + 5] = hi >>> 8 & 0xff;
         length += 6;
+      },
+      buffer: () => bytes.slice(0, length).buffer,
+    };
+  }
+
+  // A free layer's marks, eight bytes a mark, lowest first, in a buffer that grows as frames are drawn: the low word
+  // then the high one, as GlyphFreeMark in CozyCore's GlyphFreeMark.swift packs them, which this packing must match.
+  function freeBytes() {
+    let bytes = new Uint8Array(8 * 1024), length = 0;
+    return {
+      push(lo, hi) {
+        if (length + 8 > bytes.length) {
+          const grown = new Uint8Array(bytes.length * 2);
+          grown.set(bytes);
+          bytes = grown;
+        }
+        for (let k = 0; k < 4; k++) bytes[length + k] = lo >>> (8 * k) & 0xff;
+        for (let k = 0; k < 4; k++) bytes[length + 4 + k] = hi >>> (8 * k) & 0xff;
+        length += 8;
       },
       buffer: () => bytes.slice(0, length).buffer,
     };
@@ -3040,6 +3061,12 @@
         drawing = null;
       }
       const entry = {head: {layer: layerName, kind, every, frames}, bytes: bytes.buffer(), owner, feeding};
+      return layerHandle(entry, layerName, owner, chain, true);
+    }
+
+    // A layer's entry onto the stack, and its handle: when it shows, the clips it enters and exits by, the event it
+    // plays on, how its emitting puts feed the glow, and when `countable` the count that shows its first parts.
+    function layerHandle(entry, layerName, owner, chain, countable) {
       stack.push(entry);
       names.add(layerName);
       thingRows.things["layer:" + layerName] = chain;
@@ -3064,7 +3091,77 @@
           return handle;
         },
       };
+      // A free layer has no parts, so nothing to count.
+      if (!countable) delete handle.count;
       return Object.freeze(handle);
+    }
+
+    // What a free mark may give.
+    const FREE_KEYS = ["mark", "size", "ink", "angle", "alpha", "add", "weight"];
+
+    // A free layer of `count` frames each held `every` ticks: draw(f, k) lays frame k's marks when `wanted` takes it,
+    // f.mark(x, y, {mark, size, ink, angle, alpha, add, weight}) with x and y in points from the canvas's top-left.
+    function freeLayer(layerName, kind, every, count, draw, at, chain, wanted) {
+      if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
+      const bytes = freeBytes(), frames = [];
+      const owner = "free " + kind + " " + show(layerName);
+      const width = columns * 3, height = rowCount * 3;
+      drawing = owner;
+      try {
+        for (let k = 0; k < count; k++) {
+          if (!wanted(k)) { frames.push([0, 0]); continue; }
+          let n = 0, open = true;
+          const api = Object.freeze({
+            // A mark centred at (x, y): `size` in points over 0 to 32, `angle` in radians counter-clockwise on screen
+            // (0 when not given), `alpha` 0...1 (1), `add` its ink added to what lies under it (false), `weight` 0...7
+            // (3), a lens's thickness or a dot's softness from 4. A mark whose centre is outside the canvas is left out.
+            mark(x, y, given) {
+              const here = owner + " frame " + k + ", mark";
+              if (!open) fail(here, "a frame's f works only while its draw runs");
+              number(x, here, "x");
+              number(y, here, "y");
+              if (!isObject(given)) throw new TypeError(here + ": a mark is {" + FREE_KEYS.join(", ") + "}, not " + show(given));
+              for (const key in given) {
+                if (!FREE_KEYS.includes(key)) fail(here, "unknown key " + show(key) + "; a free mark has " + FREE_KEYS.join(", "));
+              }
+              if (!GLYPH_FREE_MARKS.includes(given.mark)) {
+                fail(here, show(given.mark) + " is not a free mark: " + GLYPH_FREE_MARKS.join(", "));
+              }
+              const mark = GLYPH_MARKS[given.mark];
+              const ink = inkIn(given.ink, here);
+              const size = within(given.size, 0, GLYPH_FREE_POINTS, here, "a size", " pt");
+              if (!(size > 0)) fail(here, "a size is over 0 pt, not " + size);
+              const v = Math.max(1, Math.round(255 * Math.sqrt(size / GLYPH_FREE_POINTS)));
+              // Within a turn before it is made a whole number, so no angle is too large for one.
+              const angle = given.angle === undefined ? 0 : number(given.angle, here, "an angle");
+              const turn = 2 * Math.PI, steps = Math.round((angle % turn) / turn * 256);
+              const turned = ((steps % 256) + 256) % 256;
+              const alpha = given.alpha === undefined ? 15 : Math.round(within(given.alpha, 0, 1, here, "alpha") * 15);
+              const add = given.add === undefined ? false : flag(given.add, here, "add");
+              const weight = given.weight === undefined ? 3 : wholeWithin(given.weight, 0, 7, here, "a weight");
+              const fromRight = Math.round((width - x) * 4), down = Math.round(y * 4);
+              if (fromRight < 0 || fromRight > width * 4 || down < 0 || down > height * 4) return;
+              const lo = (fromRight | down << 11 | v << 24) >>> 0;
+              const hi = (mark | turned << 4 | ink << 12 | alpha << 24 | (add ? 1 << 28 : 0) | weight << 29) >>> 0;
+              bytes.push(lo, hi);
+              n++;
+            },
+          });
+          try {
+            draw(api, k);
+          } finally {
+            open = false;
+            frames.push([0, n]);
+          }
+        }
+      } finally {
+        drawing = null;
+      }
+      const entry = {
+        head: {layer: layerName, kind, every, frames, free: true}, bytes: bytes.buffer(), owner,
+        feeding: {reaches: new Set(), emits: false},
+      };
+      return layerHandle(entry, layerName, owner, chain, false);
     }
 
     // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
@@ -3127,6 +3224,18 @@
     }
 
     const all = () => true;
+
+    // Which of a loop's frames a bake draws: all, or with COZY_GLYPH_TICKS the frames those ticks show, as
+    // GlyphPlayer.loopFrame finds them; one round of ticks shows every frame.
+    function shownFrames(every, count) {
+      if (GLYPH_SHOWN === null) return all;
+      const shown = new Set();
+      const [first, last] = GLYPH_SHOWN;
+      for (let tick = first; tick <= Math.min(last, first + count * every - 1); tick++) {
+        shown.add(((Math.trunc(tick / every) % count) + count) % count);
+      }
+      return (k) => shown.has(k);
+    }
 
     const g = {
       // The glyph rim by the sun's elevation: [[elevation, alpha], …], rising.
@@ -3319,17 +3428,8 @@
         const at = "g.loop(" + show(layerName) + ")";
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
-        let wanted = all;
-        if (GLYPH_SHOWN !== null) {
-          // The frames the ticks show, as GlyphPlayer.loopFrame finds them; one round of ticks shows every frame.
-          const shown = new Set();
-          const [first, last] = GLYPH_SHOWN;
-          for (let tick = first; tick <= Math.min(last, first + count * every - 1); tick++) {
-            shown.add(((Math.trunc(tick / every) % count) + count) % count);
-          }
-          wanted = (k) => shown.has(k);
-        }
-        return layer(layerName, "loop", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, wanted);
+        return layer(
+          layerName, "loop", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, shownFrames(every, count));
       },
 
       // A layer played once from its start when a layer enters or exits it: draw(f, k, t) as a loop's.
@@ -3339,6 +3439,33 @@
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return layer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
+      },
+
+      // A free layer of one frame: draw(f) lays its marks with f.mark(x, y, {...}).
+      freeStill(layerName, draw) {
+        const chain = chainHere();
+        const at = "g.freeStill(" + show(layerName) + ")";
+        fresh(layerName, at);
+        return freeLayer(layerName, "still", 1, 1, (f) => draw(f), at, chain, all);
+      },
+
+      // A free layer whose frames go round: draw(f, k, t) as a loop's.
+      freeLoop(layerName, timing, draw) {
+        const chain = chainHere();
+        const at = "g.freeLoop(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const {every, count} = timed(timing, at);
+        return freeLayer(
+          layerName, "loop", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, shownFrames(every, count));
+      },
+
+      // A free layer played as a clip is: draw(f, k, t) as a loop's.
+      freeClip(layerName, timing, draw) {
+        const chain = chainHere();
+        const at = "g.freeClip(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const {every, count} = timed(timing, at);
+        return freeLayer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
       },
 
       // A layer of `n` parts, of which a count shows the first so many: draw(f, i) draws part i.

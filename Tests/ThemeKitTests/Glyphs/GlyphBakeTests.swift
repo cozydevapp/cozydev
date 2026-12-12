@@ -168,6 +168,37 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: out.url.appendingPathComponent("tiny.scene.bin").path))
     }
 
+    @Test func aFreeMarkBakesToTheRecordTheEngineReads() throws {
+        // On the 60 pt canvas: one mark inside it, one whose centre lies past its right edge, which is left out.
+        let folder = try Self.tiny(adding: """
+              g.freeStill("motes", (f) => { f.mark(10.25, 20.5, {mark: "lens", size: 4, ink: white, angle: Math.PI / 2, alpha: 0.6, weight: 5}); f.mark(60.5, 3, {mark: "dot", size: 1, ink: white}); f.mark(1, 2, {mark: "ring", size: 32, ink: dim, add: true}); });
+            """)
+        let motes = try Self.layer("motes", in: GlyphBake.theme(folder: folder.url))
+        #expect(motes.free && motes.frames == [GlyphFrame(first: 0, shades: 0, puts: 2)])
+        let lens = GlyphFreeMark.at(0, in: motes.cells), ring = GlyphFreeMark.at(1, in: motes.cells)
+        #expect(lens == GlyphFreeMark(
+            fromRight: 49.75, y: 20.5, size: 4, mark: .lens, angle: .pi / 2, ink: 3, alpha: 0.6, add: false, weight: 5))
+        #expect(ring == GlyphFreeMark(
+            fromRight: 59, y: 2, size: 32, mark: .ring, angle: 0, ink: 1, alpha: 1, add: true, weight: 3))
+    }
+
+    @Test func aFreeLoopBakedForAFewTicksHasOnlyThoseFrames() throws {
+        let folder = try Self.tiny(adding: """
+              g.freeLoop("drift", {seconds: 1, every: 1}, (f, k) => { for (let i = 0; i < 3; i++) f.mark(2 + 2 * k + i, 50, {mark: "dot", size: 1.5, ink: white}); });
+            """)
+        let whole = try Self.layer("drift", in: GlyphBake.theme(folder: folder.url))
+        let alone = try Self.layer("drift", in: GlyphBake.theme(folder: folder.url, loopTicks: 7...7))
+        #expect(alone.frames.count == whole.frames.count)
+        func marks(_ layer: GlyphLayer, _ frame: Int) -> Data {
+            let f = layer.frames[frame]
+            let start = layer.cells.startIndex + f.first * GlyphFreeMark.bytes
+            return layer.cells[start..<(start + f.cells * GlyphFreeMark.bytes)]
+        }
+        #expect(whole.frames.allSatisfy { $0.cells == 3 })
+        #expect(marks(alone, 7) == marks(whole, 7))
+        #expect(alone.frames.indices.filter { alone.frames[$0].cells > 0 } == [7])
+    }
+
     @Test func aPutOutsideTheCanvasIsLeftOut() throws {
         let fish = try Self.layer("fish", in: Self.baked)
         try #require(fish.frames[21].cells == 3)

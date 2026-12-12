@@ -80,6 +80,32 @@ import Testing
         #expect(Self.names(findings).contains("G1"), "\(findings)")
     }
 
+    @Test func aFreeLoopThatJumpsAtItsSeamFailsG1() throws {
+        // A row of white dots that grows by one a frame over twelve frames: frames that follow each other differ in one
+        // mark, the last and the first in eleven.
+        let folder = try Self.edited([
+            ("  // The question:", """
+              g.freeLoop("row", {seconds: 0.5, every: 1}, (f, k) => { for (let i = 0; i <= k; i++) f.mark(3 + 4 * i, 57, {mark: "dot", size: 1, ink: white}); });
+              // The question:
+            """),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["G1"])
+        #expect(findings.contains { $0.rule == "G1" && $0.severity == .fail && $0.detail.contains("row") }, "\(findings)")
+    }
+
+    @Test func aFreeLoopDrawnAloneIsTheWholeBakes() throws {
+        // Each frame's ink is made in its draw, so a bake of a few ticks numbers the inks otherwise than the whole one;
+        // what the marks draw is the same.
+        let folder = try Self.edited([
+            ("  // The question:", """
+              g.freeLoop("sparks", {seconds: 0.5, every: 1}, (f, k) => { const ink = g.ink(["#ff0000", "#00ff00", "#0000ff"][k % 3]); f.mark(10 + k, 55, {mark: "ring", size: 2, ink}); });
+              // The question:
+            """),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["pure"])
+        #expect(!Self.names(findings).contains("pure"), "\(findings)")
+    }
+
     @Test func aDrawFunctionThatRemembersFailsPure() throws {
         let folder = try Self.edited([
             (Self.fish, "let calls = 0;\n" + Self.fish.replacingOccurrences(of: "c = k - 2; c <= k", with: "c = calls - 2; c <= calls") ),
