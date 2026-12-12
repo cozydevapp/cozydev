@@ -20,6 +20,15 @@ scene belongs to its step; a later step redraws its own.
   top, on the axis it turns about, with more lights in a cloud of their own; the urgency makes the star beat with its
   arms out and lays a ring of warm lights round the foot. The ground is dark by day as by night; the day is in the
   inks' colours. `SampleTests` holds it to its caps and its check.
+- `path/`: a trodden path into a wood with a pale light at its end (step 2, point clouds). Three kinds of growth,
+  each its own kind of mark: broadleaf trees whose trunks fork into crowns of uneven clumps, spruces whose boughs
+  sweep down in tiers, and ferns and grass along the verges; every plant's size, lean and place come from the seeded
+  randomness, so nothing stands in a row. The fog takes the far wood to the dark, and the light at the end shines
+  into the wide glow and is caught by what stands near it. Its clouds share one camera, which walks a little way up
+  the path and back in 40 s, so the light stays put and the wood opens round it; the canvas is anchored at the
+  bottom, so a taller window shows more of the wood over the path. The question grows the light at the end in whole
+  cells, with more shining points in a cloud of their own; the urgency makes it beat, warmer and wider. The day is in
+  the inks' colours. `SampleTests` holds it to its caps and its check.
 - `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its
