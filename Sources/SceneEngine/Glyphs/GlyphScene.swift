@@ -63,6 +63,10 @@ public final class GlyphScene: SceneSelfDrawing {
     private var pendingFree: Data?
     /// The free marks: made only for a theme with a free layer that holds any.
     private var freeMarks: MTLBuffer?
+    /// Each cloud's points by stack index until `prepare` puts them in `clouds`; nil after.
+    private var pendingClouds: [Int: Data]?
+    /// The clouds' points: made only for a theme with a cloud that holds a point.
+    var clouds: GlyphClouds?
     private var device: MTLDevice?
     private var pipelines: Pipelines?
     /// The glow: made only for a theme with one and a layer that feeds it.
@@ -192,10 +196,13 @@ public final class GlyphScene: SceneSelfDrawing {
         traits = GlyphTraits(of: theme)
         var stripped = theme
         var all = Data(), free = Data()
-        var first: [Int: Int] = [:], firstFree: [Int: (first: Int, held: Int)] = [:]
+        var first: [Int: Int] = [:], firstFree: [Int: (first: Int, held: Int)] = [:], points: [Int: Data] = [:]
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(var layer) = entry else { continue }
-            if layer.free {
+            if layer.cloud != nil {
+                // A cloud's records are points, kept apart from the cells and never read as one.
+                points[i] = layer.cells
+            } else if layer.free {
                 firstFree[i] = (free.count / GlyphFreeMark.bytes, layer.cells.count / GlyphFreeMark.bytes)
                 free.append(layer.cells)
             } else {
@@ -210,6 +217,7 @@ public final class GlyphScene: SceneSelfDrawing {
         pending = all
         self.firstFree = firstFree
         pendingFree = free
+        pendingClouds = points
     }
 
     // MARK: SceneContent
@@ -338,6 +346,10 @@ public final class GlyphScene: SceneSelfDrawing {
             freeMarks = made
         }
         pendingFree = nil
+        if !traits.clouds.isEmpty, let points = pendingClouds {
+            clouds = try GlyphClouds(theme: theme, points: points, device: device)
+        }
+        pendingClouds = nil
         self.device = device
         if glows, let glow = theme.glow {
             let feeding = traits.grains.contains { traits.emitters.contains($0) }
@@ -604,8 +616,8 @@ public final class GlyphScene: SceneSelfDrawing {
                     }
                     continue
                 }
-                // A free layer's marks are the marks' pass's.
-                guard case .layer(let layer) = theme.stack[draw.entry], !layer.free else { continue }
+                // A free layer's marks are the marks' pass's; a cloud's points are not cells.
+                guard case .layer(let layer) = theme.stack[draw.entry], !layer.free, layer.cloud == nil else { continue }
                 // A layer's lights that lay, drawn after its shades and before its puts; nil for any other layer.
                 let light = traits.lights.contains(draw.entry) ? pipelines.light : nil
                 if layer.kind == .still, let plate = textures.plates[draw.entry] {
@@ -799,7 +811,9 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         var plates: [Int: MTLTexture] = [:]
         for (i, entry) in theme.stack.enumerated() {
-            if case .layer(let layer) = entry, layer.kind == .still, !layer.free, !layer.frames.isEmpty {
+            if case .layer(let layer) = entry, layer.kind == .still, !layer.free, layer.cloud == nil,
+                !layer.frames.isEmpty
+            {
                 plates[i] = texture(.rg32Uint, "glyph plate \(layer.name)")
             }
         }

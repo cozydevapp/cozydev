@@ -1,0 +1,164 @@
+import Foundation
+import Metal
+import CozyCore
+
+/// The uniforms a cloud's shaders read, ten rows of four floats, in this order and with no padding between them
+/// (`GlyphCloudView` in the cloud's Metal source mirrors it row for row):
+///
+/// 0. `right`: the camera's right, x y z, then 0.
+/// 1. `up`: the camera's up, x y z, then 0.
+/// 2. `forward`: the direction it looks, x y z, then 0.
+/// 3. `eye`: where it stands, x y z, then 0.
+/// 4. `lens`: the focal length in points, the centre's x and y in points from the canvas's top-left, `sizeAt`.
+/// 5. `canvas`: the canvas's width and height in points, `unit`, the cloud's first point in the buffer.
+/// 6. `fog`: its start, its length, `ambient`, `back`.
+/// 7. `light`: the unit direction toward the light, x y z, then 1 when the cloud has a light and 0 when not.
+/// 8. `turn`: the turn's cosine and sine, the pivot's x and z.
+/// 9. `look`: `lit`, `emitters`, 0, 0.
+struct GlyphCloudView: Equatable {
+    var right: SIMD4<Float> = .zero
+    var up: SIMD4<Float> = .zero
+    var forward: SIMD4<Float> = .zero
+    var eye: SIMD4<Float> = .zero
+    var lens: SIMD4<Float> = .zero
+    var canvas: SIMD4<Float> = .zero
+    var fog: SIMD4<Float> = .zero
+    var light: SIMD4<Float> = .zero
+    var turn: SIMD4<Float> = .zero
+    var look: SIMD4<Float> = .zero
+
+    /// The rows in their order, for a test to read each.
+    var rows: [SIMD4<Float>] { [right, up, forward, eye, lens, canvas, fog, light, turn, look] }
+}
+
+/// A theme's clouds' points, every cloud's end to end in stack order in one buffer, made only for a theme with a cloud
+/// that holds a point. The scene keeps no other copy: its layers' bytes are handed here and stripped.
+final class GlyphClouds {
+    let buffer: MTLBuffer
+    /// Where each cloud's points begin in the buffer, in points, and how many it holds, by stack entry; a cloud that
+    /// holds none has neither.
+    let first: [Int: Int]
+    let count: [Int: Int]
+
+    /// `points` are each cloud's records by stack entry. A cloud holds as many points as its frame claims, held to the
+    /// whole records its bytes hold, to `GlyphCaps.cloudPoints`, and to what is left of `GlyphCaps.cloudPointsATheme`;
+    /// nil when no cloud holds one (Metal makes no buffer of no length).
+    init?(theme: GlyphTheme, points: [Int: Data], device: MTLDevice) throws {
+        var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(let layer) = entry, layer.cloud != nil, let records = points[i] else { continue }
+            let held = all.count / GlyphCloudPoint.bytes
+            let claimed = max(0, layer.frames.first?.puts ?? 0)
+            let n = min(
+                claimed, records.count / GlyphCloudPoint.bytes, GlyphCaps.cloudPoints,
+                GlyphCaps.cloudPointsATheme - held)
+            guard n > 0 else { continue }
+            first[i] = held
+            count[i] = n
+            all.append(records.prefix(n * GlyphCloudPoint.bytes))
+        }
+        guard !all.isEmpty else { return nil }
+        let made = all.withUnsafeBytes {
+            device.makeBuffer(bytes: $0.baseAddress!, length: all.count, options: .storageModeShared)
+        }
+        guard let made else { throw SceneRendererError.noBuffer("glyph cloud points") }
+        made.label = "glyph cloud points"
+        buffer = made
+        self.first = first
+        self.count = count
+    }
+
+    /// The uniforms for drawing `cloud`, whose points begin at `first` in the buffer, on `canvas`. Every number is
+    /// bounded again in `Double` before it becomes a `Float`, as the reader bounds it: one that is not finite becomes
+    /// its range's lower bound; an eye nearer its `look` than `GlyphCaps.cloudLookDistance` is moved back along −z to
+    /// that distance; a view steeper than `GlyphCaps.cloudSteep` is levelled to it, the eye moved about `look` at the
+    /// same distance (a view straight up or down toward +z); a `light` of no length is no light; `emitters` is held to
+    /// `GlyphCaps.cloudPoints`, and the shader to the points the cloud holds. The pose is the camera as written, the
+    /// pose of phase 0, whatever the tick.
+    static func view(of cloud: GlyphCloud, canvas: GlyphCanvas, first: Int, tick: Int, still: Bool) -> GlyphCloudView {
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+        }
+        /// The first `n` of `values`, each bounded; a missing one is its range's lower bound.
+        func vector(_ values: [Double], _ n: Int, _ range: ClosedRange<Double>) -> [Double] {
+            (0..<n).map { bounded($0 < values.count ? values[$0] : .nan, range) }
+        }
+        func float3(_ v: SIMD3<Double>, _ w: Double = 0) -> SIMD4<Float> {
+            SIMD4(Float(v.x), Float(v.y), Float(v.z), Float(w))
+        }
+        let camera = cloud.camera
+        let reach = -GlyphCaps.cloudReach...GlyphCaps.cloudReach
+        let e = vector(camera.eye, 3, reach), l = vector(camera.look, 3, reach)
+        var eye = SIMD3(e[0], e[1], e[2])
+        let look = SIMD3(l[0], l[1], l[2])
+
+        // Not nearer its look than the least distance: moved back along −z.
+        var toLook = look - eye
+        var distance = (toLook * toLook).sum().squareRoot()
+        if !(distance >= GlyphCaps.cloudLookDistance) {
+            distance = GlyphCaps.cloudLookDistance
+            eye = look - SIMD3(0, 0, distance)
+            toLook = look - eye
+        }
+        var forward = toLook / distance
+        // No steeper than the bound: levelled about look, toward its own heading or +z when it has none.
+        if abs(forward.y) > GlyphCaps.cloudSteep {
+            let flat = (forward.x * forward.x + forward.z * forward.z).squareRoot()
+            let heading = flat > 1e-9 ? SIMD2(forward.x, forward.z) / flat : SIMD2(0, 1)
+            let level = (1 - GlyphCaps.cloudSteep * GlyphCaps.cloudSteep).squareRoot()
+            let y = forward.y < 0 ? -GlyphCaps.cloudSteep : GlyphCaps.cloudSteep
+            forward = SIMD3(heading.x * level, y, heading.y * level)
+            eye = look - forward * distance
+        }
+        // Left-handed: x right, y up, z away; a camera looking along +z has right +x and up +y.
+        let worldUp = SIMD3<Double>(0, 1, 0)
+        let across = cross(worldUp, forward)
+        let right = across / (across * across).sum().squareRoot()
+        let up = cross(forward, right)
+
+        let width = Double(min(max(canvas.columns, 0), GlyphCaps.columns)) * GlyphGrid.cell
+        let height = Double(min(max(canvas.rows, 0), GlyphCaps.rows)) * GlyphGrid.cell
+        let fov = bounded(camera.fov, GlyphCaps.cloudFov) * .pi / 180
+        let focal = height / 2 / tan(fov / 2)
+        let centre = [
+            bounded(camera.centre.first ?? .nan, 0...width),
+            bounded(camera.centre.count > 1 ? camera.centre[1] : .nan, 0...height),
+        ]
+        let sizeAt = bounded(cloud.sizeAt, GlyphCaps.cloudSizeAt)
+        let unit = bounded(cloud.unit, GlyphCaps.cloudUnit)
+        let start = Double(min(max(first, 0), GlyphCaps.cloudPointsATheme))
+        let fog = vector(cloud.fog, 1, GlyphCaps.cloudFogStart) + [
+            bounded(cloud.fog.count > 1 ? cloud.fog[1] : .nan, GlyphCaps.cloudFogLength)
+        ]
+
+        var light = SIMD4<Float>.zero
+        if let given = cloud.light {
+            let lightReach = -GlyphCaps.cloudLightReach...GlyphCaps.cloudLightReach
+            let v = vector(given, 3, lightReach)
+            let direction = SIMD3(v[0], v[1], v[2])
+            let length = (direction * direction).sum().squareRoot()
+            if length >= GlyphCaps.cloudLightLength { light = float3(direction / length, 1) }
+        }
+        var pivot = [0.0, 0.0]
+        if case .turn(_, let given, _)? = camera.motion { pivot = vector(given, 2, reach) }
+
+        var view = GlyphCloudView()
+        view.right = float3(right)
+        view.up = float3(up)
+        view.forward = float3(forward)
+        view.eye = float3(eye)
+        view.lens = SIMD4(Float(focal), Float(centre[0]), Float(centre[1]), Float(sizeAt))
+        view.canvas = SIMD4(Float(width), Float(height), Float(unit), Float(start))
+        view.fog = SIMD4(
+            Float(fog[0]), Float(fog[1]), Float(bounded(cloud.ambient, 0...1)), Float(bounded(cloud.back, 0...1)))
+        view.light = light
+        view.turn = SIMD4(1, 0, Float(pivot[0]), Float(pivot[1]))
+        let emitters = Double(min(max(cloud.emitters, 0), GlyphCaps.cloudPoints))
+        view.look = SIMD4(Float(bounded(cloud.lit, 0...1)), Float(emitters), 0, 0)
+        return view
+    }
+
+    private static func cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+        SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+    }
+}
