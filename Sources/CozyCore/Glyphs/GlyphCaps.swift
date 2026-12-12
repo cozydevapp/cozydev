@@ -63,6 +63,9 @@ public enum GlyphCaps {
     public static let swingTicks = 288...86_400
     public static let swayDegrees = 8.0
     public static let driftShare = 0.1
+    /// A cloud's `light`: each coordinate within `±cloudLightReach`, and a length of at least `cloudLightLength`.
+    public static let cloudLightReach = 1000.0
+    public static let cloudLightLength = 0.001
     /// A cloud's fog (where it starts and how long its fall takes, in world units) and its `sizeAt`.
     public static let cloudFogStart: ClosedRange<Double> = 0...1024
     public static let cloudFogLength: ClosedRange<Double> = 0.01...1024

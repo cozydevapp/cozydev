@@ -215,59 +215,71 @@ import Testing
 
     struct Bound: Sendable, CustomTestStringConvertible {
         var name: String
+        /// What the refusal's line says about the bound.
+        var says: String
         var change: @Sendable (inout GlyphCloud) -> Void
         var emit: GlyphEmit? = nil
         var noPoints = false
         var testDescription: String { name }
     }
 
+    /// The canvas of `plain`'s theme in points, and a step past a bound.
+    static let width = 80 * GlyphGrid.cell, height = 200 * GlyphGrid.cell
+    static let step = 0.01
+
     static let bounds: [Bound] = [
-        Bound(name: "unit below") { $0.unit = GlyphCaps.cloudUnit.lowerBound * 0.99 },
-        Bound(name: "unit above") { $0.unit = GlyphCaps.cloudUnit.upperBound * 1.01 },
-        Bound(name: "eye past its reach") { $0.camera.eye = [GlyphCaps.cloudReach + 0.01, 0, -10] },
-        Bound(name: "eye past its reach, negative") { $0.camera.eye = [0, 0, -GlyphCaps.cloudReach - 0.01] },
-        Bound(name: "look past its reach") { $0.camera.look = [0, GlyphCaps.cloudReach + 0.01, 0] },
-        Bound(name: "pivot past its reach") {
-            $0.camera.motion = .turn(ticks: 720, pivot: [0, GlyphCaps.cloudReach + 0.01], reverse: false)
+        Bound(name: "unit below", says: "unit") { $0.unit = GlyphCaps.cloudUnit.lowerBound * 0.99 },
+        Bound(name: "unit above", says: "unit") { $0.unit = GlyphCaps.cloudUnit.upperBound * 1.01 },
+        Bound(name: "eye past its reach", says: "eye[0]") { $0.camera.eye = [GlyphCaps.cloudReach + step, 0, -10] },
+        Bound(name: "eye past its reach, negative", says: "eye[2]") { $0.camera.eye = [0, 0, -GlyphCaps.cloudReach - step] },
+        Bound(name: "look past its reach", says: "look[1]") { $0.camera.look = [0, GlyphCaps.cloudReach + step, 0] },
+        Bound(name: "pivot past its reach", says: "pivot[1]") {
+            $0.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [0, GlyphCaps.cloudReach + step], reverse: false)
         },
-        Bound(name: "fov below") { $0.camera.fov = GlyphCaps.cloudFov.lowerBound - 0.01 },
-        Bound(name: "fov above") { $0.camera.fov = GlyphCaps.cloudFov.upperBound + 0.01 },
-        Bound(name: "centre right of the canvas") { $0.camera.centre = [240.01, 300] },
-        Bound(name: "centre below the canvas") { $0.camera.centre = [120, 600.01] },
-        Bound(name: "centre left of the canvas") { $0.camera.centre = [-0.01, 300] },
-        Bound(name: "fog start") { $0.fog = [GlyphCaps.cloudFogStart.upperBound + 0.01, 50] },
-        Bound(name: "fog length below") { $0.fog = [2, GlyphCaps.cloudFogLength.lowerBound * 0.99] },
-        Bound(name: "fog length above") { $0.fog = [2, GlyphCaps.cloudFogLength.upperBound + 0.01] },
-        Bound(name: "fog of one number") { $0.fog = [2] },
-        Bound(name: "sizeAt below") { $0.sizeAt = GlyphCaps.cloudSizeAt.lowerBound * 0.99 },
-        Bound(name: "sizeAt above") { $0.sizeAt = GlyphCaps.cloudSizeAt.upperBound + 0.01 },
-        Bound(name: "ambient") { $0.ambient = 1.01 },
-        Bound(name: "back") { $0.back = 1.01 },
-        Bound(name: "lit") { $0.lit = 1.01 },
-        Bound(name: "ambient below") { $0.ambient = -0.01 },
-        Bound(name: "a light of no length") { $0.light = [0, 0, 0] },
-        Bound(name: "a light of almost none") { $0.light = [0.0005, 0, 0] },
-        Bound(name: "a light past a thousand") { $0.light = [1000.01, 0, 0] },
-        Bound(name: "an eye on its look") { $0.camera.eye = [0, 0, 0] },
-        Bound(name: "an eye nearly on its look") { $0.camera.eye = [0, 0, -GlyphCaps.cloudLookDistance * 0.9] },
-        Bound(name: "a view straight down") { $0.camera.eye = [0, 10, 0] },
-        Bound(name: "a view steeper than the limit") {
-            // 0.99 of the view is vertical.
-            $0.camera.eye = [0, 9.9, -(1 - 0.99 * 0.99).squareRoot() * 10]
+        Bound(name: "fov below", says: "fov") { $0.camera.fov = GlyphCaps.cloudFov.lowerBound - step },
+        Bound(name: "fov above", says: "fov") { $0.camera.fov = GlyphCaps.cloudFov.upperBound + step },
+        Bound(name: "centre right of the canvas", says: "centre x") { $0.camera.centre = [width + step, 300] },
+        Bound(name: "centre below the canvas", says: "centre y") { $0.camera.centre = [120, height + step] },
+        Bound(name: "centre left of the canvas", says: "centre x") { $0.camera.centre = [-step, 300] },
+        Bound(name: "fog start", says: "fog start") { $0.fog = [GlyphCaps.cloudFogStart.upperBound + step, 50] },
+        Bound(name: "fog length below", says: "fog length") { $0.fog = [2, GlyphCaps.cloudFogLength.lowerBound * 0.99] },
+        Bound(name: "fog length above", says: "fog length") { $0.fog = [2, GlyphCaps.cloudFogLength.upperBound + step] },
+        Bound(name: "fog of one number", says: "fog") { $0.fog = [2] },
+        Bound(name: "sizeAt below", says: "sizeAt") { $0.sizeAt = GlyphCaps.cloudSizeAt.lowerBound * 0.99 },
+        Bound(name: "sizeAt above", says: "sizeAt") { $0.sizeAt = GlyphCaps.cloudSizeAt.upperBound + step },
+        Bound(name: "ambient above", says: "ambient") { $0.ambient = 1 + step },
+        Bound(name: "ambient below", says: "ambient") { $0.ambient = -step },
+        Bound(name: "back", says: "back") { $0.back = 1 + step },
+        Bound(name: "lit", says: "lit") { $0.lit = 1 + step },
+        Bound(name: "a light of no length", says: "light") { $0.light = [0, 0, 0] },
+        Bound(name: "a light of almost none", says: "light") { $0.light = [GlyphCaps.cloudLightLength * 0.5, 0, 0] },
+        Bound(name: "a light past its reach", says: "light[0]") { $0.light = [GlyphCaps.cloudLightReach + step, 0, 0] },
+        Bound(name: "an eye on its look", says: "from its look") { $0.camera.eye = [0, 0, 0] },
+        Bound(name: "an eye nearly on its look", says: "from its look") {
+            $0.camera.eye = [0, 0, -GlyphCaps.cloudLookDistance * 0.9]
         },
-        Bound(name: "emitters over the points") { $0.emitters = 5 },
-        Bound(name: "shining points without emit") { $0.emitters = 1 },
-        Bound(name: "emit without shining points", change: { _ in }, emit: GlyphCloudTests.shining),
-        Bound(name: "a cloud of no points", change: { _ in }, noPoints: true),
+        Bound(name: "a view straight down", says: "steeper") { $0.camera.eye = [0, 10, 0] },
+        Bound(name: "a view steeper than the limit", says: "steeper") {
+            // Just over cloudSteep of the view is vertical, 10 units from the look.
+            let up = GlyphCaps.cloudSteep + 0.005
+            $0.camera.eye = [0, 10 * up, -10 * (1 - up * up).squareRoot()]
+        },
+        Bound(name: "emitters over the points", says: "emitters") { $0.emitters = 5 },
+        Bound(name: "shining points without emit", says: "no emit") { $0.emitters = 1 },
+        Bound(name: "emit without shining points", says: "no shining points", change: { _ in }, emit: GlyphCloudTests.shining),
+        Bound(name: "a cloud of no points", says: "no points", change: { _ in }, noPoints: true),
     ]
 
     @Test(arguments: bounds)
     func aCloudWithANumberOutsideItsBoundIsRefused(bound: Bound) throws {
+        // The cloud as it stands, with its glow, is read.
+        let good = Self.theme(points: [Self.point(), Self.point(1), Self.point(2), Self.point(3)], glow: Self.glow)
+        #expect(try read(good) == good)
         var cloud = Self.plain
         bound.change(&cloud)
         let points = bound.noPoints ? [] : [Self.point(), Self.point(1), Self.point(2), Self.point(3)]
         let line = try refusal(Self.theme(cloud, points: points, emit: bound.emit, glow: Self.glow))
-        #expect(line?.contains("stars") == true, "\(line ?? "")")
+        #expect(line?.contains("stars") == true && line?.contains(bound.says) == true, "\(line ?? "")")
     }
 
     /// The theme with its cloud's bytes changed by `change`.
@@ -356,7 +368,10 @@ import Testing
         var traits = GlyphTraits(of: plain)
         #expect(traits.lights.isEmpty && !traits.anyLight && traits.rich.isEmpty && !traits.free)
         #expect(traits.clouds == [index] && !traits.emitters.contains(index))
-        guard case .layer(var layer) = plain.stack[index], var cloud = layer.cloud else { return }
+        guard case .layer(var layer) = plain.stack[index], var cloud = layer.cloud else {
+            Issue.record("the cloud layer is not at \(index)")
+            return
+        }
         cloud.emitters = 2
         layer.cloud = cloud
         layer.emit = Self.shining

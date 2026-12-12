@@ -567,9 +567,9 @@ public enum GlyphFile {
         try within(cloud.sizeAt, GlyphCaps.cloudSizeAt, "\(at): a cloud's sizeAt")
         if let light = cloud.light {
             try numbers(light, 3, "light")
-            for (i, value) in light.enumerated() { try within(value, -1000...1000, "\(at): a cloud's light[\(i)]") }
-            guard light.reduce(0, { $0 + $1 * $1 }).squareRoot() >= 0.001 else {
-                throw GlyphFileError("\(at): a cloud's light is shorter than 0.001, it has no direction")
+            for (i, value) in light.enumerated() { try within(value, -GlyphCaps.cloudLightReach...GlyphCaps.cloudLightReach, "\(at): a cloud's light[\(i)]") }
+            guard light.reduce(0, { $0 + $1 * $1 }).squareRoot() >= GlyphCaps.cloudLightLength else {
+                throw GlyphFileError("\(at): a cloud's light is shorter than \(GlyphCaps.cloudLightLength), it has no direction")
             }
         }
         try within(cloud.ambient, 0...1, "\(at): a cloud's ambient")
