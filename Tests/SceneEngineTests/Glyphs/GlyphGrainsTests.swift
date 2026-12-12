@@ -16,7 +16,7 @@ import CozyCore
 
     static let black = RGB(r: 0, g: 0, b: 0), red = RGB(r: 255, g: 0, b: 0)
     static let canvas = GlyphCanvas(columns: 80, rows: 100, anchor: .top)
-    static let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: canvas)
+    static let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: canvas, fit: GlyphFit(desired: 1))
 
     let renderer: SceneRenderer
 

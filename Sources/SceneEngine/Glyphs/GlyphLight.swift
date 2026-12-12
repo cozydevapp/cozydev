@@ -145,8 +145,8 @@ final class GlyphLight {
         if glow.near == nil && glow.wide == nil { glow.near = .init(reach: GlyphCaps.nearReach.lowerBound, gain: 0) }
         self.glow = glow
         var kernels: [GlyphReach: [Float]] = [:]
-        if let near = glow.near { kernels[.near] = Self.kernel(reach: near.reach, texel: GlyphGrid.cell) }
-        if let wide = glow.wide { kernels[.wide] = Self.kernel(reach: wide.reach, texel: 2 * GlyphGrid.cell) }
+        if let near = glow.near { kernels[.near] = Self.kernel(reach: near.reach, texel: GlyphGrid.unit) }
+        if let wide = glow.wide { kernels[.wide] = Self.kernel(reach: wide.reach, texel: 2 * GlyphGrid.unit) }
         self.kernels = kernels
 
         enum Blend { case none, add }

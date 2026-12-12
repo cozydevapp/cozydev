@@ -92,7 +92,7 @@ public enum GlyphFields {
         u[base] = SIMD4(caustic(0), caustic(1), caustic(2), caustic(3))
         // Column 0's left edge counted from the strip's left edge, 240 pt left of the window's right edge; row 0's top
         // from the canvas's top, so the water keeps to the right edge and the canvas's anchor as the motifs do.
-        let unit = GlyphGrid.cell / strip
+        let unit = grid.cellWidth / strip
         let x0 = (grid.left - (Double(width) - strip)) / strip
         let y0 = -Double(grid.canvasRow) * unit
         u[base + 1] = SIMD4(Float(x0), Float(unit), Float(y0), Float(n))

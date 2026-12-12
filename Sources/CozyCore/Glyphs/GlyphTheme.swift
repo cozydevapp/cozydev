@@ -6,12 +6,32 @@ import Foundation
 /// The canvas in cells, and which edge of the window's height it keeps to.
 public struct GlyphCanvas: Equatable, Sendable, Codable {
     public enum Anchor: String, Codable, Sendable { case top, middle, bottom }
+    /// Columns and rows in density 1's cells.
     public var columns: Int, rows: Int, anchor: Anchor
+    /// Density 1's cell in the theme's points.
+    public var cell: GlyphCellSize
+    /// The densities the theme is drawn in, rising from 1; a density *d*'s cell is the cell's sides over *d*.
+    public var densities: [Double]
 
-    public init(columns: Int, rows: Int, anchor: Anchor) {
+    public init(
+        columns: Int, rows: Int, anchor: Anchor, cell: GlyphCellSize = .standard, densities: [Double] = [1]
+    ) {
         self.columns = columns
         self.rows = rows
         self.anchor = anchor
+        self.cell = cell
+        self.densities = densities
+    }
+
+    /// The canvas's columns in a density's cells: density 1's count times the density, rounded.
+    public func columns(at density: Double) -> Int { Self.count(columns, at: density) }
+    /// The canvas's rows in a density's cells: density 1's count times the density, rounded.
+    public func rows(at density: Double) -> Int { Self.count(rows, at: density) }
+
+    private static func count(_ n: Int, at density: Double) -> Int {
+        // Bounded in Double before it is made a whole number, so a hand-made canvas or density never traps.
+        let d = density.isFinite ? min(max(density, GlyphFit.densities.lowerBound), GlyphFit.densities.upperBound) : 1
+        return Int((Double(min(max(n, 0), 1 << 20)) * d).rounded())
     }
 }
 

@@ -545,7 +545,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let clear = MTLClearColor(
             red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)
 
-        let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas)
+        let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas,
+            fit: GlyphFit(desired: 1))
         guard grid.columns > 0, grid.rows > 0 else {
             // No strip: ink 0 over the whole target and nothing else.
             _ = encodeMarks(
@@ -570,7 +571,7 @@ public final class GlyphScene: SceneSelfDrawing {
 
         // Where the fade begins and how wide it is, as the fade and the glow weigh a cell by it.
         let span = SIMD4(
-            Float(grid.left), Float(grid.sceneLeft - GlyphGrid.fade), Float(GlyphGrid.fade), Float(GlyphGrid.cell))
+            Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
 
         if !textures.platesDrawn {
             textures.platesDrawn = true
@@ -667,8 +668,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 encodeParticles(particles, entry: entry, moment: moment, grid: grid, into: encoder)
             }
             // The fade, over the columns that start left of the scene's area.
-            let cell = GlyphGrid.cell
-            let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / cell).rounded(.up))))
+            let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / grid.cellWidth).rounded(.up))))
             if fading > 0 {
                 var fade = Fade(
                     ink0: SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), 1), span: span,
@@ -742,11 +742,11 @@ public final class GlyphScene: SceneSelfDrawing {
             {
                 // The grid as the emit pass holds it: the canvas's right edge and top in points, the grid's size in
                 // cells and its top-left in points.
-                let canvasTop = grid.top + Double(grid.canvasRow) * GlyphGrid.cell
+                let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
                 let held = GlyphFreeFrame(
                     place: .zero, span: SIMD4(Float(frame.width), 0, 0, Float(canvasTop)),
                     target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
-                    look: SIMD4(0, 0, 0, Float(GlyphGrid.cell)), salt: .zero)
+                    look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
                 emitter.cloud(
                     view, frame: held, points: clouds.buffer, first: first,
@@ -950,7 +950,7 @@ public final class GlyphScene: SceneSelfDrawing {
         guard x0 < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
         var marks = Marks(
-            place: SIMD4(Float(left), Float(grid.top * scale), Float(GlyphGrid.cell * scale), 0),
+            place: SIMD4(Float(left), Float(grid.top * scale), Float(grid.cellWidth * scale), 0),
             grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
         encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
@@ -962,7 +962,7 @@ public final class GlyphScene: SceneSelfDrawing {
         guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0) }
         // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
         // it is drawn left of where the fade begins.
-        let fadeStart = Int((max(0, grid.sceneLeft - GlyphGrid.fade) * scale).rounded(.down))
+        let fadeStart = Int((max(0, grid.sceneLeft - grid.fade) * scale).rounded(.down))
         let xFree = min(max(x0, fadeStart), target.width)
         guard xFree < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
@@ -981,15 +981,15 @@ public final class GlyphScene: SceneSelfDrawing {
         target: MTLTexture, into encoder: MTLRenderCommandEncoder
     ) -> (free: Int, clouds: Int) {
         let width = Double(frame.width)
-        let canvasTop = grid.top + Double(grid.canvasRow) * GlyphGrid.cell
+        let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
         let glow = lit?.light.glow
         var uniforms = GlyphFreeFrame(
             place: SIMD4(Float(width * scale), Float(canvasTop * scale), Float(scale), 0),
-            span: SIMD4(Float(width), Float(grid.sceneLeft - GlyphGrid.fade), Float(GlyphGrid.fade), Float(canvasTop)),
+            span: SIMD4(Float(width), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(canvasTop)),
             target: SIMD4(Float(target.width), Float(target.height), Float(grid.left), Float(grid.top)),
             look: SIMD4(
                 Float(glow?.near?.gain ?? 0), Float(glow?.wide?.gain ?? 0), Float(glow?.haze ?? 0),
-                Float(GlyphGrid.cell)),
+                Float(grid.cellWidth)),
             salt: .zero)
         var count = 0, cloudCount = 0
         var current: MTLRenderPipelineState?

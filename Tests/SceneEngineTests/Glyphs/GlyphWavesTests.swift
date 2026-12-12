@@ -91,8 +91,9 @@ import CozyCore
 
     /// The cells of the 960 × 600 window's grid in which some pixel of `a` and `b` differs.
     static func differingCells(_ a: RGBAImage, _ b: RGBAImage) -> Int {
-        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: theme().canvas)
-        let side = Int(GlyphGrid.cell) * 2, left = Int((grid.left * 2).rounded()), top = Int((grid.top * 2).rounded())
+        let grid = GlyphGrid(
+            width: 960, height: 600, textRight: 720, canvas: theme().canvas, fit: GlyphFit(desired: 1))
+        let side = Int(grid.cellWidth) * 2, left = Int((grid.left * 2).rounded()), top = Int((grid.top * 2).rounded())
         var cells = 0
         for row in 0..<grid.rows {
             for column in 0..<grid.columns {
@@ -209,7 +210,8 @@ import CozyCore
     }
 
     @Test func aRingFieldWithExtremeNumbersDoesNotTrapTheEngine() {
-        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.theme().canvas)
+        let grid = GlyphGrid(
+            width: 960, height: 600, textRight: 720, canvas: Self.theme().canvas, fit: GlyphFit(desired: 1))
         for rate in [1e-300, 1e308] {
             let field = Self.rainy(rate: rate) { $0.life = 1e308 }
             var u = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)

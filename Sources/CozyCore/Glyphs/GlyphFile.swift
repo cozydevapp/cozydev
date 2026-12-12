@@ -464,7 +464,7 @@ public enum GlyphFile {
         guard layer.emit == nil else {
             throw GlyphFileError("\(at): a free layer has emit, but its marks feed no glow")
         }
-        let width = Double(canvas.columns) * GlyphGrid.cell, height = Double(canvas.rows) * GlyphGrid.cell
+        let width = Double(canvas.columns) * GlyphGrid.unit, height = Double(canvas.rows) * GlyphGrid.unit
         var largest = 0.0
         for (f, frame) in layer.frames.enumerated() {
             guard frame.shades == 0 else {
@@ -531,8 +531,8 @@ public enum GlyphFile {
             for (i, value) in vector.enumerated() { try within(value, reach, "\(at): a cloud's \(name)[\(i)]") }
         }
         try within(camera.fov, GlyphCaps.cloudFov, "\(at): a cloud's fov")
-        try within(camera.centre[0], 0...(Double(canvas.columns) * GlyphGrid.cell), "\(at): a cloud's centre x")
-        try within(camera.centre[1], 0...(Double(canvas.rows) * GlyphGrid.cell), "\(at): a cloud's centre y")
+        try within(camera.centre[0], 0...(Double(canvas.columns) * GlyphGrid.unit), "\(at): a cloud's centre x")
+        try within(camera.centre[1], 0...(Double(canvas.rows) * GlyphGrid.unit), "\(at): a cloud's centre y")
         let view = (0..<3).map { camera.look[$0] - camera.eye[$0] }
         let distance = view.reduce(0) { $0 + $1 * $1 }.squareRoot()
         guard distance >= GlyphCaps.cloudLookDistance else {

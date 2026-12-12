@@ -224,7 +224,7 @@ import Testing
     }
 
     /// The canvas of `plain`'s theme in points, and a step past a bound.
-    static let width = 80 * GlyphGrid.cell, height = 200 * GlyphGrid.cell
+    static let width = 80 * GlyphGrid.unit, height = 200 * GlyphGrid.unit
     static let step = 0.01
 
     static let bounds: [Bound] = [

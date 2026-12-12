@@ -107,10 +107,10 @@ import CozyCore
         let area = GlyphParticles.Area(column: 60, row: 50, columns: 10, rows: 10)
         let scene = GlyphScene(theme: Self.theme([Self.particles(area: area, count: 40)]), world: { WorldInputs() })
         // A small window, the grid all scene and no fade, so 48 frames are drawn quickly.
-        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas)
+        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         // The area's box in pixels at 2 px/pt.
-        let x0 = Int((grid.left + Double(grid.canvasColumn + area.column) * GlyphGrid.cell) * 2)
-        let y0 = Int((grid.top + Double(grid.canvasRow + area.row) * GlyphGrid.cell) * 2)
+        let x0 = Int((grid.left + Double(grid.canvasColumn + area.column) * grid.cellWidth) * 2)
+        let y0 = Int((grid.top + Double(grid.canvasRow + area.row) * grid.cellHeight) * 2)
         let box = (x: x0..<(x0 + area.columns * 6), y: y0..<(y0 + area.rows * 6))
         var inside = 0
         for tick in 0..<48 {
@@ -193,7 +193,8 @@ import CozyCore
 
     @Test func aFieldWithoutTheNewNumbersIsPlacedAsBefore() {
         let grid = GlyphGrid(
-            width: 960, height: 600, textRight: 720, canvas: GlyphCanvas(columns: 128, rows: 400, anchor: .top))
+            width: 960, height: 600, textRight: 720, canvas: GlyphCanvas(columns: 128, rows: 400, anchor: .top),
+            fit: GlyphFit(desired: 1))
         var places: [UInt32] = []
         for (tick, was) in Self.pondRainPlaces.sorted(by: { $0.key < $1.key }) {
             GlyphFields.particles(Self.pondRain, count: 340, speed: 1, salt: 14, tick: tick, grid: grid, into: &places)
@@ -212,7 +213,7 @@ import CozyCore
         return field
     }
 
-    static let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: canvas)
+    static let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: canvas, fit: GlyphFit(desired: 1))
 
     /// Every place `walk` hands at `tick`, in the order it hands them.
     static func walked(_ field: GlyphParticles, tick: Int) -> [GlyphFields.ParticleAt] {
@@ -302,7 +303,7 @@ import CozyCore
     @Test func aParticlesTailIsDrawnFainterTowardItsEnd() throws {
         // White dots falling a cell each quarter of a tick, so a tail of four lies in four cells, over ink 0, black;
         // a small window, the grid all scene and no fade.
-        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas)
+        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         func middles(tail: Int?) throws -> (white: Int, between: Int) {
             var field = Self.drifting(count: 200, life: 3) {
                 $0.velocity = [0, 96]
@@ -317,8 +318,8 @@ import CozyCore
             var white = 0, between = 0
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns {
-                    let x = Int((grid.left + Double(column) * GlyphGrid.cell) * 2) + 3
-                    let c = Self.pixel(image, x, Int((grid.top + Double(row) * GlyphGrid.cell) * 2) + 3)
+                    let x = Int((grid.left + Double(column) * grid.cellWidth) * 2) + 3
+                    let c = Self.pixel(image, x, Int((grid.top + Double(row) * grid.cellHeight) * 2) + 3)
                     if c == Self.white { white += 1 } else if c.r > 20, c.r < 235 { between += 1 }
                 }
             }
@@ -332,7 +333,7 @@ import CozyCore
 
     @Test func aLifeTooShortForTheReaderStillDoesNotStopTheEngine() {
         // A bug a review found: a tiny life counted more lives than a number holds, and the conversion trapped.
-        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.canvas)
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         var places: [UInt32] = []
         for life in [1e-300, 1e-15] {
             let field = GlyphParticles(
@@ -352,13 +353,13 @@ import CozyCore
         let scene = GlyphScene(
             theme: Self.theme([.field(name: "sky", .tone(tone), when: [], follows: [])]), world: { WorldInputs() })
         let image = try render(scene, Self.frame(tick: 0))
-        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.canvas)
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         // The middle pixel of each canvas column's cell in the top row and in the last, right of the fade.
         var tops: [RGB] = [], lasts: [RGB] = []
         for column in 0..<Self.canvas.columns {
-            let x = Int((grid.left + Double(grid.canvasColumn + column) * GlyphGrid.cell) * 2) + 3
+            let x = Int((grid.left + Double(grid.canvasColumn + column) * grid.cellWidth) * 2) + 3
             tops.append(Self.pixel(image, x, Int(grid.top * 2) + 3))
-            lasts.append(Self.pixel(image, x, Int((grid.top + Double(Self.canvas.rows - 1) * GlyphGrid.cell) * 2) + 3))
+            lasts.append(Self.pixel(image, x, Int((grid.top + Double(Self.canvas.rows - 1) * grid.cellHeight) * 2) + 3))
         }
         #expect(tops.allSatisfy { $0 == Self.red }, "the top row: \(Set(tops.map { "\($0)" }))")
         #expect(lasts.allSatisfy { $0 == Self.green }, "the last row: \(Set(lasts.map { "\($0)" }))")

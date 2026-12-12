@@ -16,7 +16,7 @@ extension GlyphCheck {
 
     /// Each cell's mean colour over the core, row by row, as the window shows it over the ink.
     static func coreCells(_ image: RGBAImage, core: PixelRect, scale: Int) -> [SIMD3<Float>] {
-        let side = Int(GlyphGrid.cell) * scale
+        let side = Int(GlyphGrid.unit) * scale
         let columns = core.w / side, rows = core.h / side
         let ink = SIMD3<Float>(Float(Contrast.ink.0), Float(Contrast.ink.1), Float(Contrast.ink.2))
         var cells = [SIMD3<Float>](repeating: .zero, count: columns * rows)

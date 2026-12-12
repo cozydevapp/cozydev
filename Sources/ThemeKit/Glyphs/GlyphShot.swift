@@ -116,13 +116,15 @@ public enum GlyphShot {
     /// its cells (a free layer's of its marks), over every frame of a still, parts or clip, and over the frame a loop
     /// shows on `tick`.
     static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
-        let grid = GlyphGrid(width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas)
+        let grid = GlyphGrid(width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas,
+            fit: GlyphFit(desired: 1))
         guard grid.columns > 0, grid.rows > 0 else {
             throw StudioError("the window has no strip: the text reaches its right edge, so no region has a cell")
         }
-        let cell = GlyphGrid.cell
-        let canvasX = grid.left + Double(grid.canvasColumn) * cell, canvasY = grid.top + Double(grid.canvasRow) * cell
-        let canvasW = Double(theme.canvas.columns) * cell, canvasH = Double(theme.canvas.rows) * cell
+        let canvasX = grid.left + Double(grid.canvasColumn) * grid.cellWidth
+        let canvasY = grid.top + Double(grid.canvasRow) * grid.cellHeight
+        let canvasW = Double(theme.canvas.columns(at: grid.fit.density)) * grid.cellWidth
+        let canvasH = Double(theme.canvas.rows(at: grid.fit.density)) * grid.cellHeight
         var box: (x: Double, y: Double, w: Double, h: Double)
         switch name {
         case "strip":
@@ -195,8 +197,9 @@ public enum GlyphShot {
                     "\(Printable.name(wanted)) has no cells" + (layer.kind == .loop ? " in the frame tick \(tick) shows" : ""))
             }
             box = (
-                canvasX + Double(low.column) * cell, canvasY + Double(low.row) * cell,
-                Double(high.column - low.column + 1) * cell, Double(high.row - low.row + 1) * cell)
+                canvasX + Double(low.column) * grid.cellWidth, canvasY + Double(low.row) * grid.cellHeight,
+                Double(high.column - low.column + 1) * grid.cellWidth,
+                Double(high.row - low.row + 1) * grid.cellHeight)
         }
         let k = Double(scale)
         let rect = PixelRect(

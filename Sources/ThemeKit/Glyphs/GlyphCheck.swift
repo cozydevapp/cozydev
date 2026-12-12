@@ -157,7 +157,8 @@ public enum GlyphCheck {
             let first = GlyphShot.tick(of: at)
             let options = try options(
                 at: night, signals: signals, seconds: Double(first + ticks) / 24, textRight: nil)
-            let grid = GlyphGrid(width: options.width, height: options.height, textRight: nil, canvas: theme.canvas)
+            let grid = GlyphGrid(width: options.width, height: options.height, textRight: nil, canvas: theme.canvas,
+                fit: GlyphFit(desired: 1))
             let scale = GlyphShot.scale
             // Left of the strip the scene draws only ink 0, which never flashes.
             let left = Int(grid.left.rounded(.down)) * scale
