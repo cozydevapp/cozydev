@@ -1,0 +1,15 @@
+# Sample scenes
+
+Scenes drawn for the tests, the theme studio and the cost cases, not themes of the app: none of them is on
+`Themes/bundled.json`, and `scripts/bundle.sh` leaves this folder out. Each is a glyph theme folder (`manifest.json`,
+its sources and a `moments.json` with the question and the urgency), baked, checked and shot with `scripts/theme` as
+a theme is.
+
+Each was drawn anew for the real engine, in the step that built what it shows, from a throwaway probe of the same
+scene: the probe's calls were changed, not copied, and the weaknesses its builder wrote down were drawn better. A
+scene belongs to its step; a later step redraws its own.
+
+- `glade/`: a night glade by a small fall (step 1, free marks and light). A rock face with a thin fall of free grains,
+  a pool the rock goes down into wet and mirrored, a grass bank of free swaying blades, a lantern whose light the glow
+  lays on the stone, the grass and the water, and fireflies. Night is its home; the golden hour and the day are kept
+  from breaking, no more. `SampleTests` holds it to its caps and its check.
