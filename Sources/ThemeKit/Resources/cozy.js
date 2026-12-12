@@ -2812,6 +2812,9 @@
   const GLYPH_CLOUD_LIGHT_REACH = 1000, GLYPH_CLOUD_LIGHT_LENGTH = 0.001;
   const GLYPH_CLOUD_FOG_START = [0, 1024], GLYPH_CLOUD_FOG_LENGTH = [0.01, 1024], GLYPH_CLOUD_SIZE_AT = [0.01, 1024];
   const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
+  // What a theme's clouds may cover in square points at the points' own size, a shining point nine times its area
+  // for its halo (GlyphCaps.cloudArea).
+  const GLYPH_CLOUD_AREA = 576000;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -2979,7 +2982,7 @@
     let drawing = null;
     // The cameras g.camera made, which a cloud takes, and the points the theme's clouds hold so far.
     const cameras = new Set();
-    let cloudTotal = 0;
+    let cloudTotal = 0, cloudCover = 0;
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3319,6 +3322,12 @@
             rest = cloudCode(nx, ny, nz) * 262144;
           }
           const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
+          const area = (size / 8) * (size / 8) * (shines ? 9 : 1);
+          if (cloudCover + area > GLYPH_CLOUD_AREA) {
+            fail(here, "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' own size (a shining point "
+              + "nine times its area), and this point would take them to " + (cloudCover + area) + " pt²");
+          }
+          cloudCover += area;
           (shines ? shining : plain).push(
             (place[0] | place[1] << 16) >>> 0, (place[2] | lights << 16 | size << 24) >>> 0, ink + rest);
           if (shines) emitters++;
@@ -3338,11 +3347,14 @@
       bytes.set(first);
       bytes.set(rest, first.length);
       const head = {
-        unit, eye: camera.eye, look: camera.look, fov: camera.fov, centre: camera.centre, fog: fog.slice(), sizeAt,
+        unit, eye: camera.eye.slice(), look: camera.look.slice(), fov: camera.fov, centre: camera.centre.slice(), fog: fog.slice(), sizeAt,
         ambient, back, lit, emitters,
       };
       if (light !== undefined) head.light = light;
-      if (camera.motion !== undefined) head.motion = camera.motion;
+      if (camera.motion !== undefined) {
+        head.motion = Object.assign({}, camera.motion);
+        for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
+      }
       const entry = {
         head: {layer: layerName, kind: "still", every: 1, frames: [[0, count]], cloud: head}, bytes: bytes.buffer, owner,
         feeding: {reaches: new Set(), emits: false},
@@ -3796,6 +3808,9 @@
             motion = {kind, ticks: periodTicks(m.period, GLYPH_SWING_TICKS, sub, "the period"), along};
           }
         }
+        // The numbers are the camera's own: frozen here, and copied into each cloud that takes it.
+        for (const array of [eye, look, centre, motion && motion.pivot, motion && motion.along]) if (array) Object.freeze(array);
+        if (motion) Object.freeze(motion);
         const made = Object.freeze({eye, look, fov, centre, motion});
         cameras.add(made);
         return made;

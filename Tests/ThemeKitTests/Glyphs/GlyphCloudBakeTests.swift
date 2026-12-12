@@ -105,6 +105,30 @@ import Testing
         #expect(theme.contains("extra2") && theme.contains("\(GlyphCaps.cloudPointsATheme)"), "\(theme)")
     }
 
+    @Test func theBuilderRefusesTheCloudsThatCoverMoreThanTheCap() throws {
+        let base = GlyphCaps.cloudCover(of: try GlyphBake.theme(folder: Self.cloud))
+        let area = 16.0 * 16
+        let fits = Int((GlyphCaps.cloudArea - base) / area)
+        func extra(_ points: Int) -> [(String, String)] {
+            let cloud = "g.cloud(\"extra\", {camera, sizeAt: 12}, (c) => { for (let k = 0; k < \(points); k++) "
+                + "c.point(0, 0, 0, {ink: leaf, size: 16}); });\n  return g.doc();"
+            return [("return g.doc();", cloud)]
+        }
+        let folder = try GlyphCheckTests.edited(extra(fits), fixture: "cloud")
+        let theme = try GlyphBake.theme(folder: folder.url)
+        #expect(GlyphCaps.cloudCover(of: theme) <= GlyphCaps.cloudArea)
+        let line = try Self.refusal(extra(fits + 1))
+        #expect(line.contains("extra") && line.contains("\(Int(GlyphCaps.cloudArea)) pt"), "\(line)")
+    }
+
+    @Test func aCamerasNumbersAreNotReachedByTheThemeAfterwards() throws {
+        let reach = "try { camera.eye[0] = 99; camera.centre[0] = 5; camera.motion.pivot[0] = 99; camera.motion.ticks = 1; } catch (e) {} "
+        let folder = try GlyphCheckTests.edited([(Self.draw, reach + Self.draw)], fixture: "cloud")
+        let cloud = try #require(try Self.layer("grove", in: try GlyphBake.theme(folder: folder.url)).cloud)
+        #expect(cloud.camera.eye == [0, 2, -12] && cloud.camera.centre == [60, 60])
+        #expect(cloud.camera.motion == .turn(ticks: 30 * GlyphCaps.ticksASecond, pivot: [0, 0], reverse: false))
+    }
+
     @Test func aThemeAtTheCloudsCapBakes() throws {
         let fill = "if (k >= 12) { c.point(0, 0, 0, {ink: leaf, size: 0.125}); continue; }"
         let folder = try GlyphCheckTests.edited([
@@ -128,7 +152,7 @@ import Testing
         ("emit: shines,", #"emit: shines, char: "x","#, "unknown key"),
         (Self.emits, #"}).emits({strength: 1, reach: "near"}).enter("flicker");"#, "has no enter"),
         (Self.emits, "});", "no .emits"),
-        ("emit: shines,", "emit: false,", "no shining point"),
+        ("emit: shines,", "emit: false,", "no shining point (emit: true)"),
         ("g.cloud(\"grove\", {camera, ", "g.cloud(\"grove\", {", "camera"),
         (Self.draw, "for (let k = 0; k < 0; k++) {", "at least one point"),
     ])
