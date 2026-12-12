@@ -18,6 +18,9 @@
   {"name": "pond-rain", "about": "the pond by day in rain (weather code 63)",
    "date": "2026-11-07T13:00:00+01:00", "weather": "63,15,2,10", "from": 5, "seconds": 8, "end": 15,
    "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-rain-full", "about": "the pond by day in rain in full screen",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "63,15,2,10", "from": 7, "seconds": 8, "end": 17,
+   "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"}},
   {"name": "pond-light", "about": "the pond by day in light motion from 3 s",
    "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "remote": ["3:motion light"],
    "from": 5, "seconds": 8, "end": 15, "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}}

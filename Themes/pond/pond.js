@@ -293,22 +293,13 @@ function generate() {
   g.waves({
     name: "water", waves: WAVES, caustic: [0.5, 0.45, 0.9, 1.3], live: LIVE, inks: waterInks, spark: 0.1, dashBelow: 0.24,
   }).when("!rain");
-  // The water under rain: the same twelve waves and four short ripples a few cells long that run every way, so the
-  // whole surface is broken up, also in light mode where the drops are not drawn. Its live follows the wind within
-  // calm.
-  const RIPPLES = (() => {
-    const r = mulberry(63), out = [];
-    for (let i = 0; i < 4; i++) {
-      const len = 0.045 + 0.03 * r(), dir = r() * TAU, k = TAU / len;
-      out.push({ kx: Math.cos(dir) * k, ky: Math.sin(dir) * k, speed: 0.42 * Math.sqrt(k), slope: 0.17, phase: r() * TAU });
-    }
-    return out;
-  })();
+  // The water under rain: the same twelve waves, broken up by drops that fall in it and spread as rings, also in light
+  // mode where the streaks are not drawn. Its live follows the wind within calm.
   // Its inks are duller, overcast: shallow and middle a quarter of the way to a grey as bright, the glint dimmed.
   const grey = (rgb) => { const y = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]; return rgb.map((v) => v * 0.75 + y * 0.25); };
   const rainWater = (key, f) => g.ink(PALETTES.map((p) => hex(f(p[key]))));
   g.waves({
-    name: "water-rain", waves: WAVES.concat(RIPPLES), caustic: [0.3, 0.45, 0.9, 1.3], live: LIVE,
+    name: "water-rain", waves: WAVES, drops: { rate: 4, life: 2.2, speed: 7, wavelength: 4, strength: 3 }, caustic: [0.3, 0.45, 0.9, 1.3], live: LIVE,
     inks: { shallow: rainWater("sh", grey), middle: rainWater("mi", grey), deep: waterInks.deep,
       glint: rainWater("gl", (c) => c.map((v) => v * 0.7)) },
     spark: 0.08, dashBelow: 0.24,
@@ -520,8 +511,8 @@ function generate() {
 
   // ---- the rain: drops falling over everything, a little slanted, born only over the canvas where the pond is ----
   g.particles({
-    name: "rain", count: 340, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-5, 66], spread: 4,
-    life: 0.4, mark: "bar", size: 1, ink: inkOf("rain", (p) => p.gl.map((v, k) => v * 0.85 + p.mi[k] * 0.15)), over: true,
+    name: "rain", count: 120, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-5, 66], spread: 4,
+    life: 0.4, mark: "lens", along: true, weight: 1, tail: 3, fade: [0.15, 0.35], ink: inkOf("rain", (p) => p.gl.map((v, k) => v * 0.85 + p.mi[k] * 0.15)), over: true,
   }).when("rain");
 
   return g.doc();
