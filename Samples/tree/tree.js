@@ -42,14 +42,16 @@ const byStop = (night, gold, day) => ({
 });
 const DARK = byStop([4, 6, 11], [16, 12, 12], [11, 18, 27]);
 const NEEDLES = [
-  byStop([24, 98, 56], [70, 104, 40], [36, 116, 60]),
-  byStop([42, 126, 70], [100, 128, 46], [58, 144, 74]),
-  byStop([80, 160, 94], [146, 156, 64], [104, 178, 100]),
-  byStop([34, 106, 90], [80, 108, 58], [48, 124, 92]),
+  byStop([24, 98, 56], [70, 104, 40], [66, 126, 98]),
+  byStop([42, 126, 70], [100, 128, 46], [94, 158, 124]),
+  byStop([80, 160, 94], [146, 156, 64], [148, 200, 166]),
+  byStop([34, 106, 90], [80, 108, 58], [76, 136, 118]),
 ];
 const SNOW = byStop([208, 224, 246], [255, 224, 196], [236, 244, 250]);
 const WOOD = byStop([112, 84, 62], [150, 100, 64], [126, 96, 72]);
-const LAMP = [byStop([255, 196, 102], [255, 204, 118], [255, 212, 138]), byStop([255, 156, 82], [255, 166, 92], [255, 176, 108])];
+// The lights: full at night, dimmer by day, when the daylight is on the tree; their hot hearts likewise.
+const LAMP = [byStop([255, 196, 102], [255, 204, 118], [150, 128, 92]), byStop([255, 156, 82], [255, 166, 92], [150, 106, 72])];
+const HEART = byStop([208, 224, 246], [255, 236, 210], [150, 154, 150]);
 const FLOOR = byStop([136, 152, 184], [190, 152, 124], [150, 168, 186]);
 const STAR = byStop([255, 230, 170], [255, 228, 170], [255, 236, 190]);
 
@@ -107,30 +109,45 @@ function generate() {
   // The glow: near for the lights in the boughs, which it lays on the needles about them; wide for the star.
   g.glow({ near: { reach: 9, gain: 3 }, wide: { reach: 40, gain: 4 }, haze: 0.25 });
 
-  const needle = NEEDLES.map(ink), snow = ink(SNOW), wood = ink(WOOD), lamp = LAMP.map(ink), floor = ink(FLOOR);
+  const needle = NEEDLES.map(ink), snow = ink(SNOW), wood = ink(WOOD), lamp = LAMP.map(ink), floor = ink(FLOOR), heart = ink(HEART);
   const star = ink(STAR);
 
   const camera = g.camera({ eye: EYE, look: LOOK, fov: FOV, centre: CENTRE, motion: { turn: { period: 40 } } });
-  // Lit from the upper left and a little from before; what faces away from the light keeps a little, what faces away
+  // Lit low from the left and a little from before; what faces away from the light keeps little, what faces away
   // from the eye little more, and the glow lies on the needles by a third.
-  const look = { camera, unit: 1 / 2048, sizeAt: 6.5, fog: [5, 9], light: [-0.85, 0.3, -0.42], ambient: 0.06, back: 0.12 };
+  const look = { camera, unit: 1 / 2048, sizeAt: 6.5, fog: [5, 9], light: [-0.9, 0.25, -0.35], ambient: 0.04, back: 0.12 };
+  // A light's halo is a cloud of its own that keeps almost nothing turned away from the eye, so a light on the far side
+  // of the tree is only its small dim heart, which keeps what the needles keep.
+  const halos = Object.assign({}, look, { back: 0.02 });
 
-  // A warm light hanging on a bough: a hot heart in a halo, both shining.
-  const hang = (c, x, y, z, warm, size, out) => {
-    c.point(x, y, z, { ink: warm, light: 1, emit: true, size, normal: out });
-    c.point(x, y, z, { ink: snow, light: 0.9, emit: true, size: size * 0.34, normal: out });
-  };
+  // A warm light hanging on a bough: its halo in one cloud, its hot heart in another, both shining.
+  const halo = (c, p) => c.point(p.x, p.y, p.z, { ink: p.warm, light: 1, emit: true, size: p.size, normal: p.out });
+  const core = (c, p) => c.point(p.x, p.y, p.z, { ink: heart, light: 0.9, emit: true, size: p.size * 0.34, normal: p.out });
+  // The tree's lights, on the tips of boughs all round and up the tree, and the question's, between them.
+  const LIGHTS = (() => {
+    const r = mulberry(11), out = [];
+    for (let k = 0; k < 26; k++) {
+      const f = (k + 0.5) / 26, y = Y0 + 0.15 + (Y1 - Y0 - 0.5) * Math.pow(f, 0.85), a = k * 2.399963 + 0.4 * r();
+      const rad = envelope(y) * (0.8 + 0.16 * r());
+      out.push({ x: Math.cos(a) * rad, y: y - 0.22 * rad * rad, z: Math.sin(a) * rad, warm: lamp[k % 4 === 3 ? 1 : 0], size: 4.4,
+        out: [Math.cos(a), 0.2, Math.sin(a)] });
+    }
+    return out;
+  })();
+  const ASKED = [];
+  for (let k = 0; k < 16; k++) {
+    const y = Y0 + 0.3 + (Y1 - Y0 - 0.6) * (k + 0.5) / 16, a = k * 2.399963 + 1.2, rad = envelope(y) * 0.86;
+    ASKED.push({ x: Math.cos(a) * rad, y: y - 0.2 * rad * rad, z: Math.sin(a) * rad, warm: lamp[0], size: 3.8,
+      out: [Math.cos(a), 0.2, Math.sin(a)] });
+  }
+  g.cloud("lights", halos, (c) => { for (const p of LIGHTS) halo(c, p); }).emits({ strength: 1.6, reach: "near" });
 
   g.cloud("tree", Object.assign({ lit: 0.35 }, look), (c) => {
     const r = mulberry(7);
     const gauss = () => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(TAU * r());
 
-    // The lights, on the tips of boughs all round and up the tree.
-    for (let k = 0; k < 26; k++) {
-      const f = (k + 0.5) / 26, y = Y0 + 0.15 + (Y1 - Y0 - 0.5) * Math.pow(f, 0.85), a = k * 2.399963 + 0.4 * r();
-      const rad = envelope(y) * (0.8 + 0.16 * r()), x = Math.cos(a) * rad, z = Math.sin(a) * rad;
-      hang(c, x, y - 0.22 * rad * rad, z, lamp[k % 4 === 3 ? 1 : 0], 4.4, [Math.cos(a), 0.2, Math.sin(a)]);
-    }
+    // The lights' hearts.
+    for (const p of LIGHTS) core(c, p);
 
     // The boughs: tiers up the trunk, each a whorl of fronds that droop; a frond is a spine with twigs both ways, its
     // needles thick toward the tip and thin and shaded toward the trunk, where the light of the tree hardly reaches.
@@ -142,17 +159,19 @@ function generate() {
         const a = TAU * b / boughs + i * 0.618 * TAU + 0.14 * gauss(), L = R * (0.74 + 0.34 * r());
         const y = y0 + 0.05 * gauss();
         const d = [Math.cos(a), 0, Math.sin(a)], side = [-Math.sin(a), 0, Math.cos(a)];
-        const count = Math.round(22 + 205 * L), tone0 = needle[Math.floor(r() * 4)];
+        const count = Math.round((22 + 205 * L) * (1 + 1.6 * smooth(0.4, 1, f))), tone0 = needle[Math.floor(r() * 4)];
         const lift = 0.02 + 0.34 * f * f, droop = 0.27, snowy = r() * (0.4 + 0.6 * f);
+        // Twigs along the spine, closer on the short boughs near the top so they read as one bough, not dashes.
+        const twig = 0.065 * (1 - 0.55 * f);
         for (let k = 0; k < count; k++) {
-          const root = Math.min(1, Math.round(Math.pow(r(), 0.62) * L / 0.065) * 0.065 / L);
+          const root = Math.min(1, Math.round(Math.pow(r(), 0.62) * L / twig) * twig / L);
           const wide = L * 0.6 * (0.22 + root) * (1.06 - root), u = Math.pow(r(), 0.8), sgn = r() < 0.5 ? -1 : 1;
           const along = root * L + u * wide * 0.6, lateral = sgn * u * wide + 0.008 * gauss();
           const x = d[0] * along + side[0] * lateral, z = d[2] * along + side[2] * lateral;
-          const yy = y + lift * along - droop * along * along - 0.22 * u * wide + 0.012 * gauss();
+          const yy = y + lift * along - droop * along * along - 0.22 * u * wide + (0.012 + 0.012 * f) * gauss();
           if (yy < 0.16) continue;
           const s = clamp(along / L, 0, 1);
-          const nrm = unit([d[0] * 0.6 + side[0] * sgn * 0.35 * u + 0.22 * gauss(), 0.62 + 0.2 * gauss(),
+          const nrm = unit([d[0] * 0.6 + side[0] * sgn * 0.35 * u + 0.22 * gauss(), 0.38 + 0.2 * gauss(),
             d[2] * 0.6 + side[2] * sgn * 0.35 * u + 0.22 * gauss()]);
           const inner = 0.2 + 0.8 * Math.pow(s, 1.5), tone = inner * (0.74 + 0.3 * r());
           // Snow lies in caps on the upper side, out along the bough.
@@ -173,9 +192,12 @@ function generate() {
       c.point(Math.cos(a) * rad, y, Math.sin(a) * rad, { ink: wood, light: y < Y0 ? 0.9 : 0.35, size: y < Y0 ? 1.6 : 1.2,
         normal: [Math.cos(a), 0, Math.sin(a)] });
     }
+  }).emits({ strength: 1.6, reach: "near" });
 
-    // The ground: rings of snow round the foot, dim, darker under the boughs, drifting in places and fading outward
-    // well before the strip's edges, so nothing of it reaches under the text.
+  // The ground, a cloud of its own on the tree's camera: rings of snow round the foot, dim, darker under the boughs,
+  // drifting in places and fading outward well before the strip's edges, so nothing of it reaches under the text.
+  g.cloud("ground", look, (c) => {
+    const r = mulberry(13);
     for (let rad = 0.2; rad < 2.3; rad += 0.085) {
       const n = Math.round(TAU * rad / 0.062), phase = r() * TAU;
       for (let k = 0; k < n; k++) {
@@ -187,15 +209,14 @@ function generate() {
         c.point(x, 0.03 * vnoise(x * 3, z * 3), z, { ink: floor, light, size: 1.05, normal: [0, 1, 0] });
       }
     }
-  }).emits({ strength: 1.6, reach: "near" });
+  });
 
-  // The question: more lights come on among the boughs, between the others, on the tree's own camera.
-  g.cloud("asking-lights", Object.assign({ lit: 0 }, look), (c) => {
-    for (let k = 0; k < 16; k++) {
-      const y = Y0 + 0.3 + (Y1 - Y0 - 0.6) * (k + 0.5) / 16, a = k * 2.399963 + 1.2, rad = envelope(y) * 0.86;
-      hang(c, Math.cos(a) * rad, y - 0.2 * rad * rad, Math.sin(a) * rad, lamp[0], 3.8, [Math.cos(a), 0.2, Math.sin(a)]);
-    }
-  }).when("asking").emits({ strength: 1.6, reach: "near" });
+  // The question: more lights come on among the boughs, between the others, on the tree's own camera: their halos,
+  // and their hearts.
+  g.cloud("asking-lights", halos, (c) => { for (const p of ASKED) halo(c, p); })
+    .when("asking").emits({ strength: 1.6, reach: "near" });
+  g.cloud("asking-hearts", look, (c) => { for (const p of ASKED) core(c, p); })
+    .when("asking").emits({ strength: 1.6, reach: "near" });
 
   // The star at the top, which shows the question in whole cells: light laid on the dark, its heart feeding the wide
   // glow, its five arms falling off along their length, and round it a soft halo laid on the sky, `halo` its strength
@@ -226,7 +247,8 @@ function generate() {
   g.cloud("urgent-ring", Object.assign({ lit: 0 }, look), (c) => {
     for (let k = 0; k < 28; k++) {
       const a = TAU * k / 28;
-      c.point(Math.cos(a) * 1.05, 0.08, Math.sin(a) * 1.05, { ink: lamp[1], size: 3, light: 1, emit: true, normal: [0, 1, 0] });
+      // Each faces outward, so the far half of the ring, turned from the eye, is held down and it lies round the foot.
+      c.point(Math.cos(a) * 0.9, 0.08, Math.sin(a) * 0.9, { ink: lamp[1], size: 3, light: 1, emit: true, normal: [Math.cos(a), 0, Math.sin(a)] });
     }
   }).when("urgent").emits({ strength: 1.6, reach: "near" });
   return g.doc();

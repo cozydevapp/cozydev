@@ -15,7 +15,7 @@ scene belongs to its step; a later step redraws its own.
   from breaking, no more. `SampleTests` holds it to its caps and its check.
 - `tree/`: a conifer of light on a dark ground, turning once in 40 s (step 2, point clouds). Drooping boughs in tiers
   with snow on their upper sides, a trunk, warm lights that shine into the glow and lie on the needles about them, and
-  faint rings of snow round its foot, all one cloud on a camera that turns it under a light from the upper left that
+  faint rings of snow round its foot, clouds on one camera that turns them under a light from the upper left that
   does not turn, so its lit side stays put and its far side stays dark. The question is a star of light cells at its
   top, on the axis it turns about, with more lights in a cloud of their own; the urgency makes the star beat with its
   arms out and lays a ring of warm lights round the foot. The ground is dark by day as by night; the day is in the
