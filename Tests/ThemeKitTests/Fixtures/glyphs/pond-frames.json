@@ -1,0 +1,12 @@
+{
+  "frames" : {
+    "asking-still" : "1c944bf68b986a2111f588b0ed6e7f0879385a7ba03421b787c178f43e35e216",
+    "day" : "bd5ba570ad7a97e67ad207212c4cc328694d5a21ea047eabc8a7718599fc4396",
+    "golden" : "384beaf07d60ffeebe6163797600940f38db023f57dda4c85d131368e4938f43",
+    "night" : "841a7037ca6ecf375deecd498c29c569e19404fbf4967df4ec7a80de061f1022",
+    "no-text" : "ba43e6df258dc9643b9ba9739b6a3b4dfe47062aa4320eaba20d1d9b3275e8de",
+    "overcast" : "d757081f29b17ba7980b91c3d419568194da0df20c88c7e96db6d2be61ef32ff",
+    "urgent" : "bda420d994d8294e12cc72f2057afa12fc943800cbbf7b565436df50cea6cd3b"
+  },
+  "machine" : "MacBookPro18,3"
+}
