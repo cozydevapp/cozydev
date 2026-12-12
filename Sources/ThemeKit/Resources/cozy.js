@@ -2800,6 +2800,18 @@
   const GLYPH_FREE_MARKS = ["dot", "lens", "square", "ring"], GLYPH_FREE_POINTS = 32;
   // The grains a free particles field may have (GlyphCaps.grains).
   const GLYPH_GRAINS = 4096;
+  // Point clouds, as GlyphCaps holds them: the points of a cloud and of a theme's clouds together, a point's step, the
+  // camera's bounds (every coordinate within ±reach, the least distance from eye to look, the most of the view's |y|,
+  // the field of view in degrees), the calm's bounds in ticks (a turn takes at least 30 s, a sway and a drift at least
+  // 12 s, a sway is at most 8 degrees to each side, a drift at most a tenth of the distance to what it looks at), a
+  // light's reach and least length, the fog's start and length, `sizeAt`, and a point's size in points (an eighth to
+  // 31.875, kept to the nearest eighth).
+  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CLOUD_UNIT = [1 / 4096, 1 / 64];
+  const GLYPH_CLOUD_REACH = 512, GLYPH_CLOUD_LOOK = 0.25, GLYPH_CLOUD_STEEP = 0.98, GLYPH_CLOUD_FOV = [10, 100];
+  const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
+  const GLYPH_CLOUD_LIGHT_REACH = 1000, GLYPH_CLOUD_LIGHT_LENGTH = 0.001;
+  const GLYPH_CLOUD_FOG_START = [0, 1024], GLYPH_CLOUD_FOG_LENGTH = [0.01, 1024], GLYPH_CLOUD_SIZE_AT = [0.01, 1024];
+  const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -2903,6 +2915,40 @@
     };
   }
 
+  // A cloud's points, twelve bytes a point, lowest first: three words as GlyphCloudPoint in CozyCore packs them, which
+  // this packing must match.
+  function cloudBytes() {
+    let bytes = new Uint8Array(12 * 1024), length = 0;
+    return {
+      push(w0, w1, w2) {
+        if (length + 12 > bytes.length) {
+          const grown = new Uint8Array(bytes.length * 2);
+          grown.set(bytes);
+          bytes = grown;
+        }
+        for (let k = 0; k < 4; k++) bytes[length + k] = w0 >>> (8 * k) & 0xff;
+        for (let k = 0; k < 4; k++) bytes[length + 4 + k] = w1 >>> (8 * k) & 0xff;
+        for (let k = 0; k < 4; k++) bytes[length + 8 + k] = w2 >>> (8 * k) & 0xff;
+        length += 12;
+      },
+      bytes: () => bytes.slice(0, length),
+    };
+  }
+
+  // The octahedral code (7 + 7 bits) of a direction, GlyphCloudPoint.code(of:) step for step. The direction has a
+  // finite, positive sum of its parts' sizes; the caller has seen to that.
+  function cloudCode(x, y, z) {
+    const sum = Math.abs(x) + Math.abs(y) + Math.abs(z);
+    let u = x / sum, v = y / sum;
+    if (z < 0) {
+      const folded = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)];
+      u = folded[0];
+      v = folded[1];
+    }
+    const step = (value) => Math.min(127, Math.max(0, Math.round((value * 0.5 + 0.5) * 127)));
+    return step(u) | step(v) << 7;
+  }
+
   function glyphs(options) {
     const where = "cozy.glyphs";
     fields(options, ["name", "title", "author", "version", "license", "canvas"], where, "a glyph theme");
@@ -2931,6 +2977,9 @@
     rows = thingRows;
     // The layer whose draw is running, if one is: a draw makes no other layer.
     let drawing = null;
+    // The cameras g.camera made, which a cloud takes, and the points the theme's clouds hold so far.
+    const cameras = new Set();
+    let cloudTotal = 0;
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3075,7 +3124,7 @@
 
     // A layer's entry onto the stack, and its handle: when it shows, the clips it enters and exits by, the event it
     // plays on, how its emitting puts feed the glow, and when `countable` the count that shows its first parts.
-    function layerHandle(entry, layerName, owner, chain, countable) {
+    function layerHandle(entry, layerName, owner, chain, countable, cloud) {
       stack.push(entry);
       names.add(layerName);
       thingRows.things["layer:" + layerName] = chain;
@@ -3104,6 +3153,12 @@
       if (!countable) {
         delete handle.count;
         delete handle.emits;
+      }
+      // A cloud has when and emits and nothing else of a layer's, and says so to whoever asks for the rest.
+      if (cloud) {
+        for (const word of ["enter", "exit", "on", "count"]) {
+          handle[word] = () => fail(owner + "." + word, "a cloud has no " + word + "; it has only when and emits");
+        }
       }
       return Object.freeze(handle);
     }
@@ -3174,6 +3229,125 @@
         feeding: {reaches: new Set(), emits: false},
       };
       return layerHandle(entry, layerName, owner, chain, false);
+    }
+
+    // What a cloud may give, and what a cloud's point.
+    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit"];
+    const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit"];
+
+    // Seconds kept to the nearest tick, and held to the ticks `bounds` (the calm's), the message in seconds.
+    function periodTicks(value, bounds, at, what) {
+      number(value, at, what);
+      const ticks = Math.round(value * GLYPH_TICKS);
+      if (ticks < bounds[0] || ticks > bounds[1]) {
+        fail(at, what + " is " + bounds[0] / GLYPH_TICKS + "..." + bounds[1] / GLYPH_TICKS + " s, not " + value);
+      }
+      return ticks;
+    }
+
+    // A list of `count` finite numbers each within ±`reach` (or `low`...`high`).
+    function numbersWithin(value, count, low, high, at, what) {
+      list(value, count, count, at, what);
+      return value.map((n, k) => within(n, low, high, at, what + "[" + k + "]"));
+    }
+
+    // A cloud layer: one frame whose points are the layer's cells, drawn once with c.point(x, y, z, {...}); the
+    // shining points come first, in the order they were given, and the rest after them in theirs.
+    function cloudLayer(layerName, options, draw, at, chain) {
+      if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
+      fields(options, CLOUD_KEYS, at, "a cloud");
+      if (!cameras.has(options.camera)) fail(at, "a cloud has a camera, made with g.camera, not " + show(options.camera));
+      const camera = options.camera;
+      const unit = options.unit === undefined ? 1 / 1024 : within(options.unit, GLYPH_CLOUD_UNIT[0], GLYPH_CLOUD_UNIT[1], at, "unit");
+      const fog = options.fog === undefined ? [0, 1024] : list(options.fog, 2, 2, at, "fog");
+      within(fog[0], GLYPH_CLOUD_FOG_START[0], GLYPH_CLOUD_FOG_START[1], at, "the fog's start");
+      within(fog[1], GLYPH_CLOUD_FOG_LENGTH[0], GLYPH_CLOUD_FOG_LENGTH[1], at, "the fog's length");
+      const sizeAt = within(options.sizeAt, GLYPH_CLOUD_SIZE_AT[0], GLYPH_CLOUD_SIZE_AT[1], at, "sizeAt");
+      let light;
+      if (options.light !== undefined) {
+        light = numbersWithin(options.light, 3, -GLYPH_CLOUD_LIGHT_REACH, GLYPH_CLOUD_LIGHT_REACH, at, "light");
+        if (!(light.reduce((sum, n) => sum + n * n, 0) ** 0.5 >= GLYPH_CLOUD_LIGHT_LENGTH)) {
+          fail(at, "light is shorter than " + GLYPH_CLOUD_LIGHT_LENGTH + ", it has no direction");
+        }
+      }
+      const ambient = options.ambient === undefined ? 0 : within(options.ambient, 0, 1, at, "ambient");
+      const back = options.back === undefined ? 1 : within(options.back, 0, 1, at, "back");
+      const lit = options.lit === undefined ? 0 : within(options.lit, 0, 1, at, "lit");
+
+      const owner = "cloud " + show(layerName);
+      const shining = cloudBytes(), plain = cloudBytes();
+      let count = 0, emitters = 0, open = true;
+      const api = Object.freeze({
+        // A point at (x, y, z) in world units, kept to steps of the cloud's unit: `ink`, `size` in points an eighth to
+        // 31.875 (kept to the nearest eighth), `light` 0...1 (1), `normal` [x, y, z] of any length over 0 (none for a
+        // flat point), `emit: true` for a point that shines.
+        point(x, y, z, given) {
+          const here = owner + ", point " + count;
+          if (!open) fail(here, "a cloud's c works only while its draw runs");
+          if (count >= GLYPH_CLOUD_POINTS) {
+            fail(here, "a cloud holds at most " + GLYPH_CLOUD_POINTS + " points, and this would be the " + (count + 1) + "th");
+          }
+          if (cloudTotal >= GLYPH_CLOUDS_THEME) {
+            fail(here, "a theme's clouds hold at most " + GLYPH_CLOUDS_THEME + " points together, and this would be the "
+              + (cloudTotal + 1) + "th");
+          }
+          const reach = GLYPH_CLOUD_STEPS * unit;
+          const place = [x, y, z].map((value, k) => {
+            number(value, here, "xyz"[k]);
+            const steps = Math.round(value / unit);
+            if (Math.abs(steps) > GLYPH_CLOUD_STEPS) {
+              fail(here, "xyz"[k] + " is within ±" + reach + " (" + GLYPH_CLOUD_STEPS + " steps of the unit " + unit + "), not " + value);
+            }
+            return steps & 0xffff;
+          });
+          if (!isObject(given)) throw new TypeError(here + ": a point is {" + CLOUD_POINT_KEYS.join(", ") + "}, not " + show(given));
+          for (const key in given) {
+            if (!CLOUD_POINT_KEYS.includes(key)) {
+              fail(here, "unknown key " + show(key) + "; a cloud's point has " + CLOUD_POINT_KEYS.join(", "));
+            }
+          }
+          const ink = inkIn(given.ink, here);
+          if (ink > 4095) fail(here, "ink " + ink + " is past the 4096 a point holds");
+          const size = Math.round(within(given.size, GLYPH_CLOUD_SIZE[0], GLYPH_CLOUD_SIZE[1], here, "a size", " pt") * 8);
+          const lights = given.light === undefined ? 255 : Math.round(within(given.light, 0, 1, here, "light") * 255);
+          let rest = 1 << 12;
+          if (given.normal !== undefined) {
+            list(given.normal, 3, 3, here, "a normal");
+            const [nx, ny, nz] = given.normal.map((value, k) => number(value, here, "the normal's " + "xyz"[k]));
+            const sum = Math.abs(nx) + Math.abs(ny) + Math.abs(nz);
+            if (!(sum > 0) || !Number.isFinite(sum)) fail(here, "a normal has a length over 0, not [" + given.normal.join(", ") + "]");
+            rest = cloudCode(nx, ny, nz) * 262144;
+          }
+          const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
+          (shines ? shining : plain).push(
+            (place[0] | place[1] << 16) >>> 0, (place[2] | lights << 16 | size << 24) >>> 0, ink + rest);
+          if (shines) emitters++;
+          count++;
+          cloudTotal++;
+        },
+      });
+      drawing = owner;
+      try {
+        draw(api);
+      } finally {
+        open = false;
+        drawing = null;
+      }
+      if (count === 0) fail(owner, "a cloud has at least one point");
+      const first = shining.bytes(), rest = plain.bytes(), bytes = new Uint8Array(first.length + rest.length);
+      bytes.set(first);
+      bytes.set(rest, first.length);
+      const head = {
+        unit, eye: camera.eye, look: camera.look, fov: camera.fov, centre: camera.centre, fog: fog.slice(), sizeAt,
+        ambient, back, lit, emitters,
+      };
+      if (light !== undefined) head.light = light;
+      if (camera.motion !== undefined) head.motion = camera.motion;
+      const entry = {
+        head: {layer: layerName, kind: "still", every: 1, frames: [[0, count]], cloud: head}, bytes: bytes.buffer, owner,
+        feeding: {reaches: new Set(), emits: false},
+      };
+      return layerHandle(entry, layerName, owner, chain, true, true);
     }
 
     // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
@@ -3563,6 +3737,84 @@
         return freeLayer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
       },
 
+      // A camera for one cloud or several: `eye` and `look` in world units (each within ±512, at least 0.25 apart, the
+      // view not within 0.02 of straight up or down), `fov` the degrees over the canvas's height 10...100, `centre`
+      // [x, y] in points from the canvas's top-left where `look` lands (the canvas's middle when not given), and one
+      // slow `motion` or none, each coming back to where it began and each `period` in seconds, kept to the nearest
+      // tick: `{turn: {period, pivot, reverse}}` (30 s or more; `pivot` [x, z], [0, 0] when not given; `reverse` false),
+      // `{sway: {degrees, period}}` (over 0 to 8 degrees to each side, 12 s or more) or `{drift: {along, period}}`
+      // (12 s or more, `along` [x, y, z] at most a tenth of the distance from eye to look).
+      camera(given) {
+        const at = "g.camera";
+        if (drawing !== null) fail(at, "called inside " + drawing + "'s draw; make cameras before the layers");
+        fields(given, ["eye", "look", "fov", "centre", "motion"], at, "a camera");
+        const eye = numbersWithin(given.eye, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "eye");
+        const look = numbersWithin(given.look, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "look");
+        const fov = within(given.fov, GLYPH_CLOUD_FOV[0], GLYPH_CLOUD_FOV[1], at, "fov", " degrees");
+        const centre = given.centre === undefined
+          ? [columns * 1.5, rowCount * 1.5]
+          : [within(list(given.centre, 2, 2, at, "centre")[0], 0, columns * 3, at, "centre[0]", " pt"),
+             within(given.centre[1], 0, rowCount * 3, at, "centre[1]", " pt")];
+        const view = [0, 1, 2].map((k) => look[k] - eye[k]);
+        const distance = view.reduce((sum, n) => sum + n * n, 0) ** 0.5;
+        if (!(distance >= GLYPH_CLOUD_LOOK)) {
+          fail(at, "the eye is " + distance + " from the look, at least " + GLYPH_CLOUD_LOOK + " apart");
+        }
+        if (!(Math.abs(view[1]) / distance <= GLYPH_CLOUD_STEEP)) {
+          fail(at, "the view is steeper than " + GLYPH_CLOUD_STEEP + " of straight down or up; a view straight down has no horizon");
+        }
+        let motion;
+        if (given.motion !== undefined) {
+          const here = at + " motion";
+          fields(given.motion, ["turn", "sway", "drift"], here, "a motion");
+          const kinds = Object.keys(given.motion);
+          if (kinds.length !== 1) fail(here, "a camera has one motion, turn, sway or drift, not " + kinds.length);
+          const kind = kinds[0], m = given.motion[kind];
+          const sub = at + " " + kind;
+          if (kind === "turn") {
+            fields(m, ["period", "pivot", "reverse"], sub, "a turn");
+            motion = {
+              kind, ticks: periodTicks(m.period, GLYPH_TURN_TICKS, sub, "the period"),
+              pivot: m.pivot === undefined ? [0, 0] : numbersWithin(m.pivot, 2, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, sub, "the pivot"),
+              reverse: m.reverse === undefined ? false : flag(m.reverse, sub, "reverse"),
+            };
+          } else if (kind === "sway") {
+            fields(m, ["degrees", "period"], sub, "a sway");
+            const degrees = number(m.degrees, sub, "degrees");
+            if (!(degrees > 0 && degrees <= GLYPH_SWAY_DEGREES)) {
+              fail(sub, "the degrees are over 0 to " + GLYPH_SWAY_DEGREES + " degrees to each side, not " + degrees);
+            }
+            motion = {kind, ticks: periodTicks(m.period, GLYPH_SWING_TICKS, sub, "the period"), degrees};
+          } else {
+            fields(m, ["along", "period"], sub, "a drift");
+            const along = numbersWithin(m.along, 3, -Number.MAX_VALUE, Number.MAX_VALUE, sub, "along");
+            const length = along.reduce((sum, n) => sum + n * n, 0) ** 0.5;
+            if (!(length <= GLYPH_DRIFT_SHARE * distance)) {
+              fail(sub, "along goes " + length + ", at most " + GLYPH_DRIFT_SHARE + " of the " + distance
+                + " from the eye to what it looks at, " + GLYPH_DRIFT_SHARE * distance);
+            }
+            motion = {kind, ticks: periodTicks(m.period, GLYPH_SWING_TICKS, sub, "the period"), along};
+          }
+        }
+        const made = Object.freeze({eye, look, fov, centre, motion});
+        cameras.add(made);
+        return made;
+      },
+
+      // A cloud of points seen through `camera` (from g.camera, given to one cloud or several): draw(c) is called once,
+      // here, and lays its points with c.point(x, y, z, {ink, size, light, normal, emit}). `unit` is a step of a
+      // point's place in world units (1/4096...1/64, 1/1024 when not given), `fog` [start, length] (the light falls
+      // with the distance past start; [0, 1024]), `sizeAt` the distance at which a point has its own size (given),
+      // `light` the direction toward the light (none), `ambient` what a point facing away from it keeps (0), `back`
+      // what a point facing away from the eye keeps (1), `lit` how much of the glow a point that does not shine
+      // takes (0). The handle has when and emits.
+      cloud(layerName, options, draw) {
+        const chain = chainHere();
+        const at = "g.cloud(" + show(layerName) + ")";
+        fresh(layerName, at);
+        return cloudLayer(layerName, options, draw, at, chain);
+      },
+
       // A layer of `n` parts, of which a count shows the first so many: draw(f, i) draws part i.
       parts(layerName, n, draw) {
         const chain = chainHere();
@@ -3598,6 +3850,11 @@
             }
             const emit = entry.head.emit;
             if (entry.feeding.emits && emit === undefined) fail(entry.owner, "a put emits, but the layer has no .emits");
+            if (entry.head.cloud !== undefined) {
+              const shining = entry.head.cloud.emitters;
+              if (shining > 0 && emit === undefined) fail(entry.owner, "a point shines (emit: true), but the cloud has no .emits");
+              if (shining === 0 && emit !== undefined) fail(entry.owner + ".emits", "the cloud has no shining point (emit: true)");
+            }
             if (emit !== undefined && !has(emit.reach)) {
               fail(entry.owner + ".emits", "the glow's " + emit.reach + " reach is not given by g.glow");
             }
