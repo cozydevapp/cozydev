@@ -84,8 +84,8 @@ public final class GlyphScene: SceneSelfDrawing {
     var clouds: GlyphClouds?
     private var device: MTLDevice?
     private var pipelines: Pipelines?
-    /// The glow: made only for a theme with one and a layer that feeds it.
-    private var light: GlyphLight?
+    /// The glow: made only for a theme with one and a layer that feeds it. Internal for the tests.
+    var light: GlyphLight?
 
     private var tracker = WorldTracker()
     private var moment: Moment?
@@ -360,7 +360,9 @@ public final class GlyphScene: SceneSelfDrawing {
         self.device = device
         if glows, let glow = theme.glow {
             let feeding = traits.grains.contains { traits.emitters.contains($0) }
-            self.light = try GlyphLight(glow: glow, grains: feeding, device: device, library: library)
+            let shining = traits.clouds.contains { traits.emitters.contains($0) }
+            self.light = try GlyphLight(
+                glow: glow, grains: feeding, clouds: shining, device: device, library: library)
         }
         pipelines = made
     }
@@ -693,6 +695,10 @@ public final class GlyphScene: SceneSelfDrawing {
                 light: frame.light)
         }
 
+        // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it. Its
+        // points and its glow are both posed by it.
+        let cloudTick = frame.coarse ? (moment.tick >> 1) << 1 : moment.tick
+
         // The glow, in a frame where an entry that feeds it shows; its lit ink and ground are what the marks read.
         var glowPasses = 0
         var lit: Lit?
@@ -703,16 +709,16 @@ public final class GlyphScene: SceneSelfDrawing {
                 into: buffer, textures: lightTextures, ink: textures.ink, ground: textures.ground, inks: inks,
                 span: span, timing: timing
             ) { emitter in
-                encodeEmitters(draws, grains: grains, textures: textures, place: &place, cells: cells, into: emitter)
+                encodeEmitters(
+                    draws, grains: grains, textures: textures, place: &place, cells: cells, grid: grid, frame: frame,
+                    tick: cloudTick, into: emitter)
             }
             lit = Lit(light: light, textures: lightTextures)
         }
 
         // 3. The marks, and over them the free marks.
-        // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it.
         let freeDraws = encodeMarks(
-            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame,
-            tick: frame.coarse ? (moment.tick >> 1) << 1 : moment.tick, clear: clear,
+            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, tick: cloudTick, clear: clear,
             inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
@@ -721,14 +727,32 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// Each showing entry that feeds the glow drawn again into the glow's emit pass: a still from its plate, a loop's
-    /// or clip's frames as points, as the cells' pass draws them, and a free field's grains by its frame's numbers.
+    /// or clip's frames as points, as the cells' pass draws them, a free field's grains by its frame's numbers, and a
+    /// cloud's shining points posed at `tick`, as the marks' pass poses them.
     private func encodeEmitters(
         _ draws: [GlyphDraw], grains: [Int: GlyphFields.GrainUniforms], textures: CellTextures,
-        place: inout LayerPlace, cells: MTLBuffer, into emitter: GlyphLight.Emitter
+        place: inout LayerPlace, cells: MTLBuffer, grid: GlyphGrid, frame: SceneFrame, tick: Int,
+        into emitter: GlyphLight.Emitter
     ) {
         emitter.encoder.setVertexBuffer(cells, offset: 0, index: 0)
         emitter.encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
         for draw in draws where traits.emitters.contains(draw.entry) {
+            if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
+                let cloud = layer.cloud
+            {
+                // The grid as the emit pass holds it: the canvas's right edge and top in points, the grid's size in
+                // cells and its top-left in points.
+                let canvasTop = grid.top + Double(grid.canvasRow) * GlyphGrid.cell
+                let held = GlyphFreeFrame(
+                    place: .zero, span: SIMD4(Float(frame.width), 0, 0, Float(canvasTop)),
+                    target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
+                    look: SIMD4(0, 0, 0, Float(GlyphGrid.cell)), salt: .zero)
+                let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
+                emitter.cloud(
+                    view, frame: held, points: clouds.buffer, first: first,
+                    count: clouds.shining(cloud, entry: draw.entry), emit: layer.emit)
+                continue
+            }
             if case .field(_, .particles(let field), _, _) = theme.stack[draw.entry], let uniforms = grains[draw.entry] {
                 emitter.grains(uniforms, emit: field.free?.glow)
                 continue

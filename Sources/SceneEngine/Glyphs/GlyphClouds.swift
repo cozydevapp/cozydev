@@ -121,6 +121,11 @@ final class GlyphClouds {
             type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
     }
 
+    /// How many points of `cloud`, at stack entry `entry`, shine: its first `emitters`, held to the points it holds.
+    func shining(_ cloud: GlyphCloud, entry: Int) -> Int {
+        min(max(cloud.emitters, 0), count[entry] ?? 0)
+    }
+
     /// The uniforms for drawing `cloud`, whose points begin at `first` in the buffer, on `canvas`. Every number is
     /// bounded again in `Double` before it becomes a `Float`, as the reader bounds it: one that is not finite becomes
     /// its range's lower bound; an eye nearer its `look` than `GlyphCaps.cloudLookDistance` is moved back along −z to

@@ -22,6 +22,8 @@ final class GlyphLight {
     private let blurDown: MTLRenderPipelineState?
     /// The grains of a free field that feeds the glow, a tent of two cells a side each: made only for a theme with one.
     private let emitGrains: MTLRenderPipelineState?
+    /// The shining points of a cloud, a tent of two cells a side each: made only for a theme with a cloud that shines.
+    let emitClouds: MTLRenderPipelineState?
 
     static let emitFormat = MTLPixelFormat.rgba16Float
     /// The most passes `encode` makes: the emit pass, two for each reach, the lit pass.
@@ -93,6 +95,28 @@ final class GlyphLight {
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: field.drawn)
         }
 
+        /// A cloud's first `count` points from `first` in `points`, its shining ones, seen through `view`: each its ink
+        /// times its own light, the fog and `back`, times the emit's strength, to the emit's reach, shared between the
+        /// cells around it by how near it is, as a grain's is. It carries no fade: the lit pass weighs every cell by
+        /// it. `frame` holds the grid for this pass: the canvas's right edge and top in `span`, the grid's columns and
+        /// rows and its column 0's left edge and row 0's top in `target`, points a cell in `look.w`. The points are
+        /// bound at vertex buffer index 3, the view at 4 and the frame at 5, so the cells and their place, which the
+        /// caller binds at 0 and 1 for every cell emitter, stay bound.
+        func cloud(
+            _ view: GlyphCloudView, frame: GlyphFreeFrame, points: MTLBuffer, first: Int, count: Int, emit: GlyphEmit?
+        ) {
+            guard let pipeline = light.emitClouds, count > 0 else { return }
+            var draw = light.draw(emit)
+            var view = view, frame = frame
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBuffer(points, offset: 0, index: 3)
+            encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 4)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<GlyphFreeFrame>.stride, index: 5)
+            encoder.setFragmentBytes(&draw, length: MemoryLayout<EmitDraw>.stride, index: 0)
+            encoder.drawPrimitives(
+                type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
+        }
+
         /// A still's cells from its plate, over the whole grid.
         func plate(_ plate: MTLTexture, emit: GlyphEmit?) {
             var draw = light.draw(emit)
@@ -103,8 +127,11 @@ final class GlyphLight {
         }
     }
 
-    /// `grains`: whether a free field of the theme feeds the glow, so its grains' emit pipeline is made.
-    init(glow given: GlyphGlow, grains: Bool = false, device: MTLDevice, library: MTLLibrary) throws {
+    /// `grains`: whether a free field of the theme feeds the glow, so its grains' emit pipeline is made; `clouds`:
+    /// whether a cloud of the theme has shining points, so their emit pipeline is made.
+    init(
+        glow given: GlyphGlow, grains: Bool = false, clouds: Bool = false, device: MTLDevice, library: MTLLibrary
+    ) throws {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
         }
@@ -156,6 +183,10 @@ final class GlyphLight {
         emitGrains = grains
             ? try make(
                 "glyph_grain_emit_vertex", pair ? "glyph_grain_emit_pair_fragment" : "glyph_grain_emit_fragment", emits)
+            : nil
+        emitClouds = clouds
+            ? try make(
+                "glyph_cloud_emit_vertex", pair ? "glyph_cloud_emit_pair_fragment" : "glyph_cloud_emit_fragment", emits)
             : nil
         blur = try make("glyph_full_vertex", "glyph_blur_fragment", [(Self.emitFormat, .none)])
         blurDown = glow.wide == nil

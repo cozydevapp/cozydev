@@ -4,28 +4,17 @@ using namespace metal;
 
 // A glyph theme's glow (GlyphLight.swift), drawn between the cells' pass and the marks' in a frame where something
 // feeding it shows, all at cell resolution:
-//   1. emit: each showing emitter layer's frame drawn again, as points or a still from its plate, and each showing
-//      free field's grains that feed it, into one `rgba16Float` texture a reach the theme declares, added up in linear
-//      light: a feeding light its ink times its strength to its reach, an emitting put its ink times its layer's emit
-//      strength to its layer's reach, a grain its ink times its field's strength to its field's reach. Nothing else
-//      writes there;
+//   1. emit: each showing emitter layer's frame drawn again, as points or a still from its plate, each showing free
+//      field's grains that feed it and each showing cloud's shining points (GlyphCloud.metal), into one `rgba16Float`
+//      texture a reach the theme declares, added up in linear light: a feeding light its ink times its strength to its
+//      reach, an emitting put its ink times its layer's emit strength to its layer's reach, a grain its ink times its
+//      field's strength to its field's reach, a shining point its ink times its light times its cloud's emit strength
+//      to its cloud's reach. Nothing else writes there;
 //   2. blur: each reach a separable Gaussian, the near one at the grid's size, the wide one at half of it, its
 //      horizontal pass sampling the emit texture between texels;
 //   3. lit: every cell's ink and ground with the light added, weighed by the fade, into the pair the marks' pass reads.
 
 // 1. Emit -----------------------------------------------------------------------------------------------------------
-
-// One emitter layer's draw: x its emitting puts' strength, y their reach (0 near, 1 wide), z the reach the pass's one
-// attachment holds, when the glow has one reach.
-struct GlyphEmitDraw {
-    float4 put;
-};
-
-// What a cell gives each reach, in linear light: nothing unless it is a feeding light or an emitting put.
-struct GlyphEmitted {
-    float3 near;
-    float3 wide;
-};
 
 static inline GlyphEmitted glyphEmitted(uint lo, uint hi, constant GlyphEmitDraw &d,
                                         texture2d<float, access::read> inks) {
@@ -45,23 +34,6 @@ static inline GlyphEmitted glyphEmitted(uint lo, uint hi, constant GlyphEmitDraw
     uint ink = (lo >> 28u) | ((hi & 0xffu) << 4u);
     float3 light = pow(inks.read(uint2(min(ink, last), 0u)).rgb, 2.2) * d.put.x;
     if (d.put.y > 0.5) out.wide = light; else out.near = light;
-    return out;
-}
-
-// The one reach a glow of one reach has.
-static inline float4 glyphEmittedOne(GlyphEmitted e, constant GlyphEmitDraw &d) {
-    return float4(d.put.z > 0.5 ? e.wide : e.near, 1.0);
-}
-
-struct GlyphEmitPair {
-    float4 near [[color(0)]];
-    float4 wide [[color(1)]];
-};
-
-static inline GlyphEmitPair glyphEmittedPair(GlyphEmitted e) {
-    GlyphEmitPair out;
-    out.near = float4(e.near, 1.0);
-    out.wide = float4(e.wide, 1.0);
     return out;
 }
 

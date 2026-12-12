@@ -44,6 +44,38 @@ struct GlyphFreeDraw {
     uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with
 };
 
+// The glow's emit pass (GlyphLight.metal, and a cloud's shining points in GlyphCloud.metal): what one emitter's draw
+// gives each reach, and its one or two attachments.
+
+// One emitter layer's draw: x its emitting puts' strength, y their reach (0 near, 1 wide), z the reach the pass's one
+// attachment holds, when the glow has one reach.
+struct GlyphEmitDraw {
+    float4 put;
+};
+
+// What an emitter gives each reach, in linear light.
+struct GlyphEmitted {
+    float3 near;
+    float3 wide;
+};
+
+// The one reach a glow of one reach has.
+static inline float4 glyphEmittedOne(GlyphEmitted e, constant GlyphEmitDraw &d) {
+    return float4(d.put.z > 0.5 ? e.wide : e.near, 1.0);
+}
+
+struct GlyphEmitPair {
+    float4 near [[color(0)]];
+    float4 wide [[color(1)]];
+};
+
+static inline GlyphEmitPair glyphEmittedPair(GlyphEmitted e) {
+    GlyphEmitPair out;
+    out.near = float4(e.near, 1.0);
+    out.wide = float4(e.wide, 1.0);
+    return out;
+}
+
 // A full-grid draw's fragment: `glyph_full_vertex`'s triangle, larger than the target.
 struct GlyphFullOut {
     float4 position [[position]];
