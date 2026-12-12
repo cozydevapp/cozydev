@@ -37,11 +37,15 @@ public enum GlyphMark: Int, Sendable, CaseIterable, Codable {
 
 /// One cell of a layer, 6 bytes in memory. A put: column, row, mark, size 0...63, ink 0...4095, through 0...7
 /// (how much of what lies under shows), ground 0...7 (the ground's share of the ink), and whether it is a tile (its
-/// own ground, unblended with its neighbours', inside a darker joint). A shade: column, row, factor 0...255.
+/// own ground, unblended with its neighbours', inside a darker joint). A shade: column, row, factor 0...255. A light:
+/// column, row, ink, strength 0...255, and whether it lays its ink times its strength onto the ink and ground of its
+/// own cell, leaving the mark as it is.
 ///
 /// The 48 bits, little-endian, from the lowest: column 7 (bits 0–6), row 9 (7–15), the shade flag 1 (16). A put then
 /// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), the tile 1 (46), and bit
-/// 47 spare. A shade has factor 8 (17–24), and bits 25–47 spare. Spare bits are always clear.
+/// 47 spare. A shade has factor 8 (17–24), and bits 25–47 spare. A light is a shade-kind cell with the light flag
+/// (25): it lays 1 (17), then bits 18–24 spare, ink 12 (26–37), strength 8 (38–45), and bits 46–47 spare. Spare bits
+/// are always clear. In a frame a light is counted among the shades.
 public struct GlyphCell: Equatable, Sendable {
     /// The cell's 48 bits in the low end of the word; the top 16 are clear.
     public let raw: UInt64
@@ -51,6 +55,8 @@ public struct GlyphCell: Equatable, Sendable {
     /// The bits a put may set, and those a shade may set.
     static let putBits: UInt64 = (1 << 47) - 1
     static let shadeBits: UInt64 = (1 << 25) - 1
+    /// The bits a light may set: all up to its strength's last but 18–24.
+    static let lightBits: UInt64 = ((1 << 46) - 1) & ~(0x7f << 18)
 
     public init(raw: UInt64) { self.raw = raw }
 
@@ -72,6 +78,16 @@ public struct GlyphCell: Equatable, Sendable {
         return GlyphCell(raw: UInt64(column) | UInt64(row) << 7 | 1 << 16 | UInt64(factor) << 17)
     }
 
+    /// A light of `ink` at `strength` 0...255; `lays` puts its ink times its strength onto its own cell's ink and
+    /// ground.
+    public static func light(column: Int, row: Int, ink: Int, strength: Int, lays: Bool) -> GlyphCell {
+        precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
+        precondition((0...4095).contains(ink) && (0...255).contains(strength), "a light's ink or strength out of range")
+        var raw = UInt64(column) | UInt64(row) << 7 | 1 << 16 | (lays ? 1 << 17 : 0) | 1 << 25
+        raw |= UInt64(ink) << 26 | UInt64(strength) << 38
+        return GlyphCell(raw: raw)
+    }
+
     public var column: Int { Int(raw & 0x7f) }
     public var row: Int { Int(raw >> 7 & 0x1ff) }
     public var isShade: Bool { raw >> 16 & 1 == 1 }
@@ -86,11 +102,20 @@ public struct GlyphCell: Equatable, Sendable {
     public var ground: Int { isShade ? 0 : Int(raw >> 43 & 0x7) }
     /// Whether a put is a tile; false for a shade.
     public var tile: Bool { !isShade && raw >> 46 & 1 == 1 }
-    /// A shade's factor; 0 for a put.
-    public var factor: Int { isShade ? Int(raw >> 17 & 0xff) : 0 }
+    /// A shade's factor; 0 for a put or a light.
+    public var factor: Int { isShade && !isLight ? Int(raw >> 17 & 0xff) : 0 }
+    /// Whether the cell is a light: a shade-kind cell with the light flag.
+    public var isLight: Bool { isShade && raw >> 25 & 1 == 1 }
+    /// A light's ink and strength; 0 for anything else.
+    public var lightInk: Int { isLight ? Int(raw >> 26 & 0xfff) : 0 }
+    public var strength: Int { isLight ? Int(raw >> 38 & 0xff) : 0 }
+    /// Whether a light lays its ink on its own cell; false for anything else.
+    public var lays: Bool { isLight && raw >> 17 & 1 == 1 }
 
     /// Whether any bit outside the cell's own fields is set.
-    public var hasSpareBits: Bool { raw & ~(isShade ? Self.shadeBits : Self.putBits) != 0 }
+    public var hasSpareBits: Bool {
+        raw & ~(isLight ? Self.lightBits : isShade ? Self.shadeBits : Self.putBits) != 0
+    }
 
     /// The cell at `index` of a layer's cells. The caller keeps `index` inside `data.count / bytes`.
     public static func at(_ index: Int, in data: Data) -> GlyphCell {
@@ -106,7 +131,8 @@ public struct GlyphCell: Equatable, Sendable {
     }
 }
 
-/// One frame of a layer: `shades` cells from `first` in the layer's cells, then `puts` more.
+/// One frame of a layer: `shades` cells from `first` in the layer's cells (its shades and its lights), then `puts`
+/// more.
 public struct GlyphFrame: Equatable, Sendable {
     public var first: Int, shades: Int, puts: Int
 

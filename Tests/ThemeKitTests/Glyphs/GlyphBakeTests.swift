@@ -113,6 +113,23 @@ import Testing
         }
     }
 
+    @Test func aLightBakesToTheCellTheEngineReadsAndTheLastWriteToAPlaceWins() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let lamps = """
+              g.still("lamps", (f) => { f.light(9, 9, {ink: white, strength: 0.5}); f.put(10, 9, {mark: "dot", ink: dim}); f.light(10, 9, {ink: dim, strength: 1}); f.light(11, 9, {ink: white, strength: 0.2}); f.put(11, 9, {mark: "dash", ink: white}); });
+              return g.doc();
+            """
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": source.replacingOccurrences(of: "  return g.doc();\n", with: lamps)])
+        let lamp = try Self.layer("lamps", in: GlyphBake.theme(folder: folder.url))
+        #expect(lamp.frames == [GlyphFrame(first: 0, shades: 2, puts: 1)])
+        let cells = (0..<3).map { GlyphCell.at($0, in: lamp.cells) }
+        #expect(cells[0] == .light(column: 9, row: 9, ink: 3, strength: 128, lays: true))
+        #expect(cells[1] == .light(column: 10, row: 9, ink: 1, strength: 255, lays: true))
+        #expect(cells[2] == .put(column: 11, row: 9, mark: .dash, size: 63, ink: 3, through: 0, ground: 0))
+    }
+
     @Test func aPutOutsideTheCanvasIsLeftOut() throws {
         let fish = try Self.layer("fish", in: Self.baked)
         try #require(fish.frames[21].cells == 3)

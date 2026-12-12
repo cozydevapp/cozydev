@@ -243,6 +243,12 @@ public enum GlyphFile {
                             throw GlyphFileError(
                                 "\(place) at column \(cell.column), row \(cell.row) lies outside the canvas of \(canvas.columns) × \(canvas.rows)")
                         }
+                        if cell.isLight {
+                            guard cell.lays else {
+                                throw GlyphFileError("\(place) is a light that lays nothing, and so does nothing")
+                            }
+                            try ink(cell.lightInk, place)
+                        }
                         if !shade {
                             guard GlyphMark(rawValue: cell.markNumber) != nil else {
                                 throw GlyphFileError("\(place) has mark \(cell.markNumber), which the engine does not have")

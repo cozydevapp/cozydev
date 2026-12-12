@@ -6,20 +6,24 @@ public struct GlyphTraits: Equatable, Sendable {
     /// The entries whose marks need the rich marks pass: a layer with a put that is a lens, a square or a ring or is
     /// tiled, a tone with one of the three marks in its ramp, a particles field of one of them.
     public var rich: Set<Int>
+    /// The layers that hold a light that lays its ink on its cell.
+    public var lights: Set<Int>
 
-    public init(rich: Set<Int> = []) {
+    public init(rich: Set<Int> = [], lights: Set<Int> = []) {
         self.rich = rich
+        self.lights = lights
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring.
     static func isRich(_ mark: GlyphMark) -> Bool { mark == .lens || mark == .square || mark == .ring }
 
     public init(of theme: GlyphTheme) {
-        var rich = Set<Int>()
+        var rich = Set<Int>(), lights = Set<Int>()
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .layer(let layer):
                 if Self.hasRichPut(layer.cells) { rich.insert(i) }
+                if Self.hasLayingLight(layer.cells) { lights.insert(i) }
             case .field(_, .tone(let tone), _, _):
                 if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
             case .field(_, .particles(let particles), _, _):
@@ -29,6 +33,20 @@ public struct GlyphTraits: Equatable, Sendable {
             }
         }
         self.rich = rich
+        self.lights = lights
+    }
+
+    /// Whether any cell in a layer's cells is a light that lays: read from the bytes, the shade flag and the lays bit
+    /// in the third (bits 16 and 17 of the cell) and the light flag in the fourth (bit 25).
+    private static func hasLayingLight(_ cells: Data) -> Bool {
+        cells.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var at = 0
+            while at + GlyphCell.bytes <= bytes.count {
+                if bytes[at + 2] & 0b11 == 0b11 && bytes[at + 3] & 0b10 != 0 { return true }
+                at += GlyphCell.bytes
+            }
+            return false
+        }
     }
 
     /// Whether any put in a layer's cells is a lens, a square or a ring, or is tiled: read from the bytes, the shade

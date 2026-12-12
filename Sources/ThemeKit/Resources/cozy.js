@@ -2827,7 +2827,8 @@
 
   // A cell's 48 bits as the engine reads them, GlyphCell in CozyCore's GlyphTheme.swift, which this packing must match:
   // from the lowest bit, column 7, row 9, the shade flag 1; then a put's mark 5, size 6, ink 12, through 3, ground 3,
-  // tile 1, or a shade's factor 8; the rest clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds
+  // tile 1, or a shade's factor 8, or a light's lays 1 (bit 17), the light flag (25), ink 12 and strength 8; the rest
+  // clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds
   // 48 bits exactly and a frame keeps one a place.
   function packPut(column, row, mark, size, ink, through, ground, tile) {
     const lo = (column | row << 7 | mark << 17 | size << 22 | (ink & 0xf) << 28) >>> 0;
@@ -2836,6 +2837,11 @@
   }
   function packShade(column, row, factor) {
     return (column | row << 7 | 1 << 16 | factor << 17) >>> 0;
+  }
+  function packLight(column, row, ink, strength, lays) {
+    const lo = (column | row << 7 | 1 << 16 | (lays ? 1 << 17 : 0) | 1 << 25 | (ink & 0x3f) << 26) >>> 0;
+    const hi = (ink >> 6 & 0x3f) | strength << 6;
+    return hi * TWO_32 + lo;
   }
   const isShadeCell = (cell) => (cell % TWO_32) >>> 16 & 1;
 
@@ -2930,8 +2936,11 @@
     // What a put may give: a lens takes angle and weight instead of size, and any put may be a tile.
     const PUT_KEYS = ["mark", "size", "angle", "weight", "ink", "through", "ground", "tile"];
 
-    // A frame's api: the last write to a place wins, a put or a shade, and a frame keeps one cell a place, since the
-    // engine draws a still from a plate that holds one cell a place.
+    // What a light may give.
+    const LIGHT_KEYS = ["ink", "strength", "lay"];
+
+    // A frame's api: the last write to a place wins, a put, a shade or a light, and a frame keeps one cell a place,
+    // since the engine draws a still from a plate that holds one cell a place.
     function frameOf(owner) {
       const placed = new Map();
       let open = true;
@@ -2967,10 +2976,28 @@
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
           placed.set(row * GLYPH_COLUMNS + column, packShade(column, row, steps255));
         },
+        // A light: its ink times its strength 0...1 added to the ink and ground under it, the mark left as it lies;
+        // `lay` (true when not given) lays it on its own cell.
+        light(column, row, cell) {
+          const at = owner + ", light";
+          if (!open) fail(at, "a frame's f works only while its draw runs");
+          whole(column, at, "a column");
+          whole(row, at, "a row");
+          if (!isObject(cell)) throw new TypeError(at + ": a light is {ink, strength, lay}, not " + show(cell));
+          for (const key in cell) {
+            if (!LIGHT_KEYS.includes(key)) fail(at, "unknown key " + show(key) + "; a light has " + LIGHT_KEYS.join(", "));
+          }
+          const ink = whole(cell.ink, at, "an ink");
+          if (ink < 0 || ink >= inks.length) fail(at, "ink " + ink + " is not one of the theme's; make it with g.ink");
+          const strength = steps(cell.strength, 255, at, "a strength");
+          const lays = cell.lay === undefined ? true : flag(cell.lay, at, "lay");
+          if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          placed.set(row * GLYPH_COLUMNS + column, packLight(column, row, ink, strength, lays));
+        },
       };
       return {
         api: Object.freeze(api),
-        // Packs the frame's cells, shades before puts, and gives [shades, puts].
+        // Packs the frame's cells, shades and lights before puts, and gives [shades, puts].
         close(bytes) {
           open = false;
           let shades = 0;

@@ -7,7 +7,8 @@ using namespace metal;
 //      mark, particles a point a particle that writes its cell's ink and mark (after the layers when `over`);
 //   2. the cells: the pass's clear lays ink 0 in every cell; each layer that shows is laid over in stack order, a still
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
-//      buffer of cells; shades multiply, puts replace, `through` mixes with what lies under; last the fade;
+//      buffer of cells; shades multiply, then lights add (drawn only for a layer that has one that lays), then puts
+//      replace, `through` mixing with what lies under; last the fade;
 //   3. the marks: every target pixel right of the grid's left edge finds its cell and draws its mark over the ground.
 //      One function draws them, compiled twice: today's fragment, which knows the marks up to the backslash, and the
 //      rich one, which knows the lens, the square, the ring and the tile too; a frame in which nothing of those shows
@@ -194,9 +195,12 @@ struct GlyphLayerPlace {
 };
 
 // A cell's 48 bits as GlyphCell (GlyphTheme.swift) packs them: `lo` bits 0–31, `hi` bits 32–47. Column 7 bits, row 9,
-// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3, the tile 1; a shade its factor 8.
+// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3, the tile 1; a shade its factor 8; a light,
+// a shade with the light flag (bit 25), whether it lays (17), its ink 12 from bit 26 and its strength 8 from bit 38.
 static inline uint2 glyphCellPlace(uint lo) { return uint2(lo & 0x7fu, (lo >> 7u) & 0x1ffu); }
 static inline bool glyphCellIsShade(uint lo) { return ((lo >> 16u) & 1u) == 1u; }
+static inline bool glyphCellIsLight(uint lo) { return glyphCellIsShade(lo) && ((lo >> 25u) & 1u) == 1u; }
+static inline bool glyphCellLays(uint lo) { return glyphCellIsLight(lo) && ((lo >> 17u) & 1u) == 1u; }
 
 struct GlyphPointOut {
     float4 position [[position]];
@@ -246,18 +250,41 @@ static inline GlyphCells glyphShade(uint lo) {
     return out;
 }
 
+// A light that lays: its ink's colour times its strength, added to ink and ground by the pipeline's blend (plain
+// addition of the encoded values); the mark is masked off, so the mark under it stands.
+static inline GlyphCells glyphLight(uint lo, uint hi, texture2d<float, access::read> inks) {
+    uint ink = (lo >> 26u) | ((hi & 0x3fu) << 6u);
+    float strength = float((hi >> 6u) & 0xffu) / 255.0;
+    float3 colour = inks.read(uint2(min(ink, inks.get_width() - 1u), 0u)).rgb * strength;
+    GlyphCells out;
+    out.ink = float4(colour, 1.0);
+    out.ground = float4(colour, 1.0);
+    out.mark = float4(0.0);
+    return out;
+}
+
 fragment GlyphCells glyph_put_fragment(GlyphPointOut in [[stage_in]],
                                        texture2d<float, access::read> inks [[texture(0)]]) {
     return glyphPut(in.lo, in.hi, inks);
 }
 
+// A frame's shades, its lights among them: a light is the light pass's, and left as it lies here.
 fragment GlyphCells glyph_shade_fragment(GlyphPointOut in [[stage_in]]) {
+    if (glyphCellIsLight(in.lo)) discard_fragment();
     return glyphShade(in.lo);
 }
 
+// The same range of a frame's cells as its shades: only the lights that lay are drawn.
+fragment GlyphCells glyph_light_fragment(GlyphPointOut in [[stage_in]],
+                                         texture2d<float, access::read> inks [[texture(0)]]) {
+    if (!glyphCellLays(in.lo)) discard_fragment();
+    return glyphLight(in.lo, in.hi, inks);
+}
+
 // A still's plate: each cell's 48 bits as they are, and bit 16 of g set where the still has a cell. Drawn once for the
-// view, the last cell of a frame at a place winning as the bake's does; read back by the two passes below, so a still
-// costs a full-grid pass a frame however many cells it has, and its inks still follow the sun.
+// view, the last cell of a frame at a place winning as the bake's does; read back by the passes below, two for a still
+// and three for one with a light that lays, so a still costs a full-grid draw or two a frame however many cells it
+// has, and its inks still follow the sun.
 fragment uint4 glyph_plate_fragment(GlyphPointOut in [[stage_in]]) {
     return uint4(in.lo, in.hi | 0x10000u, 0u, 0u);
 }
@@ -273,8 +300,16 @@ fragment GlyphCells glyph_plate_put_fragment(GlyphFullOut in [[stage_in]],
 fragment GlyphCells glyph_plate_shade_fragment(GlyphFullOut in [[stage_in]],
                                                texture2d<uint, access::read> plate [[texture(1)]]) {
     uint2 cell = plate.read(uint2(in.position.xy)).xy;
-    if ((cell.y & 0x10000u) == 0u || !glyphCellIsShade(cell.x)) discard_fragment();
+    if ((cell.y & 0x10000u) == 0u || !glyphCellIsShade(cell.x) || glyphCellIsLight(cell.x)) discard_fragment();
     return glyphShade(cell.x);
+}
+
+fragment GlyphCells glyph_plate_light_fragment(GlyphFullOut in [[stage_in]],
+                                               texture2d<float, access::read> inks [[texture(0)]],
+                                               texture2d<uint, access::read> plate [[texture(1)]]) {
+    uint2 cell = plate.read(uint2(in.position.xy)).xy;
+    if ((cell.y & 0x10000u) == 0u || !glyphCellLays(cell.x)) discard_fragment();
+    return glyphLight(cell.x, cell.y & 0xffffu, inks);
 }
 
 // The fade, the cells' last pass: a cell's weight w counts from its left edge, 0 where the fade begins (and left of

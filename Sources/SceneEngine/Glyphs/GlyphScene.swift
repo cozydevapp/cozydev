@@ -115,6 +115,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let put, shade, plate, platePut, plateShade, fade, marks, waves, tone, particles: MTLRenderPipelineState
         /// The marks with the lens, the square, the ring and the tile: made only for a theme that has one of them.
         let marksRich: MTLRenderPipelineState?
+        /// A frame's lights and a still's lights from its plate: made only for a theme with a light that lays.
+        let light, plateLight: MTLRenderPipelineState?
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -163,7 +165,7 @@ public final class GlyphScene: SceneSelfDrawing {
     public func prepare(_ renderer: SceneRenderer) throws {
         guard pipelines == nil else { return }
         let device = renderer.device, library = renderer.library
-        enum Blend { case none, through, multiply, over, masked }
+        enum Blend { case none, through, multiply, add, over, masked }
         func make(_ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)]) throws
             -> MTLRenderPipelineState
         {
@@ -179,7 +181,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 switch blend {
                 case .none: break
                 case .masked: attachment.writeMask = []
-                case .through, .multiply, .over:
+                case .through, .multiply, .add, .over:
                     attachment.isBlendingEnabled = true
                     attachment.sourceAlphaBlendFactor = .one
                     attachment.destinationAlphaBlendFactor = .zero
@@ -190,6 +192,9 @@ public final class GlyphScene: SceneSelfDrawing {
                     case .multiply:
                         attachment.sourceRGBBlendFactor = .destinationColor
                         attachment.destinationRGBBlendFactor = .zero
+                    case .add:
+                        attachment.sourceRGBBlendFactor = .one
+                        attachment.destinationRGBBlendFactor = .one
                     default:
                         attachment.sourceRGBBlendFactor = .sourceAlpha
                         attachment.destinationRGBBlendFactor = .oneMinusSourceAlpha
@@ -201,6 +206,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let cell = MTLPixelFormat.rgba8Unorm
         let put = [(cell, Blend.through), (cell, .through), (cell, .none)]
         let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
+        let light = [(cell, Blend.add), (cell, .add), (cell, .masked)]
+        let lights = !traits.lights.isEmpty
         let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
         let markOnly = [(cell, Blend.none), (cell, .masked), (cell, .none)]
         let made = Pipelines(
@@ -215,7 +222,9 @@ public final class GlyphScene: SceneSelfDrawing {
             tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly),
             particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly),
             marksRich: traits.rich.isEmpty
-                ? nil : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)]))
+                ? nil : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)]),
+            light: lights ? try make("glyph_point_vertex", "glyph_light_fragment", light) : nil,
+            plateLight: lights ? try make("glyph_full_vertex", "glyph_plate_light_fragment", light) : nil)
         // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
         let data = pending ?? Data()
         let buffer = data.isEmpty
@@ -483,10 +492,16 @@ public final class GlyphScene: SceneSelfDrawing {
                     continue
                 }
                 guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
+                // A layer's lights that lay, drawn after its shades and before its puts; nil for any other layer.
+                let light = traits.lights.contains(draw.entry) ? pipelines.light : nil
                 if layer.kind == .still, let plate = textures.plates[draw.entry] {
                     encoder.setFragmentTexture(plate, index: 1)
                     encoder.setRenderPipelineState(pipelines.plateShade)
                     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    if light != nil, let plateLight = pipelines.plateLight {
+                        encoder.setRenderPipelineState(plateLight)
+                        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    }
                     encoder.setRenderPipelineState(pipelines.platePut)
                     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     continue
@@ -497,6 +512,11 @@ public final class GlyphScene: SceneSelfDrawing {
                     if shown.shades > 0 {
                         encoder.setRenderPipelineState(pipelines.shade)
                         encoder.drawPrimitives(type: .point, vertexStart: base + shown.first, vertexCount: shown.shades)
+                        if let light {
+                            encoder.setRenderPipelineState(light)
+                            encoder.drawPrimitives(
+                                type: .point, vertexStart: base + shown.first, vertexCount: shown.shades)
+                        }
                     }
                     if shown.puts > 0 {
                         encoder.setRenderPipelineState(pipelines.put)

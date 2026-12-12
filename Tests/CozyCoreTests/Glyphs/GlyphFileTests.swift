@@ -146,6 +146,17 @@ import Testing
         #expect(cell.mark == .lens && cell.tile && cell.size == 3 | 2 << 4)
     }
 
+    @Test func aLightThatDoesNothingIsRefused() throws {
+        var theme = tiny()
+        theme.stack.append(still("lamps", cells: [
+            .light(column: 2, row: 2, ink: 1, strength: 200, lays: true),
+            .light(column: 3, row: 2, ink: 1, strength: 200, lays: false),
+        ]))
+        let line = try refusal(theme)
+        #expect(line?.contains("lamps") == true)
+        #expect(line?.contains("cell 1") == true)
+    }
+
     @Test func aFileCutOffMidBlockIsRefused() throws {
         let whole = try GlyphFile.write(tiny())
         #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(whole.prefix(whole.count - 3)) }
