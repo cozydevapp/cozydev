@@ -279,7 +279,9 @@ The format's rules that decide a build's ways (`vocabulary.md` has each in full)
 
 ## Drawing a glyph theme: what the probe scenes showed
 
-Six rules, each found in a scene that broke it or kept it. The calls are in `vocabulary.md`, "A glyph theme's free
+Six rules, each found in a scene that broke it or kept it. The scenes named here (the gorge, the moss, the tree, the
+path, the heron, the koi, the rain b and the glade) come from the trial of this step and do not ship with the app, so
+do not look for them. The calls are in `vocabulary.md`, "A glyph theme's free
 marks and light".
 
 - **The largest surface is the calmest.** Dark, sparse, light only where it is caught; a third to half of the frame
@@ -301,9 +303,10 @@ Two more were learnt on the way:
 
 - **A pulse keeps a floor.** Urgency has to show in a still picture, so the check judges a loop bound to `asking` or
   `urgent` at its weakest frame, not at second 0; a pulse that goes down to almost nothing fails, and one with a
-  floor passes.
-- **A reach is where the light has gone to nothing.** It is wider than the glow looks: a third of it is where the
-  light is strongest, so a reach is chosen for where the light should end, not where it should be seen.
+  floor passes (the glade's urgency failed at the trough of its pulse).
+- **A reach is where the light has gone to nothing.** At the reach the light is about 1 % of its peak. It falls off
+  as a Gaussian whose spread is a third of the reach: about 60 % of the peak at a third of the reach, about 15 % at
+  two thirds. Choose a reach for where the light should end, not where it should be seen.
 
 ## Learned in Sea Railway
 
