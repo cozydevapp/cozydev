@@ -32,5 +32,13 @@
   {"name": "caps-1-night-full", "about": "the scene at step 1's caps at night in full screen, held to 4 ms a frame",
    "date": "2026-11-07T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
    "theme": "Samples/caps-1/caps-1.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
+   "thisOnly": true},
+  {"name": "tree-night-full", "about": "the tree at night in full screen: a cloud of 27 000 points turning, its lights in the glow",
+   "date": "2026-11-07T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
+   "theme": "Samples/tree/tree.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
+   "thisOnly": true},
+  {"name": "path-night-full", "about": "the path at night in full screen: five clouds of 52 000 points on one drifting camera",
+   "date": "2026-11-07T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
+   "theme": "Samples/path/path.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
    "thisOnly": true}
 ]
