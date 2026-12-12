@@ -632,7 +632,7 @@ python3 -c "import json,sys,os; p=sys.argv[1]; d=json.load(open(p)); fr=sum(len(
 
 ## A glyph theme's free marks and light
 
-A glyph theme (`cozy.glyphs`) is a grid of 3 pt cells, each one mark in one ink. Besides the grid it may lay marks
+A glyph theme (`cozy.glyphs`) is a grid of cells (3 × 3 pt unless the canvas says otherwise), each one mark in one ink. Besides the grid it may lay marks
 anywhere, in points, and spread light. Every number below is what the call takes; outside it the bake refuses.
 
 **In a cell**, `f.put(column, row, {...})`:
@@ -684,7 +684,7 @@ The caps, as the reader holds them:
 | | cap | | cap |
 |---|---|---|---|
 | file, head, all unpacked | 6, 1, 16 MiB | cells and free marks a frame | 8 000 |
-| canvas columns, rows | 128, 512 | stack entries | 24 |
+| canvas columns, rows (density 1) | 128, 512 | stack entries | 24 |
 | inks, stops an ink | 4 096, 8 | a loop, a clip | 120 s, 30 s |
 | waves a field, particles a field | 16, 512 | steps in a ramp | 8 |
 | free grains a field, a theme | 4 096, 8 192 | a free mark's size | 32 pt |
@@ -692,6 +692,28 @@ The caps, as the reader holds them:
 
 The free area a frame is each free layer's largest frame's marks (each mark's own area) and, for a free field, its
 grains × tail × size². A frame's cells and free marks count together in the 8 000.
+
+## A glyph theme's cell and densities
+
+Everything a glyph theme says in points is in the theme's points: at scale 1 one is a point on the screen, and the scale
+grows with the window. The canvas takes two more keys, `cell` and `densities`:
+- `cell: [width, height]`, each a whole number of points 2...8 (`[3, 3]`): the cell's size, the theme's own. A cell that is
+  not square counts a mark's lengths in its shorter side and holds the mark in its middle.
+- `densities: [1, 1.5, ...]`: at most four, the first 1, rising, none over 4, each giving a whole number of columns
+  and rows (`columns` and `rows` times the density). The canvas is the same size in points in every density; a denser
+  one has more, smaller cells, drawn when the window is large enough for it. Left out, the theme has density 1 alone.
+
+The bake runs `draw` once a density, so a theme reads which one it is building from `g`, and from `f` in a frame:
+`g.density`; `g.columns` and `g.rows`, that density's; `g.cell`, `{width, height}`, a cell of it in points (the canvas's
+cell over the density); `g.x(column)` and `g.y(row)`, a cell's centre in points from the canvas's top-left;
+`g.column(x)` and `g.row(y)`, the cell a point lies in (outside the canvas too: the call does not clamp). The frame's
+`f` has the same six.
+
+A field has two units. Its places (a particle field's `area`, a tone's start) are in **density 1's cells**, in every
+density: an area of `{column: 100, row: 20, columns: 20, rows: 10}` is the same patch of the canvas whichever density
+is built. Its measures (a tone's length, a grain's `velocity`, `sway`'s amount, the waves' and rings' speed and
+wavelength) are in **units of 3 of the theme's points**, so a 2 pt cell does not make a grain slower. `g.cell` is the
+way to turn either into the density's own cells.
 
 ## A glyph theme's point clouds
 

@@ -342,6 +342,42 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
 - **Bake the light when the eye never turns.** Without normals the direction's light does not shape a point, and
   `back` has nothing to do; a drift along the line of sight needs neither.
 
+## A glyph theme grows with its window
+
+A glyph theme is drawn in **the theme's points**. Its core is 240 × 600 of them, the strip right of the text: draw for
+the core, and put nothing that matters outside it. What lies beyond is margin for a window of another shape, which
+shows more of the canvas as it grows (down from the anchor, left of the strip). Look at the theme at 960 × 600 and in
+full screen (`--size full`): at full screen nothing that carries the question or the subject may be in the margin.
+
+- **What grows without loss:** clouds, free marks and fields. They count in points (or, for a field, its two units,
+  `vocabulary.md`, "A glyph theme's cell and densities"), so a larger window draws them larger and as fine.
+- **What needs densities:** cells. A cell is one mark, so on a larger screen it is a larger mark; a theme whose cells
+  make fine shapes lists a finer grid in `canvas.densities` and the engine draws the densest the window can show.
+- **A source counts in points.** Write the shapes in points and turn them to cells by `g.cell` and `g.column`/`g.row`;
+  a number of cells in the source is right in one density only. The pond (`Themes/pond/pond.js`) is the model:
+  `setGrid(g.cell.width, g.columns, g.rows)` sets the cell, the columns and the rows its helpers count in, and they
+  (`X`, `Y`, `colOf`, `rowOf`) turn points and cells into one another; what is the grain (a mark's size in its cell, a
+  stem one cell wide) stays in the density's cells.
+- **A theme with densities makes all its inks before drawing.** The bake runs the source once a density and refuses
+  runs whose ink lists differ, so ink 5 is the same colour in each. The pond's `makeEveryInk` makes every ink it will
+  use, in each density's grid, into a frame that keeps nothing, and then seals the list; an ink asked for after that
+  throws.
+- **A shape in cells, drawn denser, is filled at the denser grid.** The same marks stretched over a larger box read as
+  a spindly sketch (the pond's dragonfly, at 1.5, was dashes apart); draw it again at the density's own cells, as the
+  pond does at 2 steps a cell.
+- **What a density costs.** Cells, file, memory and bake time grow by *d*² (density 2 is four times density 1's cells),
+  and the caps rise with it (the frame's 8 000 cells are 8 000 × *d*²; the file's 6 MiB is that times the sum of the
+  densities' *d*²). What weighs is a long baked loop: the pond's 1.5 is about two and a quarter times its density 1 to
+  bake. A still, a short clip or a light costs little. Add a density only where the look is worth that, and give the
+  theme only the densities it needs.
+- **The cell's size.** 3 pt is the default; a finer cell (down to 2 pt) draws finer shapes at density 1 and costs the
+  engine more glow work (a 2 pt cell in density 4 takes six times a 3 pt cell's taps). The scale never falls to where
+  the cell's shorter side is under 2 pt on the screen; a window that small has the canvas cut from the edge farthest
+  from its anchor.
+- **The steps.** A density needs whole columns and rows, so the canvas's sides decide which densities exist: 1.5 needs
+  both sides even, 1.25 both divisible by 4, 4/3 by 3, a whole density any. Sides that share a factor give finer
+  steps (128 × 400 takes 1.25, 1.5 and 2; 127 × 400 only whole ones).
+
 ## Learned in Sea Railway
 
 - **The first theme built straight through with the studio's tools** (Sea Railway's write-up, 2026-11-18): two judges

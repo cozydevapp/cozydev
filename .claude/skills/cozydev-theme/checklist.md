@@ -25,6 +25,14 @@ measures part of it and the rest is looked at. Frame numbers are the contact she
 | 12 | **Day, night and weather agree.** | eye | 01, 05, 08, 10, 12, 13, 14: the same place at another time; nothing indoors gets wet. In a rain shot with `--text-right`: the splashes stand on the hard things the theme's `lands` name (a roof, a deck, the rocks), not in the air, and no streak, ring or splash is left of the text. |
 | 13 | **It is the size it needs**: the scene file well inside 4 MiB, the other caps with room. | check | The file's size and the budgets against the caps. |
 
+## A glyph theme and its window
+
+A glyph theme is seen at three sizes: 960 × 600, about 1 200 × 900, and full screen (`--size full`), each by day and by
+night. The question (`asking`, `urgent`, `done`) must read in each, and its place must stay in the core, not the
+margin: the grid grows with the window, and what read at one size can fall outside the strip or into the text at
+another. For each density the theme lists, `check --densities all` judges it in its own window; every density passes
+its lines, or the theme does not.
+
 ## What `check` runs
 
 | rule | severity | what |
