@@ -52,11 +52,64 @@ extension GlyphCheck {
         return (cells, sum)
     }
 
+    /// The most ticks `weakestTick` looks over: ten seconds.
+    static let weakestReach = 240
+
+    /// The tick at which `signal` ("asking" or "urgent") shows least: its loops are the loop layers whose `when` holds
+    /// the atom itself, and with none it is 0. Otherwise every tick from 0 to the least common multiple of their rounds
+    /// (capped at `weakestReach`), in steps of the smallest `every` among them, is drawn still at the night moment,
+    /// clear, with the signal and with what it is judged against (nothing for the question, the question for the
+    /// urgency), and the tick whose cores differ least in sum is the weakest; the first of equals.
+    static func weakestTick(_ signal: String, theme: GlyphTheme, renderer: SceneRenderer) throws -> Int {
+        let loops = theme.stack.compactMap { entry -> GlyphLayer? in
+            guard case .layer(let layer) = entry, layer.kind == .loop, !layer.frames.isEmpty,
+                layer.when.contains(signal)
+            else { return nil }
+            return layer
+        }
+        guard !loops.isEmpty else { return 0 }
+        func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+        var round = 1
+        for layer in loops {
+            let own = layer.frames.count * max(layer.every, 1)
+            round = min(round / gcd(round, own) * own, weakestReach)
+        }
+        let step = loops.map { max($0.every, 1) }.min() ?? 1
+        let ticks = Array(stride(from: 0, to: round, by: step))
+        guard ticks.count > 1, let last = ticks.last else { return 0 }  // a round of one tick has nothing to choose
+
+        // One run a side, stepped through every candidate: the scene's clock is the same in both, so each pair of
+        // frames is drawn at one moment of the world.
+        let weather = Contrast.weathers[0].1
+        let seconds = Double(last) / 24
+        let against = signal == "urgent" ? "asking" : ""
+        let quiet = try options(at: night, weather: weather, seconds: seconds, still: true)
+        let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: 0, scale: GlyphShot.scale)
+        let shown = try GlyphShotRun(
+            theme: theme, options: try options(at: night, weather: weather, signals: signal, seconds: seconds, still: true),
+            signalsAt: 0)
+        let base = try GlyphShotRun(
+            theme: theme, options: try options(at: night, weather: weather, signals: against, seconds: seconds, still: true),
+            signalsAt: 0)
+        var weakest = 0, least = Float.infinity
+        for tick in ticks {
+            let a = coreCells(try shown.draw(tick: tick, still: true, renderer: renderer), core: core, scale: GlyphShot.scale)
+            let b = coreCells(try base.draw(tick: tick, still: true, renderer: renderer), core: core, scale: GlyphShot.scale)
+            let sum = difference(a, b).sum
+            if sum < least { (weakest, least) = (tick, sum) }
+        }
+        return weakest
+    }
+
     /// A1, A2, R1 and R-strip, those of them in `rules`, at each of `Contrast.moments` × `Contrast.weathers`: a still
-    /// frame with no signal, one asking and one urgent. R1 and R-strip read the frame with no signal.
+    /// frame with no signal, one asking at the question's weakest tick beside nothing at that tick, and one urgent at
+    /// the urgency's weakest tick beside the question at that tick (`weakestTick`). R1 and R-strip read the frame with
+    /// no signal at tick 0.
     static func stills(theme: GlyphTheme, rules: Set<String>, renderer: SceneRenderer) throws -> [Finding] {
         var findings: [Finding] = []
         let asks = !rules.isDisjoint(with: ["A1", "A2"])
+        let asksAt = asks ? try weakestTick("asking", theme: theme, renderer: renderer) : 0
+        let urgesAt = asks ? try weakestTick("urgent", theme: theme, renderer: renderer) : 0
         for moment in Contrast.moments {
             for (name, weather) in Contrast.weathers {
                 let at = "\(moment) \(name)"
@@ -68,15 +121,20 @@ extension GlyphCheck {
                 guard asks else { continue }
                 let core = try GlyphShot.rect(
                     "core", theme: theme, options: quiet, tick: GlyphShot.tick(of: quiet.seconds), scale: GlyphShot.scale)
-                func cells(_ signals: String) throws -> [SIMD3<Float>] {
+                func cells(_ signals: String, at tick: Int) throws -> [SIMD3<Float>] {
+                    if signals.isEmpty, tick == 0 { return coreCells(none.image, core: core, scale: GlyphShot.scale) }
                     let shot = try GlyphShot.shot(
-                        theme: theme, options: try options(at: moment, weather: weather, signals: signals, still: true),
+                        theme: theme,
+                        options: try options(
+                            at: moment, weather: weather, signals: signals, seconds: Double(tick) / 24, still: true),
                         signalsAt: 0, renderer: renderer)
                     return coreCells(shot.image, core: core, scale: GlyphShot.scale)
                 }
-                let nothing = coreCells(none.image, core: core, scale: GlyphShot.scale)
-                let asking = try cells("asking"), urgent = try cells("urgent")
-                let asked = difference(asking, nothing), urged = difference(urgent, asking)
+                let nothing = try cells("", at: asksAt), asking = try cells("asking", at: asksAt)
+                let urgedFrom = asksAt == urgesAt ? asking : try cells("asking", at: urgesAt)
+                let urgedNothing = asksAt == urgesAt ? nothing : try cells("", at: urgesAt)
+                let urgent = try cells("urgent", at: urgesAt)
+                let asked = difference(asking, nothing), urged = difference(urgent, urgedFrom)
                 if rules.contains("A1") {
                     if asked.cells < cellsThatShow {
                         findings.append(Finding(
@@ -91,7 +149,7 @@ extension GlyphCheck {
                     }
                 }
                 if rules.contains("A2") {
-                    let urgency = difference(urgent, nothing).sum
+                    let urgency = difference(urgent, urgedNothing).sum
                     if urgency < urgencyOverQuestion * asked.sum {
                         findings.append(Finding(
                             rule: "A2", severity: .fail,

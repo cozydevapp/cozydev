@@ -8,18 +8,19 @@ import Testing
 /// break it, and the fixture itself passing them all.
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphCheckTests {
     static let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
-    static let source = try! String(contentsOf: tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
 
-    /// A copy of tiny in a temporary folder, each (old, new) pair replaced once in its source; a pair whose old text
-    /// the source does not hold fails the test.
-    static func edited(_ edits: [(String, String)]) throws -> ThemeFolder {
-        var text = source
+    /// A copy of a fixture (tiny unless named) in a temporary folder, each (old, new) pair replaced once in its source;
+    /// a pair whose old text the source does not hold fails the test.
+    static func edited(_ edits: [(String, String)], fixture: String = "tiny") throws -> ThemeFolder {
+        let folder = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/\(fixture)")
+        var text = try String(contentsOf: folder.appendingPathComponent("\(fixture).js"), encoding: .utf8)
         for (old, new) in edits {
-            let range = try #require(text.range(of: old), "tiny.js has no \(old)")
+            let range = try #require(text.range(of: old), "\(fixture).js has no \(old)")
             text.replaceSubrange(range, with: new)
         }
         return try ThemeFolder(
-            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": text])
+            manifest: #"{"name": "\#(fixture)", "kind": "glyphs", "sources": ["\#(fixture).js"]}"#,
+            files: ["\(fixture).js": text])
     }
 
     static let lit = #"g.still("lit", (f) => { for (let r = 2; r <= 4; r++) for (let c = 0; c < 20; c++) f.put(c, r, {mark: "dot", size: 1, ink: white}); })"#
@@ -56,6 +57,21 @@ import Testing
         let findings = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2"])
         #expect(Self.names(findings).contains("A2"), "\(findings)")
         #expect(!Self.names(findings).contains("A1"), "\(findings)")
+    }
+
+    /// pulse's urgency is a loop of one second, brightest at frame 0 and at frame 12 keeping FLOOR of its light.
+    @Test func anUrgencyWhosePulseGoesOutFailsA1() throws {
+        let folder = try Self.edited([("const FLOOR = 0.6;", "const FLOOR = 0;")], fixture: "pulse")
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2"])
+        #expect(
+            findings.contains { $0.rule == "A1" && $0.severity == .fail && $0.detail.contains("the urgency") },
+            "\(findings)")
+    }
+
+    @Test func anUrgencyWhosePulseKeepsAFloorPasses() throws {
+        let folder = try Self.edited([], fixture: "pulse")
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2"])
+        #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail })")
     }
 
     @Test func aQuestionThatTakesFiveSecondsToShowFailsA3() throws {
