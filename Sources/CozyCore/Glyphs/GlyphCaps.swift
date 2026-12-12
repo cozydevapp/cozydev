@@ -19,6 +19,15 @@ public enum GlyphCaps {
     public static let waves = 16
     public static let particles = 512
     public static let rampSteps = 8
+    /// The glow's bounds: a near reach and a wide one in points, a reach's gain, the haze, and a layer's emit strength.
+    public static let nearReach: ClosedRange<Double> = 3...16
+    public static let wideReach: ClosedRange<Double> = 16...64
+    public static let glowGain: ClosedRange<Double> = 0...16
+    public static let haze: ClosedRange<Double> = 0...1
+    public static let emitStrength: ClosedRange<Double> = 0...4
+
+    /// The bounds of a reach of the glow, in points.
+    public static func reach(_ reach: GlyphReach) -> ClosedRange<Double> { reach == .near ? nearReach : wideReach }
 
     /// What the theme uses of each counted cap, the whole scene's first.
     public static func use(of theme: GlyphTheme, fileBytes: Int) -> [CapUse] {

@@ -130,6 +130,44 @@ import Testing
         #expect(cells[2] == .put(column: 11, row: 9, mark: .dash, size: 63, ink: 3, through: 0, ground: 0))
     }
 
+    /// tiny with `lines` before its `return g.doc();`.
+    static func tiny(adding lines: String) throws -> ThemeFolder {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": source.replacingOccurrences(of: "  return g.doc();\n", with: lines + "\n  return g.doc();\n")])
+    }
+
+    @Test func aGlowAndWhatFeedsItBakeToWhatTheEngineReads() throws {
+        let folder = try Self.tiny(adding: """
+              g.glow({near: {reach: 9, gain: 4}, wide: {reach: 40, gain: 2}});
+              g.still("lamps", (f) => { f.light(9, 9, {ink: white, strength: 1, lay: false, glow: "wide"}); f.light(10, 9, {ink: dim, strength: 0.5, glow: "near"}); f.put(11, 9, {mark: "dot", ink: white, emit: true}); }).emits({strength: 2.5, reach: "near"});
+            """)
+        let theme = try GlyphBake.theme(folder: folder.url)
+        #expect(theme.glow == GlyphGlow(near: .init(reach: 9, gain: 4), wide: .init(reach: 40, gain: 2), haze: 0))
+        let lamps = try Self.layer("lamps", in: theme)
+        #expect(lamps.emit == GlyphEmit(strength: 2.5, reach: .near))
+        let cells = (0..<3).map { GlyphCell.at($0, in: lamps.cells) }
+        #expect(cells[0] == .light(column: 9, row: 9, ink: 3, strength: 255, lays: false, feeds: .wide))
+        #expect(cells[1] == .light(column: 10, row: 9, ink: 1, strength: 128, lays: true, feeds: .near))
+        #expect(cells[2] == .put(column: 11, row: 9, mark: .dot, size: 63, ink: 3, through: 0, ground: 0, emits: true))
+    }
+
+    @Test func aLightThatFeedsAGlowTheThemeDoesNotHaveIsRefusedByTheBake() throws {
+        let folder = try Self.tiny(adding: """
+              g.glow({near: {reach: 9, gain: 4}});
+              g.still("lamps", (f) => { f.light(9, 9, {ink: white, strength: 1, lay: false, glow: "wide"}); });
+            """)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: folder.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("a light feeding a reach the glow lacks was baked")
+        } catch {
+            #expect("\(error)".contains("lamps") && "\(error)".contains("wide"), "\(error)")
+        }
+        #expect(!FileManager.default.fileExists(atPath: out.url.appendingPathComponent("tiny.scene.bin").path))
+    }
+
     @Test func aPutOutsideTheCanvasIsLeftOut() throws {
         let fish = try Self.layer("fish", in: Self.baked)
         try #require(fish.frames[21].cells == 3)

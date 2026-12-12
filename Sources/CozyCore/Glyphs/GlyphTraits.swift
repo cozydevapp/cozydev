@@ -8,20 +8,23 @@ public struct GlyphTraits: Equatable, Sendable {
     public var rich: Set<Int>
     /// The layers that hold a light that lays its ink on its cell.
     public var lights: Set<Int>
-    /// Whether any layer holds a light at all, one that lays or not: the shades' pass then leaves lights alone.
+    /// Whether any layer holds a light at all, one that lays, feeds or both: the shades' pass then leaves lights alone.
     public var anyLight: Bool
+    /// The layers that feed the glow: those holding a light that feeds or a put that emits.
+    public var emitters: Set<Int>
 
-    public init(rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false) {
+    public init(rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = []) {
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
+        self.emitters = emitters
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring.
     static func isRich(_ mark: GlyphMark) -> Bool { mark == .lens || mark == .square || mark == .ring }
 
     public init(of theme: GlyphTheme) {
-        var rich = Set<Int>(), lights = Set<Int>(), anyLight = false
+        var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>()
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .layer(let layer):
@@ -29,6 +32,7 @@ public struct GlyphTraits: Equatable, Sendable {
                 let found = Self.lights(layer.cells)
                 if found.lays { lights.insert(i) }
                 if found.any { anyLight = true }
+                if found.feeds || Self.hasEmittingPut(layer.cells) { emitters.insert(i) }
             case .field(_, .tone(let tone), _, _):
                 if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
             case .field(_, .particles(let particles), _, _):
@@ -40,21 +44,39 @@ public struct GlyphTraits: Equatable, Sendable {
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
+        self.emitters = emitters
     }
 
-    /// Whether any cell in a layer's cells is a light, and whether any is one that lays: read from the bytes, the
-    /// shade flag and the lays bit in the third (bits 16 and 17 of the cell) and the light flag in the fourth (bit 25).
-    private static func lights(_ cells: Data) -> (any: Bool, lays: Bool) {
+    /// Whether any cell in a layer's cells is a light, whether any is one that lays, and whether any feeds the glow:
+    /// read from the bytes, the shade flag, the lays bit and the feeds bit in the third (bits 16, 17 and 18 of the
+    /// cell) and the light flag in the fourth (bit 25).
+    private static func lights(_ cells: Data) -> (any: Bool, lays: Bool, feeds: Bool) {
         cells.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-            var any = false, at = 0
+            var any = false, lays = false, feeds = false, at = 0
             while at + GlyphCell.bytes <= bytes.count {
-                if bytes[at + 2] & 1 == 1 && bytes[at + 3] & 0b10 != 0 {
-                    if bytes[at + 2] & 0b10 != 0 { return (true, true) }
+                let third = bytes[at + 2]
+                if third & 1 == 1 && bytes[at + 3] & 0b10 != 0 {
                     any = true
+                    if third & 0b10 != 0 { lays = true }
+                    if third & 0b100 != 0 { feeds = true }
+                    if lays && feeds { break }
                 }
                 at += GlyphCell.bytes
             }
-            return (any, false)
+            return (any, lays, feeds)
+        }
+    }
+
+    /// Whether any put in a layer's cells emits: the shade flag clear in the third byte (bit 16) and the emit bit set
+    /// in the sixth (bit 47).
+    private static func hasEmittingPut(_ cells: Data) -> Bool {
+        cells.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var at = 0
+            while at + GlyphCell.bytes <= bytes.count {
+                if bytes[at + 2] & 1 == 0 && bytes[at + 5] & 0x80 != 0 { return true }
+                at += GlyphCell.bytes
+            }
+            return false
         }
     }
 

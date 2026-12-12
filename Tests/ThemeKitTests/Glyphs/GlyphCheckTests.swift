@@ -89,6 +89,24 @@ import Testing
         #expect(Self.names(findings).contains("pure"), "\(findings)")
     }
 
+    @Test func aGlowThatFlashesFailsF1() throws {
+        // When urgent, every other frame of a loop holds white lights on every other cell of the whole canvas, 64 × 64
+        // cells (192 pt square, more than the area a flash must cover), that feed the glow and lay nothing: the cells
+        // themselves never change, only the glow does.
+        let folder = try Self.edited([
+            ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 64, rows: 64, anchor: \"top\"}"),
+            ("  // The question:", """
+              g.glow({near: {reach: 12, gain: 16}, wide: {reach: 48, gain: 16}});
+              g.loop("blink", {seconds: 1, every: 1}, (f, k) => {
+                if (k % 2 === 0) for (let r = 0; r < 64; r++) for (let c = r % 2; c < 64; c += 2) f.light(c, r, {ink: white, strength: 1, lay: false, glow: r % 4 ? "near" : "wide"});
+              }).when("urgent");
+              // The question:
+            """),
+        ])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["F1"])
+        #expect(Self.names(findings).contains("F1"), "\(findings)")
+    }
+
     @Test func brightMarksUnderTheTextFailR1() throws {
         let folder = try Self.edited([
             ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 128, rows: 200, anchor: \"top\"}"),

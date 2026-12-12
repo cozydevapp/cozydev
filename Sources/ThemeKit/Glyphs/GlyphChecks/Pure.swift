@@ -10,11 +10,12 @@ import Foundation
 /// Cells are compared by what they draw, never by their ink's number (ruling 8): inks are numbered in the order they
 /// are first used, which a bake of fewer frames changes without any draw keeping state.
 extension GlyphCheck {
-    /// What a cell draws: a shade and its factor, a light's strength, whether it lays and its ink's colour at every
-    /// stop, or a put's mark, size, through, ground, tile and its ink's colour at every stop.
+    /// What a cell draws: a shade and its factor, a light's strength, whether it lays, the reach it feeds and its
+    /// ink's colour at every stop, or a put's mark, size, through, ground, tile, whether it emits and its ink's colour
+    /// at every stop.
     struct Drawn: Equatable {
-        var shade: Bool, factor: Int, mark: Int, size: Int, through: Int, ground: Int, tile: Bool
-        var strength: Int, lays: Bool
+        var shade: Bool, factor: Int, mark: Int, size: Int, through: Int, ground: Int, tile: Bool, emits: Bool
+        var strength: Int, lays: Bool, feeds: GlyphReach?
         var colours: [RGB]
     }
 
@@ -25,7 +26,8 @@ extension GlyphCheck {
         } ?? []
         return Drawn(
             shade: cell.isShade, factor: cell.factor, mark: cell.markNumber, size: cell.size, through: cell.through,
-            ground: cell.ground, tile: cell.tile, strength: cell.strength, lays: cell.lays, colours: colours)
+            ground: cell.ground, tile: cell.tile, emits: cell.emits, strength: cell.strength, lays: cell.lays,
+            feeds: cell.feeds, colours: colours)
     }
 
     /// The first, middle and last frame of a layer.

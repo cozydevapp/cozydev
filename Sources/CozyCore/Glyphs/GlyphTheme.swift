@@ -36,16 +36,18 @@ public enum GlyphMark: Int, Sendable, CaseIterable, Codable {
 }
 
 /// One cell of a layer, 6 bytes in memory. A put: column, row, mark, size 0...63, ink 0...4095, through 0...7
-/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink), and whether it is a tile (its
-/// own ground, unblended with its neighbours', inside a darker joint). A shade: column, row, factor 0...255. A light:
-/// column, row, ink, strength 0...255, and whether it lays its ink times its strength onto the ink and ground of its
-/// own cell, leaving the mark as it is.
+/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink), whether it is a tile (its own
+/// ground, unblended with its neighbours', inside a darker joint), and whether it emits (feeds the theme's glow with
+/// its own ink at its layer's `emit`). A shade: column, row, factor 0...255. A light: column, row, ink, strength
+/// 0...255, whether it lays its ink times its strength onto the ink and ground of its own cell, leaving the mark as it
+/// is, and which reach of the glow it feeds, if any. A light lays or feeds, or both.
 ///
 /// The 48 bits, little-endian, from the lowest: column 7 (bits 0–6), row 9 (7–15), the shade flag 1 (16). A put then
-/// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), the tile 1 (46), and bit
-/// 47 spare. A shade has factor 8 (17–24), and bits 25–47 spare. A light is a shade-kind cell with the light flag
-/// (25): it lays 1 (17), then bits 18–24 spare, ink 12 (26–37), strength 8 (38–45), and bits 46–47 spare. Spare bits
-/// are always clear. In a frame a light is counted among the shades.
+/// has mark 5 (17–21), size 6 (22–27), ink 12 (28–39), through 3 (40–42), ground 3 (43–45), the tile 1 (46) and
+/// emits 1 (47). A shade has factor 8 (17–24), and bits 25–47 spare. A light is a shade-kind cell with the light flag
+/// (25): it lays 1 (17), feeds 1 (18), feeds the wide reach 1 (19, only with 18), then bits 20–24 spare, ink 12
+/// (26–37), strength 8 (38–45), and bits 46–47 spare. Spare bits are always clear. In a frame a light is counted among
+/// the shades.
 public struct GlyphCell: Equatable, Sendable {
     /// The cell's 48 bits in the low end of the word; the top 16 are clear.
     public let raw: UInt64
@@ -53,22 +55,23 @@ public struct GlyphCell: Equatable, Sendable {
     public static let bytes = 6
 
     /// The bits a put may set, and those a shade may set.
-    static let putBits: UInt64 = (1 << 47) - 1
+    static let putBits: UInt64 = (1 << 48) - 1
     static let shadeBits: UInt64 = (1 << 25) - 1
-    /// The bits a light may set: all up to its strength's last but 18–24.
-    static let lightBits: UInt64 = ((1 << 46) - 1) & ~(0x7f << 18)
+    /// The bits a light may set: all up to its strength's last but 20–24.
+    static let lightBits: UInt64 = ((1 << 46) - 1) & ~(0x1f << 20)
 
     public init(raw: UInt64) { self.raw = raw }
 
     public static func put(
-        column: Int, row: Int, mark: GlyphMark, size: Int, ink: Int, through: Int, ground: Int, tile: Bool = false
+        column: Int, row: Int, mark: GlyphMark, size: Int, ink: Int, through: Int, ground: Int, tile: Bool = false,
+        emits: Bool = false
     ) -> GlyphCell {
         precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
         precondition((0...63).contains(size) && (0...4095).contains(ink), "a put's size or ink out of range")
         precondition((0...7).contains(through) && (0...7).contains(ground), "a put's through or ground out of range")
         var raw = UInt64(column) | UInt64(row) << 7
         raw |= UInt64(mark.rawValue) << 17 | UInt64(size) << 22 | UInt64(ink) << 28
-        raw |= UInt64(through) << 40 | UInt64(ground) << 43 | (tile ? 1 << 46 : 0)
+        raw |= UInt64(through) << 40 | UInt64(ground) << 43 | (tile ? 1 << 46 : 0) | (emits ? 1 << 47 : 0)
         return GlyphCell(raw: raw)
     }
 
@@ -79,11 +82,14 @@ public struct GlyphCell: Equatable, Sendable {
     }
 
     /// A light of `ink` at `strength` 0...255; `lays` puts its ink times its strength onto its own cell's ink and
-    /// ground.
-    public static func light(column: Int, row: Int, ink: Int, strength: Int, lays: Bool) -> GlyphCell {
+    /// ground, `feeds` gives it to that reach of the theme's glow.
+    public static func light(
+        column: Int, row: Int, ink: Int, strength: Int, lays: Bool, feeds: GlyphReach? = nil
+    ) -> GlyphCell {
         precondition((0...127).contains(column) && (0...511).contains(row), "a cell's column or row out of range")
         precondition((0...4095).contains(ink) && (0...255).contains(strength), "a light's ink or strength out of range")
         var raw = UInt64(column) | UInt64(row) << 7 | 1 << 16 | (lays ? 1 << 17 : 0) | 1 << 25
+        if let feeds { raw |= 1 << 18 | (feeds == .wide ? 1 << 19 : 0) }
         raw |= UInt64(ink) << 26 | UInt64(strength) << 38
         return GlyphCell(raw: raw)
     }
@@ -102,6 +108,8 @@ public struct GlyphCell: Equatable, Sendable {
     public var ground: Int { isShade ? 0 : Int(raw >> 43 & 0x7) }
     /// Whether a put is a tile; false for a shade.
     public var tile: Bool { !isShade && raw >> 46 & 1 == 1 }
+    /// Whether a put feeds the glow with its own ink; false for a shade.
+    public var emits: Bool { !isShade && raw >> 47 & 1 == 1 }
     /// A shade's factor; 0 for a put or a light.
     public var factor: Int { isShade && !isLight ? Int(raw >> 17 & 0xff) : 0 }
     /// Whether the cell is a light: a shade-kind cell with the light flag.
@@ -111,10 +119,16 @@ public struct GlyphCell: Equatable, Sendable {
     public var strength: Int { isLight ? Int(raw >> 38 & 0xff) : 0 }
     /// Whether a light lays its ink on its own cell; false for anything else.
     public var lays: Bool { isLight && raw >> 17 & 1 == 1 }
+    /// The reach of the glow a light feeds; nil for a light that does not, and for anything else.
+    public var feeds: GlyphReach? {
+        guard isLight, raw >> 18 & 1 == 1 else { return nil }
+        return raw >> 19 & 1 == 1 ? .wide : .near
+    }
 
-    /// Whether any bit outside the cell's own fields is set.
+    /// Whether any bit outside the cell's own fields is set: a light's wide bit without its feeds bit is one.
     public var hasSpareBits: Bool {
-        raw & ~(isLight ? Self.lightBits : isShade ? Self.shadeBits : Self.putBits) != 0
+        if isLight, raw >> 19 & 1 == 1, raw >> 18 & 1 == 0 { return true }
+        return raw & ~(isLight ? Self.lightBits : isShade ? Self.shadeBits : Self.putBits) != 0
     }
 
     /// The cell at `index` of a layer's cells. The caller keeps `index` inside `data.count / bytes`.
@@ -145,6 +159,44 @@ public struct GlyphFrame: Equatable, Sendable {
     public var cells: Int { shades + puts }
 }
 
+/// A reach of the glow: the near one, a few cells, or the wide one, a few dozen.
+public enum GlyphReach: String, Codable, Sendable { case near, wide }
+
+/// The glow a theme's lights and emitting puts spread over the cells around them: each reach a Gaussian blur of what
+/// feeds it, `reach` its three sigmas in points and `gain` how much of it lights a cell; `haze` 0...1 how much the
+/// light lies on the empty ground too rather than on what is drawn. At least one of the two reaches.
+public struct GlyphGlow: Equatable, Sendable {
+    public struct Spread: Equatable, Sendable {
+        public var reach: Double, gain: Double
+
+        public init(reach: Double, gain: Double) {
+            self.reach = reach
+            self.gain = gain
+        }
+    }
+
+    public var near: Spread?, wide: Spread?, haze: Double
+
+    public init(near: Spread? = nil, wide: Spread? = nil, haze: Double = 0) {
+        self.near = near
+        self.wide = wide
+        self.haze = haze
+    }
+
+    /// The spread of a reach, if the glow has it.
+    public func spread(_ reach: GlyphReach) -> Spread? { reach == .near ? near : wide }
+}
+
+/// How a layer's emitting puts feed the glow: their ink times `strength` 0...4, to `reach`.
+public struct GlyphEmit: Equatable, Sendable {
+    public var strength: Double, reach: GlyphReach
+
+    public init(strength: Double, reach: GlyphReach) {
+        self.strength = strength
+        self.reach = reach
+    }
+}
+
 public struct GlyphLayer: Equatable, Sendable {
     public enum Kind: String, Codable, Sendable { case still, loop, clip, parts }
     public var name: String, kind: Kind
@@ -155,10 +207,12 @@ public struct GlyphLayer: Equatable, Sendable {
     /// `GlyphCell.bytes` a cell.
     public var cells: Data
     public var when: [String], enter: String?, exit: String?, on: String?, count: String?
+    /// How the layer's emitting puts feed the glow; a layer with an emitting put has one.
+    public var emit: GlyphEmit?
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
-        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil
+        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -170,6 +224,7 @@ public struct GlyphLayer: Equatable, Sendable {
         self.exit = exit
         self.on = on
         self.count = count
+        self.emit = emit
     }
 }
 
@@ -382,10 +437,12 @@ public struct GlyphInks: Equatable, Sendable {
 public struct GlyphTheme: Equatable, Sendable {
     public var name, title, author, license, version: String
     public var canvas: GlyphCanvas, rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry]
+    /// The glow the theme's feeding lights and emitting puts spread; nil for a theme without one.
+    public var glow: GlyphGlow?
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
-        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry]
+        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil
     ) {
         self.name = name
         self.title = title
@@ -396,6 +453,7 @@ public struct GlyphTheme: Equatable, Sendable {
         self.rim = rim
         self.inks = inks
         self.stack = stack
+        self.glow = glow
     }
 
     /// The theme's layers, in stack order.

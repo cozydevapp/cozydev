@@ -190,6 +190,23 @@ public enum GlyphFile {
         guard theme.stack.count <= GlyphCaps.stack else {
             throw GlyphFileError("stack: \(theme.stack.count) entries, over \(GlyphCaps.stack)")
         }
+        if let glow = theme.glow {
+            guard glow.near != nil || glow.wide != nil else {
+                throw GlyphFileError("glow: it has neither a near reach nor a wide one")
+            }
+            for reach in [GlyphReach.near, .wide] {
+                guard let spread = glow.spread(reach) else { continue }
+                try within(spread.reach, GlyphCaps.reach(reach), "glow: the \(reach.rawValue) reach")
+                try within(spread.gain, GlyphCaps.glowGain, "glow: the \(reach.rawValue) gain")
+            }
+            try within(glow.haze, GlyphCaps.haze, "glow: haze")
+        }
+        // Whether the theme's glow has a reach an emitter names.
+        func glows(_ reach: GlyphReach, _ at: String) throws {
+            guard theme.glow?.spread(reach) != nil else {
+                throw GlyphFileError("\(at) feeds the glow's \(reach.rawValue) reach, which the theme's glow does not have")
+            }
+        }
 
         var names = Set<String>()
         for entry in theme.stack {
@@ -227,6 +244,10 @@ public enum GlyphFile {
                         throw GlyphFileError("\(at): \(word) names \(target), which is not a clip of the stack")
                     }
                 }
+                if let emit = layer.emit {
+                    try within(emit.strength, GlyphCaps.emitStrength, "\(at): emit strength")
+                    try glows(emit.reach, "\(at): emit")
+                }
                 if let on = layer.on { try signal(on, "\(at): on") }
                 if let count = layer.count { try signal(count, "\(at): count") }
                 if layer.kind == .loop || layer.kind == .clip { cellsAFrame += layer.frames.map(\.cells).max() ?? 0 }
@@ -244,9 +265,10 @@ public enum GlyphFile {
                                 "\(place) at column \(cell.column), row \(cell.row) lies outside the canvas of \(canvas.columns) × \(canvas.rows)")
                         }
                         if cell.isLight {
-                            guard cell.lays else {
-                                throw GlyphFileError("\(place) is a light that lays nothing, and so does nothing")
+                            guard cell.lays || cell.feeds != nil else {
+                                throw GlyphFileError("\(place) is a light that neither lays nor feeds, and so does nothing")
                             }
+                            if let reach = cell.feeds { try glows(reach, "\(place), a light,") }
                             try ink(cell.lightInk, place)
                         }
                         if !shade {
@@ -254,6 +276,9 @@ public enum GlyphFile {
                                 throw GlyphFileError("\(place) has mark \(cell.markNumber), which the engine does not have")
                             }
                             try ink(cell.ink, place)
+                            if cell.emits, layer.emit == nil {
+                                throw GlyphFileError("\(place) is a put that emits in a layer without emit")
+                            }
                         }
                     }
                 }
@@ -415,6 +440,9 @@ public enum GlyphFile {
                 for (key, value) in [("enter", layer.enter), ("exit", layer.exit), ("on", layer.on), ("count", layer.count)] {
                     if let value { object[key] = value }
                 }
+                if let emit = layer.emit {
+                    object["emit"] = ["strength": emit.strength, "reach": emit.reach.rawValue] as [String: Any]
+                }
             case .field(let name, let field, _, let follows):
                 object = ["name": name]
                 switch field {
@@ -461,7 +489,7 @@ public enum GlyphFile {
             if !entry.when.isEmpty { object["when"] = entry.when }
             stack.append(object)
         }
-        let head: [String: Any] = [
+        var head: [String: Any] = [
             "format": format, "name": theme.name, "title": theme.title, "author": theme.author,
             "license": theme.license, "version": theme.version,
             "canvas": ["columns": theme.canvas.columns, "rows": theme.canvas.rows, "anchor": theme.canvas.anchor.rawValue],
@@ -471,6 +499,13 @@ public enum GlyphFile {
             }],
             "stack": stack,
         ]
+        if let glow = theme.glow {
+            var object: [String: Any] = ["haze": glow.haze]
+            for reach in [GlyphReach.near, .wide] {
+                if let spread = glow.spread(reach) { object[reach.rawValue] = ["reach": spread.reach, "gain": spread.gain] }
+            }
+            head["glow"] = object
+        }
         guard JSONSerialization.isValidJSONObject(head) else {
             throw GlyphFileError("the head holds a number JSON cannot (not finite)")
         }
@@ -586,8 +621,18 @@ private struct GlyphShape {
 
     init(_ json: [String: Any]) throws {
         let head = try GlyphHead(json, at: "head", keys: [
-            "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack",
+            "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow",
         ])
+        var glow: GlyphGlow?
+        if head.has("glow") {
+            let g = try head.object("glow", keys: ["near", "wide", "haze"])
+            func spread(_ key: String) throws -> GlyphGlow.Spread? {
+                guard g.has(key) else { return nil }
+                let s = try g.object(key, keys: ["reach", "gain"])
+                return .init(reach: try s.double("reach"), gain: try s.double("gain"))
+            }
+            glow = GlyphGlow(near: try spread("near"), wide: try spread("wide"), haze: g.has("haze") ? try g.double("haze") : 0)
+        }
         let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor"])
         let rim = try head.objects("rim", keys: ["elevation", "alpha"]).map {
             RimStop(elevation: try $0.double("elevation"), alpha: try $0.double("alpha"))
@@ -618,8 +663,13 @@ private struct GlyphShape {
             guard let object = any as? [String: Any] else { throw GlyphFileError("\(at) is not an object") }
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
-                    "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count",
+                    "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit",
                 ])
+                var emit: GlyphEmit?
+                if entry.has("emit") {
+                    let e = try entry.object("emit", keys: ["strength", "reach"])
+                    emit = GlyphEmit(strength: try e.double("strength"), reach: try e.choice("reach", GlyphReach.self))
+                }
                 let name = try entry.string("layer")
                 let named = "\(at) (\(name))"
                 guard try entry.int("block") == layers.count else {
@@ -645,7 +695,7 @@ private struct GlyphShape {
                     name: name, kind: try entry.choice("kind", GlyphLayer.Kind.self), every: try entry.int("every"),
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
-                    on: try entry.optionalString("on"), count: try entry.optionalString("count"))))
+                    on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit)))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")
@@ -735,6 +785,6 @@ private struct GlyphShape {
             canvas: GlyphCanvas(
                 columns: try canvas.int("columns"), rows: try canvas.int("rows"),
                 anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self)),
-            rim: rim, inks: GlyphInks(stops: stops), stack: stack)
+            rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow)
     }
 }

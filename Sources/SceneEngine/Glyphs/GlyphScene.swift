@@ -4,14 +4,20 @@ import CozyCore
 
 /// What one frame of a glyph scene encoded, for the tests and the studio to see what a frame cost.
 public struct GlyphFrameStats: Equatable, Sendable {
-    /// The render passes the frame encoded: the stills' plates when they were drawn, the cells, the marks.
+    /// The render passes the frame encoded: the stills' plates when they were drawn, the cells, the glow's, the marks.
     public var passes: Int
     /// Whether the marks were drawn by the rich marks fragment, which draws lenses, squares, rings and tiles.
     public var richMarks: Bool
+    /// The glow's passes among them: none in a frame where nothing feeding the glow shows.
+    public var glowPasses: Int
+    /// Whether the view holds light textures after the frame: made the first frame the glow runs.
+    public var lightTextures: Bool
 
-    public init(passes: Int = 0, richMarks: Bool = false) {
+    public init(passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false) {
         self.passes = passes
         self.richMarks = richMarks
+        self.glowPasses = glowPasses
+        self.lightTextures = lightTextures
     }
 }
 
@@ -43,6 +49,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private var cells: MTLBuffer?
     private var device: MTLDevice?
     private var pipelines: Pipelines?
+    /// The glow: made only for a theme with one and a layer that feeds it.
+    private var light: GlyphLight?
 
     private var tracker = WorldTracker()
     private var moment: Moment?
@@ -95,6 +103,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let plates: [Int: MTLTexture]
         /// Whether the plates hold their stills yet: drawn in the first frame at this size.
         var platesDrawn = false
+        /// The glow's textures at this size, made the first frame the glow runs.
+        var light: GlyphLight.Textures?
 
         init(
             width: Int, height: Int, textRight: Double?, grid: GlyphGrid, ink: MTLTexture, ground: MTLTexture,
@@ -242,6 +252,9 @@ public final class GlyphScene: SceneSelfDrawing {
         cells = buffer
         pending = nil
         self.device = device
+        if let glow = theme.glow, !traits.emitters.isEmpty {
+            self.light = try GlyphLight(glow: glow, device: device, library: library)
+        }
         pipelines = made
     }
 
@@ -444,6 +457,10 @@ public final class GlyphScene: SceneSelfDrawing {
             canvas: SIMD2(Int32(grid.canvasColumn), Int32(grid.canvasRow)),
             grid: SIMD2(Float(grid.columns), Float(grid.rows)))
 
+        // Where the fade begins and how wide it is, as the fade and the glow weigh a cell by it.
+        let span = SIMD4(
+            Float(grid.left), Float(grid.sceneLeft - GlyphGrid.fade), Float(GlyphGrid.fade), Float(GlyphGrid.cell))
+
         if !textures.platesDrawn {
             textures.platesDrawn = true
             passes += encodePlates(textures, place: &place, cells: cells, pipeline: pipelines.plate, into: buffer)
@@ -537,12 +554,11 @@ public final class GlyphScene: SceneSelfDrawing {
                 encodeParticles(particles, entry: entry, moment: moment, grid: grid, into: encoder)
             }
             // The fade, over the columns that start left of the scene's area.
-            let cell = GlyphGrid.cell, start = grid.sceneLeft - GlyphGrid.fade
+            let cell = GlyphGrid.cell
             let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / cell).rounded(.up))))
             if fading > 0 {
                 var fade = Fade(
-                    ink0: SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), 1),
-                    span: SIMD4(Float(grid.left), Float(start), Float(GlyphGrid.fade), Float(cell)),
+                    ink0: SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), 1), span: span,
                     grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
                 encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: fading, height: grid.rows))
                 encoder.setRenderPipelineState(pipelines.fade)
@@ -552,10 +568,50 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.endEncoding()
         }
 
+        // The glow, in a frame where a layer that feeds it shows; its lit ink and ground are what the marks read.
+        var glowPasses = 0
+        var lit: (ink: MTLTexture, ground: MTLTexture)?
+        if let light, draws.contains(where: { traits.emitters.contains($0.entry) }) {
+            let lightTextures = textures.light ?? light.textures(columns: grid.columns, rows: grid.rows, device: device)
+            textures.light = lightTextures
+            glowPasses = light.encode(
+                into: buffer, textures: lightTextures, ink: textures.ink, ground: textures.ground, inks: inks,
+                span: span
+            ) { emitter in
+                encodeEmitters(draws, textures: textures, place: &place, cells: cells, into: emitter)
+            }
+            lit = (lightTextures.ink, lightTextures.ground)
+        }
+
         // 3. The marks.
-        encodeMarks(textures, rich: rich, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
-        state.stats = GlyphFrameStats(passes: passes + 1, richMarks: rich)
+        encodeMarks(
+            textures, lit: lit, rich: rich, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+        state.stats = GlyphFrameStats(
+            passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
+            lightTextures: textures.light != nil)
         return buffer
+    }
+
+    /// Each showing layer that feeds the glow drawn again into the glow's emit pass: a still from its plate, a loop's
+    /// or clip's frames as points, as the cells' pass draws them.
+    private func encodeEmitters(
+        _ draws: [GlyphDraw], textures: CellTextures, place: inout LayerPlace, cells: MTLBuffer,
+        into emitter: GlyphLight.Emitter
+    ) {
+        emitter.encoder.setVertexBuffer(cells, offset: 0, index: 0)
+        emitter.encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
+        for draw in draws where traits.emitters.contains(draw.entry) {
+            guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
+            if layer.kind == .still, let plate = textures.plates[draw.entry] {
+                emitter.plate(plate, emit: layer.emit)
+                continue
+            }
+            guard let base = firstCell[draw.entry] else { continue }
+            for index in draw.frames where layer.frames.indices.contains(index) {
+                let shown = layer.frames[index]
+                emitter.points(first: base + shown.first, count: shown.cells, emit: layer.emit)
+            }
+        }
     }
 
     /// A particles field's points into the cells' pass: its count and speed as the world moves them, each particle's
@@ -665,10 +721,12 @@ public final class GlyphScene: SceneSelfDrawing {
         return passes
     }
 
-    /// The marks into the target, scissored to the grid's columns, by the rich marks pass when `rich`; the rest is
-    /// the pass's clear, ink 0. Without cells (no strip), the clear alone.
+    /// The marks into the target, scissored to the grid's columns, by the rich marks pass when `rich`, from the
+    /// glow's lit ink and ground when the frame has them; the rest is the pass's clear, ink 0. Without cells (no
+    /// strip), the clear alone.
     private func encodeMarks(
-        _ textures: CellTextures?, rich: Bool, frame: SceneFrame, clear: MTLClearColor, target: MTLTexture,
+        _ textures: CellTextures?, lit: (ink: MTLTexture, ground: MTLTexture)? = nil, rich: Bool, frame: SceneFrame,
+        clear: MTLClearColor, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
@@ -695,8 +753,8 @@ public final class GlyphScene: SceneSelfDrawing {
             grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
         encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
-        encoder.setFragmentTexture(textures.ink, index: 0)
-        encoder.setFragmentTexture(textures.ground, index: 1)
+        encoder.setFragmentTexture(lit?.ink ?? textures.ink, index: 0)
+        encoder.setFragmentTexture(lit?.ground ?? textures.ground, index: 1)
         encoder.setFragmentTexture(textures.mark, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }

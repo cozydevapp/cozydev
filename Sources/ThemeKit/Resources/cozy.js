@@ -2786,6 +2786,9 @@
   const GLYPH_COLUMNS = 128, GLYPH_ROWS = 512;
   // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
   const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
+  // The glow's bounds (GlyphCaps.nearReach, .wideReach, .glowGain, .haze, .emitStrength): reaches in points.
+  const GLYPH_REACH = {near: [3, 16], wide: [16, 64]}, GLYPH_GAIN = 16, GLYPH_EMIT = 4;
+  const GLYPH_REACHES = ["near", "wide"];
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
@@ -2827,19 +2830,20 @@
 
   // A cell's 48 bits as the engine reads them, GlyphCell in CozyCore's GlyphTheme.swift, which this packing must match:
   // from the lowest bit, column 7, row 9, the shade flag 1; then a put's mark 5, size 6, ink 12, through 3, ground 3,
-  // tile 1, or a shade's factor 8, or a light's lays 1 (bit 17), the light flag (25), ink 12 and strength 8; the rest
-  // clear. Kept as one number, lo + hi × 2^32, since a JavaScript number holds
-  // 48 bits exactly and a frame keeps one a place.
-  function packPut(column, row, mark, size, ink, through, ground, tile) {
+  // tile 1, emits 1 (bit 47), or a shade's factor 8, or a light's lays 1 (bit 17), feeds 1 (18), feeds the wide reach
+  // 1 (19), the light flag (25), ink 12 and strength 8; the rest clear. Kept as one number, lo + hi × 2^32, since a
+  // JavaScript number holds 48 bits exactly and a frame keeps one a place.
+  function packPut(column, row, mark, size, ink, through, ground, tile, emits) {
     const lo = (column | row << 7 | mark << 17 | size << 22 | (ink & 0xf) << 28) >>> 0;
-    const hi = (ink >> 4 & 0xff) | through << 8 | ground << 11 | (tile ? 1 << 14 : 0);
+    const hi = (ink >> 4 & 0xff) | through << 8 | ground << 11 | (tile ? 1 << 14 : 0) | (emits ? 1 << 15 : 0);
     return hi * TWO_32 + lo;
   }
   function packShade(column, row, factor) {
     return (column | row << 7 | 1 << 16 | factor << 17) >>> 0;
   }
-  function packLight(column, row, ink, strength, lays) {
-    const lo = (column | row << 7 | 1 << 16 | (lays ? 1 << 17 : 0) | 1 << 25 | (ink & 0x3f) << 26) >>> 0;
+  function packLight(column, row, ink, strength, lays, feeds) {
+    const fed = feeds === null ? 0 : 1 << 18 | (feeds === "wide" ? 1 << 19 : 0);
+    const lo = (column | row << 7 | 1 << 16 | (lays ? 1 << 17 : 0) | fed | 1 << 25 | (ink & 0x3f) << 26) >>> 0;
     const hi = (ink >> 6 & 0x3f) | strength << 6;
     return hi * TWO_32 + lo;
   }
@@ -2887,7 +2891,7 @@
       },
     };
     const columns = head.canvas.columns, rowCount = head.canvas.rows;
-    let rim = null, stops = null;
+    let rim = null, stops = null, glow = null;
     // Each ink's colours, one a stop, and the ink's number by its colours, so equal inks are one.
     const inks = [], inkNumbers = new Map();
     // The stack in the order it was declared: {head, bytes} for a layer, {head} for a field.
@@ -2933,15 +2937,16 @@
       return flat.map((atom) => name(atom, at, "an atom"));
     }
 
-    // What a put may give: a lens takes angle and weight instead of size, and any put may be a tile.
-    const PUT_KEYS = ["mark", "size", "angle", "weight", "ink", "through", "ground", "tile"];
+    // What a put may give: a lens takes angle and weight instead of size, and any put may be a tile and may emit.
+    const PUT_KEYS = ["mark", "size", "angle", "weight", "ink", "through", "ground", "tile", "emit"];
 
     // What a light may give.
-    const LIGHT_KEYS = ["ink", "strength", "lay"];
+    const LIGHT_KEYS = ["ink", "strength", "lay", "glow"];
 
     // A frame's api: the last write to a place wins, a put, a shade or a light, and a frame keeps one cell a place,
-    // since the engine draws a still from a plate that holds one cell a place.
-    function frameOf(owner) {
+    // since the engine draws a still from a plate that holds one cell a place. `feeding` gathers what the layer's
+    // frames give the glow: the reaches its lights feed and whether a put emits.
+    function frameOf(owner, feeding) {
       const placed = new Map();
       let open = true;
       const api = {
@@ -2964,8 +2969,10 @@
           const through = cell.through === undefined ? 0 : steps(cell.through, 7, at, "through");
           const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
           const tile = cell.tile === undefined ? false : flag(cell.tile, at, "tile");
+          const emits = cell.emit === undefined ? false : flag(cell.emit, at, "emit");
+          if (emits) feeding.emits = true;
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
-          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground, tile));
+          placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground, tile, emits));
         },
         shade(column, row, factor) {
           const at = owner + ", shade";
@@ -2977,7 +2984,8 @@
           placed.set(row * GLYPH_COLUMNS + column, packShade(column, row, steps255));
         },
         // A light: its ink times its strength 0...1 added to the ink and ground under it, the mark left as it lies;
-        // `lay` (true when not given) lays it on its own cell.
+        // `lay` (true when not given) lays it on its own cell, `glow` ("near" or "wide") feeds that reach of the
+        // theme's glow. A light lays or feeds.
         light(column, row, cell) {
           const at = owner + ", light";
           if (!open) fail(at, "a frame's f works only while its draw runs");
@@ -2991,8 +2999,11 @@
           if (ink < 0 || ink >= inks.length) fail(at, "ink " + ink + " is not one of the theme's; make it with g.ink");
           const strength = steps(cell.strength, 255, at, "a strength");
           const lays = cell.lay === undefined ? true : flag(cell.lay, at, "lay");
+          const feeds = cell.glow === undefined ? null : oneOf(cell.glow, GLYPH_REACHES, at, "a reach of the glow");
+          if (!lays && feeds === null) fail(at, "a light that neither lays nor feeds a glow does nothing");
+          if (feeds !== null) feeding.reaches.add(feeds);
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
-          placed.set(row * GLYPH_COLUMNS + column, packLight(column, row, ink, strength, lays));
+          placed.set(row * GLYPH_COLUMNS + column, packLight(column, row, ink, strength, lays, feeds));
         },
       };
       return {
@@ -3013,11 +3024,12 @@
       if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
       const bytes = cellBytes(), frames = [];
       const owner = kind + " " + show(layerName);
+      const feeding = {reaches: new Set(), emits: false};
       drawing = owner;
       try {
         for (let k = 0; k < count; k++) {
           if (!wanted(k)) { frames.push([0, 0]); continue; }
-          const frame = frameOf(owner + " frame " + k);
+          const frame = frameOf(owner + " frame " + k, feeding);
           try {
             draw(frame.api, k);
           } finally {
@@ -3027,7 +3039,7 @@
       } finally {
         drawing = null;
       }
-      const entry = {head: {layer: layerName, kind, every, frames}, bytes: bytes.buffer()};
+      const entry = {head: {layer: layerName, kind, every, frames}, bytes: bytes.buffer(), owner, feeding};
       stack.push(entry);
       names.add(layerName);
       thingRows.things["layer:" + layerName] = chain;
@@ -3041,6 +3053,16 @@
         exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
         on(event) { set("on", name(event, owner + ".on", "an event"), "on"); return handle; },
         count(counted) { set("count", name(counted, owner + ".count", "a count"), "count"); return handle; },
+        // How the layer's emitting puts feed the glow: their ink times `strength` 0...4, to `reach`, "near" or "wide".
+        emits(given) {
+          const at = owner + ".emits";
+          fields(given, ["strength", "reach"], at, "an emit");
+          set("emit", {
+            strength: within(given.strength, 0, GLYPH_EMIT, at, "the strength"),
+            reach: oneOf(given.reach, GLYPH_REACHES, at, "a reach of the glow"),
+          }, "emits");
+          return handle;
+        },
       };
       return Object.freeze(handle);
     }
@@ -3119,6 +3141,28 @@
         });
         elevations(made.map((stop) => stop.elevation), at);
         rim = made;
+      },
+
+      // The glow the theme's feeding lights and emitting puts spread over the cells around them: a near reach
+      // {reach 3...16 pt, gain 0...16}, a wide one {reach 16...64 pt, gain}, or both, and haze 0...1 (0 when not
+      // given), how much the light lies on the empty ground too.
+      glow(given) {
+        const at = "g.glow";
+        if (glow !== null) fail(at, "the glow is given once");
+        fields(given, ["near", "wide", "haze"], at, "a glow");
+        const made = {haze: given.haze === undefined ? 0 : within(given.haze, 0, 1, at, "haze")};
+        for (const reach of GLYPH_REACHES) {
+          if (given[reach] === undefined) continue;
+          const here = at + " " + reach;
+          fields(given[reach], ["reach", "gain"], here, "a reach");
+          const [low, high] = GLYPH_REACH[reach];
+          made[reach] = {
+            reach: within(given[reach].reach, low, high, here, "the reach", " pt"),
+            gain: within(given[reach].gain, 0, GLYPH_GAIN, here, "the gain"),
+          };
+        }
+        if (made.near === undefined && made.wide === undefined) fail(at, "a glow has a near reach, a wide one or both");
+        glow = made;
       },
 
       // The palette's steps by the sun: [{elevation, side, light}, …], `light` that step's daylight "#rrggbb", which
@@ -3317,8 +3361,20 @@
           }))},
           stack: [],
         });
+        if (glow !== null) made.glow = glow;
         const bytes = [];
         for (const entry of stack) {
+          if (entry.feeding !== undefined) {
+            const has = (reach) => glow !== null && glow[reach] !== undefined;
+            for (const reach of entry.feeding.reaches) {
+              if (!has(reach)) fail(entry.owner, "a light feeds the glow's " + reach + " reach, which g.glow does not give");
+            }
+            const emit = entry.head.emit;
+            if (entry.feeding.emits && emit === undefined) fail(entry.owner, "a put emits, but the layer has no .emits");
+            if (emit !== undefined && !has(emit.reach)) {
+              fail(entry.owner + ".emits", "the glow's " + emit.reach + " reach is not given by g.glow");
+            }
+          }
           const copy = Object.assign({}, entry.head);
           if (entry.bytes !== undefined) {
             copy.block = bytes.length;

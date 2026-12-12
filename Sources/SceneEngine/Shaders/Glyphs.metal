@@ -1,4 +1,5 @@
 #include <metal_stdlib>
+#include "GlyphShared.h"
 using namespace metal;
 
 // A glyph scene's frame (GlyphScene.swift), per view:
@@ -9,6 +10,8 @@ using namespace metal;
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
 //      buffer of cells; shades multiply, then lights add (drawn only for a layer that has one that lays), then puts
 //      replace, `through` mixing with what lies under; last the fade;
+//      then, in a frame where a layer that feeds the theme's glow shows, the glow (GlyphLight.metal), which writes the
+//      cells' ink and ground with its light added into a pair the marks read instead;
 //   3. the marks: every target pixel right of the grid's left edge finds its cell and draws its mark over the ground.
 //      One function draws them, compiled twice: today's fragment, which knows the marks up to the backslash, and the
 //      rich one, which knows the lens, the square, the ring and the tile too; a frame in which nothing of those shows
@@ -17,10 +20,6 @@ using namespace metal;
 // A cell is three texels of three textures the size of the grid: `ink` (rgb: the mark's colour), `ground` (rgb: the
 // colour under the mark, smooth between cells) and `mark` (r: the mark's number / 255, g: its size / 63, b: 1 for a
 // tiled put). Their alpha channels carry only blend factors and are never read.
-
-struct GlyphFullOut {
-    float4 position [[position]];
-};
 
 // A triangle larger than the target, so a fragment runs once for every pixel (every cell, in the cells' pass).
 vertex GlyphFullOut glyph_full_vertex(uint vid [[vertex_id]]) {
@@ -195,23 +194,15 @@ struct GlyphLayerPlace {
 };
 
 // A cell's 48 bits as GlyphCell (GlyphTheme.swift) packs them: `lo` bits 0–31, `hi` bits 32–47. Column 7 bits, row 9,
-// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3, the tile 1; a shade its factor 8; a light,
-// a shade with the light flag (bit 25), whether it lays (17), its ink 12 from bit 26 and its strength 8 from bit 38.
+// the shade flag 1; a put then mark 5, size 6, ink 12, through 3, ground 3, the tile 1, emits 1; a shade its factor 8;
+// a light, a shade with the light flag (bit 25), whether it lays (17), feeds (18) and feeds the wide reach (19), its
+// ink 12 from bit 26 and its strength 8 from bit 38. What emits and feeds is the glow's (GlyphLight.metal).
 static inline uint2 glyphCellPlace(uint lo) { return uint2(lo & 0x7fu, (lo >> 7u) & 0x1ffu); }
-static inline bool glyphCellIsShade(uint lo) { return ((lo >> 16u) & 1u) == 1u; }
-static inline bool glyphCellIsLight(uint lo) { return glyphCellIsShade(lo) && ((lo >> 25u) & 1u) == 1u; }
 static inline bool glyphCellLays(uint lo) { return glyphCellIsLight(lo) && ((lo >> 17u) & 1u) == 1u; }
 
 // Whether the theme holds a light at all (GlyphTraits.anyLight), set when the shade pipelines are made: without one the
 // shade fragments carry no test for a light, and a theme without lights pays nothing for them.
 constant bool glyphLights [[function_constant(0)]];
-
-struct GlyphPointOut {
-    float4 position [[position]];
-    float size [[point_size]];
-    uint lo [[flat]];
-    uint hi [[flat]];
-};
 
 // One cell of a layer's frame as one point on the grid. The buffer holds six bytes a cell, read as three halves; the
 // draw's first vertex is the frame's first cell in it. A cell off the grid lands outside the target and is clipped.
@@ -319,10 +310,10 @@ fragment GlyphCells glyph_plate_light_fragment(GlyphFullOut in [[stage_in]],
 }
 
 // The fade, the cells' last pass: a cell's weight w counts from its left edge, 0 where the fade begins (and left of
-// it), 1 where the scene's area does. Its ink and ground go toward ink 0 by 1 − w and its mark is dropped unless its
-// own number, counted from the right edge so it keeps when the window widens, says keep; a cell of weight 0 is ink 0
-// and nothing else. The pipeline blends source-over, so the pass works it out here, a cell at a time, and the marks'
-// pass has nothing to work out about it.
+// it), 1 where the scene's area does (`glyphFadeWeight`, which the glow's lit pass reads the same way). Its ink and
+// ground go toward ink 0 by 1 − w and its mark is dropped unless its own number, counted from the right edge so it
+// keeps when the window widens, says keep; a cell of weight 0 is ink 0 and nothing else. The pipeline blends
+// source-over, so the pass works it out here, a cell at a time, and the marks' pass has nothing to work out about it.
 struct GlyphFade {
     float4 ink0;   // rgb: ink 0
     float4 span;   // x: column 0's left edge in points, y: where the fade begins, z: its width, w: points a cell
@@ -331,7 +322,7 @@ struct GlyphFade {
 
 fragment GlyphCells glyph_fade_fragment(GlyphFullOut in [[stage_in]], constant GlyphFade &f [[buffer(0)]]) {
     float2 cell = floor(in.position.xy);
-    float w = clamp((f.span.x + cell.x * f.span.w - f.span.y) / f.span.z, 0.0, 1.0);
+    float w = glyphFadeWeight(f.span.x + cell.x * f.span.w, f.span.y, f.span.z);
     if (w >= 1.0) discard_fragment();
     uint fromRight = uint(max(f.grid.x - 1.0 - cell.x, 0.0));
     bool dropped = w <= 0.0 || glyphRand(uint(cell.y) * 8191u + fromRight) > w * 1.15;

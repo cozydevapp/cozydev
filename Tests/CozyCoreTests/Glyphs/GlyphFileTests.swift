@@ -157,6 +157,68 @@ import Testing
         #expect(line?.contains("cell 1") == true)
     }
 
+    /// tiny() with a glow of a near reach and a layer that feeds it: a light at (2, 2) and an emitting put at (3, 2).
+    private func glowing() -> GlyphTheme {
+        var theme = tiny()
+        theme.glow = GlyphGlow(near: .init(reach: 9, gain: 4), haze: 0.25)
+        var data = Data()
+        GlyphCell.light(column: 2, row: 2, ink: 1, strength: 200, lays: false, feeds: .near).append(to: &data)
+        GlyphCell.put(column: 3, row: 2, mark: .dot, size: 20, ink: 1, through: 0, ground: 0, emits: true)
+            .append(to: &data)
+        theme.stack.append(.layer(GlyphLayer(
+            name: "lamps", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 1, puts: 1)], cells: data,
+            emit: GlyphEmit(strength: 1.5, reach: .near))))
+        return theme
+    }
+
+    @Test func aGlowAndItsEmittersComeBackAsTheyWereWritten() throws {
+        #expect(try GlyphFile.read(GlyphFile.write(glowing())) == glowing())
+    }
+
+    @Test func anEmitterNamingAReachTheThemeLacksIsRefused() throws {
+        // A light that feeds the wide reach, and a layer that emits to it, in a theme whose glow has only the near.
+        var light = glowing()
+        light.stack.append(still("far", cells: [.light(column: 5, row: 5, ink: 1, strength: 99, lays: false, feeds: .wide)]))
+        #expect(try refusal(light)?.contains("wide") == true)
+        var layer = glowing()
+        guard case .layer(var lamps) = layer.stack.last else { return }
+        lamps.emit = GlyphEmit(strength: 1, reach: .wide)
+        layer.stack[layer.stack.count - 1] = .layer(lamps)
+        #expect(try refusal(layer)?.contains("wide") == true)
+    }
+
+    @Test func anEmittingPutInALayerWithoutEmitIsRefused() throws {
+        var theme = glowing()
+        guard case .layer(var lamps) = theme.stack.last else { return }
+        lamps.emit = nil
+        theme.stack[theme.stack.count - 1] = .layer(lamps)
+        let line = try refusal(theme)
+        #expect(line?.contains("lamps") == true)
+        #expect(line?.contains("emit") == true)
+    }
+
+    /// A glow's numbers each just past its bound, or not a number, or a glow of no reach at all.
+    enum Past: CaseIterable { case nearReach, wideReach, gain, haze, emitStrength, notANumber, noReach }
+
+    @Test(arguments: Past.allCases) func aGlowOutsideItsBoundsIsRefused(past: Past) throws {
+        var theme = glowing()
+        let over = 0.5
+        switch past {
+        case .nearReach: theme.glow?.near?.reach = GlyphCaps.nearReach.upperBound + over
+        case .wideReach: theme.glow?.wide = .init(reach: GlyphCaps.wideReach.upperBound + over, gain: 1)
+        case .gain: theme.glow?.near?.gain = GlyphCaps.glowGain.upperBound + over
+        case .haze: theme.glow?.haze = GlyphCaps.haze.upperBound + over
+        case .notANumber: theme.glow?.near?.reach = .nan
+        case .noReach: theme.glow?.near = nil
+        case .emitStrength:
+            guard case .layer(var lamps) = theme.stack.last else { return }
+            lamps.emit?.strength = GlyphCaps.emitStrength.upperBound + over
+            theme.stack[theme.stack.count - 1] = .layer(lamps)
+        }
+        // A number JSON cannot hold is refused as the file is written; any other as it is read.
+        #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(try GlyphFile.write(theme)) }
+    }
+
     @Test func aFileCutOffMidBlockIsRefused() throws {
         let whole = try GlyphFile.write(tiny())
         #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(whole.prefix(whole.count - 3)) }

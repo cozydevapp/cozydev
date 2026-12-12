@@ -1,0 +1,274 @@
+import Foundation
+import Metal
+import CozyCore
+
+/// A glyph theme's glow: what its feeding lights and emitting puts give, spread over the cells around them and laid
+/// onto the cells' ink and ground in linear light, at cell resolution (GlyphLight.metal). Made only for a theme with a
+/// glow and something to feed it, with pipelines for the reaches the glow declares; it encodes its passes only in a
+/// frame where an emitter shows (`GlyphScene.encodeFrame`), and its textures are made for a view the first frame they
+/// are needed.
+///
+/// Its first pass, the emit pass, is open to whatever feeds the glow: `encode` hands it to the caller as an `Emitter`,
+/// which draws each showing emitter into it.
+final class GlyphLight {
+    /// The glow with every number held to its bounds: the engine never trusts a number it did not bound.
+    let glow: GlyphGlow
+    /// Each declared reach's half kernel, the centre's weight first, for its texels: a cell for the near reach, two for
+    /// the wide one, which is blurred at half the grid's size.
+    let kernels: [GlyphReach: [Float]]
+
+    private let emitPoints, emitPlate, blur, lit: MTLRenderPipelineState
+    /// The wide reach's horizontal pass, which halves the grid as it blurs: made only for a glow with a wide reach.
+    private let blurDown: MTLRenderPipelineState?
+
+    static let emitFormat = MTLPixelFormat.rgba16Float
+
+    /// `GlyphEmitDraw` in GlyphLight.metal.
+    struct EmitDraw {
+        var put: SIMD4<Float>
+    }
+
+    /// `GlyphBlur` in GlyphLight.metal.
+    private struct Blur {
+        var step: SIMD4<Float>
+    }
+
+    /// `GlyphLit` in GlyphLight.metal.
+    private struct Lit {
+        var look: SIMD4<Float>
+        var span: SIMD4<Float>
+    }
+
+    /// One view's light textures at its grid's size: each declared reach's emit texture and the blur's, and the lit
+    /// ink and ground the marks' pass reads in a frame with a glow.
+    final class Textures {
+        /// The near reach's emit texture, which ends the frame holding its blur, and the horizontal pass's.
+        let near: (emit: MTLTexture, across: MTLTexture)?
+        /// The wide reach's emit texture at the grid's size, and its two passes' at half of it, the last holding its
+        /// blur.
+        let wide: (emit: MTLTexture, across: MTLTexture, blurred: MTLTexture)?
+        let ink, ground: MTLTexture
+
+        init(
+            near: (emit: MTLTexture, across: MTLTexture)?,
+            wide: (emit: MTLTexture, across: MTLTexture, blurred: MTLTexture)?, ink: MTLTexture, ground: MTLTexture
+        ) {
+            self.near = near
+            self.wide = wide
+            self.ink = ink
+            self.ground = ground
+        }
+    }
+
+    /// The emit pass as the caller draws into it: its encoder, whose fragment texture 0 is the inks, and the draws
+    /// of an emitter layer's cells. The caller sets the vertex stage's cells and place (`glyph_point_vertex`).
+    struct Emitter {
+        let encoder: MTLRenderCommandEncoder
+        fileprivate let light: GlyphLight
+
+        /// Cells `first..<first + count` of the cells' buffer, a point a cell: its feeding lights and, at `emit`,
+        /// its emitting puts.
+        func points(first: Int, count: Int, emit: GlyphEmit?) {
+            guard count > 0 else { return }
+            var draw = light.draw(emit)
+            encoder.setRenderPipelineState(light.emitPoints)
+            encoder.setFragmentBytes(&draw, length: MemoryLayout<EmitDraw>.stride, index: 0)
+            encoder.drawPrimitives(type: .point, vertexStart: first, vertexCount: count)
+        }
+
+        /// A still's cells from its plate, over the whole grid.
+        func plate(_ plate: MTLTexture, emit: GlyphEmit?) {
+            var draw = light.draw(emit)
+            encoder.setRenderPipelineState(light.emitPlate)
+            encoder.setFragmentBytes(&draw, length: MemoryLayout<EmitDraw>.stride, index: 0)
+            encoder.setFragmentTexture(plate, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
+    }
+
+    init(glow given: GlyphGlow, device: MTLDevice, library: MTLLibrary) throws {
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+        }
+        func spread(_ reach: GlyphReach) -> GlyphGlow.Spread? {
+            given.spread(reach).map {
+                .init(reach: bounded($0.reach, GlyphCaps.reach(reach)), gain: bounded($0.gain, GlyphCaps.glowGain))
+            }
+        }
+        // A glow of neither reach is refused by the reader; one made by hand gets the near reach's least.
+        var glow = GlyphGlow(near: spread(.near), wide: spread(.wide), haze: bounded(given.haze, GlyphCaps.haze))
+        if glow.near == nil && glow.wide == nil { glow.near = .init(reach: GlyphCaps.nearReach.lowerBound, gain: 0) }
+        self.glow = glow
+        var kernels: [GlyphReach: [Float]] = [:]
+        if let near = glow.near { kernels[.near] = Self.kernel(reach: near.reach, texel: GlyphGrid.cell) }
+        if let wide = glow.wide { kernels[.wide] = Self.kernel(reach: wide.reach, texel: 2 * GlyphGrid.cell) }
+        self.kernels = kernels
+
+        enum Blend { case none, add }
+        func make(
+            _ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)],
+            constants: MTLFunctionConstantValues? = nil
+        ) throws -> MTLRenderPipelineState {
+            guard let v = library.makeFunction(name: vertex) else { throw SceneRendererError.missingFunction(vertex) }
+            let made = try constants.map { try library.makeFunction(name: fragment, constantValues: $0) }
+                ?? library.makeFunction(name: fragment)
+            guard let f = made else { throw SceneRendererError.missingFunction(fragment) }
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.label = fragment
+            descriptor.vertexFunction = v
+            descriptor.fragmentFunction = f
+            for (i, (format, blend)) in formats.enumerated() {
+                let attachment = descriptor.colorAttachments[i]!
+                attachment.pixelFormat = format
+                if blend == .add {
+                    attachment.isBlendingEnabled = true
+                    attachment.sourceRGBBlendFactor = .one
+                    attachment.destinationRGBBlendFactor = .one
+                    attachment.sourceAlphaBlendFactor = .one
+                    attachment.destinationAlphaBlendFactor = .zero
+                }
+            }
+            return try device.makeRenderPipelineState(descriptor: descriptor)
+        }
+        let pair = glow.near != nil && glow.wide != nil
+        let emits = Array(repeating: (Self.emitFormat, Blend.add), count: pair ? 2 : 1)
+        emitPoints = try make("glyph_point_vertex", pair ? "glyph_emit_pair_fragment" : "glyph_emit_fragment", emits)
+        emitPlate = try make(
+            "glyph_full_vertex", pair ? "glyph_emit_plate_pair_fragment" : "glyph_emit_plate_fragment", emits)
+        blur = try make("glyph_full_vertex", "glyph_blur_fragment", [(Self.emitFormat, .none)])
+        blurDown = glow.wide == nil
+            ? nil : try make("glyph_full_vertex", "glyph_blur_down_fragment", [(Self.emitFormat, .none)])
+        let constants = MTLFunctionConstantValues()
+        var near = glow.near != nil, wide = glow.wide != nil
+        constants.setConstantValue(&near, type: .bool, index: 1)
+        constants.setConstantValue(&wide, type: .bool, index: 2)
+        lit = try make(
+            "glyph_full_vertex", "glyph_lit_fragment", [(.rgba8Unorm, .none), (.rgba8Unorm, .none)],
+            constants: constants)
+    }
+
+    /// A Gaussian's half kernel for a reach in points over texels of `texel` points: sigma a third of the reach, taps
+    /// out to three sigmas, the centre's weight first, the weights summing to one over the whole kernel (the centre
+    /// once, each other weight twice). The reach is bounded before it is counted in taps.
+    static func kernel(reach: Double, texel: Double) -> [Float] {
+        let bounded = reach.isFinite ? min(max(reach, GlyphCaps.nearReach.lowerBound), GlyphCaps.wideReach.upperBound)
+            : GlyphCaps.nearReach.lowerBound
+        let sigma = bounded / 3 / texel
+        let taps = Int((3 * sigma).rounded(.up))
+        let raw = (0...taps).map { exp(-Double($0 * $0) / (2 * sigma * sigma)) }
+        let sum = raw[0] + 2 * raw.dropFirst().reduce(0, +)
+        return raw.map { Float($0 / sum) }
+    }
+
+    /// The draw's uniforms for an emitter layer whose puts emit at `emit`.
+    fileprivate func draw(_ emit: GlyphEmit?) -> EmitDraw {
+        let strength = emit.map {
+            $0.strength.isFinite ? min(max($0.strength, GlyphCaps.emitStrength.lowerBound), GlyphCaps.emitStrength.upperBound) : 0
+        } ?? 0
+        return EmitDraw(put: SIMD4(
+            Float(strength), emit?.reach == .wide ? 1 : 0, glow.near == nil ? 1 : 0, 0))
+    }
+
+    /// A view's light textures for a grid of `columns` × `rows` cells.
+    func textures(columns: Int, rows: Int, device: MTLDevice) -> Textures {
+        func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ label: String) -> MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: format, width: width, height: height, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = [.renderTarget, .shaderRead]
+            guard let made = device.makeTexture(descriptor: descriptor) else {
+                fatalError("GlyphLight: no \(width) × \(height) \(label) texture")
+            }
+            made.label = label
+            return made
+        }
+        let halfColumns = (columns + 1) / 2, halfRows = (rows + 1) / 2
+        return Textures(
+            near: glow.near == nil ? nil : (
+                texture(Self.emitFormat, columns, rows, "glyph glow near"),
+                texture(Self.emitFormat, columns, rows, "glyph glow near across")),
+            wide: glow.wide == nil ? nil : (
+                texture(Self.emitFormat, columns, rows, "glyph glow wide"),
+                texture(Self.emitFormat, halfColumns, halfRows, "glyph glow wide across"),
+                texture(Self.emitFormat, halfColumns, halfRows, "glyph glow wide blurred")),
+            ink: texture(.rgba8Unorm, columns, rows, "glyph lit ink"),
+            ground: texture(.rgba8Unorm, columns, rows, "glyph lit ground"))
+    }
+
+    /// The glow into `textures`' lit ink and ground from the cells' `ink` and `ground`: the emit pass, whose draws
+    /// `emit` makes, each reach's blur and the lit pass. `span` is the fade's, as `GlyphFade` holds it. How many
+    /// passes it encoded.
+    func encode(
+        into buffer: MTLCommandBuffer, textures: Textures, ink: MTLTexture, ground: MTLTexture, inks: MTLTexture,
+        span: SIMD4<Float>, emit: (Emitter) -> Void
+    ) -> Int {
+        var passes = 0
+        // 1. Emit.
+        let pass = MTLRenderPassDescriptor()
+        for (i, target) in [textures.near?.emit, textures.wide?.emit].compactMap({ $0 }).enumerated() {
+            pass.colorAttachments[i].texture = target
+            pass.colorAttachments[i].loadAction = .clear
+            pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[i].storeAction = .store
+        }
+        if let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) {
+            passes += 1
+            encoder.label = "glyph glow emit"
+            encoder.setFragmentTexture(inks, index: 0)
+            emit(Emitter(encoder: encoder, light: self))
+            encoder.endEncoding()
+        }
+
+        // 2. Blur.
+        func blurPass(
+            _ pipeline: MTLRenderPipelineState, from: MTLTexture, to: MTLTexture, step: SIMD2<Float>, kernel: [Float],
+            label: String
+        ) {
+            let pass = MTLRenderPassDescriptor()
+            pass.colorAttachments[0].texture = to
+            pass.colorAttachments[0].loadAction = .dontCare
+            pass.colorAttachments[0].storeAction = .store
+            guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
+            passes += 1
+            encoder.label = label
+            var blur = Blur(step: SIMD4(step.x, step.y, Float(kernel.count - 1), 0))
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(&blur, length: MemoryLayout<Blur>.stride, index: 0)
+            kernel.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
+            encoder.setFragmentTexture(from, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+        if let near = textures.near, let kernel = kernels[.near] {
+            blurPass(blur, from: near.emit, to: near.across, step: SIMD2(1, 0), kernel: kernel, label: "glyph glow near across")
+            blurPass(blur, from: near.across, to: near.emit, step: SIMD2(0, 1), kernel: kernel, label: "glyph glow near down")
+        }
+        if let wide = textures.wide, let kernel = kernels[.wide], let blurDown {
+            blurPass(blurDown, from: wide.emit, to: wide.across, step: SIMD2(1, 0), kernel: kernel, label: "glyph glow wide across")
+            blurPass(blur, from: wide.across, to: wide.blurred, step: SIMD2(0, 1), kernel: kernel, label: "glyph glow wide down")
+        }
+
+        // 3. Lit.
+        let litPass = MTLRenderPassDescriptor()
+        for (i, target) in [textures.ink, textures.ground].enumerated() {
+            litPass.colorAttachments[i].texture = target
+            litPass.colorAttachments[i].loadAction = .dontCare
+            litPass.colorAttachments[i].storeAction = .store
+        }
+        if let encoder = buffer.makeRenderCommandEncoder(descriptor: litPass) {
+            passes += 1
+            encoder.label = "glyph glow lit"
+            var uniforms = Lit(
+                look: SIMD4(Float(glow.near?.gain ?? 0), Float(glow.wide?.gain ?? 0), Float(glow.haze), 0), span: span)
+            encoder.setRenderPipelineState(lit)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Lit>.stride, index: 0)
+            encoder.setFragmentTexture(ink, index: 0)
+            encoder.setFragmentTexture(ground, index: 1)
+            if let near = textures.near { encoder.setFragmentTexture(near.emit, index: 2) }
+            if let wide = textures.wide { encoder.setFragmentTexture(wide.blurred, index: 3) }
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
+        }
+        return passes
+    }
+}
