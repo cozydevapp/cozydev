@@ -382,6 +382,9 @@ public enum GlyphFile {
         _ layer: GlyphLayer, at: String, canvas: GlyphCanvas, ink: (Int, String) throws -> Void
     ) throws -> Double {
         guard layer.kind != .parts else { throw GlyphFileError("\(at): a free layer is a still, a loop or a clip, not parts") }
+        guard layer.emit == nil else {
+            throw GlyphFileError("\(at): a free layer has emit, but its marks feed no glow")
+        }
         let width = Double(canvas.columns) * GlyphGrid.cell, height = Double(canvas.rows) * GlyphGrid.cell
         var largest = 0.0
         for (f, frame) in layer.frames.enumerated() {

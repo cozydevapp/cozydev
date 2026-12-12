@@ -373,6 +373,16 @@ import Testing
         }
     }
 
+    @Test func aFreeLayerThatEmitsIsRefused() throws {
+        var theme = tiny()
+        theme.glow = GlyphGlow(near: .init(reach: 6, gain: 1))
+        guard case .layer(var motes) = free("motes", [mark()]) else { return }
+        motes.emit = GlyphEmit(strength: 1, reach: .near)
+        theme.stack.append(.layer(motes))
+        let line = try refusal(theme)
+        #expect(line?.contains("motes") == true && line?.contains("emit") == true, "\(line ?? "")")
+    }
+
     @Test func aFreeLayerOfPartsIsRefused() throws {
         var theme = tiny()
         theme.stack.append(free("motes", kind: .parts, [mark()]))

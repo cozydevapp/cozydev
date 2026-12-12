@@ -3091,8 +3091,11 @@
           return handle;
         },
       };
-      // A free layer has no parts, so nothing to count.
-      if (!countable) delete handle.count;
+      // A free layer has no parts, so nothing to count, and its marks feed no glow.
+      if (!countable) {
+        delete handle.count;
+        delete handle.emits;
+      }
       return Object.freeze(handle);
     }
 

@@ -159,7 +159,12 @@ public enum GlyphShot {
                     let frame = layer.frames[index]
                     for i in frame.first..<(frame.first + frame.cells) {
                         let mark = GlyphFreeMark.at(i, in: layer.cells)
-                        let x = canvasX + canvasW - mark.fromRight, y = canvasY + mark.y, half = mark.size / 2
+                        let x = canvasX + canvasW - mark.fromRight, y = canvasY + mark.y
+                        // The shader's quad without its pixel and a half: half the size along the mark's own axes, a
+                        // soft dot's softness beyond it, turned with the mark.
+                        let soft = mark.mark == .dot ? Double(max(mark.weight - 3, 0)) / 4 * mark.size / 2 : 0
+                        let reach = mark.size / 2 + soft / 2
+                        let half = reach * (abs(cos(mark.angle)) + abs(sin(mark.angle)))
                         low = (min(low.x, x - half), min(low.y, y - half))
                         high = (max(high.x, x + half), max(high.y, y + half))
                     }

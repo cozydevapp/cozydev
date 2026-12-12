@@ -74,6 +74,19 @@ import Testing
             free: true)))
         let rect = try GlyphShot.rect("layer:motes", theme: theme, options: Self.options(seconds: 0), tick: 0, scale: 2)
         #expect(rect == PixelRect(x: 1818, y: 8, w: 46, h: 34))
+
+        // The square turned an eighth of a turn reaches half its diagonal, 2√2 pt, from its centre (930, 6) pt.
+        var turned = Data()
+        GlyphFreeMark(fromRight: 30, y: 6, size: 4, mark: .square, angle: .pi / 4, ink: 1, alpha: 1, add: false, weight: 3)
+            .append(to: &turned)
+        theme.stack[theme.stack.count - 1] = .layer(GlyphLayer(
+            name: "motes", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 1)], cells: turned,
+            free: true))
+        let box = try GlyphShot.rect("layer:motes", theme: theme, options: Self.options(seconds: 0), tick: 0, scale: 2)
+        let reach = 2 * 2.0.squareRoot()
+        #expect(box == PixelRect(
+            x: Int(((930 - reach) * 2).rounded()), y: Int(((6 - reach) * 2).rounded()), w: Int((4 * reach).rounded()),
+            h: Int((4 * reach).rounded())))
     }
 
     @Test func aCommandWithNoGlyphWaySaysSoAndChangesNothing() throws {

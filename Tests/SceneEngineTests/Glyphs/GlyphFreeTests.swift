@@ -130,6 +130,32 @@ import CozyCore
         #expect(left > 0)
     }
 
+    @Test func aLargeFreeMarkNearTheFadeDrawsNothingLeftOfIt() throws {
+        // A 128-column canvas with the text's edge at 800 pt: the fade begins at 640 pt, 64 pt into the canvas. A column
+        // of red dots of 32 pt, a point apart, centred 8 pt right of it: their weight is small, so a few of them are
+        // kept, and each reaches 16 pt to either side of its centre.
+        let width = 384.0
+        let dots = (0...600).map { Self.mark(72, Double($0), width: width, size: 32, ink: 1) }
+        let theme = Scene.theme(
+            canvas: GlyphCanvas(columns: 128, rows: 200, anchor: .top), stack: [Self.free("column", dots)])
+        let image = try render(theme, textRight: 800)
+        #expect(Scene.any(image, x: 1280..<1330, y: 0..<1200) { $0 != Scene.black })
+        #expect(!Scene.any(image, x: 0..<1280, y: 0..<1200) { $0 != Scene.black })
+    }
+
+    @Test func aFrameThatClaimsMoreMarksThanItsLayerHoldsDrawsOnlyThose() throws {
+        // A free still made by hand whose frame claims two marks and holds one, then a free layer shown only when
+        // asking, whose green square follows it in the free marks' buffer.
+        let short = GlyphEntry.layer(GlyphLayer(
+            name: "short", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 2)],
+            cells: Self.records([Self.mark(30, 30, size: 3, ink: 1)]), free: true))
+        let later = Self.free("later", [Self.mark(45, 45, size: 3, mark: .square, ink: 2)], when: ["asking"])
+        let image = try render(Scene.theme(stack: [short, later]))
+        let red = Self.pixel(30, 30), green = Self.pixel(45, 45)
+        #expect(Self.isRed(Scene.pixel(image, red.x, red.y)))
+        #expect(Scene.pixel(image, green.x, green.y) == Scene.black)
+    }
+
     @Test func aWindowWithoutAStripDrawsNoFreeMarks() throws {
         let dots = (0..<20).flatMap { r in (0..<20).map { Self.mark(Double($0 * 3) + 1.5, Double(r * 3) + 1.5, size: 3, ink: 1) } }
         let scene = GlyphScene(theme: Scene.theme(stack: [Self.free("all", dots)]), world: { WorldInputs() })

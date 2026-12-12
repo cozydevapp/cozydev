@@ -55,8 +55,9 @@ public final class GlyphScene: SceneSelfDrawing {
     /// Every layer's cells end to end until `prepare` puts them in `cells`; nil after.
     private var pending: Data?
     private var cells: MTLBuffer?
-    /// Where each free layer's marks begin in the free marks' buffer, in marks, by stack index.
-    private let firstFree: [Int: Int]
+    /// Where each free layer's marks begin in the free marks' buffer, in marks, and how many it holds, by stack index:
+    /// a frame is drawn only as far as its layer's marks reach, whatever its count says.
+    private let firstFree: [Int: (first: Int, held: Int)]
     /// Every free layer's marks end to end until `prepare` puts them in `freeMarks`; nil after.
     private var pendingFree: Data?
     /// The free marks: made only for a theme with a free layer that holds any.
@@ -182,11 +183,11 @@ public final class GlyphScene: SceneSelfDrawing {
         traits = GlyphTraits(of: theme)
         var stripped = theme
         var all = Data(), free = Data()
-        var first: [Int: Int] = [:], firstFree: [Int: Int] = [:]
+        var first: [Int: Int] = [:], firstFree: [Int: (first: Int, held: Int)] = [:]
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(var layer) = entry else { continue }
             if layer.free {
-                firstFree[i] = free.count / GlyphFreeMark.bytes
+                firstFree[i] = (free.count / GlyphFreeMark.bytes, layer.cells.count / GlyphFreeMark.bytes)
                 free.append(layer.cells)
             } else {
                 first[i] = all.count / GlyphCell.bytes
@@ -836,6 +837,12 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.setFragmentTexture(textures.mark, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         guard let records = freeMarks, let inks else { return 0 }
+        // A free mark is weighed by the fade at its centre, but its quad reaches further: nothing of it is drawn left
+        // of where the fade begins.
+        let fadeStart = Int((max(0, grid.sceneLeft - GlyphGrid.fade) * scale).rounded(.down))
+        let xFree = min(max(x0, fadeStart), target.width)
+        guard xFree < target.width else { return 0 }
+        encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
         return encodeFree(
             draws, records: records, lit: lit, pipelines: pipelines, grid: grid, frame: frame, scale: scale,
             inks: inks, target: target, into: encoder)
@@ -862,12 +869,14 @@ public final class GlyphScene: SceneSelfDrawing {
             salt: .zero)
         var count = 0
         for draw in draws {
-            guard case .layer(let layer) = theme.stack[draw.entry], layer.free, let base = firstFree[draw.entry] else {
-                continue
-            }
+            guard case .layer(let layer) = theme.stack[draw.entry], layer.free, let free = firstFree[draw.entry]
+            else { continue }
+            let (base, held) = free
             for index in draw.frames where layer.frames.indices.contains(index) {
                 let shown = layer.frames[index]
-                guard shown.cells > 0 else { continue }
+                // A frame made by hand may claim marks its layer does not hold; it draws those it does.
+                let marks = min(shown.cells, held - shown.first)
+                guard shown.first >= 0, marks > 0 else { continue }
                 if count == 0 {
                     encoder.setRenderPipelineState(pipeline)
                     encoder.setVertexTexture(inks, index: 0)
@@ -880,7 +889,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 encoder.setVertexBuffer(records, offset: (base + shown.first) * GlyphFreeMark.bytes, index: 0)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<FreeDraw>.stride, index: 1)
-                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: shown.cells)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: marks)
                 count += 1
             }
         }
