@@ -314,7 +314,7 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
   count. Put the question where the camera's motion leaves it standing: a light on a turning axis, or at the point a
   drift looks at, lands on one column and stays put. A star of bare light cells changed 17 to 28 cells; a soft halo
   of light laid on the sky round it took it past 40. The path's first oval of light cells at 0.3 + 0.2 strength carried it,
-  one at 0.78 read as a solid egg; what ships is a graded oval (0.12·e^(−2.2q) + 0.36·e^(−0.42q) in q, the distance
+  one at 0.78 read as a solid egg; the finished scene has a graded oval (0.12·e^(−2.2q) + 0.36·e^(−0.42q) in q, the distance
   from its middle) breathing 0.6 to 1.0 over 4 s. The cloud's own lights may stand on top, but the cells carry the check.
 - **Light marks, not dots, for a lamp of cells.** Dots on lit cells read as hollow rings and loose specks at 2 px/pt.
 - **A light's edge is round and goes to nothing.** The path's question light, cut off at the edge of its square of
@@ -335,7 +335,7 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
   frames the scene by where it lands on screen, not by metres from the path, thin it toward the strip's edge with a
   ragged edge rather than a cut, and fade a cloud's ground out well before the strip's edges.
 - **The scarce thing is points, not area.** A cloud holds 32 768 points and a theme 65 536, and the path's first build reached 65 458
-  points while using 335 000 of the 576 000 pt², and the shipped one holds 52 570 and 310 733; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
+  points while using 335 000 of the 576 000 pt², and the finished one holds 52 570 and 310 733; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
   own. Draw small shining points with a large `sizeAt` and spend the points on what has to read. Cull at bake what the
   camera can never show: a drift toward `look` moves things outward only, so culling at the authored pose is safe; a
   sway is not.
