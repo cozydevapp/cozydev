@@ -585,9 +585,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// The twin of `sceneMaker` for a glyph theme, which a launch shows only under the developer's switch: with the
     /// developer tools it sees the world through the remote's overrides, and is drawn at the remote's day as any
-    /// scene is; without them, at the feed's world. It takes no remote events and no busy layer.
-    private static func glyphSceneMaker(feed: WorldFeed, developer: DeveloperTools?) -> (GlyphTheme) -> SceneContent {
-        { theme in GlyphScene(theme: theme, world: developer?.world ?? { feed.inputs }) }
+    /// scene is; without them, at the feed's world. It takes no remote events and no busy layer. `denser` reads the
+    /// file's other densities, off the thread that draws.
+    private static func glyphSceneMaker(
+        feed: WorldFeed, developer: DeveloperTools?
+    ) -> (GlyphTheme, GlyphScene.Denser?) -> SceneContent {
+        { theme, denser in GlyphScene(theme: theme, world: developer?.world ?? { feed.inputs }, denser: denser) }
     }
 
     /// The engine on `content`, or, when its shaders do not build, on plain ink (`tookContent` false); nil when

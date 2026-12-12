@@ -79,7 +79,7 @@ final class GlyphClouds {
 
     /// The points' pipeline, its vertex stage told which reaches of the glow it reads, blended as the free marks' are:
     /// one, one − source alpha, and a point that gives no alpha is added.
-    private static func pipeline(near: Bool, wide: Bool, device: MTLDevice, library: MTLLibrary) throws
+    static func pipeline(near: Bool, wide: Bool, device: MTLDevice, library: MTLLibrary) throws
         -> MTLRenderPipelineState
     {
         let values = MTLFunctionConstantValues()
@@ -108,10 +108,13 @@ final class GlyphClouds {
     /// vertex buffer index 0, `view` at vertex and fragment index 2 and `salt` at vertex index 3, one four-vertex strip
     /// a point from its first. The caller has bound the frame (`GlyphFreeFrame`) at index 1, the inks at vertex texture
     /// 0 and, in a lit frame, the glow's textures at 1 and 2; this sets its own pipeline. Nothing for an entry that
-    /// holds no points.
-    func encode(entry: Int, view: GlyphCloudView, lit: Bool, salt: UInt32, into encoder: MTLRenderCommandEncoder) {
+    /// holds no points. `litPipeline` is the lit draw a density made when the clouds' own was made without the glow.
+    func encode(
+        entry: Int, view: GlyphCloudView, lit: Bool, litPipeline: MTLRenderPipelineState? = nil, salt: UInt32,
+        into encoder: MTLRenderCommandEncoder
+    ) {
         guard let first = first[entry], let count = count[entry], count > 0 else { return }
-        encoder.setRenderPipelineState(lit ? self.lit ?? plain : plain)
+        encoder.setRenderPipelineState(lit ? self.lit ?? litPipeline ?? plain : plain)
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
         var view = view, salt = salt
         encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)

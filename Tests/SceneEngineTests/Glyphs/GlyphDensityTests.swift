@@ -503,4 +503,296 @@ import CozyCore
             #expect(stats.cellsDrawn > 0, "\(hostile): nothing drawn")
         }
     }
+
+    // MARK: The scene chooses its density
+
+    /// The densities the motif's file lists.
+    static let listed = [1.0, 1.5, 2.0]
+
+    /// A block of `side` × `side` of density 1's cells at density 1's (column, row), laid in density `d`.
+    static func block(_ column: Int, _ row: Int, side: Int = 2, ink: Int = 1, at d: Double) -> [Laid] {
+        let n = Int(Double(side) * d), c = Int(Double(column) * d), r = Int(Double(row) * d)
+        return (0..<n).flatMap { y in (0..<n).map { x in Self.fill(c + x, r + y, ink: ink) } }
+    }
+
+    /// An 80 × 200 canvas listing 1, 1.5 and 2, at `d`: a still of blocks at its corners and middle, a loop of eight
+    /// frames walking a block across, a still for a question that enters a clip of twenty frames, and one for urgency,
+    /// so that a file holds it.
+    static func motif(_ d: Double) -> GlyphTheme {
+        let columns = Int(80 * d), rows = Int(200 * d)
+        let ground = [(0, 0), (76, 0), (0, 196), (76, 196), (38, 98)].flatMap { block($0.0, $0.1, side: 4, at: d) }
+        func shown(_ entry: GlyphEntry, when: String, enter: String? = nil) -> GlyphEntry {
+            guard case .layer(var layer) = entry else { return entry }
+            layer.when = [when]
+            layer.enter = enter
+            return .layer(layer)
+        }
+        let question = shown(
+            layer("q", frames: [block(70, 10, ink: 3, at: d)], columns: columns, rows: rows), when: "asking",
+            enter: "opens")
+        let alarm = shown(layer("alarm", frames: [block(74, 10, ink: 1, at: d)], columns: columns, rows: rows), when: "urgent")
+        var theme = Scene.theme(
+            canvas: GlyphCanvas(columns: 80, rows: 200, anchor: .top, densities: listed), stops: inks,
+            stack: [
+                layer("ground", frames: [ground], columns: columns, rows: rows),
+                layer("walk", kind: .loop, frames: (0..<8).map { block(20 + 4 * $0, 30, ink: 2, at: d) },
+                      columns: columns, rows: rows),
+                question,
+                alarm,
+                layer("opens", kind: .clip, frames: (0..<20).map { block(10 + 3 * $0, 60, ink: 4, at: d) },
+                      columns: columns, rows: rows),
+            ])
+        theme.density = d
+        return theme
+    }
+
+    /// A reader of `make`'s densities that a test can hold back and let go, and that throws for `fails`; it keeps
+    /// every density it was asked for.
+    final class Reader: @unchecked Sendable {
+        private let lock = NSLock()
+        private let gate = DispatchSemaphore(value: 0)
+        private var heldBack = false, waiting = 0, asked: [Double] = []
+        let fails: Set<Double>
+        let make: @Sendable (Double) -> GlyphTheme
+
+        init(fails: Set<Double> = [], make: @escaping @Sendable (Double) -> GlyphTheme = GlyphDensityTests.motif) {
+            self.fails = fails
+            self.make = make
+        }
+
+        var calls: [Double] { lock.withLock { asked } }
+
+        func holdBack() { lock.withLock { heldBack = true } }
+
+        func letGo() {
+            let waiters = lock.withLock {
+                heldBack = false
+                defer { waiting = 0 }
+                return waiting
+            }
+            for _ in 0..<waiters { gate.signal() }
+        }
+
+        func read(_ density: Double) throws -> GlyphTheme {
+            let wait = lock.withLock {
+                asked.append(density)
+                if heldBack { waiting += 1 }
+                return heldBack
+            }
+            if wait { gate.wait() }
+            if fails.contains(density) { throw GlyphFileError("layer walk names ink 9, which the theme lacks") }
+            return make(density)
+        }
+    }
+
+    /// A scene given `reader`'s density `given`, reading the others through it.
+    static func scene(given: Double = 1, reader: Reader?) -> GlyphScene {
+        let make = reader?.make ?? motif
+        return GlyphScene(
+            theme: make(given), world: { WorldInputs() }, denser: reader.map { reader in { try reader.read($0) } })
+    }
+
+    func draw(_ scene: GlyphScene, _ frame: SceneFrame) throws -> RGBAImage {
+        try OffscreenRender.render(glyphs: scene, frame: frame, scale: 2, renderer: renderer)
+    }
+
+    /// Waits for the reads begun, and draws a frame, whose top takes what they made.
+    func settle(_ scene: GlyphScene, _ frame: SceneFrame) throws -> RGBAImage {
+        scene.densities.settle()
+        return try draw(scene, frame)
+    }
+
+    /// The frame a scene given density `d` alone draws, without a reader.
+    func alone(_ d: Double, _ frame: SceneFrame, make: (Double) -> GlyphTheme = GlyphDensityTests.motif) throws
+        -> RGBAImage
+    {
+        try draw(GlyphScene(theme: make(d), world: { WorldInputs() }), frame)
+    }
+
+    @Test(arguments: [0.8, 1.0, 1.4, 1.5, 2.2])
+    func theSceneShowsTheDensestDensityNotOverItsScale(_ desired: Double) throws {
+        let scene = Self.scene(reader: Reader())
+        let frame = Self.frame(desired)
+        _ = try draw(scene, frame)
+        let image = try settle(scene, frame)
+        let named = GlyphFit.density(desired: desired, of: Self.listed)
+        #expect(scene.stats(view: 1)?.density == named, "at \(desired)")
+        #expect(image == (try alone(named, frame)), "at \(desired): not the frame of a scene given \(named)")
+    }
+
+    @Test func theOldDensityIsDrawnUntilTheNewOneIsRead() throws {
+        let reader = Reader()
+        reader.holdBack()
+        let scene = Self.scene(reader: reader)
+        let large = Self.frame(1.5)
+        _ = try draw(scene, large)
+        let waiting = try draw(scene, Self.frame(1.5, tick: 1))
+        #expect(scene.stats(view: 1)?.density == 1)
+        #expect(waiting == (try alone(1, Self.frame(1.5, tick: 1))), "density 1 magnified while 1.5 is read")
+        #expect(scene.state(view: 1)?.contains("reading 1.5") == true)
+        reader.letGo()
+        let landed = try settle(scene, Self.frame(1.5, tick: 2))
+        #expect(scene.stats(view: 1)?.density == 1.5)
+        #expect(landed == (try alone(1.5, Self.frame(1.5, tick: 2))), "the next frame is density 1.5's")
+    }
+
+    @Test func aLoopStandsOnTheSameFrameAfterASwitch() throws {
+        let reader = Reader()
+        reader.holdBack()
+        let scene = Self.scene(reader: reader)
+        let always = GlyphScene(theme: Self.motif(1.5), world: { WorldInputs() })
+        // The question comes at tick 90, and its clip begins before the switch at tick 99.
+        func frame(_ tick: Int) -> SceneFrame {
+            Scene.frame(
+                1440, 900, textRight: 1080, tick: tick, signals: tick >= 90 ? Scene.asking : SceneSignals())
+        }
+        for tick in 85...98 {
+            _ = try draw(scene, frame(tick))
+            _ = try draw(always, frame(tick))
+        }
+        #expect(scene.playing(view: 1) == ["opens"], "the clip begun before the switch")
+        reader.letGo()
+        scene.densities.settle()
+        _ = try draw(scene, frame(99))
+        _ = try draw(always, frame(99))
+        #expect(scene.stats(view: 1)?.density == 1.5, "switched at tick 99")
+        let after = try draw(scene, frame(100))
+        #expect(after == (try draw(always, frame(100))), "tick 100 after the switch")
+        #expect(scene.playing(view: 1) == always.playing(view: 1))
+    }
+
+    @Test func aDensityIsReadOnceHoweverManyFramesAskForIt() throws {
+        let reader = Reader()
+        reader.holdBack()
+        let scene = Self.scene(reader: reader)
+        for tick in 0..<30 { _ = try draw(scene, Self.frame(1.5, tick: tick)) }
+        // Every read begun while it was held back is let through.
+        reader.letGo()
+        scene.densities.settle()
+        #expect(reader.calls == [1.5])
+    }
+
+    @Test func aDensityThatCannotBeReadIsGivenUpOnce() throws {
+        let reader = Reader(fails: [1.5])
+        let scene = Self.scene(reader: reader)
+        for tick in 0..<60 { _ = try settle(scene, Self.frame(1.5, tick: tick)) }
+        #expect(reader.calls == [1.5])
+        #expect(scene.stats(view: 1)?.density == 1)
+        let state = try #require(scene.state(view: 1))
+        #expect(state.contains("density 1") && !state.contains { $0.hasPrefix("reading") }, "\(state)")
+    }
+
+    @Test func twoViewsAtDifferentScalesEachDrawTheirOwnDensity() throws {
+        let scene = Self.scene(reader: Reader())
+        let small = Self.frame(1, view: 1), larger = Self.frame(1.5, view: 2)
+        _ = try draw(scene, small)
+        _ = try draw(scene, larger)
+        scene.densities.settle()
+        for tick in 1...2 {
+            let one = Self.frame(1, tick: tick, view: 1), two = Self.frame(1.5, tick: tick, view: 2)
+            #expect(try draw(scene, one) == (try alone(1, one)), "view 1 at tick \(tick)")
+            #expect(scene.stats(view: 1)?.density == 1)
+            #expect(try draw(scene, two) == (try alone(1.5, two)), "view 2 at tick \(tick)")
+            #expect(scene.stats(view: 2)?.density == 1.5)
+        }
+    }
+
+    @Test func aDensityNobodyDrawsIsLetGo() throws {
+        let scene = Self.scene(reader: Reader())
+        _ = try draw(scene, Self.frame(1.5))
+        _ = try settle(scene, Self.frame(1.5, tick: 1))
+        #expect(scene.stats(view: 1)?.density == 1.5)
+        _ = try draw(scene, Self.frame(1, tick: 2))
+        _ = try settle(scene, Self.frame(1, tick: 3))
+        #expect(Array(scene.densities.loaded.keys) == [1], "the densities held: \(scene.densities.loaded.keys)")
+    }
+
+    @Test func aViewClosedWhileItsDensityIsReadLeavesNothingBehind() throws {
+        let reader = Reader()
+        reader.holdBack()
+        let scene = Self.scene(reader: reader)
+        _ = try draw(scene, Self.frame(1.5, view: 1))
+        scene.viewClosed(1)
+        reader.letGo()
+        _ = try settle(scene, Self.frame(1, view: 2))
+        #expect(reader.calls == [1.5])
+        #expect(Array(scene.densities.loaded.keys) == [1], "the densities held: \(scene.densities.loaded.keys)")
+    }
+
+    enum OnlyDense: CaseIterable {
+        case lens, light
+    }
+
+    @Test(arguments: OnlyDense.allCases)
+    func aDensityWithAMarkTheFirstDoesNotHaveIsDrawn(_ only: OnlyDense) throws {
+        // Density 1 holds a red block; the 1.5 also a lens, or a light that lays and feeds the glow.
+        @Sendable func make(_ d: Double) -> GlyphTheme {
+            let columns = Int(80 * d), rows = Int(200 * d)
+            var cells = Self.block(60, 20, at: d)
+            if d > 1 {
+                switch only {
+                case .lens:
+                    cells.append(Laid(column: 90, row: 75) {
+                        .put(column: $0, row: $1, mark: .lens, size: 63, ink: 2, through: 0, ground: 0)
+                    })
+                case .light:
+                    cells.append(Laid(column: 90, row: 75) {
+                        .light(column: $0, row: $1, ink: 4, strength: 255, lays: true, feeds: .near)
+                    })
+                }
+            }
+            var theme = Scene.theme(
+                canvas: GlyphCanvas(columns: 80, rows: 200, anchor: .top, densities: [1, 1.5]), stops: Self.inks,
+                stack: [Self.layer("marks", frames: [cells], columns: columns, rows: rows)])
+            theme.glow = only == .light ? Self.glow : nil
+            theme.density = d
+            return theme
+        }
+        let scene = Self.scene(reader: Reader(make: make))
+        let frame = Self.frame(1.5)
+        _ = try draw(scene, frame)
+        let image = try settle(scene, frame)
+        #expect(scene.stats(view: 1)?.density == 1.5)
+        #expect(image == (try alone(1.5, frame, make: make)), "\(only): not as a scene given the 1.5 draws it")
+    }
+
+    @Test func aStillSceneIsDrawnAgainWhenItsDensityLands() throws {
+        let reader = Reader()
+        reader.holdBack()
+        let scene = Self.scene(reader: reader)
+        _ = try draw(scene, Self.frame(1.5))
+        let still = Scene.frame(1440, 900, textRight: 1080, tick: 1, still: true)
+        let before = scene.revision(layer: 0, frame: still)
+        #expect(scene.revision(layer: 0, frame: still) == before, "nothing has changed yet")
+        reader.letGo()
+        scene.densities.settle()
+        #expect(scene.revision(layer: 0, frame: still) != before)
+    }
+
+    @Test func aSceneWithoutAReaderDrawsWhatItWasGivenAtEveryScale() throws {
+        let scene = GlyphScene(theme: Self.motif(1.5), world: { WorldInputs() })
+        _ = try draw(scene, Self.frame(1))
+        let stats = try #require(scene.stats(view: 1))
+        #expect(stats.density == 1.5)
+        #expect(stats.scale == GlyphFit(desired: 1, density: 1.5, pixelsPerPoint: 2).scale)
+        #expect(scene.densities.reading.isEmpty && Array(scene.densities.loaded.keys) == [1.5], "nothing asked for")
+    }
+
+    @Test func aLaunchedFileReadsItsDenserDensitiesFromItsBytes() throws {
+        let bench = try GlyphLaunchTests.Bench(
+            try GlyphFile.write(Self.motif(1), denser: [Self.motif(1.5), Self.motif(2)]))
+        defer { bench.cleanUp() }
+        let launch = SceneFile.launch(
+            environment: ["COZYDEV_THEME": bench.file.path, "COZYDEV_DEV": "1"], resources: nil,
+            catalog: ThemeCatalog(folder: nil), chosen: nil, own: nil, waitsForDoc: false,
+            make: { DocScene(doc: $0, world: { WorldInputs() }) },
+            makeGlyphs: { GlyphScene(theme: $0, world: { WorldInputs() }, denser: $1) }, log: { _ in })
+        let scene = try #require(launch.content as? GlyphScene)
+        #expect(scene.density == 1, "the launch reads density 1")
+        let frame = Self.frame(2)
+        _ = try draw(scene, frame)
+        let image = try settle(scene, frame)
+        #expect(scene.stats(view: 1)?.density == 2)
+        #expect(image == (try alone(2, frame)))
+    }
 }

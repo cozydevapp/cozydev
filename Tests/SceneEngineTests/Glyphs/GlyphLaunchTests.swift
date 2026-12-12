@@ -32,9 +32,9 @@ import CozyCore
         let launch = SceneFile.launch(
             environment: environment, resources: nil, catalog: ThemeCatalog(folder: nil), chosen: nil, own: nil,
             waitsForDoc: false, make: { DocScene(doc: $0, world: { WorldInputs() }) },
-            makeGlyphs: { theme in
+            makeGlyphs: { theme, denser in
                 made += 1
-                return GlyphScene(theme: theme, world: { WorldInputs() })
+                return GlyphScene(theme: theme, world: { WorldInputs() }, denser: denser)
             },
             log: { lines.append($0) })
         return (launch, lines, made)

@@ -180,7 +180,7 @@ final class DeveloperTools {
             if let head = PlainFile.head(docURL, count: GlyphFile.magic.count, followsLinks: true),
                GlyphFile.isGlyphFile(head) {
                 shownBytes = ((engine.content as? LoadedScene)?.content ?? engine.content) is GlyphScene
-                    ? try? PlainFile.read(docURL, limit: GlyphCaps.fileBytes, followsLinks: true) : nil
+                    ? try? PlainFile.read(docURL, limit: SceneFile.glyphLimit(of: docURL), followsLinks: true) : nil
             } else {
                 shownBytes = try? DocScene.read(docURL)
             }

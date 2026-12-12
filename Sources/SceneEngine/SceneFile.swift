@@ -107,6 +107,16 @@ public enum SceneFile {
         public let forget: Bool
     }
 
+    /// The cap a glyph file is read under: that of the densities its head lists, told from its first bytes; for a head
+    /// that cannot be judged, a file of one density's, and the reader then says what is wrong with it.
+    public static func glyphLimit(of file: URL) -> Int {
+        let most = 8 + GlyphCaps.headBytes(for: Array(repeating: 1, count: GlyphCaps.densities))
+        guard let head = PlainFile.head(file, count: most, followsLinks: true),
+            let limit = try? GlyphFile.fileLimit(ofHead: head)
+        else { return GlyphCaps.fileBytes }
+        return limit
+    }
+
     /// An entry's bytes by the way its kind is read: an own theme's never through a link, a bundled one's as before.
     public static func read(_ entry: ThemeEntry) throws -> Data {
         entry.own ? try DocScene.read(entry.file, followsLinks: false) : try DocScene.read(entry.file)
@@ -121,7 +131,7 @@ public enum SceneFile {
     public static func launch(
         environment: [String: String], resources: URL?, catalog: ThemeCatalog, chosen: String?,
         own: ThemeFolder?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent,
-        makeGlyphs: (GlyphTheme) -> SceneContent, log: (String) -> Void
+        makeGlyphs: (GlyphTheme, GlyphScene.Denser?) -> SceneContent, log: (String) -> Void
     ) -> Launch {
         let inkLine = "cozydev: no scene, the windows show plain ink: "
         func ink(missed: ThemeEntry? = nil, forget: Bool = false) -> Launch {
@@ -148,14 +158,21 @@ public enum SceneFile {
                GlyphFile.isGlyphFile(head) {
                 if environment["COZYDEV_DEV"] == "1" {
                     do {
-                        let bytes = try PlainFile.read(file, limit: GlyphCaps.fileBytes, followsLinks: true)
-                        let theme = try GlyphFile.read(bytes)
+                        let limit = glyphLimit(of: file)
+                        let bytes = try PlainFile.read(file, limit: limit, followsLinks: true)
+                        let theme = try GlyphFile.read(bytes, density: 1)
+                        // The file's other densities are read from its bytes as they were at launch, off the thread
+                        // that draws; a file of one density keeps none.
+                        var denser: GlyphScene.Denser?
+                        if theme.canvas.densities.count > 1 {
+                            denser = { @Sendable density in try GlyphFile.read(bytes, density: density) }
+                        }
                         // No bytes: the developer's reload is format 1's, so a rebaked glyph theme is seen by
                         // starting the app again.
-                        return Launch(content: makeGlyphs(theme), shown: nil, file: file, bytes: nil, missed: nil,
-                                      own: nil, forget: false)
+                        return Launch(content: makeGlyphs(theme, denser), shown: nil, file: file, bytes: nil,
+                                      missed: nil, own: nil, forget: false)
                     } catch PlainFile.Refusal.tooLarge {
-                        failure = "\(file.path): the file is over \(GlyphCaps.fileBytes) bytes"
+                        failure = "\(file.path): the file is over \(glyphLimit(of: file)) bytes"
                     } catch let error as GlyphFileError {
                         failure = "\(file.path): \(oneLine(error.description))"
                     } catch {
