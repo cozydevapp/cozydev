@@ -261,6 +261,33 @@ import CozyCore
         return nil
     }()
 
+    @Test(arguments: [GlyphCanvas.Anchor.bottom, .middle])
+    func theWaterKeepsToItsCanvasInACellThatIsNotSquare(_ anchor: GlyphCanvas.Anchor) throws {
+        // A canvas of 240 × 300 pt, half the window's height, so it does not start at the grid's top. The water's
+        // depth runs down from the canvas's top, so its colour changes down the window as it does in a 3 × 3 cell: each
+        // band of 30 pt has the same share of the 3 × 3 band's brightness (less than all of it, as a mark covers less
+        // of a cell that is not square).
+        func water(_ cell: GlyphCellSize) throws -> RGBAImage {
+            var theme = Self.theme(
+                cell, columns: 240 / cell.width, rows: 300 / cell.height,
+                stack: [.field(name: "water", .waves(Self.still), when: [], follows: [])])
+            theme.canvas.anchor = anchor
+            return try render(theme)
+        }
+        let standard = try water(.standard), own = try water(Self.cell(4, 6))
+        func brightness(_ image: RGBAImage, band: Int) -> Double {
+            var sum = 0
+            for y in (band * 60)..<(band * 60 + 60) {
+                for x in 1440..<1920 { sum += Self.brightness(image, x, y) }
+            }
+            return Double(sum)
+        }
+        let shares = (0..<20).map { brightness(own, band: $0) / max(brightness(standard, band: $0), 1) }
+        let mean = shares.reduce(0, +) / Double(shares.count)
+        let worst = shares.map { abs($0 - mean) }.max() ?? 0
+        #expect(worst <= 0.04, "the bands' shares of the 3 × 3 water's brightness: \(shares)")
+    }
+
     // MARK: The glow
 
     /// Grey ground, no mark, over the canvas's cells within `around` of (column, row).

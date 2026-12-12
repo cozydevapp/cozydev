@@ -95,7 +95,8 @@ public enum GlyphFields {
         // motifs do, and is the same water, larger, at every scale.
         let unit = grid.cellWidth / strip
         let x0 = (grid.left - (grid.width - strip)) / strip
-        let y0 = -Double(grid.canvasRow) * unit
+        // Row 0's top counts in rows, each the cell's height.
+        let y0 = -Double(grid.canvasRow) * (grid.cellHeight / strip)
         u[base + 1] = SIMD4(Float(x0), Float(unit), Float(y0), Float(n))
         // The sparks change eight times a second.
         u[base + 2] = SIMD4(
