@@ -116,8 +116,7 @@ public enum GlyphShot {
     /// its cells (a free layer's of its marks), over every frame of a still, parts or clip, and over the frame a loop
     /// shows on `tick`.
     static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
-        let grid = GlyphGrid(width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas,
-            fit: GlyphFit(desired: 1))
+        let grid = Self.grid(theme: theme, options: options, scale: scale)
         guard grid.columns > 0, grid.rows > 0 else {
             throw StudioError("the window has no strip: the text reaches its right edge, so no region has a cell")
         }
@@ -128,7 +127,7 @@ public enum GlyphShot {
         var box: (x: Double, y: Double, w: Double, h: Double)
         switch name {
         case "strip":
-            box = (grid.left, 0, Double(options.width) - grid.left, Double(options.height))
+            box = (grid.left, 0, grid.width - grid.left, grid.height)
         case "canvas":
             box = (canvasX, canvasY, canvasW, canvasH)
         case "core":
@@ -201,13 +200,22 @@ public enum GlyphShot {
                 Double(high.column - low.column + 1) * grid.cellWidth,
                 Double(high.row - low.row + 1) * grid.cellHeight)
         }
-        let k = Double(scale)
+        // The box is in the theme's points: the image's pixels a theme point.
+        let k = Double(scale) * grid.fit.scale
         let rect = PixelRect(
             x: Int((box.x * k).rounded()), y: Int((box.y * k).rounded()), w: Int((box.w * k).rounded()),
             h: Int((box.h * k).rounded())
         ).clipped(options.width * scale, options.height * scale)
         guard !rect.isEmpty else { throw StudioError("\(Printable.quoted(name)) lies outside the window") }
         return rect
+    }
+
+    /// The window's grid as the scene lays it in an image of `scale` pixels a point: at the window's fit, in the one
+    /// density the scene holds.
+    static func grid(theme: GlyphTheme, options: ShotOptions, scale: Int) -> GlyphGrid {
+        GlyphGrid(
+            width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas,
+            pixelsPerPoint: Double(scale), drawn: 1)
     }
 
     /// The part of the image inside `rect`.

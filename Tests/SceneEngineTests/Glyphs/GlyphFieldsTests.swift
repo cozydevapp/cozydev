@@ -107,14 +107,14 @@ import CozyCore
         let area = GlyphParticles.Area(column: 60, row: 50, columns: 10, rows: 10)
         let scene = GlyphScene(theme: Self.theme([Self.particles(area: area, count: 40)]), world: { WorldInputs() })
         // A small window, the grid all scene and no fade, so 48 frames are drawn quickly.
-        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
+        let grid = GlyphGrid(width: 480, height: 600, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         // The area's box in pixels at 2 px/pt.
         let x0 = Int((grid.left + Double(grid.canvasColumn + area.column) * grid.cellWidth) * 2)
         let y0 = Int((grid.top + Double(grid.canvasRow + area.row) * grid.cellHeight) * 2)
         let box = (x: x0..<(x0 + area.columns * 6), y: y0..<(y0 + area.rows * 6))
         var inside = 0
         for tick in 0..<48 {
-            let lit = Self.lit(try render(scene, Self.frame(tick: tick, width: 480, height: 300, textRight: 0)), box: box)
+            let lit = Self.lit(try render(scene, Self.frame(tick: tick, width: 480, height: 600, textRight: 0)), box: box)
             inside += lit.inside
             #expect(lit.outside == 0, "tick \(tick): \(lit.outside) pixels of the particles outside their area")
         }
@@ -303,7 +303,7 @@ import CozyCore
     @Test func aParticlesTailIsDrawnFainterTowardItsEnd() throws {
         // White dots falling a cell each quarter of a tick, so a tail of four lies in four cells, over ink 0, black;
         // a small window, the grid all scene and no fade.
-        let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
+        let grid = GlyphGrid(width: 480, height: 600, textRight: 0, canvas: Self.canvas, fit: GlyphFit(desired: 1))
         func middles(tail: Int?) throws -> (white: Int, between: Int) {
             var field = Self.drifting(count: 200, life: 3) {
                 $0.velocity = [0, 96]
@@ -314,7 +314,7 @@ import CozyCore
             let theme = Self.theme([.field(name: "drops", .particles(field), when: [], follows: [])])
             let image = try render(
                 GlyphScene(theme: theme, world: { WorldInputs() }),
-                Self.frame(tick: 50, width: 480, height: 300, textRight: 0))
+                Self.frame(tick: 50, width: 480, height: 600, textRight: 0))
             var white = 0, between = 0
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns {

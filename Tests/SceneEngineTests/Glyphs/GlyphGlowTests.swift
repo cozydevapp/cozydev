@@ -126,28 +126,37 @@ import CozyCore
     }
 
     @Test func theGlowFadesTowardTheTextWithTheCells() throws {
-        // A 128-column canvas reaches from 576 pt; with the text's edge at 800 pt the fade runs from 640 to 800 pt, so
-        // column 21 (639 pt) is taken whole, column 47 (717 pt) about halfway, column 75 (801 pt) not at all.
+        // At scale 2, where a canvas can reach past the fade: in a 1 920 × 1 200 window with the text's edge at
+        // 1 408 pt a 128-column canvas of 6 pt cells reaches from 1 152 pt and the fade runs from 1 248 to 1 408 pt,
+        // so column 16 (1 248 pt) is taken whole, column 29 (1 326 pt) about halfway, column 43 (1 410 pt) not at all.
         func scene(_ lamp: GlyphEntry, glow: GlyphGlow?) throws -> RGBAImage {
             try render(
-                Self.theme(columns: 128, stack: [Self.dots(columns: 128, rows: 10..<21), lamp], glow: glow),
-                textRight: 800)
+                GlyphScene(
+                    theme: Self.theme(columns: 128, stack: [Self.dots(columns: 128, rows: 10..<21), lamp], glow: glow),
+                    world: { WorldInputs() }),
+                width: 1920, height: 1200, textRight: 1408)
         }
-        // Column 21 is the grid's first; the left half of its pixels shows its own ink and ground alone, the right
-        // half its ground smoothed into column 22's, which the fade has barely begun to let through.
-        let edge = try scene(Self.lamp(23, 15), glow: Self.glow())
-        let taken = Self.pixels(edge, columns: 21..<22, rows: 13..<18, canvas: 128).enumerated().filter { $0.offset % 6 < 3 }
+        // A cell's 12 × 12 pixels, its top-left at 1 152 pt + 6 pt a column.
+        func cell(_ image: RGBAImage, _ column: Int, _ row: Int) -> [RGB] {
+            (0..<144).map { Scene.pixel(image, 2304 + 12 * column + $0 % 12, 12 * row + $0 / 12) }
+        }
+        func centre(_ image: RGBAImage, _ column: Int, _ row: Int) -> RGB {
+            Scene.pixel(image, 2304 + 12 * column + 6, 12 * row + 6)
+        }
+        // Column 16 is the grid's first; the left half of its pixels shows its own ink and ground alone, the right
+        // half its ground smoothed into column 17's, which the fade has barely begun to let through.
+        let edge = try scene(Self.lamp(18, 15), glow: Self.glow())
+        let taken = (13..<18).flatMap { cell(edge, 16, $0).enumerated().filter { $0.offset % 12 < 6 } }
         #expect(taken.allSatisfy { $0.element == Self.dark })
-        #expect(Self.brightness(Self.centre(edge, 24, 15, columns: 128)) > Self.brightness(Self.dark))
+        #expect(Self.brightness(centre(edge, 19, 15)) > Self.brightness(Self.dark))
 
-        // A light on the wide reach at column 61, fourteen columns from each.
-        let bare = try scene(Self.lamp(61, 15, reach: .wide), glow: nil)
-        let lit = try scene(Self.lamp(61, 15, reach: .wide), glow: Self.glow(near: nil, wide: 60, gain: 16))
+        // A light on the wide reach at column 36, seven columns from each.
+        let bare = try scene(Self.lamp(36, 15, reach: .wide), glow: nil)
+        let lit = try scene(Self.lamp(36, 15, reach: .wide), glow: Self.glow(near: nil, wide: 60, gain: 16))
         func gain(_ column: Int) -> Int {
-            Self.brightness(Self.centre(lit, column, 15, columns: 128))
-                - Self.brightness(Self.centre(bare, column, 15, columns: 128))
+            Self.brightness(centre(lit, column, 15)) - Self.brightness(centre(bare, column, 15))
         }
-        #expect(gain(47) < gain(75))
+        #expect(gain(29) < gain(43))
     }
 
     @Test func theWatersSparksDoNotFeedTheGlow() throws {
@@ -207,22 +216,22 @@ import CozyCore
         let bare = GlyphScene(theme: Self.field(glow: nil), world: { WorldInputs() })
         let scene = GlyphScene(theme: Self.field(glow: Self.glow()), world: { WorldInputs() })
         _ = try render(scene)
-        let small = try render(scene, width: 700, height: 500, textRight: 460)
-        let unlit = try render(bare, width: 700, height: 500, textRight: 460)
+        let small = try render(scene, width: 700, height: 600, textRight: 460)
+        let unlit = try render(bare, width: 700, height: 600, textRight: 460)
         #expect(
             Self.brightness(Self.centre(small, 22, 15, width: 1400))
                 > Self.brightness(Self.centre(unlit, 22, 15, width: 1400)))
     }
 
     @Test func aStripThatGrowsKeepsItsGlow() throws {
-        // At the same size the text's edge moves from 900 pt to 720 pt while the glow shows, so the grid gains columns
+        // At the same size the text's edge moves from 720 pt to 500 pt while the glow shows, so the grid gains columns
         // and the canvas lies further into it; the dot beside the light is still lit.
         let bare = GlyphScene(theme: Self.field(glow: nil), world: { WorldInputs() })
         let scene = GlyphScene(theme: Self.field(glow: Self.glow()), world: { WorldInputs() })
-        _ = try render(scene, textRight: 900)
+        _ = try render(scene, textRight: 720)
         #expect((scene.stats(view: 1)?.glowPasses ?? 0) > 0)
-        let grown = try render(scene, textRight: 720)
-        let unlit = try render(bare, textRight: 720)
+        let grown = try render(scene, textRight: 500)
+        let unlit = try render(bare, textRight: 500)
         #expect(Self.brightness(Self.centre(grown, 22, 15)) > Self.brightness(Self.centre(unlit, 22, 15)))
     }
 

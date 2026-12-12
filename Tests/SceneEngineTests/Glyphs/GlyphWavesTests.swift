@@ -215,7 +215,7 @@ import CozyCore
         for rate in [1e-300, 1e308] {
             let field = Self.rainy(rate: rate) { $0.life = 1e308 }
             var u = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
-            GlyphFields.waves(field, flow: 0, tick: 200, grid: grid, width: 960, into: &u)
+            GlyphFields.waves(field, flow: 0, tick: 200, grid: grid, into: &u)
             let finite = u.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite && $0.w.isFinite }
             #expect(finite, "rate \(rate)")
         }

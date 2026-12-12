@@ -113,13 +113,13 @@ import CozyCore
     }
 
     @Test func freeMarksThinOutTowardTheText() throws {
-        // A 128-column canvas reaches from 576 pt; with the text's edge at 800 pt the fade runs from 640 to 800 pt.
-        // A row of red dots a point apart across the whole canvas, 30 pt down.
-        let width = 384.0
+        // A 1 040 pt window with the text's edge at 800 pt: the fade runs from 640 to 800 pt. A row of red dots a point
+        // apart from 576 pt to 960 pt, 30 pt down, laid 464 pt (to 960 pt) from the canvas's right edge and further.
+        let width = 464.0
         let dots = (0...384).map { Self.mark(Double($0), 30, width: width, size: 0.75, ink: 1) }
         let theme = Scene.theme(
             canvas: GlyphCanvas(columns: 128, rows: 20, anchor: .top), stack: [Self.free("row", dots)])
-        let image = try render(theme, textRight: 800)
+        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), width: 1040, textRight: 800)
         func red(_ from: Int, _ to: Int) -> Int {
             (from..<to).reduce(0) { sum, x in sum + (54..<66).reduce(0) { $0 + Int(Scene.pixel(image, x, $1).r) } }
         }
@@ -131,14 +131,14 @@ import CozyCore
     }
 
     @Test func aLargeFreeMarkNearTheFadeDrawsNothingLeftOfIt() throws {
-        // A 128-column canvas with the text's edge at 800 pt: the fade begins at 640 pt, 64 pt into the canvas. A column
-        // of red dots of 32 pt, a point apart, centred 8 pt right of it: their weight is small, so a few of them are
-        // kept, and each reaches 16 pt to either side of its centre.
-        let width = 384.0
+        // A 1 040 pt window with the text's edge at 800 pt: the fade begins at 640 pt. A column of red dots of 32 pt, a
+        // point apart, centred 8 pt right of it (392 pt from the canvas's right edge): their weight is small, so a few
+        // of them are kept, and each reaches 16 pt to either side of its centre.
+        let width = 464.0
         let dots = (0...600).map { Self.mark(72, Double($0), width: width, size: 32, ink: 1) }
         let theme = Scene.theme(
             canvas: GlyphCanvas(columns: 128, rows: 200, anchor: .top), stack: [Self.free("column", dots)])
-        let image = try render(theme, textRight: 800)
+        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), width: 1040, textRight: 800)
         #expect(Scene.any(image, x: 1280..<1330, y: 0..<1200) { $0 != Scene.black })
         #expect(!Scene.any(image, x: 0..<1280, y: 0..<1200) { $0 != Scene.black })
     }
@@ -200,11 +200,12 @@ import CozyCore
     }
 
     @Test func aMarkThatKeepsItsPlaceIsKeptOrDroppedInEveryFrameOfItsLoop() throws {
-        // A 128-column canvas with the text's edge at 800 pt: its fade runs from 64 to 224 pt of the canvas. A free
+        // A 1 040 pt window with the text's edge at 800 pt: the fade runs from 64 to 224 pt of a row laid from 464 pt
+        // left of the canvas's right edge. A free
         // still of one mark comes first, so the loop's marks lie past the start of the free marks' buffer; then a loop
         // of 24 frames, each the same row of 160 red dots through the fade, so a frame's marks lie at another place in
         // the buffer each frame.
-        let width = 384.0
+        let width = 464.0
         let row = (0..<160).map { Self.mark(64 + Double($0), 30, width: width, size: 0.75, ink: 1) }
         let theme = Scene.theme(
             canvas: GlyphCanvas(columns: 128, rows: 20, anchor: .top),
@@ -213,7 +214,7 @@ import CozyCore
                 Self.freeLoop("row", Array(repeating: row, count: 24)),
             ])
         let scene = GlyphScene(theme: theme, world: { WorldInputs() })
-        let frames = try [0, 7, 19].map { try render(scene, textRight: 800, tick: $0).pixels }
+        let frames = try [0, 7, 19].map { try render(scene, width: 1040, textRight: 800, tick: $0).pixels }
         #expect(frames[0] == frames[1])
         #expect(frames[0] == frames[2])
     }

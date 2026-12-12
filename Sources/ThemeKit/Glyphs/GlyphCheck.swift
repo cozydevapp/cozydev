@@ -157,11 +157,10 @@ public enum GlyphCheck {
             let first = GlyphShot.tick(of: at)
             let options = try options(
                 at: night, signals: signals, seconds: Double(first + ticks) / 24, textRight: nil)
-            let grid = GlyphGrid(width: options.width, height: options.height, textRight: nil, canvas: theme.canvas,
-                fit: GlyphFit(desired: 1))
             let scale = GlyphShot.scale
-            // Left of the strip the scene draws only ink 0, which never flashes.
-            let left = Int(grid.left.rounded(.down)) * scale
+            let grid = GlyphShot.grid(theme: theme, options: options, scale: scale)
+            // Left of the strip the scene draws only ink 0, which never flashes; the grid's left edge in screen points.
+            let left = Int((grid.left * grid.fit.scale).rounded(.down)) * scale
             let strip = PixelRect(x: left, y: 0, w: options.width * scale - left, h: options.height * scale)
             let run = try GlyphShotRun(theme: theme, options: options, signalsAt: at)
             var watch = FlashFrames.Watch(width: strip.w / scale, height: strip.h / scale, scale: scale, perSecond: 24)

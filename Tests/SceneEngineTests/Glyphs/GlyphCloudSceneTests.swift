@@ -414,17 +414,20 @@ import CozyCore
     }
 
     @Test func nothingOfACloudIsDrawnLeftOfTheFade() throws {
-        // With the text to 800 the fade begins at 640 pt, 64 pt into the canvas: forty points of the largest size,
-        // their centres within 8 pt right of it, spread down the canvas.
+        // At scale 2, where a canvas can reach past the fade: in a 1 920 × 1 200 window with the text to 1 408 the
+        // canvas reaches from 1 152 pt and the fade begins at 1 248 pt, 48 of the theme's points into the canvas:
+        // forty points of the largest size, their centres within 8 of the theme's points right of it, spread down the
+        // canvas.
         let points = (0..<40).map { i in
-            Self.point(-128.0 / 30 + Double(i % 9) / 30, Double(i) * 0.48 - 9.5, 0, size: 31.875)
+            Self.point(-144.0 / 30 + Double(i % 9) / 30, Double(i) * 0.48 - 9.5, 0, size: 31.875)
         }
         let theme = Scene.theme(
             canvas: Self.wide, stack: [Self.cloud(points, fog: Self.clear, camera: Self.wideCamera)])
-        let bare = try render(Scene.theme(canvas: Self.wide, stack: []), textRight: 800)
-        let image = try render(theme, textRight: 800)
-        #expect(Scene.any(image, x: 1280..<1330, y: 0..<1200) { $0 != Scene.black })
-        #expect(Self.sameLeft(of: 1280, image, bare))
+        let window = Scene.frame(1920, 1200, textRight: 1408)
+        let bare = try render(GlyphScene(theme: Scene.theme(canvas: Self.wide, stack: []), world: { WorldInputs() }), window)
+        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), window)
+        #expect(Scene.any(image, x: 2496..<2596, y: 0..<2400) { $0 != Scene.black })
+        #expect(Self.sameLeft(of: 2496, image, bare))
     }
 
     @Test func aHiddenCloudIsNotDrawn() throws {

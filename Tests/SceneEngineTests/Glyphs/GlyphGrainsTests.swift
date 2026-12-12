@@ -8,7 +8,7 @@ import CozyCore
 /// jumping, as evenly days into a scene as at its start, keep to their area, fade over their lives, draw nothing where
 /// the fade toward the text has taken the cells, light what they pass when they feed the glow, draw half of themselves
 /// in light mode and stand where the tick puts them in a still frame; and a field made by hand of numbers past every
-/// bound does not trap the engine. Most are drawn in a 480 × 300 pt window with the text's edge at 0, so the grid is
+/// bound does not trap the engine. Most are drawn in a 480 × 600 pt window with the text's edge at 0, so the grid is
 /// all scene and there is no fade: an 80 × 100 canvas anchored top lies at its right, from grid column 80.
 @Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphGrainsTests {
     typealias Scene = GlyphSceneTests
@@ -16,7 +16,7 @@ import CozyCore
 
     static let black = RGB(r: 0, g: 0, b: 0), red = RGB(r: 255, g: 0, b: 0)
     static let canvas = GlyphCanvas(columns: 80, rows: 100, anchor: .top)
-    static let grid = GlyphGrid(width: 480, height: 300, textRight: 0, canvas: canvas, fit: GlyphFit(desired: 1))
+    static let grid = GlyphGrid(width: 480, height: 600, textRight: 0, canvas: canvas, fit: GlyphFit(desired: 1))
 
     let renderer: SceneRenderer
 
@@ -49,7 +49,7 @@ import CozyCore
     }
 
     func render(
-        _ theme: GlyphTheme, tick: Int, width: Int = 480, height: Int = 300, textRight: Double = 0, still: Bool = false,
+        _ theme: GlyphTheme, tick: Int, width: Int = 480, height: Int = 600, textRight: Double = 0, still: Bool = false,
         light: Bool = false
     ) throws -> RGBAImage {
         let frame = SceneFrame(
@@ -179,12 +179,12 @@ import CozyCore
     }
 
     @Test func grainsDrawNothingWhereTheFadeHasTakenTheCells() throws {
-        // A 128-column canvas in a 960 pt window with the text's edge at 800 pt: the canvas reaches from 576 pt, the
-        // fade from 640 pt, pixel 1280, to 800 pt. Grains of 4 pt over the whole canvas.
+        // A 128-column canvas in a 1 040 pt window with the text's edge at 800 pt: the grid reaches from where the fade
+        // begins at 640 pt, pixel 1280, to 800 pt and on to the window's edge. Grains of 4 pt over the whole grid.
         let canvas = GlyphCanvas(columns: 128, rows: 100, anchor: .top)
         let theme = Self.theme(Self.grains(count: 2000, life: 3) { $0.free?.size = 4 }, canvas: canvas)
         for tick in [0, 17, 40] {
-            let image = try render(theme, tick: tick, width: 960, height: 300, textRight: 800)
+            let image = try render(theme, tick: tick, width: 1040, height: 600, textRight: 800)
             #expect(!Scene.any(image, x: 0..<1280, y: 0..<600) { Self.redness($0) > 0 }, "tick \(tick)")
             #expect(Scene.any(image, x: 1280..<1440, y: 0..<600) { Self.redness($0) > 0 }, "tick \(tick)")
         }

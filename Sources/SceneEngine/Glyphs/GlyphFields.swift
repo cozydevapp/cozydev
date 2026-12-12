@@ -70,7 +70,7 @@ public enum GlyphFields {
     /// The uniforms of a waves field into `u`, which holds `wavesUniforms` of them: `flow` is the water's own seconds,
     /// its seconds times its liveliness summed as they passed (so a change of `live` changes the pace, not the place).
     static func waves(
-        _ field: GlyphWaves, flow: Double, tick: Int, grid: GlyphGrid, width: Int, into u: inout [SIMD4<Float>]
+        _ field: GlyphWaves, flow: Double, tick: Int, grid: GlyphGrid, into u: inout [SIMD4<Float>]
     ) {
         let tau = 2 * Double.pi, n = min(field.waves.count, GlyphCaps.waves)
         func turn(_ speed: Double) -> Float { Float((speed * flow).truncatingRemainder(dividingBy: tau)) }
@@ -90,10 +90,11 @@ public enum GlyphFields {
         func caustic(_ i: Int) -> Float { i < field.caustic.count ? turn(field.caustic[i]) : 0 }
         let base = 2 * GlyphCaps.waves
         u[base] = SIMD4(caustic(0), caustic(1), caustic(2), caustic(3))
-        // Column 0's left edge counted from the strip's left edge, 240 pt left of the window's right edge; row 0's top
-        // from the canvas's top, so the water keeps to the right edge and the canvas's anchor as the motifs do.
+        // Column 0's left edge counted from the strip's left edge, 240 of the theme's points left of the window's right
+        // edge; row 0's top from the canvas's top, so the water keeps to the right edge and the canvas's anchor as the
+        // motifs do, and is the same water, larger, at every scale.
         let unit = grid.cellWidth / strip
-        let x0 = (grid.left - (Double(width) - strip)) / strip
+        let x0 = (grid.left - (grid.width - strip)) / strip
         let y0 = -Double(grid.canvasRow) * unit
         u[base + 1] = SIMD4(Float(x0), Float(unit), Float(y0), Float(n))
         // The sparks change eight times a second.

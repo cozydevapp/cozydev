@@ -17,10 +17,13 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var freeDraws: Int
     /// The clouds' instanced draws, counted beside the free draws: one a showing cloud that holds points.
     public var cloudDraws: Int
+    /// The frame's fit: screen points a theme point, and the density drawn.
+    public var scale: Double
+    public var density: Double
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
-        cloudDraws: Int = 0
+        cloudDraws: Int = 0, scale: Double = 1, density: Double = 1
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -28,6 +31,8 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.lightTextures = lightTextures
         self.freeDraws = freeDraws
         self.cloudDraws = cloudDraws
+        self.scale = scale
+        self.density = density
     }
 }
 
@@ -42,9 +47,10 @@ struct GlyphFreeFrame {
     var salt: SIMD4<UInt32>
 }
 
-/// A glyph theme as a scene: a grid of 3 pt cells right of the text, each one mark in one ink, drawn in the window's
-/// own pixels. It draws its whole frame itself (`SceneSelfDrawing`), in the three steps `Glyphs.metal` names: the
-/// fields, the cells, the marks.
+/// A glyph theme as a scene: a grid of cells right of the text, each one mark in one ink, drawn in the window's own
+/// pixels at the window's fit (`GlyphGrid`): the theme's points times its scale, its fade toward the text 160 screen
+/// points at every scale. It draws its whole frame itself (`SceneSelfDrawing`), in the three steps `Glyphs.metal`
+/// names: the fields, the cells, the marks.
 ///
 /// The world is one snapshot a tick, shared by every window, and gives the inks their colours by the sun. What
 /// differs between windows is kept by the frame's `view`: each view's player (which layers show, which clip plays)
@@ -128,13 +134,16 @@ public final class GlyphScene: SceneSelfDrawing {
         var conditions: GlyphConditions?
         /// What the view's last frame encoded.
         var stats: GlyphFrameStats?
+        /// The target's pixels a point in the view's last frame: what a still frame's revision counts its fit with.
+        var pixels: Double?
 
         init(player: GlyphPlayer) { self.player = player }
     }
 
-    /// One view's cells at one size: the grid, its three textures, and each still layer's plate by stack index.
+    /// One view's cells at one size and fit: the grid, its three textures, and each still layer's plate by stack index.
     private final class CellTextures {
         let width: Int, height: Int, textRight: Double?
+        /// The grid they were made for, its fit among it.
         let grid: GlyphGrid
         let ink, ground, mark: MTLTexture
         let plates: [Int: MTLTexture]
@@ -396,7 +405,11 @@ public final class GlyphScene: SceneSelfDrawing {
         state.asked = Asked(frame.signals)
         state.conditions = read
         guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
+        // A still frame is drawn again when a resize passes a step of the scale, as its cells are laid anew.
+        let fit = grid(for: frame, pixelsPerPoint: state.pixels ?? pixelsPerPoint).fit
         var hasher = Hasher()
+        hasher.combine(fit.scale)
+        hasher.combine(fit.density)
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
         hasher.combine(moment.followed)
@@ -459,10 +472,22 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// The view's state as of its last frame, as the app's `state` tells it; nil before its first frame. Read from what
-    /// that frame kept, so it asks the world nothing and changes nothing.
+    /// that frame kept, so it asks the world nothing and changes nothing. A frame that was drawn adds its fit, as
+    /// `scale <n>` and `density <n>`.
     public func state(view: Int) -> [String]? {
         guard let conditions = views[view]?.conditions else { return nil }
-        return Self.state(conditions, shown: shown(view: view), playing: playing(view: view))
+        let fit = views[view]?.stats.map { ["scale " + Self.number($0.scale), "density " + Self.number($0.density)] }
+        return Self.state(conditions, shown: shown(view: view), playing: playing(view: view)) + (fit ?? [])
+    }
+
+    /// A scale or a density as the state gives it: up to three decimals, no trailing zeros (`2`, `1.5`, `1.167`).
+    static func number(_ value: Double) -> String {
+        let rounded = (value * 1000).rounded() / 1000
+        guard rounded.isFinite else { return "0" }
+        if rounded == rounded.rounded() { return String(Int(rounded)) }
+        var text = String(format: "%.3f", rounded)
+        while text.hasSuffix("0") { text.removeLast() }
+        return text
     }
 
     /// The atoms `state` asks, in the order it gives them: every atom a theme's `when` may use but `windAtLeast:`.
@@ -520,6 +545,14 @@ public final class GlyphScene: SceneSelfDrawing {
         return made
     }
 
+    /// The frame's grid on a screen of `pixelsPerPoint`: its window, its text's edge and the theme's canvas, in the
+    /// one density the scene holds.
+    private func grid(for frame: SceneFrame, pixelsPerPoint: Double) -> GlyphGrid {
+        GlyphGrid(
+            width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas,
+            pixelsPerPoint: pixelsPerPoint, drawn: 1)
+    }
+
     private func viewState(_ view: Int) -> ViewState {
         if let state = views[view] { return state }
         let state = ViewState(player: GlyphPlayer(theme: theme))
@@ -545,14 +578,17 @@ public final class GlyphScene: SceneSelfDrawing {
         let clear = MTLClearColor(
             red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)
 
-        let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas,
-            fit: GlyphFit(desired: 1))
+        // The grid once, for the target's pixels a point; every pass reads the window, the cell, the fade and the
+        // pixels a theme point from it.
+        let pixels = Double(target.width) / Double(max(frame.width, 1))
+        state.pixels = pixels
+        let grid = grid(for: frame, pixelsPerPoint: pixels)
         guard grid.columns > 0, grid.rows > 0 else {
             // No strip: ink 0 over the whole target and nothing else.
             _ = encodeMarks(
                 nil, rich: false, frame: frame, tick: moment.tick, clear: clear, target: target, timing: timing,
                 into: buffer)
-            state.stats = GlyphFrameStats(passes: 1, richMarks: false)
+            state.stats = GlyphFrameStats(passes: 1, richMarks: false, scale: grid.fit.scale, density: grid.fit.density)
             return buffer
         }
         // The rich marks pass draws the frame when an entry with a rich mark or a tile is drawn in it; particles are
@@ -603,7 +639,7 @@ public final class GlyphScene: SceneSelfDrawing {
                     case .waves(let waves):
                         GlyphFields.waves(
                             waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid,
-                            width: frame.width, into: &wavesUniforms)
+                            into: &wavesUniforms)
                         encoder.setRenderPipelineState(pipelines.waves)
                         wavesUniforms.withUnsafeBytes {
                             encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
@@ -722,7 +758,8 @@ public final class GlyphScene: SceneSelfDrawing {
             inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
-            lightTextures: textures.light != nil, freeDraws: freeDraws.free, cloudDraws: freeDraws.clouds)
+            lightTextures: textures.light != nil, freeDraws: freeDraws.free, cloudDraws: freeDraws.clouds,
+            scale: grid.fit.scale, density: grid.fit.density)
         return buffer
     }
 
@@ -740,11 +777,11 @@ public final class GlyphScene: SceneSelfDrawing {
             if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
                 let cloud = layer.cloud
             {
-                // The grid as the emit pass holds it: the canvas's right edge and top in points, the grid's size in
-                // cells and its top-left in points.
+                // The grid as the emit pass holds it: the canvas's right edge and top in the theme's points, the
+                // grid's size in cells and its top-left in the theme's points.
                 let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
                 let held = GlyphFreeFrame(
-                    place: .zero, span: SIMD4(Float(frame.width), 0, 0, Float(canvasTop)),
+                    place: .zero, span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
                     target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
                     look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
@@ -825,11 +862,11 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePoints.count)
     }
 
-    /// The view's cell textures for this size and text edge: those it has, or new ones whose plates are drawn in this
-    /// frame.
+    /// The view's cell textures for this size, text edge and fit: those it has, or new ones whose plates are drawn in
+    /// this frame.
     private func cellTextures(_ state: ViewState, frame: SceneFrame, grid: GlyphGrid, device: MTLDevice) -> CellTextures {
         if let made = state.cells, made.width == frame.width, made.height == frame.height,
-            made.textRight == frame.textRight
+            made.textRight == frame.textRight, made.grid.fit == grid.fit
         {
             return made
         }
@@ -944,9 +981,10 @@ public final class GlyphScene: SceneSelfDrawing {
             return (0, 0)
         }
         let grid = textures.grid
-        let scale = Double(target.width) / Double(max(frame.width, 1))
+        // Target pixels a theme point.
+        let scale = grid.fit.pixelsPerPoint * grid.fit.scale
         let left = grid.left * scale
-        let x0 = min(max(Int(left.rounded(.down)), 0), target.width)
+        let x0 = min(max(Int((left + 1e-6).rounded(.down)), 0), target.width)
         guard x0 < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
         var marks = Marks(
@@ -961,8 +999,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let showsCloud = clouds.map { clouds in draws.contains { clouds.first[$0.entry] != nil } } ?? false
         guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0) }
         // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
-        // it is drawn left of where the fade begins.
-        let fadeStart = Int((max(0, grid.sceneLeft - grid.fade) * scale).rounded(.down))
+        // it is drawn left of where the fade begins, 160 screen points left of the scene's area at every scale.
+        // Counted back from the theme's points, where 1 350 px may come out as 1 349.999…: a millionth of a pixel is
+        // let go before it is rounded down.
+        let fadeStart = Int((max(0, grid.sceneLeft - grid.fade) * scale + 1e-6).rounded(.down))
         let xFree = min(max(x0, fadeStart), target.width)
         guard xFree < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
@@ -980,7 +1020,8 @@ public final class GlyphScene: SceneSelfDrawing {
         pipelines: Pipelines, grid: GlyphGrid, frame: SceneFrame, tick: Int, scale: Double, inks: MTLTexture,
         target: MTLTexture, into encoder: MTLRenderCommandEncoder
     ) -> (free: Int, clouds: Int) {
-        let width = Double(frame.width)
+        // The window's width in the theme's points: the canvas's right edge.
+        let width = grid.width
         let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
         let glow = lit?.light.glow
         var uniforms = GlyphFreeFrame(

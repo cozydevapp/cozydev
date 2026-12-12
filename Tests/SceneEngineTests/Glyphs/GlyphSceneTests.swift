@@ -104,13 +104,14 @@ import CozyCore
     }
 
     @Test func nothingIsDrawnLeftOfTheFade() throws {
-        // The canvas is 128 cells wide and reaches from 576 pt; the fade begins at 640 pt, the scene at 800 pt.
+        // At scale 2, where a canvas can reach past the fade: the canvas is 128 cells of 6 pt and reaches from 1 152 pt;
+        // the scene's area is 512 pt, so the fade begins at 1 248 pt and the scene at 1 408 pt.
         let all = (0..<20).flatMap { row in (0..<128).map { Self.dot($0, row, ink: 1) } }
         let theme = Self.theme(
             canvas: GlyphCanvas(columns: 128, rows: 20, anchor: .top), stack: [Self.still("field", all)])
-        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), Self.frame(960, 600, textRight: 800))
-        #expect(!Self.any(image, x: 0..<1280, y: 0..<1200) { $0 != Self.black })
-        #expect(Self.any(image, x: 1600..<1920, y: 0..<120) { $0 != Self.black })
+        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), Self.frame(1920, 1200, textRight: 1408))
+        #expect(!Self.any(image, x: 0..<2496, y: 0..<2400) { $0 != Self.black })
+        #expect(Self.any(image, x: 3200..<3840, y: 0..<240) { $0 != Self.black })
     }
 
     @Test func theQuestionShowsInAStillFrame() throws {
@@ -129,7 +130,7 @@ import CozyCore
     @Test func aResizedWindowKeepsItsStillLayers() throws {
         let scene = GlyphScene(theme: Self.flat(), world: { WorldInputs() })
         _ = try render(scene, Self.frame(960, 600, textRight: 720))
-        let image = try render(scene, Self.frame(1200, 700, textRight: 720, tick: 1))
+        let image = try render(scene, Self.frame(1200, 600, textRight: 720, tick: 1))
         #expect(Self.middle(image, cellAt: 2394, 0) == Self.red)
     }
 
@@ -142,7 +143,7 @@ import CozyCore
         for tick in 0...4 {
             _ = try render(scene, Self.frame(960, 600, textRight: 720, tick: tick, signals: tick == 0 ? SceneSignals() : Self.asking))
         }
-        let image = try render(scene, Self.frame(1200, 700, textRight: 720, tick: 5, signals: Self.asking))
+        let image = try render(scene, Self.frame(1200, 600, textRight: 720, tick: 5, signals: Self.asking))
         // Row 3 is pixels 18...23; canvas column 19 is the last cell, from 2394, and column 15 four cells left of it.
         #expect(Self.middle(image, cellAt: 2370, 18) == Self.red)
         #expect(!Self.any(image, x: 2394..<2400, y: 18..<24, Self.isRed))

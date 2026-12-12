@@ -14,9 +14,10 @@ extension GlyphCheck {
     /// A3: the ticks after the question arrives at which it must show.
     static let showsWithin = 72
 
-    /// Each cell's mean colour over the core, row by row, as the window shows it over the ink.
-    static func coreCells(_ image: RGBAImage, core: PixelRect, scale: Int) -> [SIMD3<Float>] {
-        let side = Int(GlyphGrid.unit) * scale
+    /// Each cell's mean colour over the core, row by row, as the window shows it over the ink: cells `side` pixels
+    /// across, as the window's grid lays them (`cellSide`).
+    static func coreCells(_ image: RGBAImage, core: PixelRect, side: Int) -> [SIMD3<Float>] {
+        let side = max(side, 1)
         let columns = core.w / side, rows = core.h / side
         let ink = SIMD3<Float>(Float(Contrast.ink.0), Float(Contrast.ink.1), Float(Contrast.ink.2))
         var cells = [SIMD3<Float>](repeating: .zero, count: columns * rows)
@@ -38,6 +39,11 @@ extension GlyphCheck {
             }
         }
         return cells
+    }
+
+    /// A cell's side in the pixels of a shot of the window `options` gives, at the window's fit.
+    static func cellSide(theme: GlyphTheme, options: ShotOptions) -> Int {
+        GlyphShot.grid(theme: theme, options: options, scale: GlyphShot.scale).fit.cellPixels.width
     }
 
     /// How many cells of two cores differ (by more than `channelStep` in a channel), and the summed largest channel
@@ -85,6 +91,7 @@ extension GlyphCheck {
         let against = signal == "urgent" ? "asking" : ""
         let quiet = try options(at: night, weather: weather, seconds: seconds, still: true)
         let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: 0, scale: GlyphShot.scale)
+        let side = cellSide(theme: theme, options: quiet)
         let shown = try GlyphShotRun(
             theme: theme, options: try options(at: night, weather: weather, signals: signal, seconds: seconds, still: true),
             signalsAt: 0)
@@ -93,8 +100,8 @@ extension GlyphCheck {
             signalsAt: 0)
         var weakest = 0, least = Float.infinity
         for tick in ticks {
-            let a = coreCells(try shown.draw(tick: tick, still: true, renderer: renderer), core: core, scale: GlyphShot.scale)
-            let b = coreCells(try base.draw(tick: tick, still: true, renderer: renderer), core: core, scale: GlyphShot.scale)
+            let a = coreCells(try shown.draw(tick: tick, still: true, renderer: renderer), core: core, side: side)
+            let b = coreCells(try base.draw(tick: tick, still: true, renderer: renderer), core: core, side: side)
             let sum = difference(a, b).sum
             if sum < least { (weakest, least) = (tick, sum) }
         }
@@ -121,14 +128,15 @@ extension GlyphCheck {
                 guard asks else { continue }
                 let core = try GlyphShot.rect(
                     "core", theme: theme, options: quiet, tick: GlyphShot.tick(of: quiet.seconds), scale: GlyphShot.scale)
+                let side = cellSide(theme: theme, options: quiet)
                 func cells(_ signals: String, at tick: Int) throws -> [SIMD3<Float>] {
-                    if signals.isEmpty, tick == 0 { return coreCells(none.image, core: core, scale: GlyphShot.scale) }
+                    if signals.isEmpty, tick == 0 { return coreCells(none.image, core: core, side: side) }
                     let shot = try GlyphShot.shot(
                         theme: theme,
                         options: try options(
                             at: moment, weather: weather, signals: signals, seconds: Double(tick) / 24, still: true),
                         signalsAt: 0, renderer: renderer)
-                    return coreCells(shot.image, core: core, scale: GlyphShot.scale)
+                    return coreCells(shot.image, core: core, side: side)
                 }
                 let nothing = try cells("", at: asksAt), asking = try cells("asking", at: asksAt)
                 let urgedFrom = asksAt == urgesAt ? asking : try cells("asking", at: urgesAt)
@@ -174,10 +182,11 @@ extension GlyphCheck {
             let quiet = try options(at: moment, weather: Contrast.weathers[0].1, seconds: seconds)
             let asked = try options(at: moment, weather: Contrast.weathers[0].1, signals: "asking", seconds: seconds)
             let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: tick, scale: GlyphShot.scale)
+            let side = cellSide(theme: theme, options: quiet)
             func cells(_ options: ShotOptions) throws -> [SIMD3<Float>] {
                 let image = try GlyphShot.frames(
                     theme: theme, options: options, signalsAt: arrives, ticks: [tick], renderer: renderer)[0]
-                return coreCells(image, core: core, scale: GlyphShot.scale)
+                return coreCells(image, core: core, side: side)
             }
             let shown = difference(try cells(asked), try cells(quiet)).cells
             if shown < cellsThatShow {
