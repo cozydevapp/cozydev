@@ -6,12 +6,28 @@
 //
 // Units: as in the test, x and y are in strip widths of 240 pt, x from the strip's left edge (240 pt left of the
 // window's right edge) and y from the canvas's top. The canvas is 128 columns of 3 pt by 400 rows, anchored top: its
-// rightmost 80 columns and top 200 rows are the test's window, the core; left of it and below it lie more pads, and the
-// koi's paths reach out there and come back through the core.
+// rightmost 240 pt and top 600 pt are the test's window, the core; left of it and below it lie more pads, and the koi's
+// paths reach out there and come back through the core.
+//
+// It is baked in two densities, 1 and 1.5 (the cells 3 pt and 2 pt), by the same code: the grid below is the density's,
+// so every shape lies where it lies in points and is drawn in finer cells, with the grain it has today. What is a
+// measure (the urgency's rings' thickness, the dragonfly's body and wings) is counted in points, three of them for each
+// of density 1's cells; what is the grain (a mark's size in its cell, the willow's stem and its leaf a cell beside) stays
+// in the density's cells. The fields' places and measures are density 1's, whatever the density.
 
 const TAU = Math.PI * 2;
-const CELL = 3, SW = 240, LIVE = 0.4, FPS = 24;
-const COLUMNS = 128, ROWS = 400, LEFT = COLUMNS - SW / CELL;  // column LEFT is the strip's first
+const SW = 240, LIVE = 0.4, FPS = 24;
+const ONE = 3;  // density 1's cell in points, the unit of what the pond measured in cells before it had densities
+const COLUMNS_ONE = 128, ROWS_ONE = 400;  // the canvas in density 1's cells
+const DENSITIES = [1, 1.5];
+// A density's grid: its cell's side in points, its columns and rows, its column LEFT, the strip's first, and the cells
+// the willow may reach in it. Set from g when generate begins, and for a while to each density's when the inks are made.
+let CELL = ONE, COLUMNS = COLUMNS_ONE, ROWS = ROWS_ONE, LEFT = COLUMNS - SW / CELL, WILLOW_REACH = null;
+function setGrid(cell, columns, rows) {
+  CELL = cell; COLUMNS = columns; ROWS = rows; LEFT = COLUMNS - SW / CELL; WILLOW_REACH = willowReach();
+}
+// Density d's grid as cozy.js reckons it: density 1's cell over d, its columns and rows times d.
+const gridOf = (d) => [ONE / d, Math.round(COLUMNS_ONE * d), Math.round(ROWS_ONE * d)];
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -25,7 +41,7 @@ function vnoise(x, y) {
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
-// The grid: a cell's centre in strip widths, and the cell a point lies in.
+// The grid: a cell's centre in strip widths, and the cell a point lies in, in the density's cells.
 const X = (i) => (i - LEFT + 0.5) * CELL / SW, Y = (j) => (j + 0.5) * CELL / SW;
 const colOf = (x) => clamp(Math.floor(x * SW / CELL) + LEFT, 0, COLUMNS - 1);
 const rowOf = (y) => clamp(Math.floor(y * SW / CELL), 0, ROWS - 1);
@@ -145,7 +161,8 @@ const lotusBox = () => ({
 });
 
 // The cells the willow may reach in any frame: its stems sway 0.05 at their tips, and a leaf hangs a cell beside.
-const WILLOW_REACH = (() => {
+// Worked out whenever a grid is set.
+function willowReach() {
   const reach = new Set();
   for (const st of WILLOW) {
     const jn = rowOf(st.len);
@@ -155,7 +172,7 @@ const WILLOW_REACH = (() => {
     }
   }
   return reach;
-})();
+}
 
 // ---- koi: a head on a closed path, a spine behind it, a wave toward the tail --------------------------------------
 function buildPath(pts) {
@@ -227,14 +244,16 @@ function sample(f, x, y) {
     if (uu < 0.999 && v <= wt * (0.8 + 0.3 * h2(Math.floor(u * 40), bs))) { sKind = 2; sW = wt; }
   }
 }
-function coat(f, u, vn, out) {
+// A koi's colour at a place on its body; `side`, when given, is which of a two-coloured coat's colours (the red or the
+// dark) it is, in place of the pattern's.
+function coat(f, u, vn, out, side) {
   if (f.coat === "kohaku") {
-    const red = vnoise(u * 4.4 + f.seed, vn * 1.3 + f.seed) > 0.56 || u < 0.13;
+    const red = side !== undefined ? side : vnoise(u * 4.4 + f.seed, vn * 1.3 + f.seed) > 0.56 || u < 0.13;
     if (red) { out[0] = 228; out[1] = 76; out[2] = 38; } else { out[0] = 246; out[1] = 238; out[2] = 224; }
   } else if (f.coat === "yamabuki") {
     const k = Math.exp(-vn * vn * 5); out[0] = 244 + 11 * k; out[1] = 172 + 44 * k; out[2] = 50 + 62 * k;
   } else {
-    const dark = vnoise(u * 5 + f.seed, vn * 1.5 + f.seed) > 0.6;
+    const dark = side !== undefined ? side : vnoise(u * 5 + f.seed, vn * 1.5 + f.seed) > 0.6;
     if (dark) { out[0] = 86; out[1] = 90; out[2] = 102; } else { out[0] = 200; out[1] = 200; out[2] = 206; }
   }
 }
@@ -256,19 +275,27 @@ function bez(a, b, c, f, o) {
 function generate() {
   const g = cozy.glyphs({
     name: "pond", title: "Pond", author: "cozydev", version: "1.0.0", license: "MIT",
-    canvas: { columns: COLUMNS, rows: ROWS, anchor: "top" },
+    canvas: { columns: COLUMNS_ONE, rows: ROWS_ONE, anchor: "top", densities: [1, 1.5] },
   });
+  setGrid(g.cell.width, g.columns, g.rows);
+  const grid = [CELL, COLUMNS, ROWS];
   g.rim([[-10, 0], [-6, 0.4], [0, 0.65], [15, 0.9]]);
   g.stops(STOPS.map((s) => ({ elevation: s.elevation, side: s.side, light: hex(s.p.li.map((v) => v * 255)) })));
   const PALETTES = STOPS.map((s) => s.p);
   // Ink 0, what lies under everything and left of the fade: the test's window behind the pond, half its deep water.
   g.ink(PALETTES.map((p) => hex(p.de.map((v) => v * 0.5))));
 
-  // An ink by a key that fixes it, worked out a stop at a time.
+  // An ink by a key that fixes it, worked out a stop at a time. Every density's file must hold the same inks in the
+  // same order, so all of them are made before anything is drawn (makeEveryInk), and once they are sealed a key not
+  // among them stops the bake rather than give this density an ink the others lack.
   const made = new Map();
+  let sealed = false;
   function inkOf(key, colourAt) {
     let n = made.get(key);
-    if (n === undefined) { n = g.ink(PALETTES.map((p) => hex(colourAt(p).map(q5)))); made.set(key, n); }
+    if (n === undefined) {
+      if (sealed) throw new Error("pond: the ink " + key + " was not made before the drawing (makeEveryInk)");
+      n = g.ink(PALETTES.map((p) => hex(colourAt(p).map(q5)))); made.set(key, n);
+    }
     return n;
   }
   const qrgb = (rgb) => rgb.map(q5);
@@ -305,54 +332,7 @@ function generate() {
     spark: 0.08, dashBelow: 0.24,
   }).when("rain").follows({ of: "wind", param: "live", from: 0.4, to: 0.55, between: [3, 12] });
 
-  // ---- the koi, deepest first: each a loop once round its path ----
-  const tmp = [0, 0, 0];
-  for (const fish of [KOI[0], KOI[1], KOI[2]]) {
-    const every = 1, timing = koiTiming(fish, every);
-    g.loop(fish.name, { seconds: timing.seconds, every }, (f, k) => {
-      spine(fish, fish.start + fish.tab.len * k / timing.frames, timing.beats * k / timing.frames);
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-      for (let j = 0; j < NP; j++) {
-        x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
-      }
-      const ox = 0.02 + 0.03 * (1 - fish.depth), oy = 0.03 + 0.04 * (1 - fish.depth);
-      for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
-        const x = X(i), y = Y(j);
-        sample(fish, x - ox, y - oy); if (sKind) f.shade(i, j, 0.55);
-        sample(fish, x, y); if (!sKind) continue;
-        if (sKind === 1) {
-          const vn = sV / sW, round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
-          coat(fish, sU, vn, tmp);
-          f.put(i, j, { mark: "dot", size: dot(0.32 + 0.1 * round), ink: lit(tmp.map((v) => v * kk)),
-            through: fish.depth, ground: 0.5 });
-        } else {
-          coat(fish, 0.5, 0, tmp);
-          const fan = sKind === 2 ? (sV / sW) * 0.55 : (sV > 0 ? 0.9 : -0.9);
-          f.put(i, j, { mark: dirMark(sAng + fan), ink: lit(tmp.map((v) => v * 0.8 + 40)),
-            through: 0.18 + fish.depth * 0.5, ground: 0.45 });
-        }
-      }
-    });
-  }
-
-  // ---- the pads: their shadows on the water, then the leaves with their veins ----
-  g.still("pads", (f) => {
-    for (const pd of PADS) {
-      for (let j = rowOf(pd.y + 0.032 - pd.r); j <= rowOf(pd.y + 0.032 + pd.r); j++) {
-        for (let i = colOf(pd.x + 0.022 - pd.r); i <= colOf(pd.x + 0.022 + pd.r); i++) {
-          if (padShadow(pd, i, j)) f.shade(i, j, 0.55);
-        }
-      }
-    }
-    for (const pd of PADS) {
-      for (let j = rowOf(pd.y - pd.r); j <= rowOf(pd.y + pd.r); j++) for (let i = colOf(pd.x - pd.r); i <= colOf(pd.x + pd.r); i++) {
-        const leaf = padLeaf(pd, i, j);
-        if (leaf) f.put(i, j, { mark: leaf.mark, size: leaf.size, ink: lit(leaf.rgb), ground: leaf.ground });
-      }
-    }
-  });
-
-  // ---- the lotus and the buds ----
+  // ---- the lotus, its buds and the pads ----
   // The lotus's petals in the day's light, `lit` 0...1 toward the lit lotus, a halo `hg` added. At night the lit
   // lotus is the test's warm white; from dawn on it turns a warm cream, so in the light it reads as lit, not as the
   // unlit lotus gone pale. The halo on the petals wanes smoothly as the light brightens, so the lit petals keep their
@@ -377,8 +357,7 @@ function generate() {
         ground: 0.5 });
     }
   }
-  // The lotus and the buds in one still, which keeps the stack within its cap.
-  g.still("lotus", (f) => {
+  function drawLotusAndBuds(f) {
     drawLotus(f, 0, null);
     for (const bd of BUDS) {
       for (let j = rowOf(bd.y - bd.r); j <= rowOf(bd.y + bd.r); j++) for (let i = colOf(bd.x - bd.r); i <= colOf(bd.x + bd.r); i++) {
@@ -386,26 +365,26 @@ function generate() {
         if (rgb) f.put(i, j, { mark: "dot", size: dot(0.4), ink: lit(rgb), ground: 0.5 });
       }
     }
-  });
-
-  // ---- the willow: stems and leaves hanging in from above, one sway a loop ----
-  const willowFrames = Math.round(TAU / (0.6 * LIVE) * FPS);
-  g.loop("willow", { seconds: willowFrames / FPS, every: 1 }, (f, k) => {
-    const turn = TAU * k / willowFrames;
-    for (let w = 0; w < WILLOW.length; w++) {
-      const st = WILLOW[w], jn = rowOf(st.len), tone = 0.75 + 0.25 * st.tone;
-      for (let j = 0; j <= jn; j++) {
-        const y = Y(j), x = st.x + 0.05 * Math.pow(y / st.len, 1.5) * Math.sin(turn + st.ph);
-        const c = cellOf(x, y); if (!c) continue;
-        f.put(c[0], j, { mark: "bar", ink: lit([96 * tone, 152 * tone, 66 * tone]), ground: 0.4 });
-        if (h2(w + 1.3, j) > 0.3) {
-          const left = (j + w) % 2 === 0;
-          f.put(c[0] + (left ? -1 : 1), j, { mark: left ? "slash" : "backslash",
-            ink: lit([150 + 70 * st.tone, 204, 70]), ground: 0.3 });
+  }
+  // The pads: their shadows on the water, then the leaves with their veins.
+  function drawPads(f) {
+    for (const pd of PADS) {
+      for (let j = rowOf(pd.y + 0.032 - pd.r); j <= rowOf(pd.y + 0.032 + pd.r); j++) {
+        for (let i = colOf(pd.x + 0.022 - pd.r); i <= colOf(pd.x + 0.022 + pd.r); i++) {
+          if (padShadow(pd, i, j)) f.shade(i, j, 0.55);
         }
       }
     }
-  });
+    for (const pd of PADS) {
+      for (let j = rowOf(pd.y - pd.r); j <= rowOf(pd.y + pd.r); j++) for (let i = colOf(pd.x - pd.r); i <= colOf(pd.x + pd.r); i++) {
+        const leaf = padLeaf(pd, i, j);
+        if (leaf) f.put(i, j, { mark: leaf.mark, size: leaf.size, ink: lit(leaf.rgb), ground: leaf.ground });
+      }
+    }
+  }
+  // A willow stem's ink and its leaves'.
+  const willowStem = (st) => { const tone = 0.75 + 0.25 * st.tone; return lit([96 * tone, 152 * tone, 66 * tone]); };
+  const willowLeaf = (st) => lit([150 + 70 * st.tone, 204, 70]);
 
   // ---- the question: the lotus lit, its light on what lies near, and the dragonfly ----
   // The lit lotus at `glow` 0...1 and a breath, its halo where the light is strong enough to show: the test's halo
@@ -448,15 +427,147 @@ function generate() {
     }
     drawLotus(f, 0.6 * glow * BREATH, halo);
   }
+  // How far the lotus has opened at a frame of its opening.
   const openTicks = 12;
-  g.clip("lotus-opens", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, smooth(0, openTicks, k + 1)));
-  g.clip("lotus-closes", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, 1 - smooth(0, openTicks, k + 1)));
+  const opening = (k) => smooth(0, openTicks, k + 1);
+
+  // ---- the urgency's ink, the dragonfly and the rain's ink ----
+  // Warm light in every light, a little warmer where it is dark.
+  const ringInk = inkOf("urgent-ring", (p) => Math.max(...p.li) < 0.8 ? [255, 214, 140] : [255, 226, 170]);
+  // The dragonfly: head, body and four wings, lit a little by the day. Its measures are in points: a body of four of
+  // density 1's cells, its head the first of them, and each wing two of them out from the body, the fore wings 0.4 of
+  // one behind the head and the hind wings 1.5; in a denser density each is drawn in as many of its cells as cover it.
+  const flyInk = (rgb) => {
+    const c = qrgb(rgb);
+    return inkOf("fly:" + c, (p) => c.map((v) => v * (0.5 + 0.5 * Math.max(p.li[0], p.li[1], p.li[2]))));
+  };
+  const FLY_BODY = 4, FLY_HEAD = 1, FLY_WING = 2;  // in density 1's cells
+  function drawFly(f, x, y, heading, wings, spread) {
+    const one = ONE / SW, step = CELL / SW, hx = Math.cos(heading), hy = Math.sin(heading);
+    const body = Math.round(FLY_BODY * ONE / CELL), wing = Math.round(FLY_WING * ONE / CELL);
+    if (wings) for (const side of [-1, 1]) for (const back of [0.4, 1.5]) for (let d = 1; d <= wing; d++) {
+      const c = cellOf(x - hx * one * back - hy * side * d * step * spread, y - hy * one * back + hx * side * d * step * spread);
+      if (c) f.put(c[0], c[1], { mark: dirMark(heading + side * (back < 1 ? 1.25 : 1.75)), ink: flyInk([214, 240, 255]), ground: 0.25 });
+    }
+    for (let b = 0; b < body; b++) {
+      const c = cellOf(x - hx * step * b, y - hy * step * b);
+      if (c) f.put(c[0], c[1], (b + 0.5) * CELL <= FLY_HEAD * ONE
+        ? { mark: "dot", size: dot(0.4), ink: flyInk([130, 222, 255]), ground: 0.3 }
+        : { mark: dirMark(heading), ink: flyInk([60, 150, 255]), ground: 0.3 });
+    }
+  }
+  const rainInk = inkOf("rain", (p) => p.gl.map((v, k) => Math.min(255, (v * 0.85 + p.mi[k] * 0.15) * 0.6 + 255 * 0.4)));
+
+  // ---- every ink, made before anything is drawn ----
+  // The koi's bodies are lit by how round they are across, kk 0.55...1. Over one of a coat's two colours an ink changes
+  // only where a channel times kk crosses from one of q5's steps to the next, so one kk between each two such places
+  // meets every ink. The gold's colour is itself a function of the place across, vn = sin t, and is worked out at so
+  // many t that every ink between them is met. The rest is drawn once in every density's grid into a frame that keeps
+  // nothing.
+  const tmp = [0, 0, 0];
+  function makeEveryInk() {
+    for (const fish of KOI) {
+      if (fish.coat === "yamabuki") {
+        const ACROSS = 400000;
+        for (let s = 0; s <= ACROSS; s++) {
+          const vn = Math.sin(Math.PI / 2 * s / ACROSS), round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
+          coat(fish, 0.5, vn, tmp);
+          lit(tmp.map((v) => v * kk));
+        }
+      } else {
+        for (const side of [true, false]) {
+          coat(fish, 0.5, 0, tmp, side);
+          const at = [0.55, 1];
+          for (const v of tmp) for (let n = 0; n <= 32; n++) {
+            const kk = (8 * n - 0.5) / v;
+            if (kk > 0.55 && kk < 1) at.push(kk);
+          }
+          at.sort((a, b) => a - b);
+          const colour = tmp.slice();
+          for (let n = 0; n < at.length; n++) {
+            lit(colour.map((v) => v * at[n]));
+            if (n + 1 < at.length) lit(colour.map((v) => v * (at[n] + at[n + 1]) / 2));
+          }
+        }
+      }
+      coat(fish, 0.5, 0, tmp);
+      lit(tmp.map((v) => v * 0.8 + 40));
+    }
+    for (const st of WILLOW) { willowStem(st); willowLeaf(st); }
+    for (const rgb of [[214, 240, 255], [130, 222, 255], [60, 150, 255]]) flyInk(rgb);
+    const none = { put() {}, shade() {}, light() {} };
+    for (const d of DENSITIES) {
+      setGrid(...gridOf(d));
+      drawPads(none);
+      drawLotusAndBuds(none);
+      for (let k = 0; k < openTicks; k++) { drawLit(none, opening(k)); drawLit(none, 1 - opening(k)); }
+      drawLit(none, 1);
+    }
+    setGrid(...grid);
+    sealed = true;
+  }
+  makeEveryInk();
+
+  // ---- the koi, deepest first: each a loop once round its path ----
+  for (const fish of [KOI[0], KOI[1], KOI[2]]) {
+    const every = 1, timing = koiTiming(fish, every);
+    g.loop(fish.name, { seconds: timing.seconds, every }, (f, k) => {
+      spine(fish, fish.start + fish.tab.len * k / timing.frames, timing.beats * k / timing.frames);
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (let j = 0; j < NP; j++) {
+        x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
+      }
+      const ox = 0.02 + 0.03 * (1 - fish.depth), oy = 0.03 + 0.04 * (1 - fish.depth);
+      for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
+        const x = X(i), y = Y(j);
+        sample(fish, x - ox, y - oy); if (sKind) f.shade(i, j, 0.55);
+        sample(fish, x, y); if (!sKind) continue;
+        if (sKind === 1) {
+          const vn = sV / sW, round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
+          coat(fish, sU, vn, tmp);
+          f.put(i, j, { mark: "dot", size: dot(0.32 + 0.1 * round), ink: lit(tmp.map((v) => v * kk)),
+            through: fish.depth, ground: 0.5 });
+        } else {
+          coat(fish, 0.5, 0, tmp);
+          const fan = sKind === 2 ? (sV / sW) * 0.55 : (sV > 0 ? 0.9 : -0.9);
+          f.put(i, j, { mark: dirMark(sAng + fan), ink: lit(tmp.map((v) => v * 0.8 + 40)),
+            through: 0.18 + fish.depth * 0.5, ground: 0.45 });
+        }
+      }
+    });
+  }
+
+  // ---- the pads: their shadows on the water, then the leaves with their veins ----
+  g.still("pads", drawPads);
+
+  // The lotus and the buds in one still, which keeps the stack within its cap.
+  g.still("lotus", drawLotusAndBuds);
+
+  // ---- the willow: stems and leaves hanging in from above, one sway a loop ----
+  const willowFrames = Math.round(TAU / (0.6 * LIVE) * FPS);
+  g.loop("willow", { seconds: willowFrames / FPS, every: 1 }, (f, k) => {
+    const turn = TAU * k / willowFrames;
+    for (let w = 0; w < WILLOW.length; w++) {
+      const st = WILLOW[w], jn = rowOf(st.len);
+      for (let j = 0; j <= jn; j++) {
+        const y = Y(j), x = st.x + 0.05 * Math.pow(y / st.len, 1.5) * Math.sin(turn + st.ph);
+        const c = cellOf(x, y); if (!c) continue;
+        f.put(c[0], j, { mark: "bar", ink: willowStem(st), ground: 0.4 });
+        if (h2(w + 1.3, j) > 0.3) {
+          const left = (j + w) % 2 === 0;
+          f.put(c[0] + (left ? -1 : 1), j, { mark: left ? "slash" : "backslash",
+            ink: willowLeaf(st), ground: 0.3 });
+        }
+      }
+    }
+  });
+
+  g.clip("lotus-opens", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, opening(k)));
+  g.clip("lotus-closes", { seconds: openTicks / FPS, every: 1 }, (f, k) => drawLit(f, 1 - opening(k)));
   g.still("lotus-lit", (f) => drawLit(f, 1)).when("asking").enter("lotus-opens").exit("lotus-closes");
 
   // ---- the urgency: a ring of warm light leaves the lotus once a second and spreads over the water, fading as it
   // goes; two show at once. Over the lit lotus and under the dragonfly. ----
-  // Warm light in every light, a little warmer where it is dark.
-  const ringInk = inkOf("urgent-ring", (p) => Math.max(...p.li) < 0.8 ? [255, 214, 140] : [255, 226, 170]);
   // A ring has faded RING_HALF of the way when it starts to go, along a curve that keeps it strong through its first
   // second: in the ticks when the old ring is gone, the young one carries the urgency alone, and A2 judges it there.
   const RING_HALF = 0.29;
@@ -469,33 +580,16 @@ function generate() {
       // Each ring eases in over 0.15 s, then fades all the way out before it ends, so nothing dies at once.
       const easeIn = age < 0.15 ? (2 / 7) * (1 - age / 0.15) : 0;
       const fade = u < 0.7 ? RING_HALF * Math.pow(u / 0.7, 1.2) : RING_HALF + (1 - RING_HALF) * (u - 0.7) / 0.3;
-      const through = Math.round(Math.max(easeIn, fade) * 7) / 7, box = rad + 2 * CELL / SW;
+      const through = Math.round(Math.max(easeIn, fade) * 7) / 7, box = rad + 2 * ONE / SW;
       if (through >= 1) continue;
       for (let j = rowOf(LOTUS.y - box); j <= rowOf(LOTUS.y + box); j++) for (let i = colOf(LOTUS.x - box); i <= colOf(LOTUS.x + box); i++) {
-        if (Math.abs(Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) - rad) > 1.25 * CELL / SW) continue;
+        if (Math.abs(Math.hypot(X(i) - LOTUS.x, Y(j) - LOTUS.y) - rad) > 1.25 * ONE / SW) continue;
         if (lotusAt(i, j) || budAt(i, j) || leafAt(i, j) || WILLOW_REACH.has(j * COLUMNS + i)) continue;
         f.put(i, j, { mark: "dot", size: 0.8, ink: ringInk, through, ground: 0.5 });
       }
     }
   }).when("urgent");
 
-  // The dragonfly: head, body and four wings, lit a little by the day.
-  const flyInk = (rgb) => {
-    const c = qrgb(rgb);
-    return inkOf("fly:" + c, (p) => c.map((v) => v * (0.5 + 0.5 * Math.max(p.li[0], p.li[1], p.li[2]))));
-  };
-  function drawFly(f, x, y, heading, wings, spread) {
-    const step = CELL / SW, hx = Math.cos(heading), hy = Math.sin(heading);
-    if (wings) for (const side of [-1, 1]) for (const back of [0.4, 1.5]) for (let d = 1; d <= 2; d++) {
-      const c = cellOf(x - hx * step * back - hy * side * d * step * spread, y - hy * step * back + hx * side * d * step * spread);
-      if (c) f.put(c[0], c[1], { mark: dirMark(heading + side * (back < 1 ? 1.25 : 1.75)), ink: flyInk([214, 240, 255]), ground: 0.25 });
-    }
-    for (let b = 0; b < 4; b++) {
-      const c = cellOf(x - hx * step * b, y - hy * step * b);
-      if (c) f.put(c[0], c[1], b === 0 ? { mark: "dot", size: dot(0.4), ink: flyInk([130, 222, 255]), ground: 0.3 }
-        : { mark: dirMark(heading), ink: flyInk([60, 150, 255]), ground: 0.3 });
-    }
-  }
   // It comes in from above the window's right edge and settles beside the lotus, its wings beating as it flies.
   const landTicks = 60;
   g.clip("dragonfly-lands", { seconds: landTicks / FPS, every: 1 }, (f, k) => {
@@ -514,9 +608,9 @@ function generate() {
 
   // ---- the rain: drops falling over everything, a little slanted, born only over the canvas where the pond is ----
   g.particles({
-    name: "rain", count: 240, area: { column: 0, row: 0, columns: COLUMNS, rows: ROWS }, velocity: [-12, 66], spread: 4,
+    name: "rain", count: 240, area: { column: 0, row: 0, columns: COLUMNS_ONE, rows: ROWS_ONE }, velocity: [-12, 66], spread: 4,
     life: 0.4, mark: "lens", along: true, weight: 2, tail: 4, fade: [0.1, 0.3],
-    ink: inkOf("rain", (p) => p.gl.map((v, k) => Math.min(255, (v * 0.85 + p.mi[k] * 0.15) * 0.6 + 255 * 0.4))), over: true,
+    ink: rainInk, over: true,
   }).when("rain");
 
   return g.doc();

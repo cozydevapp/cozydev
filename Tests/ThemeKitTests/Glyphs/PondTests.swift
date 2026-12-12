@@ -11,6 +11,32 @@ import Testing
     static let pond = repo.appendingPathComponent("Themes/pond")
     /// Baked once for the suite: the whole pond takes a while.
     static let baked = try! GlyphBake.theme(folder: pond)
+    /// The pond's density 1.5, baked only for the ticks its pictures here show (R12): the first 120, which hold a whole
+    /// round of the dragonfly at rest and of the urgency's rings, where A1 and A2 look for the signals' weakest tick.
+    static let dense = Result { try GlyphBake.theme(folder: pond, loopTicks: 0...119, wanted: 1.5) }
+
+    /// The 1.5, which the pond must list for these tests to mean anything.
+    static func denser() throws -> GlyphTheme {
+        let theme = try dense.get()
+        try #require(theme.density == 1.5, "the pond is baked at \(theme.density) when 1.5 is wanted")
+        return theme
+    }
+
+    /// The box of a layer's frame in the theme's points from the canvas's top left, or nil when the frame is empty.
+    static func box(of layer: GlyphLayer, frame: Int, in theme: GlyphTheme)
+        -> (left: Double, top: Double, right: Double, bottom: Double)?
+    {
+        let d = theme.density, canvas = theme.canvas
+        let width = Double(canvas.cell.width) / d, height = Double(canvas.cell.height) / d
+        let placed = GlyphCheck.placed(
+            layer, frame: frame, columns: canvas.columns(at: d), rows: canvas.rows(at: d))
+        guard !placed.isEmpty else { return nil }
+        let columns = placed.map(\.column), rows = placed.map(\.row)
+        return (
+            Double(columns.min()!) * width, Double(rows.min()!) * height,
+            Double(columns.max()! + 1) * width, Double(rows.max()! + 1) * height
+        )
+    }
 
     /// A frame's cells, each as its 48 bits: a frame holds one cell a place, so the set is the frame.
     static func cells(of layer: GlyphLayer, frame index: Int) -> Set<UInt64> {
@@ -55,5 +81,44 @@ import Testing
     @Test func thePondsUrgencyOutweighsItsQuestionAtItsWeakestTick() throws {
         let findings = try Shot.withRenderer { try GlyphCheck.stills(theme: Self.baked, rules: ["A2"], renderer: $0) }
         #expect(!findings.contains { $0.rule == "A2" }, "\(findings.map(\.detail))")
+    }
+
+    /// The 1.5 is the same pond drawn in finer cells: every still, and the first frame of every loop and clip, covers
+    /// the same box in the theme's points as in density 1, to within one of density 1's cells on each side, and a
+    /// layer draws something in both or in neither.
+    @Test func thePondsThingsStandOnTheSamePlacesInBothDensities() throws {
+        let dense = try Self.denser()
+        let reach = Double(Self.baked.canvas.cell.width)
+        for layer in Self.baked.layers where layer.cloud == nil && !layer.free && !layer.frames.isEmpty {
+            let other = try #require(dense.layers.first { $0.name == layer.name }, "no layer \(layer.name) in the 1.5")
+            let one = Self.box(of: layer, frame: 0, in: Self.baked), more = Self.box(of: other, frame: 0, in: dense)
+            #expect((one == nil) == (more == nil), "\(layer.name): empty in one density and not in the other")
+            guard let one, let more else { continue }
+            let apart = [
+                abs(one.left - more.left), abs(one.top - more.top), abs(one.right - more.right),
+                abs(one.bottom - more.bottom),
+            ]
+            #expect(apart.allSatisfy { $0 <= reach }, "\(layer.name): density 1's box \(one), the 1.5's \(more)")
+        }
+    }
+
+    /// What shows the question and the urgency grows with the pond: in the 1.5's own window, at the ticks where they
+    /// show least, they change as much of the core as A1 and A2 ask.
+    @Test func thePondsQuestionGrowsWithIt() throws {
+        let dense = try Self.denser()
+        let findings = try Shot.withRenderer { try GlyphCheck.stills(theme: dense, rules: ["A1", "A2"], renderer: $0) }
+        let fails = findings.filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "\(fails.map { "\($0.rule): \($0.detail)" })")
+    }
+
+    /// The 1.5's loops and clips draw within the cells a frame may hold in that density: each layer's largest frame,
+    /// summed over them, as the reader counts it.
+    @Test func thePondsDenserDensityFitsItsFramesCaps() throws {
+        let dense = try Self.denser()
+        let moving = dense.layers.filter { $0.cloud == nil && ($0.free || $0.kind == .loop || $0.kind == .clip) }
+        let most = moving.map { layer in (name: layer.name, cells: layer.frames.map(\.cells).max() ?? 0) }
+        let sum = most.reduce(0) { $0 + $1.cells }
+        #expect(sum > 0)
+        #expect(sum <= GlyphCaps.cellsAFrame(at: 1.5), "\(sum) cells a frame: \(most)")
     }
 }
