@@ -457,6 +457,9 @@ function generate() {
   // goes; two show at once. Over the lit lotus and under the dragonfly. ----
   // Warm light in every light, a little warmer where it is dark.
   const ringInk = inkOf("urgent-ring", (p) => Math.max(...p.li) < 0.8 ? [255, 214, 140] : [255, 226, 170]);
+  // A ring has faded RING_HALF of the way when it starts to go, along a curve that keeps it strong through its first
+  // second: in the ticks when the old ring is gone, the young one carries the urgency alone, and A2 judges it there.
+  const RING_HALF = 0.29;
   const RING_LIFE = 1.9, RING_FROM = LOTUS.r * 1.05, RING_TO = LOTUS.r * 2.9;
   g.loop("urgent-rings", { seconds: 1, every: 1 }, (f, k) => {
     for (let n = 0; n < 2; n++) {
@@ -465,7 +468,7 @@ function generate() {
       const u = age / RING_LIFE, rad = RING_FROM + (RING_TO - RING_FROM) * Math.sqrt(u);
       // Each ring eases in over 0.15 s, then fades all the way out before it ends, so nothing dies at once.
       const easeIn = age < 0.15 ? (2 / 7) * (1 - age / 0.15) : 0;
-      const fade = u < 0.7 ? 0.45 * u / 0.7 : 0.45 + 0.55 * (u - 0.7) / 0.3;
+      const fade = u < 0.7 ? RING_HALF * Math.pow(u / 0.7, 1.2) : RING_HALF + (1 - RING_HALF) * (u - 0.7) / 0.3;
       const through = Math.round(Math.max(easeIn, fade) * 7) / 7, box = rad + 2 * CELL / SW;
       if (through >= 1) continue;
       for (let j = rowOf(LOTUS.y - box); j <= rowOf(LOTUS.y + box); j++) for (let i = colOf(LOTUS.x - box); i <= colOf(LOTUS.x + box); i++) {

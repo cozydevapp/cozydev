@@ -49,4 +49,11 @@ import Testing
             #expect(outside.isEmpty, "\(name): \(outside.count) cells outside the core, the first at column \(outside.first?.column ?? 0), row \(outside.first?.row ?? 0)")
         }
     }
+
+    /// A2 judges the urgency at its rings' weakest tick, where the old ring is gone and the young one shows alone; the
+    /// pond failed it there in two lights until the young ring was kept strong through its first second.
+    @Test func thePondsUrgencyOutweighsItsQuestionAtItsWeakestTick() throws {
+        let findings = try Shot.withRenderer { try GlyphCheck.stills(theme: Self.baked, rules: ["A2"], renderer: $0) }
+        #expect(!findings.contains { $0.rule == "A2" }, "\(findings.map(\.detail))")
+    }
 }
