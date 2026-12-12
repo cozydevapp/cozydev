@@ -20,10 +20,14 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The frame's fit: screen points a theme point, and the density drawn.
     public var scale: Double
     public var density: Double
+    /// The draws of cells from the cells' buffer, into the stills' plates and the cells' pass (a light's draw over its
+    /// layer's shades among them), and the cells those draws cover.
+    public var cellDraws: Int
+    public var cellsDrawn: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
-        cloudDraws: Int = 0, scale: Double = 1, density: Double = 1
+        cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -33,6 +37,8 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.cloudDraws = cloudDraws
         self.scale = scale
         self.density = density
+        self.cellDraws = cellDraws
+        self.cellsDrawn = cellsDrawn
     }
 }
 
@@ -72,8 +78,10 @@ public final class GlyphScene: SceneSelfDrawing {
     private let pinnedDate: (() -> Date)?
     private let calendar = Calendar.current
     private let rim: [RimStop]
-    /// Where each layer's cells begin in the buffer, in cells, by stack index; a free layer has none.
-    private let firstCell: [Int: Int]
+    /// The density the theme's cell layers are drawn in: its own, bounded to 1...4.
+    let density: Double
+    /// Each cell layer's frames as runs of cells in the buffer, by stack index: a free layer and a cloud have none.
+    private let runs: [Int: [[Run]]]
     /// Every layer's cells end to end until `prepare` puts them in `cells`; nil after.
     private var pending: Data?
     private var cells: MTLBuffer?
@@ -110,6 +118,67 @@ public final class GlyphScene: SceneSelfDrawing {
     private var particlePlaces: [UInt32] = []
     /// A particles field's points with their looks, for one that fades, trails, turns or sways.
     private var particlePoints: [SIMD2<UInt32>] = []
+    /// The buffers a grid field's places go to the shader in when they are more than `setVertexBytes` takes. Internal
+    /// for the tests.
+    let placeBuffers = PlaceBuffers()
+
+    /// Buffers kept between frames for a grid field's places past 4 KiB, as a denser density's rain has: one is lent
+    /// to a draw and given back when its frame's command buffer has completed, so a frame still in the air keeps its
+    /// own and no frame makes one once there are enough. A buffer is made a power of two long, so a count that grows a
+    /// little does not make a new one each frame.
+    final class PlaceBuffers: @unchecked Sendable {
+        /// What `setVertexBytes` takes.
+        static let bytesLimit = 4096
+        private let lock = NSLock()
+        private var free: [MTLBuffer] = []
+        /// How many buffers it has made, for the tests.
+        private(set) var made = 0
+
+        /// A buffer holding `bytes`, lent until `buffer` completes; nil when none could be made.
+        func lend(_ bytes: UnsafeRawBufferPointer, device: MTLDevice, until buffer: MTLCommandBuffer) -> MTLBuffer? {
+            guard let base = bytes.baseAddress, bytes.count > 0 else { return nil }
+            lock.lock()
+            let found = free.indices.filter { free[$0].length >= bytes.count }.min { free[$0].length < free[$1].length }
+            var lent = found.map { free.remove(at: $0) }
+            lock.unlock()
+            if lent == nil {
+                var length = Self.bytesLimit * 2
+                while length < bytes.count { length *= 2 }
+                lent = device.makeBuffer(length: length, options: .storageModeShared)
+                lent?.label = "glyph field places"
+                if lent != nil {
+                    lock.lock()
+                    made += 1
+                    lock.unlock()
+                }
+            }
+            guard let lent else { return nil }
+            lent.contents().copyMemory(from: base, byteCount: bytes.count)
+            buffer.addCompletedHandler { [weak self] _ in self?.giveBack(lent) }
+            return lent
+        }
+
+        private func giveBack(_ buffer: MTLBuffer) {
+            lock.lock()
+            free.append(buffer)
+            lock.unlock()
+        }
+    }
+
+    /// `bytes` to the vertex stage at `index`: as bytes up to 4 KiB, past it in a buffer lent until `buffer`
+    /// completes. Whether they were bound.
+    private func bindPlaces(
+        _ bytes: UnsafeRawBufferPointer, index: Int, encoder: MTLRenderCommandEncoder, buffer: MTLCommandBuffer
+    ) -> Bool {
+        guard let base = bytes.baseAddress, bytes.count > 0 else { return false }
+        if bytes.count <= PlaceBuffers.bytesLimit {
+            encoder.setVertexBytes(base, length: bytes.count, index: index)
+            return true
+        }
+        guard let device, let lent = placeBuffers.lend(bytes, device: device, until: buffer) else { return false }
+        encoder.setVertexBuffer(lent, offset: 0, index: index)
+        return true
+    }
 
     /// The world at one tick: its snapshot and the inks' colours at its sun.
     private struct Moment {
@@ -188,6 +257,44 @@ public final class GlyphScene: SceneSelfDrawing {
     private struct LayerPlace {
         var canvas: SIMD2<Int32>
         var grid: SIMD2<Float>
+
+        /// The place of a tile whose origin is `origin`: the canvas's offset in the grid and the tile's within it.
+        func tile(_ origin: SIMD2<Int32>) -> LayerPlace { LayerPlace(canvas: canvas &+ origin, grid: grid) }
+    }
+
+    /// A run of one frame's cells in one tile (R1): its shades or its puts, from `first` in the cells' buffer, drawn
+    /// with the tile's origin added to the layer's offset.
+    struct Run: Equatable {
+        let origin: SIMD2<Int32>
+        let first: Int, count: Int
+        let shades: Bool
+    }
+
+    /// A layer's frames as runs, its cells beginning at `base` in the buffer, on a density's canvas of `columns` ×
+    /// `rows`: every tile's shades, then every tile's puts, as the cells lie. A frame of one tile has its counts in
+    /// `shades` and `puts`; one of several, in `tiles`. Every count is bounded to the cells the layer holds, a run
+    /// to what is left of them after the runs before it, and a tile the canvas does not have is passed over; an empty
+    /// run is left out, so an empty tile is not drawn.
+    static func runs(of layer: GlyphLayer, base: Int, columns: Int, rows: Int) -> [[Run]] {
+        let held = layer.cells.count / GlyphCell.bytes
+        let across = GlyphTiles.across(columns), tiles = GlyphTiles.count(columns: columns, rows: rows)
+        func bounded(_ n: Int) -> Int { min(max(n, 0), held) }
+        return layer.frames.map { frame in
+            let counts = frame.tiles.isEmpty ? [GlyphFrame.Tile(shades: frame.shades, puts: frame.puts)] : frame.tiles
+            var at = bounded(frame.first), out: [Run] = []
+            for shades in [true, false] {
+                for (t, tile) in counts.enumerated() {
+                    let n = min(bounded(shades ? tile.shades : tile.puts), held - at)
+                    defer { at += n }
+                    guard n > 0, t < tiles else { continue }
+                    let origin = GlyphTiles.origin(t, across: across)
+                    out.append(Run(
+                        origin: SIMD2(Int32(origin.column), Int32(origin.row)), first: base + at, count: n,
+                        shades: shades))
+                }
+            }
+            return out
+        }
     }
 
     /// `GlyphFade` in Glyphs.metal.
@@ -209,9 +316,12 @@ public final class GlyphScene: SceneSelfDrawing {
         self.pinnedDate = pinnedDate
         rim = theme.rim.sorted { $0.elevation < $1.elevation }
         traits = GlyphTraits(of: theme)
+        let density = theme.density.isFinite ? min(max(theme.density, 1), GlyphCaps.densest) : 1
+        self.density = density
+        let columns = theme.canvas.columns(at: density), rows = theme.canvas.rows(at: density)
         var stripped = theme
         var all = Data(), free = Data()
-        var first: [Int: Int] = [:], firstFree: [Int: (first: Int, held: Int)] = [:], points: [Int: Data] = [:]
+        var runs: [Int: [[Run]]] = [:], firstFree: [Int: (first: Int, held: Int)] = [:], points: [Int: Data] = [:]
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(var layer) = entry else { continue }
             if layer.cloud != nil {
@@ -221,14 +331,14 @@ public final class GlyphScene: SceneSelfDrawing {
                 firstFree[i] = (free.count / GlyphFreeMark.bytes, layer.cells.count / GlyphFreeMark.bytes)
                 free.append(layer.cells)
             } else {
-                first[i] = all.count / GlyphCell.bytes
+                runs[i] = Self.runs(of: layer, base: all.count / GlyphCell.bytes, columns: columns, rows: rows)
                 all.append(layer.cells)
             }
             layer.cells = Data()
             stripped.stack[i] = .layer(layer)
         }
         self.theme = stripped
-        firstCell = first
+        self.runs = runs
         pending = all
         self.firstFree = firstFree
         pendingFree = free
@@ -546,11 +656,11 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// The frame's grid on a screen of `pixelsPerPoint`: its window, its text's edge and the theme's canvas, in the
-    /// one density the scene holds.
+    /// one density the scene holds (R6: the scale is a step of the density drawn).
     private func grid(for frame: SceneFrame, pixelsPerPoint: Double) -> GlyphGrid {
         GlyphGrid(
             width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas,
-            pixelsPerPoint: pixelsPerPoint, drawn: 1)
+            pixelsPerPoint: pixelsPerPoint, drawn: density)
     }
 
     private func viewState(_ view: Int) -> ViewState {
@@ -609,9 +719,11 @@ public final class GlyphScene: SceneSelfDrawing {
         let span = SIMD4(
             Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
 
+        var drawnCells = (draws: 0, cells: 0)
         if !textures.platesDrawn {
             textures.platesDrawn = true
-            passes += encodePlates(textures, place: &place, cells: cells, pipeline: pipelines.plate, into: buffer)
+            passes += encodePlates(
+                textures, place: place, cells: cells, pipeline: pipelines.plate, drawn: &drawnCells, into: buffer)
         }
 
         // 2. The cells.
@@ -629,6 +741,8 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.label = "glyph cells"
             encoder.setVertexBuffer(cells, offset: 0, index: 0)
             encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
+            // The tile whose origin the place bound holds.
+            var origin = SIMD2<Int32>.zero
             encoder.setFragmentTexture(inks, index: 0)
             // Particles drawn over the layers, by stack index, after them.
             var over: [Int] = []
@@ -659,7 +773,9 @@ public final class GlyphScene: SceneSelfDrawing {
                         if particles.over {
                             over.append(draw.entry)
                         } else {
-                            encodeParticles(particles, entry: draw.entry, moment: moment, grid: grid, into: encoder)
+                            encodeParticles(
+                                particles, entry: draw.entry, moment: moment, grid: grid, buffer: buffer,
+                                into: encoder)
                         }
                     }
                     continue
@@ -680,28 +796,32 @@ public final class GlyphScene: SceneSelfDrawing {
                     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     continue
                 }
-                guard let base = firstCell[draw.entry] else { continue }
-                for index in draw.frames where layer.frames.indices.contains(index) {
-                    let shown = layer.frames[index]
-                    if shown.shades > 0 {
-                        encoder.setRenderPipelineState(pipelines.shade)
-                        encoder.drawPrimitives(type: .point, vertexStart: base + shown.first, vertexCount: shown.shades)
-                        if let light {
-                            encoder.setRenderPipelineState(light)
-                            encoder.drawPrimitives(
-                                type: .point, vertexStart: base + shown.first, vertexCount: shown.shades)
+                guard let frames = runs[draw.entry] else { continue }
+                for index in draw.frames where frames.indices.contains(index) {
+                    // Each tile's run with the tile's origin added to the layer's offset: a tile's shades, then its
+                    // lights over them, and after every tile's shades every tile's puts.
+                    for run in frames[index] {
+                        if run.origin != origin {
+                            origin = run.origin
+                            var tile = place.tile(origin)
+                            encoder.setVertexBytes(&tile, length: MemoryLayout<LayerPlace>.stride, index: 1)
                         }
-                    }
-                    if shown.puts > 0 {
-                        encoder.setRenderPipelineState(pipelines.put)
-                        encoder.drawPrimitives(
-                            type: .point, vertexStart: base + shown.first + shown.shades, vertexCount: shown.puts)
+                        encoder.setRenderPipelineState(run.shades ? pipelines.shade : pipelines.put)
+                        encoder.drawPrimitives(type: .point, vertexStart: run.first, vertexCount: run.count)
+                        drawnCells.draws += 1
+                        drawnCells.cells += run.count
+                        if run.shades, let light {
+                            encoder.setRenderPipelineState(light)
+                            encoder.drawPrimitives(type: .point, vertexStart: run.first, vertexCount: run.count)
+                            drawnCells.draws += 1
+                            drawnCells.cells += run.count
+                        }
                     }
                 }
             }
             for entry in over {
                 guard case .field(_, .particles(let particles), _, _) = theme.stack[entry] else { continue }
-                encodeParticles(particles, entry: entry, moment: moment, grid: grid, into: encoder)
+                encodeParticles(particles, entry: entry, moment: moment, grid: grid, buffer: buffer, into: encoder)
             }
             // The fade, over the columns that start left of the scene's area.
             let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / grid.cellWidth).rounded(.up))))
@@ -748,7 +868,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 span: span, timing: timing
             ) { emitter in
                 encodeEmitters(
-                    draws, grains: grains, textures: textures, place: &place, cells: cells, grid: grid, frame: frame,
+                    draws, grains: grains, textures: textures, place: place, cells: cells, grid: grid, frame: frame,
                     tick: cloudTick, into: emitter)
             }
             lit = Lit(light: light, textures: lightTextures)
@@ -761,7 +881,7 @@ public final class GlyphScene: SceneSelfDrawing {
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
             lightTextures: textures.light != nil, freeDraws: freeDraws.free, cloudDraws: freeDraws.clouds,
-            scale: grid.fit.scale, density: grid.fit.density)
+            scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells)
         return buffer
     }
 
@@ -770,11 +890,13 @@ public final class GlyphScene: SceneSelfDrawing {
     /// cloud's shining points posed at `tick`, as the marks' pass poses them.
     private func encodeEmitters(
         _ draws: [GlyphDraw], grains: [Int: GlyphFields.GrainUniforms], textures: CellTextures,
-        place: inout LayerPlace, cells: MTLBuffer, grid: GlyphGrid, frame: SceneFrame, tick: Int,
+        place: LayerPlace, cells: MTLBuffer, grid: GlyphGrid, frame: SceneFrame, tick: Int,
         into emitter: GlyphLight.Emitter
     ) {
         emitter.encoder.setVertexBuffer(cells, offset: 0, index: 0)
-        emitter.encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
+        var bound = place
+        emitter.encoder.setVertexBytes(&bound, length: MemoryLayout<LayerPlace>.stride, index: 1)
+        var origin = SIMD2<Int32>.zero
         for draw in draws where traits.emitters.contains(draw.entry) {
             if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
                 let cloud = layer.cloud
@@ -801,26 +923,38 @@ public final class GlyphScene: SceneSelfDrawing {
                 emitter.plate(plate, emit: layer.emit)
                 continue
             }
-            guard let base = firstCell[draw.entry] else { continue }
-            for index in draw.frames where layer.frames.indices.contains(index) {
-                let shown = layer.frames[index]
-                emitter.points(first: base + shown.first, count: shown.cells, emit: layer.emit)
+            guard let frames = runs[draw.entry] else { continue }
+            for index in draw.frames where frames.indices.contains(index) {
+                // A tile's shades and puts in one draw where they lie end to end, as in a frame of one tile.
+                for run in Self.joined(frames[index]) {
+                    if run.origin != origin {
+                        origin = run.origin
+                        var tile = place.tile(origin)
+                        emitter.encoder.setVertexBytes(&tile, length: MemoryLayout<LayerPlace>.stride, index: 1)
+                    }
+                    emitter.points(first: run.first, count: run.count, emit: layer.emit)
+                }
             }
         }
     }
 
     /// A particles field's points into the cells' pass: its count and speed as the world moves them, each particle's
-    /// cell from its number and the tick.
+    /// cell from its number and the tick. Its places go to the shader as bytes up to 4 KiB and past it in a buffer
+    /// lent until `buffer` completes.
     private func encodeParticles(
-        _ field: GlyphParticles, entry: Int, moment: Moment, grid: GlyphGrid, into encoder: MTLRenderCommandEncoder
+        _ field: GlyphParticles, entry: Int, moment: Moment, grid: GlyphGrid, buffer: MTLCommandBuffer,
+        into encoder: MTLRenderCommandEncoder
     ) {
         guard let pipelines else { return }
         let followed = moment.followed[entry] ?? [:]
-        let count = followed["count"].map { Int($0.rounded()) } ?? field.count
+        // Bounded before it is made a whole number; the walk bounds it again to the density's cap.
+        let count = followed["count"].flatMap {
+            $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.particles)).rounded()) : nil
+        } ?? field.count
         if field.animated, let pipeline = pipelines.particlesLook {
             encodeParticlePoints(
                 field, count: count, speed: followed["velocity"] ?? 1, entry: entry, moment: moment, grid: grid,
-                pipeline: pipeline, into: encoder)
+                pipeline: pipeline, buffer: buffer, into: encoder)
             return
         }
         GlyphFields.particles(
@@ -829,7 +963,8 @@ public final class GlyphScene: SceneSelfDrawing {
         guard !particlePlaces.isEmpty else { return }
         var look = GlyphFields.particleLook(field, grid: grid)
         encoder.setRenderPipelineState(pipelines.particles)
-        particlePlaces.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+        let bound = particlePlaces.withUnsafeBytes { bindPlaces($0, index: 2, encoder: encoder, buffer: buffer) }
+        guard bound else { return }
         encoder.setVertexBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 3)
         encoder.setFragmentBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 0)
         encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePlaces.count)
@@ -839,26 +974,16 @@ public final class GlyphScene: SceneSelfDrawing {
     /// how much it shows.
     private func encodeParticlePoints(
         _ field: GlyphParticles, count: Int, speed: Double, entry: Int, moment: Moment, grid: GlyphGrid,
-        pipeline: MTLRenderPipelineState, into encoder: MTLRenderCommandEncoder
+        pipeline: MTLRenderPipelineState, buffer: MTLCommandBuffer, into encoder: MTLRenderCommandEncoder
     ) {
         GlyphFields.particlePoints(
             field, count: count, speed: speed, salt: entry, tick: moment.tick, grid: grid, into: &particlePoints)
         guard !particlePoints.isEmpty else { return }
         var look = GlyphFields.particleLook(field, grid: grid)
         encoder.setRenderPipelineState(pipeline)
-        // Up to 4 KiB as bytes; a longer tail's points in a buffer made for the draw.
-        let drawn = particlePoints.withUnsafeBytes { raw -> Bool in
-            if raw.count <= 4096 {
-                encoder.setVertexBytes(raw.baseAddress!, length: raw.count, index: 2)
-                return true
-            }
-            let made = device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-            guard let buffer = made else { return false }
-            buffer.label = "glyph particle points"
-            encoder.setVertexBuffer(buffer, offset: 0, index: 2)
-            return true
-        }
-        guard drawn else { return }
+        // Up to 4 KiB as bytes; a longer tail's points in a buffer kept between frames.
+        let bound = particlePoints.withUnsafeBytes { bindPlaces($0, index: 2, encoder: encoder, buffer: buffer) }
+        guard bound else { return }
         encoder.setVertexBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 3)
         encoder.setFragmentBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 0)
         encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePoints.count)
@@ -924,16 +1049,29 @@ public final class GlyphScene: SceneSelfDrawing {
         return texture
     }
 
-    /// Each still layer's one frame into its plate, a point a cell; how many passes it encoded.
+    /// A frame's runs with each run that begins where the one before it ends, in the same tile, joined to it.
+    static func joined(_ runs: [Run]) -> [Run] {
+        var out: [Run] = []
+        for run in runs {
+            if let last = out.last, last.origin == run.origin, last.first + last.count == run.first {
+                out[out.count - 1] = Run(
+                    origin: last.origin, first: last.first, count: last.count + run.count, shades: last.shades)
+            } else {
+                out.append(run)
+            }
+        }
+        return out
+    }
+
+    /// Each still layer's one frame into its plate, a point a cell, each tile with its origin added to the layer's
+    /// offset; how many passes it encoded, its draws and cells counted into `drawn`.
     private func encodePlates(
-        _ textures: CellTextures, place: inout LayerPlace, cells: MTLBuffer, pipeline: MTLRenderPipelineState,
-        into buffer: MTLCommandBuffer
+        _ textures: CellTextures, place: LayerPlace, cells: MTLBuffer, pipeline: MTLRenderPipelineState,
+        drawn: inout (draws: Int, cells: Int), into buffer: MTLCommandBuffer
     ) -> Int {
         var passes = 0
         for (entry, plate) in textures.plates.sorted(by: { $0.key < $1.key }) {
-            guard case .layer(let layer) = theme.stack[entry], let still = layer.frames.first,
-                let base = firstCell[entry]
-            else { continue }
+            guard case .layer(let layer) = theme.stack[entry], let still = runs[entry]?.first else { continue }
             let pass = MTLRenderPassDescriptor()
             pass.colorAttachments[0].texture = plate
             pass.colorAttachments[0].loadAction = .clear
@@ -942,11 +1080,17 @@ public final class GlyphScene: SceneSelfDrawing {
             guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { continue }
             passes += 1
             encoder.label = "glyph plate \(layer.name)"
-            if still.cells > 0 {
+            let joined = Self.joined(still)
+            if !joined.isEmpty {
                 encoder.setRenderPipelineState(pipeline)
                 encoder.setVertexBuffer(cells, offset: 0, index: 0)
-                encoder.setVertexBytes(&place, length: MemoryLayout<LayerPlace>.stride, index: 1)
-                encoder.drawPrimitives(type: .point, vertexStart: base + still.first, vertexCount: still.cells)
+            }
+            for run in joined {
+                var tile = place.tile(run.origin)
+                encoder.setVertexBytes(&tile, length: MemoryLayout<LayerPlace>.stride, index: 1)
+                encoder.drawPrimitives(type: .point, vertexStart: run.first, vertexCount: run.count)
+                drawn.draws += 1
+                drawn.cells += run.count
             }
             encoder.endEncoding()
         }

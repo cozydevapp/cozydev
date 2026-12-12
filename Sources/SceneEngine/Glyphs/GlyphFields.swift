@@ -115,14 +115,17 @@ public enum GlyphFields {
     /// cell's sides.
     static let toneUniforms = 3 + GlyphCaps.rampSteps
 
-    /// The uniforms of a tone into `u`, which holds `toneUniforms` of them. Its point is in canvas cells, so the tone
-    /// keeps to the canvas as the motifs do; the shader finds each cell's canvas cell by the canvas's place in the grid
-    /// and counts its distance in units of `GlyphGrid.unit` points, as its length is.
+    /// The uniforms of a tone into `u`, which holds `toneUniforms` of them. Its point is in density 1's canvas cells,
+    /// so the tone keeps to the canvas as the motifs do; it is handed to the shader in the drawn density's, the
+    /// middle of its cell where it lies in them. The shader finds each cell's canvas cell by the canvas's place in the
+    /// grid and counts its distance in units of `GlyphGrid.unit` points, as its length is.
     static func tone(_ field: GlyphTone, grid: GlyphGrid, into u: inout [SIMD4<Float>]) {
+        let d = grid.fit.density
         switch field.from {
         case .top: u[0] = SIMD4(0, 0, 0, Float(field.length))
         case .left: u[0] = SIMD4(1, 0, 0, Float(field.length))
-        case .point(let column, let row): u[0] = SIMD4(2, Float(column), Float(row), Float(field.length))
+        case .point(let column, let row):
+            u[0] = SIMD4(2, Float((Double(column) + 0.5) * d - 0.5), Float((Double(row) + 0.5) * d - 0.5), Float(field.length))
         }
         let n = min(field.ramp.count, GlyphCaps.rampSteps)
         u[1] = SIMD4(Float(grid.canvasColumn), Float(grid.canvasRow), Float(n), 0)
@@ -177,19 +180,22 @@ public enum GlyphFields {
     /// spread and sway are in units of `GlyphGrid.unit` points, so it walks in units over the area as wide and high as
     /// its cells are, and its place comes back in cells. Every number the file holds is bounded here again, so a field
     /// made by hand cannot trap the engine.
+    ///
+    /// In density *d* (`grid.fit.density`) its area is density 1's cells times *d*, it has `count × d²` particles,
+    /// rounded and at most `GlyphCaps.particles(at:)`, so they are as dense on the screen, and a tail of n > 1 has
+    /// `⌈n × d⌉` places, at most `GlyphCaps.tail(at:)`, so a streak that falls as fast in points is as unbroken in
+    /// the smaller cells. A tail of one place is no streak and stays one.
     static func walk(
         _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
         _ body: (ParticleAt) -> Void
     ) {
-        let area: (column: Int, row: Int, columns: Int, rows: Int) = field.area.map {
-            ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
-        } ?? (0, 0, grid.columns, grid.rows)
-        guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return }
+        let d = grid.fit.density
+        guard let area = area(field, grid: grid), field.life > 0, field.life.isFinite else { return }
         // Units a cell, across and down.
         let kx = grid.cellWidth / GlyphGrid.unit, ky = grid.cellHeight / GlyphGrid.unit
-        let width = Double(area.columns) * kx, height = Double(area.rows) * ky
-        let left = Double(area.column), top = Double(area.row)
-        let lastColumn = Double(area.columns).nextDown, lastRow = Double(area.rows).nextDown
+        let width = area.columns * kx, height = area.rows * ky
+        let left = area.column, top = area.row
+        let lastColumn = area.columns.nextDown, lastRow = area.rows.nextDown
         let vx = field.velocity.count > 0 ? field.velocity[0] : 0, vy = field.velocity.count > 1 ? field.velocity[1] : 0
         // Within the span, never at its far edge, which a tiny negative number plus the span may round to.
         func wrap(_ x: Double, _ span: Double) -> Double {
@@ -197,7 +203,8 @@ public enum GlyphFields {
             return min(r < 0 ? r + span : r, span.nextDown)
         }
         func share(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
-        let tail = min(max(field.tail ?? 1, 1), GlyphCaps.tail)
+        let given = min(max(field.tail ?? 1, 1), GlyphCaps.tail)
+        let tail = given == 1 ? 1 : min(Int((Double(given) * d).rounded(.up)), GlyphCaps.tail(at: d))
         let fade = field.fade.map { $0.count == 2 ? (share($0[0]), share($0[1])) : (0, 0) } ?? (0, 0)
         let sway = field.sway.flatMap { sway -> (amount: Double, period: Double)? in
             guard sway.amount.isFinite, sway.period.isFinite else { return nil }
@@ -206,7 +213,9 @@ public enum GlyphFields {
             return amount > 0 ? (amount, period) : nil
         }
         let seed = hash(UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1)
-        for i in 0..<min(max(count, 0), GlyphCaps.particles) {
+        // Bounded in Double before it is made a whole number.
+        let particles = min((Double(max(count, 0)) * d * d).rounded(), Double(GlyphCaps.particles(at: d)))
+        for i in 0..<Int(particles) {
             let own = hash(UInt32(i) ^ seed)
             for k in 0..<tail {
                 // The latest place at the tick itself, so a tail of one is the tick's place.
@@ -241,6 +250,23 @@ public enum GlyphFields {
                     shown: share(faded) * Double(k + 1) / Double(tail)))
             }
         }
+    }
+
+    /// A particles field's area in the drawn density's grid cells: density 1's cells of the canvas times the density,
+    /// from the canvas's place in the grid; nil is the whole grid. Counted in Double, so no area made by hand
+    /// overflows; nil for an area of no cells.
+    static func area(_ field: GlyphParticles, grid: GlyphGrid)
+        -> (column: Double, row: Double, columns: Double, rows: Double)?
+    {
+        let d = grid.fit.density
+        let area = field.area.map {
+            (Double($0.column) * d + Double(grid.canvasColumn), Double($0.row) * d + Double(grid.canvasRow),
+                Double($0.columns) * d, Double($0.rows) * d)
+        } ?? (0, 0, Double(grid.columns), Double(grid.rows))
+        guard area.2 > 0, area.3 > 0, area.0.isFinite, area.1.isFinite, area.2.isFinite, area.3.isFinite else {
+            return nil
+        }
+        return area
     }
 
     /// A place in grid cells as column | row << 16, or nil off the grid.
@@ -327,11 +353,9 @@ public enum GlyphFields {
         _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, light: Bool
     ) -> GrainUniforms {
         var u = GrainUniforms()
-        guard let free = field.free else { return u }
-        let area: (column: Int, row: Int, columns: Int, rows: Int) = field.area.map {
-            ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
-        } ?? (0, 0, grid.columns, grid.rows)
-        guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return u }
+        guard let free = field.free, let area = area(field, grid: grid), field.life > 0, field.life.isFinite else {
+            return u
+        }
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isNaN ? 0 : min(max(value, range.lowerBound), range.upperBound)
         }
@@ -363,7 +387,7 @@ public enum GlyphFields {
 
         // Units a cell, across and down.
         let kx = grid.cellWidth / GlyphGrid.unit, ky = grid.cellHeight / GlyphGrid.unit
-        u.area = SIMD4(Float(area.column), Float(area.row), Float(Double(area.columns) * kx), Float(Double(area.rows) * ky))
+        u.area = SIMD4(Float(area.column), Float(area.row), Float(area.columns * kx), Float(area.rows * ky))
         u.unit = SIMD4(Float(1 / kx), Float(1 / ky), 0, 0)
         u.motion = SIMD4(
             Float(bounded(vx * speed, pace)), Float(bounded(vy * speed, pace)),
