@@ -113,6 +113,11 @@ import Testing
             GlyphFollows(of: .cover, param: "count", from: 0, to: 500, low: 0.2, high: 0.9),
             GlyphFollows(of: .wind, param: "velocity", from: 1, to: 3, low: 2, high: 14),
         ]))
+        // Leaves that fade, trail, turn along their path and sway.
+        theme.stack.append(.field(name: "leaves", .particles(GlyphParticles(
+            count: 12, area: nil, velocity: [1, 3], spread: 0.5, life: 6, mark: .lens,
+            size: GlyphMark.lensSize(angle: 0, weight: 2), ink: 1, over: false, fade: [0.2, 0.3], tail: 3, along: true,
+            sway: .init(amount: 2.5, period: 4))), when: [], follows: []))
         #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
     }
 
@@ -312,6 +317,55 @@ import Testing
             when: [], follows: []))
         let line = try refusal(theme)
         #expect(line?.contains("life") == true)
+    }
+
+    /// tiny() with a particles field of lenses that drift down, changed by `change`.
+    private func drifting(_ change: (inout GlyphParticles) -> Void) -> GlyphTheme {
+        var particles = GlyphParticles(
+            count: 10, area: nil, velocity: [0, 1], spread: 0, life: 2, mark: .lens,
+            size: GlyphMark.lensSize(angle: 0, weight: 1), ink: 1, over: false)
+        change(&particles)
+        var theme = tiny()
+        theme.stack.append(.field(name: "drift", .particles(particles), when: [], follows: []))
+        return theme
+    }
+
+    @Test func aParticlesFieldAlongItsPathWithAnotherMarkThanALensIsRefused() throws {
+        let lens = drifting { $0.along = true }
+        #expect(try GlyphFile.read(GlyphFile.write(lens)) == lens)
+        let line = try refusal(drifting {
+            $0.along = true
+            $0.mark = .dash
+            $0.size = 6
+        })
+        #expect(line?.contains("lens") == true)
+    }
+
+    @Test func aFadeThatSumsOverItsLifeIsRefused() throws {
+        let whole = drifting { $0.fade = [0.5, 0.5] }
+        #expect(try GlyphFile.read(GlyphFile.write(whole)) == whole)
+        let line = try refusal(drifting { $0.fade = [0.6, 0.5] })
+        #expect(line?.contains("fade") == true)
+    }
+
+    /// A tail or a sway each just past its bound, or not a number.
+    enum PastSway: CaseIterable { case noTail, longTail, amount, period, shortPeriod, periodNotANumber }
+
+    @Test(arguments: PastSway.allCases) func aTailOrASwayOutsideItsBoundsIsRefused(past: PastSway) throws {
+        let over = 0.25
+        let theme = drifting {
+            $0.sway = .init(amount: 1, period: 2)
+            switch past {
+            case .noTail: $0.tail = 0
+            case .longTail: $0.tail = GlyphCaps.tail + 1
+            case .amount: $0.sway?.amount = GlyphCaps.swayAmount.upperBound + over
+            case .period: $0.sway?.period = GlyphCaps.swayPeriod.upperBound + over
+            case .shortPeriod: $0.sway?.period = GlyphCaps.swayPeriod.lowerBound - over
+            case .periodNotANumber: $0.sway?.period = .nan
+            }
+        }
+        // A number JSON cannot hold is refused as the file is written; any other as it is read.
+        #expect(throws: GlyphFileError.self) { _ = try GlyphFile.read(try GlyphFile.write(theme)) }
     }
 
     // MARK: Free layers

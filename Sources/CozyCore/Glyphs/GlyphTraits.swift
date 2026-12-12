@@ -14,15 +14,20 @@ public struct GlyphTraits: Equatable, Sendable {
     public var emitters: Set<Int>
     /// Whether any layer is free, its marks drawn by the free marks' pipeline from a buffer of their own.
     public var free: Bool
+    /// Whether any particles field fades, trails, turns along its path or sways, drawn by the particles' second
+    /// pipeline.
+    public var animatedParticles: Bool
 
     public init(
-        rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false
+        rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
+        animatedParticles: Bool = false
     ) {
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
         self.emitters = emitters
         self.free = free
+        self.animatedParticles = animatedParticles
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring.
@@ -30,6 +35,7 @@ public struct GlyphTraits: Equatable, Sendable {
 
     public init(of theme: GlyphTheme) {
         var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
+        var animatedParticles = false
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .layer(let layer) where layer.free:
@@ -45,6 +51,7 @@ public struct GlyphTraits: Equatable, Sendable {
                 if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
             case .field(_, .particles(let particles), _, _):
                 if Self.isRich(particles.mark) { rich.insert(i) }
+                if particles.animated { animatedParticles = true }
             case .field(_, .waves, _, _):
                 break
             }
@@ -54,6 +61,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.anyLight = anyLight
         self.emitters = emitters
         self.free = free
+        self.animatedParticles = animatedParticles
     }
 
     /// Whether any cell in a layer's cells is a light, whether any is one that lays, and whether any feeds the glow:

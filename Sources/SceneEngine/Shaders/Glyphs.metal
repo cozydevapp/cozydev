@@ -147,7 +147,7 @@ fragment GlyphMarkCells glyph_tone_fragment(GlyphFullOut in [[stage_in]], consta
 // and the tick (column | row << 16); its mark and ink replace the cell's, its ground is left as it lies.
 struct GlyphParticleField {
     float4 grid;  // x, y: the grid's columns and rows
-    float4 look;  // x: the mark, y: its size / 63, z: the ink
+    float4 look;  // x: the mark, y: its size / 63, z: the ink, w: 1 when its lens is turned along its path
 };
 
 struct GlyphParticleOut {
@@ -173,6 +173,44 @@ fragment GlyphMarkCells glyph_particle_fragment(GlyphParticleOut in [[stage_in]]
     out.ink = float4(glyphInk(inks, p.look.z), 1.0);
     out.ground = float4(0.0);
     out.mark = float4(p.look.x / 255.0, p.look.y, 0.0, 1.0);
+    return out;
+}
+
+// A field that fades, trails, turns or sways (GlyphFields.particlePoints): each place a point whose look holds its
+// lens's angle (bits 0–3) and how much it shows (bits 4–11, 0...255). Its ink is laid over the cell's by how much
+// it shows, the pipeline blending by the alpha; its mark replaces the cell's, a lens along its path taking the
+// place's angle and keeping the field's weight.
+struct GlyphParticleLookOut {
+    float4 position [[position]];
+    float size [[point_size]];
+    uint look [[flat]];
+};
+
+vertex GlyphParticleLookOut glyph_particle_look_vertex(uint vid [[vertex_id]], constant uint2 *points [[buffer(2)]],
+                                                       constant GlyphParticleField &p [[buffer(3)]]) {
+    uint2 point = points[vid];
+    float2 at = float2(float(point.x & 0xffffu), float(point.x >> 16u)) + 0.5;
+    float2 clip = at / p.grid.xy * 2.0 - 1.0;
+    GlyphParticleLookOut out;
+    out.position = float4(clip.x, -clip.y, 0.0, 1.0);
+    out.size = 1.0;
+    out.look = point.y;
+    return out;
+}
+
+fragment GlyphMarkCells glyph_particle_look_fragment(GlyphParticleLookOut in [[stage_in]],
+                                                     constant GlyphParticleField &p [[buffer(0)]],
+                                                     texture2d<float, access::read> inks [[texture(0)]]) {
+    float shown = float((in.look >> 4u) & 0xffu) / 255.0;
+    float size = p.look.y;
+    if (p.look.w > 0.5) {
+        uint weight = (uint(round(p.look.y * 63.0)) >> 4u) & 3u;
+        size = float((in.look & 15u) | weight << 4u) / 63.0;
+    }
+    GlyphMarkCells out;
+    out.ink = float4(glyphInk(inks, p.look.z), shown);
+    out.ground = float4(0.0);
+    out.mark = float4(p.look.x / 255.0, size, 0.0, 1.0);
     return out;
 }
 

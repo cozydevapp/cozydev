@@ -82,6 +82,8 @@ public final class GlyphScene: SceneSelfDrawing {
     /// A tone's uniforms, and a particles field's cells, the same way.
     private var toneUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.toneUniforms)
     private var particlePlaces: [UInt32] = []
+    /// A particles field's points with their looks, for one that fades, trails, turns or sways.
+    private var particlePoints: [SIMD2<UInt32>] = []
 
     /// The world at one tick: its snapshot and the inks' colours at its sun.
     private struct Moment {
@@ -145,6 +147,9 @@ public final class GlyphScene: SceneSelfDrawing {
         /// The free marks, and the free marks of a frame with a glow: made only for a theme with a free layer, the lit
         /// one only for a theme whose glow has something to feed it.
         let free, freeLit: MTLRenderPipelineState?
+        /// The particles that fade, trail, turn or sway, their ink laid over by how much they show: made only for a
+        /// theme with such a field.
+        let particlesLook: MTLRenderPipelineState?
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -303,7 +308,12 @@ public final class GlyphScene: SceneSelfDrawing {
             free: traits.free ? try free(near: false, wide: false) : nil,
             freeLit: traits.free && glows
                 // The reaches GlyphLight makes textures for: a glow of neither, made by hand, gets the near one.
-                ? try free(near: theme.glow?.near != nil || theme.glow?.wide == nil, wide: theme.glow?.wide != nil) : nil)
+                ? try free(near: theme.glow?.near != nil || theme.glow?.wide == nil, wide: theme.glow?.wide != nil)
+                : nil,
+            particlesLook: traits.animatedParticles
+                ? try make("glyph_particle_look_vertex", "glyph_particle_look_fragment", [
+                    (cell, .over), (cell, .masked), (cell, .none),
+                ]) : nil)
         // A buffer of no length cannot be made; a theme of no cells gets one cell's worth that nothing reads.
         let data = pending ?? Data()
         let buffer = data.isEmpty
@@ -695,6 +705,12 @@ public final class GlyphScene: SceneSelfDrawing {
         guard let pipelines else { return }
         let followed = moment.followed[entry] ?? [:]
         let count = followed["count"].map { Int($0.rounded()) } ?? field.count
+        if field.animated, let pipeline = pipelines.particlesLook {
+            encodeParticlePoints(
+                field, count: count, speed: followed["velocity"] ?? 1, entry: entry, moment: moment, grid: grid,
+                pipeline: pipeline, into: encoder)
+            return
+        }
         GlyphFields.particles(
             field, count: count, speed: followed["velocity"] ?? 1, salt: entry, tick: moment.tick, grid: grid,
             into: &particlePlaces)
@@ -705,6 +721,35 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.setVertexBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 3)
         encoder.setFragmentBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 0)
         encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePlaces.count)
+    }
+
+    /// A particles field that fades, trails, turns or sways into the cells' pass: a point a place, its ink laid over by
+    /// how much it shows.
+    private func encodeParticlePoints(
+        _ field: GlyphParticles, count: Int, speed: Double, entry: Int, moment: Moment, grid: GlyphGrid,
+        pipeline: MTLRenderPipelineState, into encoder: MTLRenderCommandEncoder
+    ) {
+        GlyphFields.particlePoints(
+            field, count: count, speed: speed, salt: entry, tick: moment.tick, grid: grid, into: &particlePoints)
+        guard !particlePoints.isEmpty else { return }
+        var look = GlyphFields.particleLook(field, grid: grid)
+        encoder.setRenderPipelineState(pipeline)
+        // Up to 4 KiB as bytes; a longer tail's points in a buffer made for the draw.
+        let drawn = particlePoints.withUnsafeBytes { raw -> Bool in
+            if raw.count <= 4096 {
+                encoder.setVertexBytes(raw.baseAddress!, length: raw.count, index: 2)
+                return true
+            }
+            let made = device?.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+            guard let buffer = made else { return false }
+            buffer.label = "glyph particle points"
+            encoder.setVertexBuffer(buffer, offset: 0, index: 2)
+            return true
+        }
+        guard drawn else { return }
+        encoder.setVertexBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 3)
+        encoder.setFragmentBytes(&look, length: MemoryLayout<GlyphFields.ParticleLook>.stride, index: 0)
+        encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: particlePoints.count)
     }
 
     /// The view's cell textures for this size and text edge: those it has, or new ones whose plates are drawn in this

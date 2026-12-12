@@ -94,4 +94,18 @@ import CozyCore
         _ = try render(scene, signals: Scene.asking)
         #expect(scene.stats(view: 1)?.richMarks == true)
     }
+
+    @Test func aFrameWhereALensParticleShowsIsDrawnByTheRichMarksPass() throws {
+        let rain = GlyphParticles(
+            count: 40, area: nil, velocity: [0, 6], spread: 0, life: 2, mark: .lens,
+            size: GlyphMark.lensSize(angle: 0, weight: 1), ink: 1, over: true)
+        let scene = GlyphScene(
+            theme: Self.theme([Scene.still("mark", [Scene.dot(18, 0, ink: 1)]),
+                               .field(name: "drops", .particles(rain), when: ["asking"], follows: [])]),
+            world: { WorldInputs() })
+        _ = try render(scene)
+        #expect(scene.stats(view: 1)?.richMarks == false)
+        _ = try render(scene, signals: Scene.asking)
+        #expect(scene.stats(view: 1)?.richMarks == true)
+    }
 }

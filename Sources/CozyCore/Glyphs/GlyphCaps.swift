@@ -19,6 +19,10 @@ public enum GlyphCaps {
     public static let clipTicks = 30 * ticksASecond
     public static let waves = 16
     public static let particles = 512
+    /// A grid particle's places a tick (its `tail`), its sway's reach in cells and its sway's period in seconds.
+    public static let tail = 4
+    public static let swayAmount: ClosedRange<Double> = 0...16
+    public static let swayPeriod: ClosedRange<Double> = 0.5...120
     public static let rampSteps = 8
     /// What the free marks may cover a frame, in square points: the sum over the free layers of the largest summed
     /// `GlyphFreeMark.area` of any of a layer's frames. Four times a strip of 240 × 600 pt.

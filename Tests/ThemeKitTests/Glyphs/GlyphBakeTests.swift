@@ -94,6 +94,52 @@ import Testing
             when: [], follows: []))
     }
 
+    /// The tiny theme with `fields` written before its `return g.doc()`.
+    static func with(_ fields: String) throws -> ThemeFolder {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: [
+                "tiny.js": source.replacingOccurrences(of: "  return g.doc();\n", with: fields + "\n  return g.doc();\n"),
+            ])
+    }
+
+    @Test func particlesThatFadeTrailTurnAndSwayBakeToTheFieldTheEngineDraws() throws {
+        let folder = try Self.with("""
+              g.particles({name: "rain", count: 40, area: "scene", velocity: [-1, 20], spread: 0, life: 0.5, mark: "lens", weight: 2, ink: white, fade: [0.15, 0.35], tail: 3, along: true, sway: {amount: 0.5, period: 2}});
+            """)
+        let theme = try GlyphBake.theme(folder: folder.url)
+        #expect(theme.stack.first { $0.name == "rain" } == .field(
+            name: "rain",
+            .particles(GlyphParticles(
+                count: 40, area: nil, velocity: [-1, 20], spread: 0, life: 0.5, mark: .lens,
+                size: GlyphMark.lensSize(angle: 0, weight: 2), ink: 3, over: false, fade: [0.15, 0.35], tail: 3,
+                along: true, sway: .init(amount: 0.5, period: 2))),
+            when: [], follows: []))
+    }
+
+    @Test(arguments: [
+        ("mark: \"dot\", along: true", "only a lens"),
+        ("mark: \"lens\", fade: [0.6, 0.5]", "sum"),
+        ("mark: \"lens\", tail: 0", "tail"),
+        ("mark: \"lens\", tail: 5", "tail"),
+        ("mark: \"lens\", sway: {amount: 16.5, period: 2}", "amount"),
+        ("mark: \"lens\", sway: {amount: 1, period: 0.25}", "period"),
+        ("mark: \"lens\", sway: {amount: 1, period: NaN}", "period"),
+    ])
+    func particlesThatFadeTrailTurnOrSwayPastTheirBoundsAreRefusedByTheBake(given: String, says: String) throws {
+        let folder = try Self.with("""
+              g.particles({name: "rain", count: 40, area: "scene", velocity: [0, 20], spread: 0, life: 1, ink: white, \(given)});
+            """)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: folder.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("\(given) was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains(says), "\(line)")
+        }
+    }
+
     @Test func anAngleOnAMarkThatIsNotALensIsRefused() throws {
         let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
         let lenses = """

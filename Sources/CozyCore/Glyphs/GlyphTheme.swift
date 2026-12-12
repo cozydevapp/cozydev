@@ -381,10 +381,31 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
     public var mark: GlyphMark, size: Int, ink: Int
     /// Drawn after the layers.
     public var over: Bool
+    /// `[in, out]`: the shares of its life over which it grows in from nothing and fades out to nothing, each 0...1,
+    /// summing to at most 1; nil is whole all its life.
+    public var fade: [Double]?
+    /// 1...4: its places at that many evenly spaced times within the tick, the latest at the tick and whole, the
+    /// earliest at `1 / tail` of its strength; nil is one.
+    public var tail: Int?
+    /// Its mark, which must be a lens, turned along its path; the lens's weight is kept, its angle is the path's.
+    public var along: Bool?
+    /// A sway sideways to its path.
+    public var sway: Sway?
+
+    /// A particle moves sideways to its path by `amount × sin(2π × age / period + its own phase)`: `amount` in cells
+    /// 0...16, `period` in seconds 0.5...120.
+    public struct Sway: Equatable, Sendable, Codable {
+        public var amount: Double, period: Double
+
+        public init(amount: Double, period: Double) {
+            self.amount = amount
+            self.period = period
+        }
+    }
 
     public init(
         count: Int, area: Area?, velocity: [Double], spread: Double, life: Double, mark: GlyphMark, size: Int,
-        ink: Int, over: Bool
+        ink: Int, over: Bool, fade: [Double]? = nil, tail: Int? = nil, along: Bool? = nil, sway: Sway? = nil
     ) {
         self.count = count
         self.area = area
@@ -395,7 +416,15 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
         self.size = size
         self.ink = ink
         self.over = over
+        self.fade = fade
+        self.tail = tail
+        self.along = along
+        self.sway = sway
     }
+
+    /// Whether it fades, trails, turns along its path or sways: drawn by the particles' second pipeline, whose points
+    /// carry how much each shows and which way its lens lies.
+    public var animated: Bool { fade != nil || tail != nil || along == true || sway != nil }
 }
 
 public enum GlyphField: Equatable, Sendable { case waves(GlyphWaves), tone(GlyphTone), particles(GlyphParticles) }

@@ -2786,6 +2786,9 @@
   const GLYPH_COLUMNS = 128, GLYPH_ROWS = 512;
   // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
   const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
+  // A grid particle's places a tick, its sway's reach in cells and its sway's period in seconds (GlyphCaps.tail,
+  // .swayAmount, .swayPeriod).
+  const GLYPH_TAIL = 4, GLYPH_SWAY = [0, 16], GLYPH_SWAY_PERIOD = [0.5, 120];
   // The glow's bounds (GlyphCaps.nearReach, .wideReach, .glowGain, .haze, .emitStrength): reaches in points.
   const GLYPH_REACH = {near: [3, 16], wide: [16, 64]}, GLYPH_GAIN = 16, GLYPH_EMIT = 4;
   const GLYPH_REACHES = ["near", "wide"];
@@ -3388,13 +3391,16 @@
       // Particles (`particles@1`): `count` marks of one ink, each born in the area ({column, row, columns, rows} of
       // the canvas, or "scene" for the whole scene), moving at `velocity` [x, y] cells a second give or take
       // `spread`, living `life` seconds and born again; `over` draws them after the layers. Size 0...1, 1 when not
-      // given, a lens's its angle and weight instead. Count and velocity may follow the world (`follows`), velocity as
-      // a factor on both.
+      // given, a lens's its angle and weight 0...3 instead. Count and velocity may follow the world (`follows`),
+      // velocity as a factor on both. `fade: [in, out]` grows each in from nothing over that share of its life and out
+      // over that share at its end (each 0...1, summing to at most 1); `tail` 1...4 draws it at as many times within
+      // the tick, the earlier fainter; `along: true` turns its lens along its path (the path gives the angle); `sway:
+      // {amount, period}` moves it sideways to its path, `amount` cells (0...16) over `period` seconds (0.5...120).
       particles(params) {
         const chain = chainHere();
         const at = "g.particles";
         fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "angle", "weight", "ink",
-          "over"], at, "a particles field");
+          "over", "fade", "tail", "along", "sway"], at, "a particles field");
         fresh(params.name, at);
         const here = "g.particles(" + show(params.name) + ")";
         list(params.velocity, 2, 2, here, "the velocity [x, y]");
@@ -3408,6 +3414,33 @@
           mark, size: glyphSize(params, mark, here),
           ink: inkIn(params.ink, here), over: params.over === undefined ? false : flag(params.over, here, "over"),
         };
+        if (params.fade !== undefined) {
+          list(params.fade, 2, 2, here, "the fade [in, out]");
+          const fade = [within(params.fade[0], 0, 1, here, "the fade in"),
+            within(params.fade[1], 0, 1, here, "the fade out")];
+          if (fade[0] + fade[1] > 1) {
+            fail(here, "the fade in and out sum to at most its life, 1, not " + (fade[0] + fade[1]));
+          }
+          made.fade = fade;
+        }
+        if (params.tail !== undefined) made.tail = wholeWithin(params.tail, 1, GLYPH_TAIL, here, "tail");
+        if (params.along !== undefined) {
+          made.along = flag(params.along, here, "along");
+          if (made.along && mark !== GLYPH_MARKS.lens) {
+            fail(here, "only a lens turns along its path, not a " + params.mark);
+          }
+          if (made.along && params.angle !== undefined) {
+            fail(here, "a lens along its path takes its angle from it; give no angle");
+          }
+        }
+        if (params.sway !== undefined) {
+          fields(params.sway, ["amount", "period"], here, "the sway");
+          made.sway = {
+            amount: within(params.sway.amount, GLYPH_SWAY[0], GLYPH_SWAY[1], here, "the sway's amount", " cells"),
+            period: within(
+              params.sway.period, GLYPH_SWAY_PERIOD[0], GLYPH_SWAY_PERIOD[1], here, "the sway's period", " s"),
+          };
+        }
         if (params.area !== "scene") {
           fields(params.area, ["column", "row", "columns", "rows"], here, "the area, or \"scene\",");
           made.area = {};

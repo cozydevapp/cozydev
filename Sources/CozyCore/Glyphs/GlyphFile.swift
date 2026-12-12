@@ -333,6 +333,25 @@ public enum GlyphFile {
                     }
                     try within(Double(particles.size), 0...63, "\(at): size")
                     try ink(particles.ink, "\(at): ink")
+                    if let fade = particles.fade {
+                        guard fade.count == 2 else {
+                            throw GlyphFileError("\(at): a fade of \(fade.count) numbers, it must be 2 (in and out)")
+                        }
+                        try within(fade[0], 0...1, "\(at): fade in")
+                        try within(fade[1], 0...1, "\(at): fade out")
+                        guard fade[0] + fade[1] <= 1 else {
+                            throw GlyphFileError(
+                                "\(at): a fade in of \(fade[0]) and out of \(fade[1]) sum over its life, 1")
+                        }
+                    }
+                    if let tail = particles.tail { try within(Double(tail), 1...Double(GlyphCaps.tail), "\(at): tail") }
+                    if particles.along == true, particles.mark != .lens {
+                        throw GlyphFileError("\(at): turned along its path, its mark must be a lens")
+                    }
+                    if let sway = particles.sway {
+                        try within(sway.amount, GlyphCaps.swayAmount, "\(at): sway amount")
+                        try within(sway.period, GlyphCaps.swayPeriod, "\(at): sway period")
+                    }
                     if let area = particles.area {
                         guard area.column >= 0, area.row >= 0, area.columns >= 1, area.rows >= 1,
                               area.column + area.columns <= canvas.columns, area.row + area.rows <= canvas.rows
@@ -528,6 +547,10 @@ public enum GlyphFile {
                     if let area = particles.area {
                         params["area"] = ["column": area.column, "row": area.row, "columns": area.columns, "rows": area.rows]
                     }
+                    if let fade = particles.fade { params["fade"] = fade }
+                    if let tail = particles.tail { params["tail"] = tail }
+                    if let along = particles.along { params["along"] = along }
+                    if let sway = particles.sway { params["sway"] = ["amount": sway.amount, "period": sway.period] }
                     object["params"] = params
                 }
                 if !follows.isEmpty {
@@ -799,7 +822,8 @@ private struct GlyphShape {
                         }))
                 case "particles@1":
                     let p = try entry.object("params", keys: [
-                        "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over",
+                        "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over", "fade", "tail",
+                        "along", "sway",
                     ])
                     var area: GlyphParticles.Area?
                     if p.has("area") {
@@ -814,7 +838,14 @@ private struct GlyphShape {
                     field = .particles(GlyphParticles(
                         count: try p.int("count"), area: area, velocity: velocity, spread: try p.double("spread"),
                         life: try p.double("life"), mark: try p.mark("mark"), size: try p.int("size"),
-                        ink: try p.int("ink"), over: try p.bool("over")))
+                        ink: try p.int("ink"), over: try p.bool("over"),
+                        fade: p.has("fade") ? try p.doubles("fade") : nil,
+                        tail: p.has("tail") ? try p.int("tail") : nil,
+                        along: p.has("along") ? try p.bool("along") : nil,
+                        sway: p.has("sway") ? try {
+                            let sway = try p.object("sway", keys: ["amount", "period"])
+                            return .init(amount: try sway.double("amount"), period: try sway.double("period"))
+                        }() : nil))
                 default:
                     throw GlyphFileError("\(named): field \"\(kind)\" is not one the engine has")
                 }

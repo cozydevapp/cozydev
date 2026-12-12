@@ -90,7 +90,8 @@ public enum GlyphFields {
 
     // MARK: particles@1
 
-    /// `GlyphParticleField` in Glyphs.metal: the grid's size, and the particles' mark, size and ink.
+    /// `GlyphParticleField` in Glyphs.metal: the grid's size, and the particles' mark, size and ink, and whether their
+    /// lens is turned along their path.
     struct ParticleLook {
         var grid: SIMD4<Float>
         var look: SIMD4<Float>
@@ -100,47 +101,127 @@ public enum GlyphFields {
     static func particleLook(_ field: GlyphParticles, grid: GlyphGrid) -> ParticleLook {
         ParticleLook(
             grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0),
-            look: SIMD4(Float(field.mark.rawValue), Float(field.size) / 63, Float(field.ink), 0))
+            look: SIMD4(
+                Float(field.mark.rawValue), Float(field.size) / 63, Float(field.ink), field.along == true ? 1 : 0))
     }
 
-    /// Each particle's cell on `grid` at `tick`, as column | row << 16, into `places`; those off the grid are left out.
-    /// A particle's place is a pure function of its number, the field's `salt` and the tick, so no state is kept: its
-    /// number gives it a phase in its life, and each life (its generation) a birth place in the area and a velocity
-    /// within `spread` of the field's. It moves from its birth place for `life` seconds and is born again; it goes
-    /// round the area's edges, so the area keeps the same density everywhere and it never leaves the area. `count` and
-    /// `speed` are the field's count and velocity as the world moves them (`follows`).
-    static func particles(
+    /// One particle at one of its places in a tick: where it is in grid cells, unrounded; its velocity in cells a
+    /// second, its sway's in it; and how much it shows, 0...1, its fade's share times its tail's.
+    struct ParticleAt {
+        var x, y: Double
+        var ux, uy: Double
+        var shown: Double
+    }
+
+    /// Each particle's places at `tick`, handed to `body` particle by particle, a particle's in time order. A
+    /// particle's place is a pure function of its number, the field's `salt` and the tick, so no state is kept: its
+    /// number gives it a phase in its life, and each life (its generation) a birth place in the area, a velocity within
+    /// `spread` of the field's and a phase of its sway. It moves from its birth place for `life` seconds and is born
+    /// again; it goes round the area's edges, so the area keeps the same density everywhere and it never leaves the
+    /// area. `count` and `speed` are the field's count and velocity as the world moves them (`follows`).
+    ///
+    /// A `tail` of n hands n places, at the tick and n - 1 before it, a tick / n apart, the earliest showing 1 / n and
+    /// the latest whole; a `fade` grows it in from nothing over the first share of its life and out to nothing over the
+    /// last; a `sway` moves it sideways to its velocity, or to x when it has none. Every number the file holds is
+    /// bounded here again, so a field made by hand cannot trap the engine.
+    static func walk(
         _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
-        into places: inout [UInt32]
+        _ body: (ParticleAt) -> Void
     ) {
-        places.removeAll(keepingCapacity: true)
         let area: (column: Int, row: Int, columns: Int, rows: Int) = field.area.map {
             ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
         } ?? (0, 0, grid.columns, grid.rows)
         guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return }
         let width = Double(area.columns), height = Double(area.rows)
-        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        let left = Double(area.column), top = Double(area.row)
         let vx = field.velocity.count > 0 ? field.velocity[0] : 0, vy = field.velocity.count > 1 ? field.velocity[1] : 0
-        func wrap(_ x: Double, _ span: Double) -> Int {
+        // Within the span, never at its far edge, which a tiny negative number plus the span may round to.
+        func wrap(_ x: Double, _ span: Double) -> Double {
             let r = x.truncatingRemainder(dividingBy: span)
-            return min(Int((r < 0 ? r + span : r).rounded(.down)), Int(span) - 1)
+            return min(r < 0 ? r + span : r, span.nextDown)
+        }
+        func share(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
+        let tail = min(max(field.tail ?? 1, 1), GlyphCaps.tail)
+        let fade = field.fade.map { $0.count == 2 ? (share($0[0]), share($0[1])) : (0, 0) } ?? (0, 0)
+        let sway = field.sway.flatMap { sway -> (amount: Double, period: Double)? in
+            guard sway.amount.isFinite, sway.period.isFinite else { return nil }
+            let amount = min(max(sway.amount, GlyphCaps.swayAmount.lowerBound), GlyphCaps.swayAmount.upperBound)
+            let period = min(max(sway.period, GlyphCaps.swayPeriod.lowerBound), GlyphCaps.swayPeriod.upperBound)
+            return amount > 0 ? (amount, period) : nil
         }
         let seed = hash(UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1)
         for i in 0..<min(max(count, 0), GlyphCaps.particles) {
             let own = hash(UInt32(i) ^ seed)
-            let lived = seconds + unit(own) * field.life
-            let generation = (lived / field.life).rounded(.down)
-            guard generation.isFinite else { continue }
-            let age = lived - generation * field.life
-            // The generation folded to 32 bits in floating point, so no life however short can trap the engine.
-            let folded = UInt32(generation.truncatingRemainder(dividingBy: 4_294_967_296).magnitude)
-            let born = hash(own ^ hash(folded))
-            let x = unit(born) * width + (vx + field.spread * (2 * unit(hash(born &+ 2)) - 1)) * speed * age
-            let y = unit(hash(born &+ 1)) * height + (vy + field.spread * (2 * unit(hash(born &+ 3)) - 1)) * speed * age
-            guard x.isFinite, y.isFinite else { continue }
-            let column = area.column + wrap(x, width), row = area.row + wrap(y, height)
-            guard (0..<grid.columns).contains(column), (0..<grid.rows).contains(row) else { continue }
-            places.append(UInt32(column) | UInt32(row) << 16)
+            for k in 0..<tail {
+                // The latest place at the tick itself, so a tail of one is the tick's place.
+                let seconds = (Double(tick) - Double(tail - 1 - k) / Double(tail)) / Double(GlyphCaps.ticksASecond)
+                let lived = seconds + unit(own) * field.life
+                let generation = (lived / field.life).rounded(.down)
+                guard generation.isFinite else { continue }
+                let age = lived - generation * field.life
+                // The generation folded to 32 bits in floating point, so no life however short can trap the engine.
+                let folded = UInt32(generation.truncatingRemainder(dividingBy: 4_294_967_296).magnitude)
+                let born = hash(own ^ hash(folded))
+                var ux = (vx + field.spread * (2 * unit(hash(born &+ 2)) - 1)) * speed
+                var uy = (vy + field.spread * (2 * unit(hash(born &+ 3)) - 1)) * speed
+                var x = unit(born) * width + ux * age
+                var y = unit(hash(born &+ 1)) * height + uy * age
+                if let sway {
+                    let length = (ux * ux + uy * uy).squareRoot()
+                    let (sx, sy) = length > 1e-9 && length.isFinite ? (-uy / length, ux / length) : (1.0, 0.0)
+                    let w = 2 * Double.pi / sway.period, phase = 2 * Double.pi * unit(hash(born &+ 4))
+                    let off = sway.amount * sin(w * age + phase), pace = sway.amount * w * cos(w * age + phase)
+                    x += sx * off
+                    y += sy * off
+                    ux += sx * pace
+                    uy += sy * pace
+                }
+                guard x.isFinite, y.isFinite else { continue }
+                let life = age / field.life
+                let faded = (fade.0 > 0 ? min(1, life / fade.0) : 1) * (fade.1 > 0 ? min(1, (1 - life) / fade.1) : 1)
+                body(ParticleAt(
+                    x: left + wrap(x, width), y: top + wrap(y, height), ux: ux, uy: uy,
+                    shown: share(faded) * Double(k + 1) / Double(tail)))
+            }
+        }
+    }
+
+    /// A place in grid cells as column | row << 16, or nil off the grid.
+    private static func cell(_ x: Double, _ y: Double, grid: GlyphGrid) -> UInt32? {
+        // Bounded before it is made a whole number.
+        guard x >= 0, x < Double(grid.columns), y >= 0, y < Double(grid.rows) else { return nil }
+        return UInt32(x.rounded(.down)) | UInt32(y.rounded(.down)) << 16
+    }
+
+    /// Each particle's cell on `grid` at `tick`, as column | row << 16, into `places`, as `walk` places it; those off
+    /// the grid are left out. For a field that neither fades, trails, turns nor sways.
+    static func particles(
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        into places: inout [UInt32]
+    ) {
+        places.removeAll(keepingCapacity: true)
+        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid) { p in
+            if let place = cell(p.x, p.y, grid: grid) { places.append(place) }
+        }
+    }
+
+    /// Each place of a field that fades, trails, turns or sways at `tick`, as (column | row << 16, look), into
+    /// `points`: the look holds its lens's angle in bits 0–3 (as `GlyphMark.lensSize` gives it, its path's way on the
+    /// screen when the field turns along its path) and how much it shows, 0...255, in bits 4–11. Those off the grid,
+    /// and those that show nothing, are left out.
+    static func particlePoints(
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        into points: inout [SIMD2<UInt32>]
+    ) {
+        points.removeAll(keepingCapacity: true)
+        let along = field.along == true
+        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid) { p in
+            guard let place = cell(p.x, p.y, grid: grid) else { return }
+            let shown = UInt32((p.shown * 255).rounded())
+            guard shown > 0 else { return }
+            // Counter-clockwise on the screen, whose y runs down.
+            let angle = along ? UInt32(GlyphMark.lensSize(angle: atan2(-p.uy, p.ux), weight: 0)) : 0
+            points.append(SIMD2(place, angle | shown << 4))
         }
     }
 
