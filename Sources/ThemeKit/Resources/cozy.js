@@ -2970,8 +2970,8 @@
           const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
           const tile = cell.tile === undefined ? false : flag(cell.tile, at, "tile");
           const emits = cell.emit === undefined ? false : flag(cell.emit, at, "emit");
-          if (emits) feeding.emits = true;
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          if (emits) feeding.emits = true;
           placed.set(row * GLYPH_COLUMNS + column, packPut(column, row, mark, size, ink, through, ground, tile, emits));
         },
         shade(column, row, factor) {
@@ -3001,8 +3001,8 @@
           const lays = cell.lay === undefined ? true : flag(cell.lay, at, "lay");
           const feeds = cell.glow === undefined ? null : oneOf(cell.glow, GLYPH_REACHES, at, "a reach of the glow");
           if (!lays && feeds === null) fail(at, "a light that neither lays nor feeds a glow does nothing");
-          if (feeds !== null) feeding.reaches.add(feeds);
           if (column < 0 || column >= columns || row < 0 || row >= rowCount) return;
+          if (feeds !== null) feeding.reaches.add(feeds);
           placed.set(row * GLYPH_COLUMNS + column, packLight(column, row, ink, strength, lays, feeds));
         },
       };

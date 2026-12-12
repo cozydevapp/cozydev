@@ -14,8 +14,12 @@ public protocol SceneSelfDrawing: SceneContent {
     /// Whether the view's alarm moves the scene at `now` on the wall clock and `day` on the scene's: in a saving mode
     /// the scene then moves in light while it holds, and shows a still frame after. False unless the content says.
     func alarmMoves(view: Int, now: Date, day: Date) -> Bool
+    /// The most passes a frame samples into its timing beyond one a layer and the compositor's: a timer for the content
+    /// (`LayerTimer(device:content:)`) has room for them. 0 unless the content says.
+    var timedPasses: Int { get }
 }
 
 extension SceneSelfDrawing {
     public func alarmMoves(view: Int, now: Date, day: Date) -> Bool { false }
+    public var timedPasses: Int { 0 }
 }

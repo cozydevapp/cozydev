@@ -22,6 +22,8 @@ final class GlyphLight {
     private let blurDown: MTLRenderPipelineState?
 
     static let emitFormat = MTLPixelFormat.rgba16Float
+    /// The most passes `encode` makes: the emit pass, two for each reach, the lit pass.
+    static let mostPasses = 6
 
     /// `GlyphEmitDraw` in GlyphLight.metal.
     struct EmitDraw {
@@ -196,11 +198,11 @@ final class GlyphLight {
     }
 
     /// The glow into `textures`' lit ink and ground from the cells' `ink` and `ground`: the emit pass, whose draws
-    /// `emit` makes, each reach's blur and the lit pass. `span` is the fade's, as `GlyphFade` holds it. How many
-    /// passes it encoded.
+    /// `emit` makes, each reach's blur and the lit pass. `span` is the fade's, as `GlyphFade` holds it. Each pass is
+    /// sampled into `timing` as the scene's layer, 0, as the cells' pass is. How many passes it encoded.
     func encode(
         into buffer: MTLCommandBuffer, textures: Textures, ink: MTLTexture, ground: MTLTexture, inks: MTLTexture,
-        span: SIMD4<Float>, emit: (Emitter) -> Void
+        span: SIMD4<Float>, timing: LayerTimer.Frame? = nil, emit: (Emitter) -> Void
     ) -> Int {
         var passes = 0
         // 1. Emit.
@@ -211,6 +213,7 @@ final class GlyphLight {
             pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[i].storeAction = .store
         }
+        timing?.sample(pass, layer: 0)
         if let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) {
             passes += 1
             encoder.label = "glyph glow emit"
@@ -228,6 +231,7 @@ final class GlyphLight {
             pass.colorAttachments[0].texture = to
             pass.colorAttachments[0].loadAction = .dontCare
             pass.colorAttachments[0].storeAction = .store
+            timing?.sample(pass, layer: 0)
             guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
             passes += 1
             encoder.label = label
@@ -255,6 +259,7 @@ final class GlyphLight {
             litPass.colorAttachments[i].loadAction = .dontCare
             litPass.colorAttachments[i].storeAction = .store
         }
+        timing?.sample(litPass, layer: 0)
         if let encoder = buffer.makeRenderCommandEncoder(descriptor: litPass) {
             passes += 1
             encoder.label = "glyph glow lit"

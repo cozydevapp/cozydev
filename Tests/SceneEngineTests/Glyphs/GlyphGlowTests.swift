@@ -214,6 +214,35 @@ import CozyCore
                 > Self.brightness(Self.centre(unlit, 22, 15, width: 1400)))
     }
 
+    @Test func aStripThatGrowsKeepsItsGlow() throws {
+        // At the same size the text's edge moves from 900 pt to 720 pt while the glow shows, so the grid gains columns
+        // and the canvas lies further into it; the dot beside the light is still lit.
+        let bare = GlyphScene(theme: Self.field(glow: nil), world: { WorldInputs() })
+        let scene = GlyphScene(theme: Self.field(glow: Self.glow()), world: { WorldInputs() })
+        _ = try render(scene, textRight: 900)
+        #expect((scene.stats(view: 1)?.glowPasses ?? 0) > 0)
+        let grown = try render(scene, textRight: 720)
+        let unlit = try render(bare, textRight: 720)
+        #expect(Self.brightness(Self.centre(grown, 22, 15)) > Self.brightness(Self.centre(unlit, 22, 15)))
+    }
+
+    @Test func aGlowingFramesPassesAreAllTimedWithTheScene() throws {
+        // A GPU that cannot sample at stage boundaries has no timer, and nothing here to time.
+        let scene = GlyphScene(theme: Self.field(glow: Self.glow(near: 12, wide: 60)), world: { WorldInputs() })
+        guard let timer = LayerTimer(device: renderer.device, content: scene, stages: true) else { return }
+        let timing = try #require(timer.begin())
+        _ = try OffscreenRender.render(
+            glyphs: scene, frame: Scene.frame(960, 600, textRight: 720), scale: 2, renderer: renderer, timing: timing)
+        let passes = timer.finishPasses(timing)
+        let glow = try #require(scene.stats(view: 1)?.glowPasses)
+        #expect(glow > 0)
+        // The scene's layer: the cells' pass and every pass of the glow, each with a time.
+        let layer = passes.filter { $0.layer == 0 }
+        #expect(layer.count == 1 + glow)
+        #expect(layer.allSatisfy { $0.spanMs != nil })
+        #expect(passes.contains { $0.layer == -1 })
+    }
+
     @Test func aStillFrameShowsItsGlow() throws {
         let bare = try render(GlyphScene(theme: Self.field(glow: nil), world: { WorldInputs() }), still: true)
         let lit = try render(GlyphScene(theme: Self.field(glow: Self.glow()), world: { WorldInputs() }), still: true)

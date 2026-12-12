@@ -156,10 +156,12 @@ public enum OffscreenRender {
     /// A glyph scene's frame as the app draws it, in the window's own pixels: `scale` pixels a point of the frame's
     /// width and height, every pass of the scene's own, read back. The scene keeps what it keeps per view between
     /// calls, as it does between the app's frames, so a view drawn again at another size is a resized window. It is
-    /// prepared here if it was not.
-    public static func render(glyphs scene: GlyphScene, frame: SceneFrame, scale: Int, renderer: SceneRenderer) throws
-        -> RGBAImage
-    {
+    /// prepared here if it was not. With `timing` its passes are sampled into it, as the app's are under the developer
+    /// view.
+    public static func render(
+        glyphs scene: GlyphScene, frame: SceneFrame, scale: Int, renderer: SceneRenderer,
+        timing: LayerTimer.Frame? = nil
+    ) throws -> RGBAImage {
         try scene.prepare(renderer)
         let width = max(frame.width * max(scale, 1), 1), height = max(frame.height * max(scale, 1), 1)
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
@@ -169,7 +171,7 @@ public enum OffscreenRender {
         guard let target = renderer.device.makeTexture(descriptor: descriptor) else {
             fatalError("SceneEngine: no \(width) × \(height) offscreen target")
         }
-        let buffer = scene.encodeFrame(queue: renderer.queue, frame: frame, target: target, timing: nil)
+        let buffer = scene.encodeFrame(queue: renderer.queue, frame: frame, target: target, timing: timing)
         buffer.commit()
         buffer.waitUntilCompleted()
         return readBack(target)

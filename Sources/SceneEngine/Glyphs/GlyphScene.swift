@@ -37,6 +37,9 @@ public final class GlyphScene: SceneSelfDrawing {
     public let layers = [SceneLayerSpec(name: "glyphs", cadence: .everyTicks(1), coarsens: false)]
     /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
     public var pixelsPerPoint: Double { 2 }
+    /// The glow's passes, timed as the scene's layer beside the cells' pass: room for them only in a theme that has a
+    /// glow and something to feed it.
+    public var timedPasses: Int { theme.glow != nil && !traits.emitters.isEmpty ? GlyphLight.mostPasses : 0 }
 
     private let world: () -> WorldInputs
     private let pinnedDate: (() -> Date)?
@@ -576,7 +579,7 @@ public final class GlyphScene: SceneSelfDrawing {
             textures.light = lightTextures
             glowPasses = light.encode(
                 into: buffer, textures: lightTextures, ink: textures.ink, ground: textures.ground, inks: inks,
-                span: span
+                span: span, timing: timing
             ) { emitter in
                 encodeEmitters(draws, textures: textures, place: &place, cells: cells, into: emitter)
             }

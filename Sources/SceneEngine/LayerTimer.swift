@@ -130,6 +130,13 @@ public final class LayerTimer {
         calibration = device.sampleTimestamps()
     }
 
+    /// A timer for frames of `content`: a pass a layer, the compositor's, and the passes a scene that draws itself
+    /// samples beyond them (`SceneSelfDrawing.timedPasses`).
+    public convenience init?(device: MTLDevice, content: SceneContent, figurePasses: Int = 0, stages: Bool = false) {
+        let more = (content as? SceneSelfDrawing)?.timedPasses ?? 0
+        self.init(device: device, layers: content.layers.count + more, figurePasses: figurePasses, stages: stages)
+    }
+
     /// A frame's samples, or nil when every buffer is still in flight and none can be made.
     public func begin() -> Frame? {
         let (reused, calibration) = lock.withLock { (free.popLast(), self.calibration) }

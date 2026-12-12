@@ -403,7 +403,7 @@ public final class SceneView: NSView {
         revisions = LayerRevisions(count: engine.content.layers.count)
         meter = HUDMeter(count: engine.content.layers.count)
         framesSinceContent = 0
-        if hud != nil { layerTimer = LayerTimer(device: engine.renderer.device, layers: engine.content.layers.count) }
+        if hud != nil { layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content) }
         // The new scene's lantern is never compared with the old one's: its readers are all looked at once.
         lanternWatch = LanternWatch()
         look = nil
@@ -1119,7 +1119,7 @@ public final class SceneView: NSView {
             layer?.addSublayer(overlay.layer)
             hud = overlay
             meter = HUDMeter(count: engine.content.layers.count)
-            layerTimer = LayerTimer(device: engine.renderer.device, layers: engine.content.layers.count)
+            layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content)
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.showHUD() }
             timer.tolerance = 0.05
             RunLoop.main.add(timer, forMode: .common)
