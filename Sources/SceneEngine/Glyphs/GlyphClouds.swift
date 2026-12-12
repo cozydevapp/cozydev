@@ -126,8 +126,14 @@ final class GlyphClouds {
     /// its range's lower bound; an eye nearer its `look` than `GlyphCaps.cloudLookDistance` is moved back along −z to
     /// that distance; a view steeper than `GlyphCaps.cloudSteep` is levelled to it, the eye moved about `look` at the
     /// same distance (a view straight up or down toward +z); a `light` of no length is no light; `emitters` is held to
-    /// `GlyphCaps.cloudPoints`, and the shader to the points the cloud holds. The pose is the camera as written, the
-    /// pose of phase 0, whatever the tick.
+    /// `GlyphCaps.cloudPoints`, and the shader to the points the cloud holds.
+    ///
+    /// The pose is the camera at the phase of `tick` in its motion's period (`phase`): a sway turns the eye about the
+    /// vertical axis through `look` by `degrees × sin 2πp`, a drift moves the eye and `look` by `along × (1 − cos 2πp)
+    /// / 2`, and a turn hands the shader the cosine and sine of `2πp` to turn each point and its normal about the
+    /// pivot. A still frame, or a camera without a motion, has the camera as written. `degrees` is held to
+    /// `0...GlyphCaps.swayDegrees` and `along` to `GlyphCaps.driftShare` of the distance to `look`, as the reader
+    /// holds them.
     static func view(of cloud: GlyphCloud, canvas: GlyphCanvas, first: Int, tick: Int, still: Bool) -> GlyphCloudView {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
@@ -143,7 +149,7 @@ final class GlyphClouds {
         let reach = -GlyphCaps.cloudReach...GlyphCaps.cloudReach
         let e = vector(camera.eye, 3, reach), l = vector(camera.look, 3, reach)
         var eye = SIMD3(e[0], e[1], e[2])
-        let look = SIMD3(l[0], l[1], l[2])
+        var look = SIMD3(l[0], l[1], l[2])
 
         // Not nearer its look than the least distance: moved back along −z.
         var toLook = look - eye
@@ -163,6 +169,29 @@ final class GlyphClouds {
             forward = SIMD3(heading.x * level, y, heading.y * level)
             eye = look - forward * distance
         }
+        // The motion, on the camera already held to its bounds; a sway and a drift keep its distance and steepness.
+        let p = still ? 0 : phase(of: camera.motion, tick: tick)
+        var turn = (cos: 1.0, sin: 0.0)
+        switch camera.motion {
+        case nil: break
+        case .turn:
+            turn = (__cospi(2 * p), __sinpi(2 * p))
+        case .sway(_, let degrees):
+            let angle = bounded(degrees, 0...GlyphCaps.swayDegrees) * __sinpi(2 * p) * .pi / 180
+            let d = eye - look, c = cos(angle), s = sin(angle)
+            eye = look + SIMD3(c * d.x - s * d.z, d.y, s * d.x + c * d.z)
+            let toward = look - eye
+            forward = toward / (toward * toward).sum().squareRoot()
+        case .drift(_, let along):
+            let a = vector(along, 3, reach)
+            var offset = SIMD3(a[0], a[1], a[2])
+            let length = (offset * offset).sum().squareRoot(), most = GlyphCaps.driftShare * distance
+            if length > most { offset *= most / length }
+            let share = (1 - __cospi(2 * p)) / 2
+            eye += offset * share
+            look += offset * share
+        }
+
         // Left-handed: x right, y up, z away; a camera looking along +z has right +x and up +y.
         let worldUp = SIMD3<Double>(0, 1, 0)
         let across = cross(worldUp, forward)
@@ -205,10 +234,28 @@ final class GlyphClouds {
         view.fog = SIMD4(
             Float(fog[0]), Float(fog[1]), Float(bounded(cloud.ambient, 0...1)), Float(bounded(cloud.back, 0...1)))
         view.light = light
-        view.turn = SIMD4(1, 0, Float(pivot[0]), Float(pivot[1]))
+        view.turn = SIMD4(Float(turn.cos), Float(turn.sin), Float(pivot[0]), Float(pivot[1]))
         let emitters = Double(min(max(cloud.emitters, 0), GlyphCaps.cloudPoints))
         view.look = SIMD4(Float(bounded(cloud.lit, 0...1)), Float(emitters), 0, 0)
         return view
+    }
+
+    /// Where `tick` stands in the motion's period, 0 to under 1: the period held to the calm's bounds first, so it is
+    /// never 0, and a reversed turn read backwards, so that it is the turn played back tick for tick. 0 without a
+    /// motion.
+    static func phase(of motion: GlyphCloudMotion?, tick: Int) -> Double {
+        guard let motion else { return 0 }
+        let range: ClosedRange<Int>
+        var reverse = false
+        switch motion {
+        case .turn(_, _, let backward):
+            range = GlyphCaps.turnTicks
+            reverse = backward
+        case .sway, .drift: range = GlyphCaps.swingTicks
+        }
+        let ticks = min(max(motion.ticks, range.lowerBound), range.upperBound)
+        let at = ((tick % ticks) + ticks) % ticks
+        return Double(reverse ? (ticks - at) % ticks : at) / Double(ticks)
     }
 
     private static func cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {

@@ -78,6 +78,10 @@ vertex GlyphCloudOut glyph_cloud_vertex(uint vid [[vertex_id]], uint iid [[insta
     uint w0 = point.w0, w1 = point.w1, w2 = point.w2;
     float3 p = float3(float(as_type<int>(w0 << 16u) >> 16), float(as_type<int>(w0) >> 16),
                       float(as_type<int>(w1 << 16u) >> 16)) * c.canvas.z;
+    // The turn: the point turned about the vertical axis at the pivot, counter-clockwise seen from above (+x toward
+    // +z); its normal is turned with it below, the light's direction is not.
+    float2 off = p.xz - c.turn.zw;
+    p.xz = c.turn.zw + float2(c.turn.x * off.x - c.turn.y * off.y, c.turn.y * off.x + c.turn.x * off.y);
 
     // Seen from the eye: behind it, or nearer than a sixteenth of `sizeAt`, it is not drawn.
     float3 v = p - c.eye.xyz;
@@ -101,6 +105,7 @@ vertex GlyphCloudOut glyph_cloud_vertex(uint vid [[vertex_id]], uint iid [[insta
     if (((w2 >> 12u) & 1u) == 0u) {
         // A point with a normal keeps `back` of its light as it turns from the eye, and takes the cloud's light on it.
         float3 n = glyphCloudNormal(w2 >> 18u);
+        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
         light *= mix(c.fog.w, 1.0, smoothstep(-0.25, 0.35, -dot(n, normalize(v))));
         if (c.light.w > 0.5) light *= c.fog.z + (1.0 - c.fog.z) * max(dot(n, c.light.xyz), 0.0);
     }

@@ -471,4 +471,249 @@ import CozyCore
             #expect(Self.sameLeft(of: fade, image, without), "\(width)")
         }
     }
+
+    // MARK: Moving
+
+    /// The light's centre of mass in pixels within `reach` of `place`, each pixel weighed by its brightness; not a
+    /// number when nothing there is lit.
+    static func centroid(of image: RGBAImage, near place: (x: Int, y: Int), reach: Int = 12) -> (x: Double, y: Double) {
+        var sx = 0.0, sy = 0.0, sw = 0.0
+        for y in max(place.y - reach, 0)..<min(place.y + reach + 1, image.height) {
+            for x in max(place.x - reach, 0)..<min(place.x + reach + 1, image.width) {
+                let w = Double(brightness(Scene.pixel(image, x, y)))
+                sx += w * Double(x)
+                sy += w * Double(y)
+                sw += w
+            }
+        }
+        return sw > 0 ? (sx / sw, sy / sw) : (.nan, .nan)
+    }
+
+    /// The shortest turn and the shortest sway or drift the calm lets a camera take.
+    static let turn = GlyphCaps.turnTicks.lowerBound
+    static let swing = GlyphCaps.swingTicks.lowerBound
+
+    /// Thirty points about the origin with normals, placed by a fixed seed, each at its own height a quarter of a unit
+    /// from the next, so none stands on another.
+    static var turning: [GlyphCloudPoint] {
+        var seed: UInt64 = 0x2545_F491_4F6C_DD1D
+        func next() -> Double {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Double(seed >> 11) / Double(UInt64(1) << 53)
+        }
+        return (0..<30).map { i in
+            let x = next() * 4 - 2, z = next() * 4 - 2
+            let normal = SIMD3(next() * 2 - 1, next() * 2 - 1, next() * 2 - 1)
+            return point(x, Double(i) * 0.25 - 3.6, z, light: 200, size: 2, ink: 2, normal: normal)
+        }
+    }
+
+    /// A theme of `points` seen by the helpers' camera moving as `motion` says, lit from the right and above.
+    static func moving(_ points: [GlyphCloudPoint], _ motion: GlyphCloudMotion?, name: String = "cloud") -> GlyphEntry {
+        cloud(points, name: name, fog: clear, camera: camera(motion: motion), light: [1, 0.5, -1], ambient: 0.3)
+    }
+
+    static func scene(_ stack: [GlyphEntry]) -> GlyphScene {
+        GlyphScene(theme: theme(stack: stack), world: { WorldInputs() })
+    }
+
+    static func turning(reverse: Bool = false) -> GlyphCloudMotion {
+        .turn(ticks: turn, pivot: [0, 0], reverse: reverse)
+    }
+
+    @Test func aTurnComesRoundWithoutAJump() throws {
+        // A point three units in front of the pivot, crossing the view as the turn begins.
+        let scene = Self.scene([Self.moving([Self.point(0, 0, -3, size: 3)], Self.turning())])
+        let place = Self.at(0, 0)
+        let first = try render(scene, tick: 0), second = try render(scene, tick: 1)
+        let last = try render(scene, tick: Self.turn - 1), round = try render(scene, tick: Self.turn)
+        let c0 = Self.centroid(of: first, near: place), c1 = Self.centroid(of: second, near: place)
+        let cLast = Self.centroid(of: last, near: place), cRound = Self.centroid(of: round, near: place)
+        let begins = (x: c1.x - c0.x, y: c1.y - c0.y), ends = (x: cRound.x - cLast.x, y: cRound.y - cLast.y)
+        #expect(abs(begins.x) > 0.5, "\(begins)")
+        #expect(abs(ends.x - begins.x) < 0.1 && abs(ends.y - begins.y) < 0.1, "\(ends), \(begins)")
+        #expect(round == first)
+    }
+
+    @Test func aCloudIsTheSameAMillionTurnsOn() throws {
+        let scene = Self.scene([Self.moving(Self.turning, Self.turning())])
+        let far = try render(scene, tick: 1_000_000 * Self.turn + 7)
+        #expect(far == (try render(scene, tick: 7)))
+        #expect(far != (try render(scene, tick: 0)))
+    }
+
+    @Test func halfATurnOnAPointStandsOnTheOtherSideOfItsAxis() throws {
+        let scene = Self.scene([
+            Self.moving([Self.point(2, 0, 0, size: 3), Self.point(0, 1, 0, size: 3)], Self.turning())
+        ])
+        let bare = try render(Self.theme(stack: []))
+        let start = try render(scene, tick: 0), half = try render(scene, tick: Self.turn / 2)
+        #expect(Self.at(-2, 0) == (1560, 600))
+        #expect(Self.lit(Self.share(of: start, without: bare, near: Self.at(2, 0))) > 0)
+        #expect(Self.lit(Self.share(of: half, without: bare, near: Self.at(-2, 0))) > 0)
+        #expect(Self.lit(Self.share(of: half, without: bare, near: Self.at(2, 0))) == 0)
+        let onAxis = Self.centroid(of: start, near: Self.at(0, 1)), after = Self.centroid(of: half, near: Self.at(0, 1))
+        #expect(abs(onAxis.x - after.x) < 0.05 && abs(onAxis.y - after.y) < 0.05, "\(onAxis), \(after)")
+    }
+
+    @Test func aReversedTurnIsTheTurnPlayedBackwards() throws {
+        let forward = Self.scene([Self.moving(Self.turning, Self.turning())])
+        let backward = Self.scene([Self.moving(Self.turning, Self.turning(reverse: true))])
+        for t in [100, 250, 500] {
+            let reversed = try render(backward, tick: t)
+            #expect(reversed == (try render(forward, tick: Self.turn - t)), "\(t)")
+            #expect(reversed != (try render(forward, tick: t)), "\(t)")
+        }
+    }
+
+    @Test func theLitSideStaysWhereTheLightIsAsTheCloudTurns() throws {
+        // A green point on the right facing right and a red one on the left facing left, the light from the right.
+        let points = [
+            Self.point(2, 0, 0, size: 3, ink: 2, normal: SIMD3(1, 0, 0)),
+            Self.point(-2, 0, 0, size: 3, ink: 1, normal: SIMD3(-1, 0, 0)),
+        ]
+        let scene = Self.scene([
+            Self.cloud(
+                points, fog: Self.clear, camera: Self.camera(motion: Self.turning()), light: [1, 0, 0], ambient: 0,
+                back: 1)
+        ])
+        let bare = try render(Self.theme(stack: []))
+        let right = Self.at(2, 0), left = Self.at(-2, 0)
+        let start = try render(scene, tick: 0), half = try render(scene, tick: Self.turn / 2)
+        let startRight = Self.share(of: start, without: bare, near: right)
+        #expect(startRight.contains { $0.g > 50 } && startRight.allSatisfy { $0.r == 0 })
+        #expect(Self.lit(Self.share(of: start, without: bare, near: left)) == 0)
+        // Half a turn on, the red one stands on the right, facing right, and is lit; the green one on the left is not.
+        let halfRight = Self.share(of: half, without: bare, near: right)
+        #expect(halfRight.contains { $0.r > 50 } && halfRight.allSatisfy { $0.g == 0 })
+        #expect(Self.lit(Self.share(of: half, without: bare, near: left)) == 0)
+    }
+
+    @Test func aSwaySwingsToBothSidesAndComesBack() throws {
+        // A point at `look`, and a nearer one at depth 5, two units down: 120 pt under the middle.
+        let sway = GlyphCloudMotion.sway(ticks: Self.swing, degrees: GlyphCaps.swayDegrees)
+        let scene = Self.scene([Self.moving([Self.point(0, 0, 0, size: 3), Self.point(0, -2, -5, size: 3)], sway)])
+        let look = Self.at(0, 0), nearer = (x: 1680, y: 840)
+        let start = try render(scene, tick: 0)
+        let still = Self.centroid(of: start, near: look), from = Self.centroid(of: start, near: nearer, reach: 100)
+        for t in [Self.swing / 8, Self.swing / 4, Self.swing / 2, 3 * Self.swing / 4] {
+            let c = Self.centroid(of: try render(scene, tick: t), near: look)
+            #expect(abs(c.x - still.x) < 0.05 && abs(c.y - still.y) < 0.05, "\(t): \(c), \(still)")
+        }
+        let quarter = Self.centroid(of: try render(scene, tick: Self.swing / 4), near: nearer, reach: 100)
+        let threeQuarters = Self.centroid(of: try render(scene, tick: 3 * Self.swing / 4), near: nearer, reach: 100)
+        let one = quarter.x - from.x, other = threeQuarters.x - from.x
+        #expect(abs(one) > 10 && abs(other) > 10 && one * other < 0, "\(one), \(other)")
+        #expect(try render(scene, tick: Self.swing / 2) == start)
+        #expect(try render(scene, tick: Self.swing) == start)
+    }
+
+    @Test func aDriftGoesOutAndBackGentlyAtItsEnds() throws {
+        let drift = GlyphCloudMotion.drift(ticks: Self.swing, along: [GlyphCaps.driftShare * 10, 0, 0])
+        let scene = Self.scene([Self.moving([Self.point(0, 0, 0, size: 3)], drift)])
+        let place = Self.at(0, 0)
+        func x(_ tick: Int) throws -> Double { Self.centroid(of: try render(scene, tick: tick), near: place, reach: 80).x }
+        let start = try render(scene, tick: 0)
+        #expect(try render(scene, tick: Self.swing) == start)
+        let x0 = try x(0)
+        #expect(abs(try x(Self.swing / 2) - x0) > 10)
+        let atFirst = abs(try x(Self.swing / 12) - x0)
+        let aboutAQuarter = abs(try x(Self.swing / 4 + Self.swing / 24) - x(Self.swing / 4 - Self.swing / 24))
+        #expect(atFirst < aboutAQuarter, "\(atFirst), \(aboutAQuarter)")
+    }
+
+    @Test func aStillFrameShowsTheCloudAsItWasWritten() throws {
+        let scene = Self.scene([Self.moving(Self.turning, Self.turning())])
+        func still(_ tick: Int) throws -> RGBAImage {
+            try render(Self.scene([Self.moving(Self.turning, Self.turning())]),
+                Scene.frame(960, 600, textRight: 720, tick: tick, still: true))
+        }
+        let atStart = try still(0)
+        #expect(try still(500) == atStart)
+        #expect(atStart == (try render(scene, tick: 0)))
+        #expect(atStart != (try render(scene, tick: 500)))
+    }
+
+    @Test func atTheGuardsCoarseLevelACloudHoldsItsPoseForTwoTicks() throws {
+        let scene = Self.scene([Self.moving(Self.turning, Self.turning())])
+        func frame(_ tick: Int, light: Bool, coarse: Bool) -> SceneFrame {
+            SceneFrame(
+                width: 960, height: 600, time: Double(tick) / 24, date: Scene.noon, still: false, light: light,
+                view: 1, coarse: coarse, textRight: 720)
+        }
+        let coarse = try [100, 101, 102].map { try render(scene, frame($0, light: false, coarse: true)) }
+        #expect(coarse[0] == coarse[1])
+        #expect(coarse[1] != coarse[2])
+        let light = try [100, 101].map { try render(scene, frame($0, light: true, coarse: false)) }
+        #expect(light[0] != light[1])
+    }
+
+    @Test func aCloudsPoseDependsOnTheTickAlone() throws {
+        let entry = Self.moving(Self.turning, Self.turning())
+        let drawn = Self.scene([entry])
+        var last = try render(drawn, tick: 0)
+        for tick in 1...100 { last = try render(drawn, tick: tick) }
+        let apart = Self.scene([entry])
+        #expect(last == (try render(apart, tick: 100)))
+        #expect(last != (try render(Self.scene([entry]), tick: 0)))
+    }
+
+    @Test func twoCloudsWithOneCameraMoveAsOne() throws {
+        let points = Self.turning
+        let one = Self.scene([Self.moving(points, Self.turning())])
+        let two = Self.scene([
+            Self.moving(Array(points[..<15]), Self.turning(), name: "a"),
+            Self.moving(Array(points[15...]), Self.turning(), name: "b"),
+        ])
+        let start = try render(one, tick: 0), third = try render(one, tick: Self.turn / 3)
+        #expect(try render(two, tick: 0) == start)
+        #expect(try render(two, tick: Self.turn / 3) == third)
+        #expect(start != third)
+    }
+
+    /// A moving cloud with one number of its motion no file could hold, and the same cloud with that number at its
+    /// bound.
+    enum HostileMotion: String, CaseIterable, Sendable {
+        case turnTicksZero, turnTicksLeast, turnTicksMost, swayDegreesNaN, swayDegreesHuge, driftAlongHuge
+
+        var motions: (hostile: GlyphCloudMotion, bounded: GlyphCloudMotion) {
+            let turns = GlyphCaps.turnTicks, swing = GlyphCaps.swingTicks.lowerBound
+            switch self {
+            case .turnTicksZero:
+                return (.turn(ticks: 0, pivot: [1, 2], reverse: false),
+                    .turn(ticks: turns.lowerBound, pivot: [1, 2], reverse: false))
+            case .turnTicksLeast:
+                return (.turn(ticks: .min, pivot: [1, 2], reverse: true),
+                    .turn(ticks: turns.lowerBound, pivot: [1, 2], reverse: true))
+            case .turnTicksMost:
+                return (.turn(ticks: .max, pivot: [1, 2], reverse: false),
+                    .turn(ticks: turns.upperBound, pivot: [1, 2], reverse: false))
+            case .swayDegreesNaN:
+                return (.sway(ticks: swing, degrees: .nan), .sway(ticks: swing, degrees: 0))
+            case .swayDegreesHuge:
+                return (.sway(ticks: swing, degrees: 1e9), .sway(ticks: swing, degrees: GlyphCaps.swayDegrees))
+            case .driftAlongHuge:
+                // The helpers' camera stands 10 from what it looks at.
+                return (.drift(ticks: swing, along: [1e300, 0, 0]),
+                    .drift(ticks: swing, along: [GlyphCaps.driftShare * 10, 0, 0]))
+            }
+        }
+    }
+
+    @Test(arguments: HostileMotion.allCases)
+    func aMotionNoFileCouldHoldIsHeldToItsBounds(_ hostile: HostileMotion) {
+        let (made, bounded) = hostile.motions
+        let tick = Int.max / 2
+        let view = GlyphClouds.view(
+            of: Self.model(camera: Self.camera(motion: made)), canvas: Self.canvas, first: 0, tick: tick, still: false)
+        let held = GlyphClouds.view(
+            of: Self.model(camera: Self.camera(motion: bounded)), canvas: Self.canvas, first: 0, tick: tick,
+            still: false)
+        for (i, row) in view.rows.enumerated() {
+            #expect((0..<4).allSatisfy { row[$0].isFinite }, "row \(i): \(row)")
+        }
+        for (i, (row, at)) in zip(view.rows, held.rows).enumerated() {
+            #expect(row == at, "row \(i): \(row), at its bound \(at)")
+        }
+    }
 }

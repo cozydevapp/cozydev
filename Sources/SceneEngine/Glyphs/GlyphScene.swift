@@ -546,7 +546,9 @@ public final class GlyphScene: SceneSelfDrawing {
         let grid = GlyphGrid(width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas)
         guard grid.columns > 0, grid.rows > 0 else {
             // No strip: ink 0 over the whole target and nothing else.
-            _ = encodeMarks(nil, rich: false, frame: frame, clear: clear, target: target, timing: timing, into: buffer)
+            _ = encodeMarks(
+                nil, rich: false, frame: frame, tick: moment.tick, clear: clear, target: target, timing: timing,
+                into: buffer)
             state.stats = GlyphFrameStats(passes: 1, richMarks: false)
             return buffer
         }
@@ -707,8 +709,10 @@ public final class GlyphScene: SceneSelfDrawing {
         }
 
         // 3. The marks, and over them the free marks.
+        // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it.
         let freeDraws = encodeMarks(
-            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, tick: moment.tick, clear: clear,
+            textures, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame,
+            tick: frame.coarse ? (moment.tick >> 1) << 1 : moment.tick, clear: clear,
             inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
@@ -898,7 +902,7 @@ public final class GlyphScene: SceneSelfDrawing {
     /// how many draws of each.
     private func encodeMarks(
         _ textures: CellTextures?, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
-        grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame, tick: Int = 0,
+        grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame, tick: Int,
         clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) -> (free: Int, clouds: Int) {
