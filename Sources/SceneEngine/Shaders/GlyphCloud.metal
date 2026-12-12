@@ -158,7 +158,7 @@ vertex GlyphCloudOut glyph_cloud_vertex(uint vid [[vertex_id]], uint iid [[insta
     float3 glow = float3(0.0);
     if ((glyphCloudNear || glyphCloudWide) && !s.shines && c.look.x > 0.0) {
         constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
-        float2 g = (at - d.target.zw) / d.look.w;
+        float2 g = (at - d.target.zw) / float2(d.look.w, d.place.w);
         if (glyphCloudNear) glow += near.sample(smooth, g / float2(near.get_width(), near.get_height())).rgb * d.look.x;
         if (glyphCloudWide) {
             glow += wide.sample(smooth, g * 0.5 / float2(wide.get_width(), wide.get_height())).rgb * d.look.y;
@@ -210,8 +210,8 @@ fragment float4 glyph_cloud_fragment(GlyphCloudOut in [[stage_in]]) {
 // the grid, a quad two cells a side around it whose fragment weighs each cell by a tent, one at the centre and none a
 // cell from it, as a grain's is. Its light is its ink times its own light, the fog and `back`, times the emit's
 // strength; no fade, which the lit pass lays on every cell. The frame is the emit pass's: `span` as the marks' pass
-// has it, `target` the grid's columns and rows and its column 0's left edge and row 0's top in points, `look.w`
-// points a cell. Buffers 3, 4 and 5, so the cells' at 0 and 1 stay bound for the cells' emitters.
+// has it, `target` the grid's columns and rows and its column 0's left edge and row 0's top in points, `look.w` and
+// `place.w` points a cell across and down. Buffers 3, 4 and 5, so the cells' at 0 and 1 stay bound for the cells' emitters.
 struct GlyphCloudEmitOut {
     float4 position [[position]];
     // Cells from the point's centre.
@@ -234,7 +234,7 @@ vertex GlyphCloudEmitOut glyph_cloud_emit_vertex(uint vid [[vertex_id]], uint ii
         return out;
     }
     float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0 - 1.0;
-    float2 cell = (s.at - d.target.zw) / d.look.w + corner;
+    float2 cell = (s.at - d.target.zw) / float2(d.look.w, d.place.w) + corner;
     out.position = float4(cell.x / d.target.x * 2.0 - 1.0, 1.0 - cell.y / d.target.y * 2.0, 0.0, 1.0);
     out.local = corner;
     out.light = s.light;
@@ -246,7 +246,7 @@ static inline GlyphEmitted glyphCloudEmitted(GlyphCloudEmitOut in, constant Glyp
                                              texture2d<float, access::read> inks) {
     float2 tent = max(1.0 - abs(in.local), 0.0);
     float3 light = pow(inks.read(uint2(min(in.ink, inks.get_width() - 1u), 0u)).rgb, 2.2) * in.light * d.put.x
-        * tent.x * tent.y;
+        * tent.x * tent.y * d.put.w;
     GlyphEmitted out = {float3(0.0), float3(0.0)};
     if (d.put.y > 0.5) out.wide = light; else out.near = light;
     return out;

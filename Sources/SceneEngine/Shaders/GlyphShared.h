@@ -36,11 +36,11 @@ static inline float3 glyphLitColour(float3 c, float3 light, float haze) {
 // held in, and the glow's look. The free marks, the grains and the clouds read it.
 struct GlyphFreeDraw {
     float4 place;  // x: the canvas's right edge in target pixels, y: its top in target pixels, z: target pixels a
-                   // point, w: unused
+                   // point, w: points a cell down
     float4 span;   // x: the canvas's right edge in points from the window's left, y: where the fade begins, z: its
                    // width, w: the canvas's top in points from the window's top
     float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
-    float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell
+    float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell across
     uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with
 };
 
@@ -48,7 +48,8 @@ struct GlyphFreeDraw {
 // gives each reach, and its one or two attachments.
 
 // One emitter layer's draw: x its emitting puts' strength, y their reach (0 near, 1 wide), z the reach the pass's one
-// attachment holds, when the glow has one reach.
+// attachment holds, when the glow has one reach; w, for a grain's or a cloud's point's draw, the weight of what it
+// lays into a texel, 9 pt² over the texel's area.
 struct GlyphEmitDraw {
     float4 put;
 };
@@ -100,18 +101,19 @@ static inline float glyphUnit(uint h) { return float(h >> 8u) / 16777216.0; }
 // A free particles field's numbers for one frame (GlyphFields.GrainUniforms), from which each grain's place is worked
 // out by its number alone: the grains' draw in the marks' pass and their quads in the glow's emit pass.
 struct GlyphGrainField {
-    float4 area;   // x, y: the area's left column and top row in grid cells; z, w: its columns and rows
-    float4 motion; // x, y: the velocity in cells a second, the world's speed in it; z: the spread, the same; w: life, s
+    float4 area;   // x, y: the area's left column and top row in grid cells; z, w: its width and height in units
+    float4 motion; // x, y: the velocity in units a second, the world's speed in it; z: the spread, the same; w: life, s
     float4 time;   // x: the tick's seconds into its cycle of lives; y: seconds between two places of a tail; z, w: the
                    // fade's in and out shares
-    float4 look;   // x: the sway's amount in cells, 0 for none; y: its period, s; z: a grain's size, pt; w: its spread
+    float4 look;   // x: the sway's amount in units, 0 for none; y: its period, s; z: a grain's size, pt; w: its spread
     float4 turn;   // x: a lens's angle in radians; y: 1 when it turns along its path; z, w: the grid's columns and rows
     uint4 count;   // x: the tick's whole lives folded to 32 bits; y: the grains; z: the places of a tail; w: every how
                    // many grains one is drawn
     uint4 mark;    // x: mark, add and weight as a free mark's high word; y: ink; z: the seed; w: the fade's salt
+    float4 unit;   // x, y: grid cells a unit (3 of the theme's points), across and down
 };
 
-// One grain at one place of its tail: where it is in grid cells, its velocity in cells a second (its sway's in it),
+// One grain at one place of its tail: where it is in grid cells, its velocity in units a second (its sway's in it),
 // how much it shows 0...1, and its own hash.
 struct GlyphGrainAt {
     float2 at;
@@ -150,7 +152,8 @@ static inline GlyphGrainAt glyphGrainAt(constant GlyphGrainField &f, uint grain,
     }
     float lived = age / life;
     float faded = (f.time.z > 0.0 ? min(1.0, lived / f.time.z) : 1.0) * (f.time.w > 0.0 ? min(1.0, (1.0 - lived) / f.time.w) : 1.0);
-    out.at = f.area.xy + float2(glyphWrap(p.x, f.area.z), glyphWrap(p.y, f.area.w));
+    // Walked in units over the area, and back in cells.
+    out.at = f.area.xy + float2(glyphWrap(p.x, f.area.z), glyphWrap(p.y, f.area.w)) * f.unit.xy;
     out.u = u;
     out.shown = clamp(faded, 0.0, 1.0) * float(k + 1u) / float(f.count.z);
     out.own = own;

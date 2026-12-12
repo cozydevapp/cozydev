@@ -158,6 +158,12 @@ public enum GlyphFile {
             throw GlyphFileError(
                 "canvas: \(canvas.columns) × \(canvas.rows) cells, it must be 1 to \(GlyphCaps.columns) × 1 to \(GlyphCaps.rows)")
         }
+        let cell = canvas.cell
+        guard GlyphCaps.cellSide.contains(cell.width), GlyphCaps.cellSide.contains(cell.height) else {
+            throw GlyphFileError(
+                "canvas: a cell of \(cell.width) × \(cell.height) pt, each side must be \(GlyphCaps.cellSide.lowerBound) "
+                    + "to \(GlyphCaps.cellSide.upperBound) pt")
+        }
         try checkName(theme.name, at: "head: name")
         let stops = theme.inks.stops
         guard !stops.isEmpty, stops.count <= GlyphCaps.inkStops else {
@@ -464,7 +470,7 @@ public enum GlyphFile {
         guard layer.emit == nil else {
             throw GlyphFileError("\(at): a free layer has emit, but its marks feed no glow")
         }
-        let width = Double(canvas.columns) * GlyphGrid.unit, height = Double(canvas.rows) * GlyphGrid.unit
+        let width = Double(canvas.columns * canvas.cell.width), height = Double(canvas.rows * canvas.cell.height)
         var largest = 0.0
         for (f, frame) in layer.frames.enumerated() {
             guard frame.shades == 0 else {
@@ -531,8 +537,8 @@ public enum GlyphFile {
             for (i, value) in vector.enumerated() { try within(value, reach, "\(at): a cloud's \(name)[\(i)]") }
         }
         try within(camera.fov, GlyphCaps.cloudFov, "\(at): a cloud's fov")
-        try within(camera.centre[0], 0...(Double(canvas.columns) * GlyphGrid.unit), "\(at): a cloud's centre x")
-        try within(camera.centre[1], 0...(Double(canvas.rows) * GlyphGrid.unit), "\(at): a cloud's centre y")
+        try within(camera.centre[0], 0...Double(canvas.columns * canvas.cell.width), "\(at): a cloud's centre x")
+        try within(camera.centre[1], 0...Double(canvas.rows * canvas.cell.height), "\(at): a cloud's centre y")
         let view = (0..<3).map { camera.look[$0] - camera.eye[$0] }
         let distance = view.reduce(0) { $0 + $1 * $1 }.squareRoot()
         guard distance >= GlyphCaps.cloudLookDistance else {
@@ -763,10 +769,15 @@ public enum GlyphFile {
             if !entry.when.isEmpty { object["when"] = entry.when }
             stack.append(object)
         }
+        // A 3 × 3 cell is the one a file without `cell` has, and is written without it.
+        var canvas: [String: Any] = [
+            "columns": theme.canvas.columns, "rows": theme.canvas.rows, "anchor": theme.canvas.anchor.rawValue,
+        ]
+        if theme.canvas.cell != .standard { canvas["cell"] = [theme.canvas.cell.width, theme.canvas.cell.height] }
         var head: [String: Any] = [
             "format": format, "name": theme.name, "title": theme.title, "author": theme.author,
             "license": theme.license, "version": theme.version,
-            "canvas": ["columns": theme.canvas.columns, "rows": theme.canvas.rows, "anchor": theme.canvas.anchor.rawValue],
+            "canvas": canvas,
             "rim": theme.rim.map { ["elevation": $0.elevation, "alpha": $0.alpha] },
             "inks": ["stops": theme.inks.stops.map {
                 ["elevation": $0.elevation, "side": $0.side.rawValue, "colours": $0.colours.map(\.hex)] as [String: Any]
@@ -858,6 +869,12 @@ private struct GlyphHead {
         }
     }
 
+    func ints(_ key: String) throws -> [Int] {
+        try list(key).enumerated().map { i, any in
+            try Self.int(number(any, "\(key)[\(i)]"), at: "\(at): \(key)[\(i)]")
+        }
+    }
+
     func strings(_ key: String) throws -> [String] {
         try list(key).enumerated().map { i, any in
             guard let string = any as? String else { throw GlyphFileError("\(at): \(key)[\(i)] is not a string") }
@@ -937,7 +954,15 @@ private struct GlyphShape {
             }
             glow = GlyphGlow(near: try spread("near"), wide: try spread("wide"), haze: g.has("haze") ? try g.double("haze") : 0)
         }
-        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor"])
+        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell"])
+        var cell = GlyphCellSize.standard
+        if canvas.has("cell") {
+            let sides = try canvas.ints("cell")
+            guard sides.count == 2 else {
+                throw GlyphFileError("\(canvas.at): cell is \(sides.count) numbers, it must be 2 (its width and height)")
+            }
+            cell = GlyphCellSize(width: sides[0], height: sides[1])
+        }
         let rim = try head.objects("rim", keys: ["elevation", "alpha"]).map {
             RimStop(elevation: try $0.double("elevation"), alpha: try $0.double("alpha"))
         }
@@ -1119,7 +1144,7 @@ private struct GlyphShape {
             license: try head.string("license"), version: try head.string("version"),
             canvas: GlyphCanvas(
                 columns: try canvas.int("columns"), rows: try canvas.int("rows"),
-                anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self)),
+                anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self), cell: cell),
             rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow)
     }
 }

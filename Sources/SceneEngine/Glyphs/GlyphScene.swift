@@ -739,7 +739,9 @@ public final class GlyphScene: SceneSelfDrawing {
         var glowPasses = 0
         var lit: Lit?
         if let light, draws.contains(where: { traits.emitters.contains($0.entry) }) {
-            let lightTextures = textures.light ?? light.textures(columns: grid.columns, rows: grid.rows, device: device)
+            let lightTextures = textures.light ?? light.textures(
+                columns: grid.columns, rows: grid.rows, cellWidth: grid.cellWidth, cellHeight: grid.cellHeight,
+                device: device)
             textures.light = lightTextures
             glowPasses = light.encode(
                 into: buffer, textures: lightTextures, ink: textures.ink, ground: textures.ground, inks: inks,
@@ -781,7 +783,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 // grid's size in cells and its top-left in the theme's points.
                 let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
                 let held = GlyphFreeFrame(
-                    place: .zero, span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
+                    place: SIMD4(0, 0, 0, Float(grid.cellHeight)), span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
                     target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
                     look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
@@ -988,8 +990,9 @@ public final class GlyphScene: SceneSelfDrawing {
         guard x0 < target.width else { return (0, 0) }
         encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
         var marks = Marks(
-            place: SIMD4(Float(left), Float(grid.top * scale), Float(grid.cellWidth * scale), 0),
-            grid: SIMD4(Float(grid.columns), Float(grid.rows), 0, 0))
+            place: SIMD4(
+                Float(left), Float(grid.top * scale), Float(grid.cellWidth * scale), Float(grid.cellHeight * scale)),
+            grid: SIMD4(Float(grid.columns), Float(grid.rows), Float(scale), 0))
         encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
         encoder.setFragmentTexture(lit?.textures.ink ?? textures.ink, index: 0)
@@ -1025,7 +1028,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
         let glow = lit?.light.glow
         var uniforms = GlyphFreeFrame(
-            place: SIMD4(Float(width * scale), Float(canvasTop * scale), Float(scale), 0),
+            place: SIMD4(Float(width * scale), Float(canvasTop * scale), Float(scale), Float(grid.cellHeight)),
             span: SIMD4(Float(width), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(canvasTop)),
             target: SIMD4(Float(target.width), Float(target.height), Float(grid.left), Float(grid.top)),
             look: SIMD4(

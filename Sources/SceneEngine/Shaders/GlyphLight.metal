@@ -100,7 +100,7 @@ static inline GlyphEmitted glyphGrainEmitted(GlyphGrainEmitOut in, constant Glyp
                                              constant GlyphGrainField &f, texture2d<float, access::read> inks) {
     float2 tent = max(1.0 - abs(in.local), 0.0);
     float3 light = pow(inks.read(uint2(min(f.mark.y, inks.get_width() - 1u), 0u)).rgb, 2.2) * d.put.x * in.shown
-        * tent.x * tent.y;
+        * tent.x * tent.y * d.put.w;
     GlyphEmitted out = {float3(0.0), float3(0.0)};
     if (d.put.y > 0.5) out.wide = light; else out.near = light;
     return out;

@@ -23,8 +23,8 @@ public enum GlyphFields {
     /// more of the same water rather than the same water stretched.
     static let strip = 240.0
     /// How many `float4` `GlyphWavesField` in Glyphs.metal holds: 16 waves, 16 slopes, then caustic, place, look,
-    /// inks and the drops' two.
-    static let wavesUniforms = 2 * GlyphCaps.waves + 6
+    /// inks, the drops' two and the cell's.
+    static let wavesUniforms = 2 * GlyphCaps.waves + 7
 
     /// The longest a slot of the drops waits between two of its rings, in seconds: a day. A rate so low that a square
     /// would wait longer gets a drop a day there, which no one sees as rain; past it the shader's float would lose the
@@ -103,16 +103,20 @@ public enum GlyphFields {
             Float(grid.columns))
         u[base + 3] = SIMD4(Float(field.shallow), Float(field.middle), Float(field.deep), Float(field.glint))
         (u[base + 4], u[base + 5]) = rings(field.drops, tick: tick)
+        // A row's height in strip widths, which a cell that is not square has of its own, and the drops' unit, 3 of the
+        // theme's points, which their speed and wavelength are counted in.
+        u[base + 6] = SIMD4(Float(grid.cellHeight / strip), Float(GlyphGrid.unit / strip), 0, 0)
     }
 
     // MARK: tone@1
 
-    /// How many `float4` `GlyphToneField` in Glyphs.metal holds: its direction, its place, then one a ramp step.
-    static let toneUniforms = 2 + GlyphCaps.rampSteps
+    /// How many `float4` `GlyphToneField` in Glyphs.metal holds: its direction, its place, one a ramp step, and the
+    /// cell's sides.
+    static let toneUniforms = 3 + GlyphCaps.rampSteps
 
-    /// The uniforms of a tone into `u`, which holds `toneUniforms` of them. Its direction and its point are in canvas
-    /// cells, so the tone keeps to the canvas as the motifs do; the shader finds each cell's canvas cell by the canvas's
-    /// place in the grid.
+    /// The uniforms of a tone into `u`, which holds `toneUniforms` of them. Its point is in canvas cells, so the tone
+    /// keeps to the canvas as the motifs do; the shader finds each cell's canvas cell by the canvas's place in the grid
+    /// and counts its distance in units of `GlyphGrid.unit` points, as its length is.
     static func tone(_ field: GlyphTone, grid: GlyphGrid, into u: inout [SIMD4<Float>]) {
         switch field.from {
         case .top: u[0] = SIMD4(0, 0, 0, Float(field.length))
@@ -129,6 +133,8 @@ public enum GlyphFields {
             let step = field.ramp[k]
             u[2 + k] = SIMD4(Float(step.at), Float(step.ink), Float(step.mark.rawValue), Float(step.size) / 63)
         }
+        u[2 + GlyphCaps.rampSteps] = SIMD4(
+            Float(grid.cellWidth / GlyphGrid.unit), Float(grid.cellHeight / GlyphGrid.unit), 0, 0)
     }
 
     // MARK: particles@1
@@ -148,8 +154,9 @@ public enum GlyphFields {
                 Float(field.mark.rawValue), Float(field.size) / 63, Float(field.ink), field.along == true ? 1 : 0))
     }
 
-    /// One particle at one of its places in a tick: where it is in grid cells, unrounded; its velocity in cells a
-    /// second, its sway's in it; and how much it shows, 0...1, its fade's share times its tail's.
+    /// One particle at one of its places in a tick: where it is in grid cells, unrounded; its velocity in units a
+    /// second (`GlyphGrid.unit` of the theme's points), its sway's in it; and how much it shows, 0...1, its fade's share
+    /// times its tail's.
     struct ParticleAt {
         var x, y: Double
         var ux, uy: Double
@@ -165,8 +172,10 @@ public enum GlyphFields {
     ///
     /// A `tail` of n hands n places, at the tick and n - 1 before it, a tick / n apart, the earliest showing 1 / n and
     /// the latest whole; a `fade` grows it in from nothing over the first share of its life and out to nothing over the
-    /// last; a `sway` moves it sideways to its velocity, or to x when it has none. Every number the file holds is
-    /// bounded here again, so a field made by hand cannot trap the engine.
+    /// last; a `sway` moves it sideways to its velocity, or to x when it has none. Its area is in cells; its velocity,
+    /// spread and sway are in units of `GlyphGrid.unit` points, so it walks in units over the area as wide and high as
+    /// its cells are, and its place comes back in cells. Every number the file holds is bounded here again, so a field
+    /// made by hand cannot trap the engine.
     static func walk(
         _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
         _ body: (ParticleAt) -> Void
@@ -175,8 +184,11 @@ public enum GlyphFields {
             ($0.column + grid.canvasColumn, $0.row + grid.canvasRow, $0.columns, $0.rows)
         } ?? (0, 0, grid.columns, grid.rows)
         guard area.columns > 0, area.rows > 0, field.life > 0, field.life.isFinite else { return }
-        let width = Double(area.columns), height = Double(area.rows)
+        // Units a cell, across and down.
+        let kx = grid.cellWidth / GlyphGrid.unit, ky = grid.cellHeight / GlyphGrid.unit
+        let width = Double(area.columns) * kx, height = Double(area.rows) * ky
         let left = Double(area.column), top = Double(area.row)
+        let lastColumn = Double(area.columns).nextDown, lastRow = Double(area.rows).nextDown
         let vx = field.velocity.count > 0 ? field.velocity[0] : 0, vy = field.velocity.count > 1 ? field.velocity[1] : 0
         // Within the span, never at its far edge, which a tiny negative number plus the span may round to.
         func wrap(_ x: Double, _ span: Double) -> Double {
@@ -223,7 +235,8 @@ public enum GlyphFields {
                 let life = age / field.life
                 let faded = (fade.0 > 0 ? min(1, life / fade.0) : 1) * (fade.1 > 0 ? min(1, (1 - life) / fade.1) : 1)
                 body(ParticleAt(
-                    x: left + wrap(x, width), y: top + wrap(y, height), ux: ux, uy: uy,
+                    x: left + min(wrap(x, width) / kx, lastColumn), y: top + min(wrap(y, height) / ky, lastRow),
+                    ux: ux, uy: uy,
                     shown: share(faded) * Double(k + 1) / Double(tail)))
             }
         }
@@ -273,14 +286,14 @@ public enum GlyphFields {
     /// `GlyphGrainField` in GlyphShared.h: a free field's numbers for one frame, from which the grains' vertex stage
     /// places each grain by its number with `walk`'s arithmetic, so no grain is walked or uploaded on the CPU.
     struct GrainUniforms {
-        /// x, y: the area's left column and top row in grid cells; z, w: its columns and rows.
+        /// x, y: the area's left column and top row in grid cells; z, w: its width and height in units.
         var area: SIMD4<Float> = .zero
-        /// x, y: the velocity in cells a second, the world's speed in it; z: the spread, the same; w: the life in s.
+        /// x, y: the velocity in units a second, the world's speed in it; z: the spread, the same; w: the life in s.
         var motion: SIMD4<Float> = .zero
         /// x: the tick's seconds into its cycle of lives, `phase`; y: the seconds between two places of a tail; z, w:
         /// the fade's in and out shares.
         var time: SIMD4<Float> = .zero
-        /// x: the sway's amount in cells, 0 for none; y: its period in s; z: a grain's size in points; w: its spread.
+        /// x: the sway's amount in units, 0 for none; y: its period in s; z: a grain's size in points; w: its spread.
         var look: SIMD4<Float> = .zero
         /// x: a lens's angle in radians, counter-clockwise on the screen; y: 1 when it turns along its path; z, w: the
         /// grid's columns and rows.
@@ -291,6 +304,8 @@ public enum GlyphFields {
         /// x: the mark, its add and its weight as a free mark's high word holds them; y: the ink; z: the seed a grain's
         /// number is mixed with, as `walk`'s; w: the salt its number is kept or dropped by in the fade.
         var mark: SIMD4<UInt32> = .zero
+        /// x, y: grid cells a unit, across and down.
+        var unit: SIMD4<Float> = .zero
 
         /// The grains drawn, every `count.w`th of `count.y`.
         var drawn: Int { count.w == 0 ? 0 : (Int(count.y) + Int(count.w) - 1) / Int(count.w) }
@@ -298,7 +313,7 @@ public enum GlyphFields {
         var instances: Int { drawn * Int(count.z) }
     }
 
-    /// The most a grain's velocity or spread may be, in cells a second, and the longest a life, in seconds: past them a
+    /// The most a grain's velocity or spread may be, in units a second, and the longest a life, in seconds: past them a
     /// float's place loses its grain, and no scene shows a difference.
     static let grainPace = 1e4, grainLife = 1e7
 
@@ -345,7 +360,10 @@ public enum GlyphFields {
         let angle = mark == .lens ? Double(field.size & 15) * .pi / 16 : 0
         let salted = UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1
 
-        u.area = SIMD4(Float(area.column), Float(area.row), Float(area.columns), Float(area.rows))
+        // Units a cell, across and down.
+        let kx = grid.cellWidth / GlyphGrid.unit, ky = grid.cellHeight / GlyphGrid.unit
+        u.area = SIMD4(Float(area.column), Float(area.row), Float(Double(area.columns) * kx), Float(Double(area.rows) * ky))
+        u.unit = SIMD4(Float(1 / kx), Float(1 / ky), 0, 0)
         u.motion = SIMD4(
             Float(bounded(vx * speed, pace)), Float(bounded(vy * speed, pace)),
             Float(bounded(field.spread * speed, 0...grainPace)), Float(max(life, 1e-3)))

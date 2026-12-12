@@ -11,6 +11,8 @@ public enum GlyphCaps {
     public static let cellsAFrame = 8000
     public static let columns = 128
     public static let rows = 512
+    /// A cell's side in the theme's points, across and down.
+    public static let cellSide = 2...8
     public static let stack = 24
     public static let inks = 4096
     public static let inkStops = 8
@@ -19,13 +21,15 @@ public enum GlyphCaps {
     public static let clipTicks = 30 * ticksASecond
     public static let waves = 16
     public static let particles = 512
-    /// A grid particle's places a tick (its `tail`), its sway's reach in cells and its sway's period in seconds.
+    /// A grid particle's places a tick (its `tail`), its sway's reach in units of `GlyphGrid.unit` points and its
+    /// sway's period in seconds.
     public static let tail = 4
     public static let swayAmount: ClosedRange<Double> = 0...16
     public static let swayPeriod: ClosedRange<Double> = 0.5...120
-    /// A waves field's drops (`GlyphWaves.Drops`): drops a second over 100 × 100 cells, a ring's life in seconds, its
-    /// speed in cells a second, its wavelength in cells and its strength; and the most rings one of its squares may
-    /// hold at once, past which a ring would be born again every tick.
+    /// A waves field's drops (`GlyphWaves.Drops`): drops a second over 100 × 100 units, a ring's life in seconds, its
+    /// speed in units a second, its wavelength in units and its strength; and the most rings one of its squares may
+    /// hold at once, past which a ring would be born again every tick. A unit is `GlyphGrid.unit` of the theme's
+    /// points, a cell's side in a 3 × 3 cell.
     public static let dropRate: ClosedRange<Double> = 0...200
     public static let dropLife: ClosedRange<Double> = 0.2...4
     public static let dropSpeed: ClosedRange<Double> = 1...40

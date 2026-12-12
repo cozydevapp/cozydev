@@ -203,8 +203,12 @@ final class GlyphClouds {
         let right = across / (across * across).sum().squareRoot()
         let up = cross(forward, right)
 
-        let width = Double(min(max(canvas.columns, 0), GlyphCaps.columns)) * GlyphGrid.unit
-        let height = Double(min(max(canvas.rows, 0), GlyphCaps.rows)) * GlyphGrid.unit
+        // The canvas in the theme's points: its cells times the cell's sides, each bounded first.
+        let side = GlyphCaps.cellSide
+        let cellWidth = min(max(canvas.cell.width, side.lowerBound), side.upperBound)
+        let cellHeight = min(max(canvas.cell.height, side.lowerBound), side.upperBound)
+        let width = Double(min(max(canvas.columns, 0), GlyphCaps.columns) * cellWidth)
+        let height = Double(min(max(canvas.rows, 0), GlyphCaps.rows) * cellHeight)
         let fov = bounded(camera.fov, GlyphCaps.cloudFov) * .pi / 180
         let focal = height / 2 / tan(fov / 2)
         let centre = [

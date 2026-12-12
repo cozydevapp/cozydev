@@ -96,7 +96,7 @@ vertex GlyphFreeOut glyph_free_vertex(uint vid [[vertex_id]], uint iid [[instanc
     if (glyphFreeLit && !add) {
         constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
         // The mark's centre in cells of the grid, as the lit pass reads a cell's centre.
-        float2 g = (float2(x, y) - d.target.zw) / d.look.w;
+        float2 g = (float2(x, y) - d.target.zw) / float2(d.look.w, d.place.w);
         float3 light = float3(0.0);
         if (glyphFreeNear) light += near.sample(smooth, g / float2(near.get_width(), near.get_height())).rgb * d.look.x;
         if (glyphFreeWide) light += wide.sample(smooth, g * 0.5 / float2(wide.get_width(), wide.get_height())).rgb * d.look.y;
@@ -122,7 +122,7 @@ vertex GlyphFreeOut glyph_grain_vertex(uint vid [[vertex_id]], uint iid [[instan
     if (grain >= f.count.y) return glyphFreeNone();
     GlyphGrainAt g = glyphGrainAt(f, grain, k);
     // Its centre in points from the window's top-left.
-    float2 at = d.target.zw + g.at * d.look.w;
+    float2 at = d.target.zw + g.at * float2(d.look.w, d.place.w);
     float w = glyphFadeWeight(at.x, d.span.y, d.span.z);
     if (g.shown <= 0.0 || w <= 0.0 || glyphRand(grain ^ f.mark.w) > w * 1.15) return glyphFreeNone();
 

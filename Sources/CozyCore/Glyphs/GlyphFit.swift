@@ -20,7 +20,7 @@ public struct GlyphFit: Equatable, Sendable {
     /// The floor's shortest side of the theme's cell on the screen, in points.
     public static let smallestSide = 2.0
     /// What a fit bounds its inputs to: a cell's side in points, a density, and the pixels a point.
-    static let sides = 2...8, densities = 1.0...4.0, pixels = 1.0...8.0
+    static let sides = GlyphCaps.cellSide, densities = 1.0...4.0, pixels = 1.0...8.0
     /// Below this a whole number of steps is counted as reached: a density of 4/3 is a step of itself.
     static let slack = 1e-9
 

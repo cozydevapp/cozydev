@@ -13,10 +13,6 @@ import CozyCore
 final class GlyphLight {
     /// The glow with every number held to its bounds: the engine never trusts a number it did not bound.
     let glow: GlyphGlow
-    /// Each declared reach's half kernel, the centre's weight first, for its texels: a cell for the near reach, two for
-    /// the wide one, which is blurred at half the grid's size.
-    let kernels: [GlyphReach: [Float]]
-
     private let emitPoints, emitPlate, blur, lit: MTLRenderPipelineState
     /// The wide reach's horizontal pass, which halves the grid as it blurs: made only for a glow with a wide reach.
     private let blurDown: MTLRenderPipelineState?
@@ -45,9 +41,20 @@ final class GlyphLight {
         var span: SIMD4<Float>
     }
 
+    /// A reach's two half kernels, across and down, the centre's weight first.
+    struct Kernel {
+        let across: [Float], down: [Float]
+    }
+
     /// One view's light textures at its grid's size: each declared reach's emit texture and the blur's, and the lit
-    /// ink and ground the marks' pass reads in a frame with a glow.
+    /// ink and ground the marks' pass reads in a frame with a glow; and the glow's numbers for the grid's cell.
     final class Textures {
+        /// Each declared reach's kernels, counted for the grid's cell: a texel is a cell for the near reach and two
+        /// for the wide one, which is blurred at half the grid's size, each side by its own.
+        let kernels: [GlyphReach: Kernel]
+        /// What a grain or a cloud's shining point lays into a texel is weighed by the texel's area, `GlyphGrid.unit`²
+        /// over the cell's, so a light is as bright in every cell.
+        let pointWeight: Float
         /// The near reach's emit texture, which ends the frame holding its blur, and the horizontal pass's.
         let near: (emit: MTLTexture, across: MTLTexture)?
         /// The wide reach's emit texture at the grid's size, and its two passes' at half of it, the last holding its
@@ -57,8 +64,11 @@ final class GlyphLight {
 
         init(
             near: (emit: MTLTexture, across: MTLTexture)?,
-            wide: (emit: MTLTexture, across: MTLTexture, blurred: MTLTexture)?, ink: MTLTexture, ground: MTLTexture
+            wide: (emit: MTLTexture, across: MTLTexture, blurred: MTLTexture)?, ink: MTLTexture, ground: MTLTexture,
+            kernels: [GlyphReach: Kernel], pointWeight: Float
         ) {
+            self.kernels = kernels
+            self.pointWeight = pointWeight
             self.near = near
             self.wide = wide
             self.ink = ink
@@ -71,6 +81,8 @@ final class GlyphLight {
     struct Emitter {
         let encoder: MTLRenderCommandEncoder
         fileprivate let light: GlyphLight
+        /// The textures' `pointWeight`.
+        fileprivate let pointWeight: Float
 
         /// Cells `first..<first + count` of the cells' buffer, a point a cell: its feeding lights and, at `emit`,
         /// its emitting puts.
@@ -87,6 +99,7 @@ final class GlyphLight {
         func grains(_ field: GlyphFields.GrainUniforms, emit: GlyphEmit?) {
             guard let pipeline = light.emitGrains, field.drawn > 0 else { return }
             var draw = light.draw(emit)
+            draw.put.w = pointWeight
             var uniforms = field
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFields.GrainUniforms>.stride, index: 2)
@@ -99,14 +112,15 @@ final class GlyphLight {
         /// times its own light, the fog and `back`, times the emit's strength, to the emit's reach, shared between the
         /// cells around it by how near it is, as a grain's is. It carries no fade: the lit pass weighs every cell by
         /// it. `frame` holds the grid for this pass: the canvas's right edge and top in `span`, the grid's columns and
-        /// rows and its column 0's left edge and row 0's top in `target`, points a cell in `look.w`. The points are
-        /// bound at vertex buffer index 3, the view at 4 and the frame at 5, so the cells and their place, which the
-        /// caller binds at 0 and 1 for every cell emitter, stay bound.
+        /// rows and its column 0's left edge and row 0's top in `target`, points a cell across in `look.w` and down in
+        /// `place.w`. The points are bound at vertex buffer index 3, the view at 4 and the frame at 5, so the cells and
+        /// their place, which the caller binds at 0 and 1 for every cell emitter, stay bound.
         func cloud(
             _ view: GlyphCloudView, frame: GlyphFreeFrame, points: MTLBuffer, first: Int, count: Int, emit: GlyphEmit?
         ) {
             guard let pipeline = light.emitClouds, count > 0 else { return }
             var draw = light.draw(emit)
+            draw.put.w = pointWeight
             var view = view, frame = frame
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBuffer(points, offset: 0, index: 3)
@@ -144,10 +158,6 @@ final class GlyphLight {
         var glow = GlyphGlow(near: spread(.near), wide: spread(.wide), haze: bounded(given.haze, GlyphCaps.haze))
         if glow.near == nil && glow.wide == nil { glow.near = .init(reach: GlyphCaps.nearReach.lowerBound, gain: 0) }
         self.glow = glow
-        var kernels: [GlyphReach: [Float]] = [:]
-        if let near = glow.near { kernels[.near] = Self.kernel(reach: near.reach, texel: GlyphGrid.unit) }
-        if let wide = glow.wide { kernels[.wide] = Self.kernel(reach: wide.reach, texel: 2 * GlyphGrid.unit) }
-        self.kernels = kernels
 
         enum Blend { case none, add }
         func make(
@@ -222,8 +232,24 @@ final class GlyphLight {
             Float(strength), emit?.reach == .wide ? 1 : 0, glow.near == nil ? 1 : 0, 0))
     }
 
-    /// A view's light textures for a grid of `columns` × `rows` cells.
-    func textures(columns: Int, rows: Int, device: MTLDevice) -> Textures {
+    /// Each declared reach's kernels for a cell of `cellWidth` × `cellHeight` points.
+    func kernels(cellWidth: Double, cellHeight: Double) -> [GlyphReach: Kernel] {
+        var kernels: [GlyphReach: Kernel] = [:]
+        for (reach, spread, texels) in [(GlyphReach.near, glow.near, 1.0), (.wide, glow.wide, 2.0)] {
+            guard let spread else { continue }
+            kernels[reach] = Kernel(
+                across: Self.kernel(reach: spread.reach, texel: texels * cellWidth),
+                down: Self.kernel(reach: spread.reach, texel: texels * cellHeight))
+        }
+        return kernels
+    }
+
+    /// A view's light textures for a grid of `columns` × `rows` cells of `cellWidth` × `cellHeight` points, which the
+    /// glow's kernels and its points' weight are counted for.
+    func textures(
+        columns: Int, rows: Int, cellWidth: Double = GlyphGrid.unit, cellHeight: Double = GlyphGrid.unit,
+        device: MTLDevice
+    ) -> Textures {
         func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ label: String) -> MTLTexture {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: format, width: width, height: height, mipmapped: false)
@@ -245,7 +271,9 @@ final class GlyphLight {
                 texture(Self.emitFormat, halfColumns, halfRows, "glyph glow wide across"),
                 texture(Self.emitFormat, halfColumns, halfRows, "glyph glow wide blurred")),
             ink: texture(.rgba8Unorm, columns, rows, "glyph lit ink"),
-            ground: texture(.rgba8Unorm, columns, rows, "glyph lit ground"))
+            ground: texture(.rgba8Unorm, columns, rows, "glyph lit ground"),
+            kernels: kernels(cellWidth: cellWidth, cellHeight: cellHeight),
+            pointWeight: Float(GlyphGrid.unit * GlyphGrid.unit / (cellWidth * cellHeight)))
     }
 
     /// The glow into `textures`' lit ink and ground from the cells' `ink` and `ground`: the emit pass, whose draws
@@ -269,7 +297,7 @@ final class GlyphLight {
             passes += 1
             encoder.label = "glyph glow emit"
             encoder.setFragmentTexture(inks, index: 0)
-            emit(Emitter(encoder: encoder, light: self))
+            emit(Emitter(encoder: encoder, light: self, pointWeight: textures.pointWeight))
             encoder.endEncoding()
         }
 
@@ -294,13 +322,21 @@ final class GlyphLight {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
         }
-        if let near = textures.near, let kernel = kernels[.near] {
-            blurPass(blur, from: near.emit, to: near.across, step: SIMD2(1, 0), kernel: kernel, label: "glyph glow near across")
-            blurPass(blur, from: near.across, to: near.emit, step: SIMD2(0, 1), kernel: kernel, label: "glyph glow near down")
+        if let near = textures.near, let kernel = textures.kernels[.near] {
+            blurPass(
+                blur, from: near.emit, to: near.across, step: SIMD2(1, 0), kernel: kernel.across,
+                label: "glyph glow near across")
+            blurPass(
+                blur, from: near.across, to: near.emit, step: SIMD2(0, 1), kernel: kernel.down,
+                label: "glyph glow near down")
         }
-        if let wide = textures.wide, let kernel = kernels[.wide], let blurDown {
-            blurPass(blurDown, from: wide.emit, to: wide.across, step: SIMD2(1, 0), kernel: kernel, label: "glyph glow wide across")
-            blurPass(blur, from: wide.across, to: wide.blurred, step: SIMD2(0, 1), kernel: kernel, label: "glyph glow wide down")
+        if let wide = textures.wide, let kernel = textures.kernels[.wide], let blurDown {
+            blurPass(
+                blurDown, from: wide.emit, to: wide.across, step: SIMD2(1, 0), kernel: kernel.across,
+                label: "glyph glow wide across")
+            blurPass(
+                blur, from: wide.across, to: wide.blurred, step: SIMD2(0, 1), kernel: kernel.down,
+                label: "glyph glow wide down")
         }
 
         // 3. Lit.

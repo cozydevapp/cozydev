@@ -262,6 +262,45 @@ import Testing
         #expect(line?.contains("shader") == true)
     }
 
+    // MARK: The cell's size
+
+    @Test(arguments: [(2, 2), (4, 6), (8, 8), (3, 3)])
+    func aCellsSizeComesBackFromItsFile(_ width: Int, _ height: Int) throws {
+        var theme = tiny()
+        theme.canvas.cell = GlyphCellSize(width: width, height: height)
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        // A 3 × 3 cell is written as a file without one says it.
+        let canvas = split(file).head["canvas"] as? [String: Any]
+        #expect((canvas?["cell"] == nil) == (width == 3 && height == 3), "\(canvas ?? [:])")
+    }
+
+    enum PastCell: CaseIterable {
+        case underWidth, overHeight, half, oneSide, threeSides, word
+    }
+
+    @Test(arguments: PastCell.allCases) func aCellSizeOutsideItsBoundsIsRefused(_ past: PastCell) throws {
+        let least = GlyphCaps.cellSide.lowerBound, most = GlyphCaps.cellSide.upperBound
+        func with(_ cell: Any) throws -> Data {
+            try patched {
+                var canvas = $0["canvas"] as! [String: Any]
+                canvas["cell"] = cell
+                $0["canvas"] = canvas
+            }
+        }
+        let file: Data
+        switch past {
+        case .underWidth: file = try with([least - 1, 3])
+        case .overHeight: file = try with([3, most + 1])
+        case .half: file = try with([2.5, 3])
+        case .oneSide: file = try with([4])
+        case .threeSides: file = try with([4, 4, 4])
+        case .word: file = try with("large")
+        }
+        let line = refusal(file)
+        #expect(line?.contains("canvas") == true, "\(line ?? "read")")
+    }
+
     // MARK: The theme
 
     @Test func aCellOutsideTheCanvasIsRefused() throws {

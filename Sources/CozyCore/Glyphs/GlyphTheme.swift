@@ -1,6 +1,7 @@
 import Foundation
 
-// A glyph theme: a grid of 3 pt cells, each holding one mark in one ink. Format 2 holds it (`GlyphFile`); only data,
+// A glyph theme: a grid of cells of 2 to 8 of the theme's points a side (3 × 3 unless it says), each holding one mark
+// in one ink. Format 2 holds it (`GlyphFile`); only data,
 // never code.
 
 /// The canvas in cells, and which edge of the window's height it keeps to.
@@ -8,7 +9,7 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
     public enum Anchor: String, Codable, Sendable { case top, middle, bottom }
     /// Columns and rows in density 1's cells.
     public var columns: Int, rows: Int, anchor: Anchor
-    /// Density 1's cell in the theme's points.
+    /// Density 1's cell in the theme's points, each side within `GlyphCaps.cellSide`.
     public var cell: GlyphCellSize
     /// The densities the theme is drawn in, rising from 1; a density *d*'s cell is the cell's sides over *d*.
     public var densities: [Double]
@@ -311,8 +312,8 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
     public var drops: Drops?
 
     /// Drops falling on the water, each a ring that grows from where it lands: `rate` drops a second over a patch of
-    /// 100 × 100 cells, `life` the seconds a ring lives, `speed` the cells a second it grows, `wavelength` its wave
-    /// train's in cells, and `strength` how much its slope adds to the waves'. A rate or a strength of 0 is no rings.
+    /// 100 × 100 units, `life` the seconds a ring lives, `speed` the units a second it grows, `wavelength` its wave
+    /// train's in units, and `strength` how much its slope adds to the waves'. A rate or a strength of 0 is no rings.
     /// Their bounds are `GlyphCaps.dropRate` and the four beside it; a field may not ask for more than
     /// `GlyphCaps.ringsAPlace` rings at once in one place (`rings`).
     public struct Drops: Equatable, Sendable, Codable {
@@ -326,7 +327,7 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
             self.strength = strength
         }
 
-        /// The side of the square of water, in cells, that holds a ring's whole reach: the engine lays its drops a
+        /// The side of the square of water, in units, that holds a ring's whole reach: the engine lays its drops a
         /// few to each such square, so a cell need only look at the squares around its own.
         public var coarse: Double { max(8, speed * life + wavelength) }
 
@@ -352,7 +353,8 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
     }
 }
 
-/// `tone@1`: a ramp of ink, mark and size laid by the distance from an edge or a point, in `length` cells.
+/// `tone@1`: a ramp of ink, mark and size laid by the distance from an edge or a point, over `length` units. Its point
+/// is in the canvas's cells; a unit is `GlyphGrid.unit` of the theme's points, a cell's side in a 3 × 3 cell.
 public struct GlyphTone: Equatable, Sendable, Codable {
     public struct Step: Equatable, Sendable, Codable {
         public var at: Double, ink: Int, mark: GlyphMark, size: Int
@@ -429,7 +431,8 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
     public var count: Int
     /// In canvas cells; nil is the whole scene.
     public var area: Area?
-    /// Cells a second, x and y; follows as "velocity", scaling both.
+    /// Units a second (`GlyphGrid.unit` of the theme's points), x and y; follows as "velocity", scaling both. `spread`
+    /// is in units a second too.
     public var velocity: [Double]
     public var spread: Double, life: Double
     public var mark: GlyphMark, size: Int, ink: Int
@@ -468,7 +471,7 @@ public struct GlyphParticles: Equatable, Sendable, Codable {
         }
     }
 
-    /// A particle moves sideways to its path by `amount × sin(2π × age / period + its own phase)`: `amount` in cells
+    /// A particle moves sideways to its path by `amount × sin(2π × age / period + its own phase)`: `amount` in units
     /// 0...16, `period` in seconds 0.5...120.
     public struct Sway: Equatable, Sendable, Codable {
         public var amount: Double, period: Double
