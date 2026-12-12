@@ -202,6 +202,10 @@ static inline bool glyphCellIsShade(uint lo) { return ((lo >> 16u) & 1u) == 1u; 
 static inline bool glyphCellIsLight(uint lo) { return glyphCellIsShade(lo) && ((lo >> 25u) & 1u) == 1u; }
 static inline bool glyphCellLays(uint lo) { return glyphCellIsLight(lo) && ((lo >> 17u) & 1u) == 1u; }
 
+// Whether the theme holds a light at all (GlyphTraits.anyLight), set when the shade pipelines are made: without one the
+// shade fragments carry no test for a light, and a theme without lights pays nothing for them.
+constant bool glyphLights [[function_constant(0)]];
+
 struct GlyphPointOut {
     float4 position [[position]];
     float size [[point_size]];
@@ -270,7 +274,7 @@ fragment GlyphCells glyph_put_fragment(GlyphPointOut in [[stage_in]],
 
 // A frame's shades, its lights among them: a light is the light pass's, and left as it lies here.
 fragment GlyphCells glyph_shade_fragment(GlyphPointOut in [[stage_in]]) {
-    if (glyphCellIsLight(in.lo)) discard_fragment();
+    if (glyphLights && glyphCellIsLight(in.lo)) discard_fragment();
     return glyphShade(in.lo);
 }
 
@@ -300,7 +304,9 @@ fragment GlyphCells glyph_plate_put_fragment(GlyphFullOut in [[stage_in]],
 fragment GlyphCells glyph_plate_shade_fragment(GlyphFullOut in [[stage_in]],
                                                texture2d<uint, access::read> plate [[texture(1)]]) {
     uint2 cell = plate.read(uint2(in.position.xy)).xy;
-    if ((cell.y & 0x10000u) == 0u || !glyphCellIsShade(cell.x) || glyphCellIsLight(cell.x)) discard_fragment();
+    if ((cell.y & 0x10000u) == 0u || !glyphCellIsShade(cell.x) || (glyphLights && glyphCellIsLight(cell.x))) {
+        discard_fragment();
+    }
     return glyphShade(cell.x);
 }
 

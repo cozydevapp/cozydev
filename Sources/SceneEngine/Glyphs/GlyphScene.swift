@@ -166,11 +166,18 @@ public final class GlyphScene: SceneSelfDrawing {
         guard pipelines == nil else { return }
         let device = renderer.device, library = renderer.library
         enum Blend { case none, through, multiply, add, over, masked }
-        func make(_ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)]) throws
-            -> MTLRenderPipelineState
-        {
+        // The shade fragments' one function constant, `glyphLights`: whether the theme holds a light at all.
+        let constants = MTLFunctionConstantValues()
+        var anyLight = traits.anyLight
+        constants.setConstantValue(&anyLight, type: .bool, index: 0)
+        func make(
+            _ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)], constant: Bool = false
+        ) throws -> MTLRenderPipelineState {
             guard let v = library.makeFunction(name: vertex) else { throw SceneRendererError.missingFunction(vertex) }
-            guard let f = library.makeFunction(name: fragment) else { throw SceneRendererError.missingFunction(fragment) }
+            let made = constant
+                ? try library.makeFunction(name: fragment, constantValues: constants)
+                : library.makeFunction(name: fragment)
+            guard let f = made else { throw SceneRendererError.missingFunction(fragment) }
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = fragment
             descriptor.vertexFunction = v
@@ -212,10 +219,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let markOnly = [(cell, Blend.none), (cell, .masked), (cell, .none)]
         let made = Pipelines(
             put: try make("glyph_point_vertex", "glyph_put_fragment", put),
-            shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade),
+            shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade, constant: true),
             plate: try make("glyph_point_vertex", "glyph_plate_fragment", [(.rg32Uint, .none)]),
             platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put),
-            plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade),
+            plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade, constant: true),
             fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
             marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]),
             waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole),

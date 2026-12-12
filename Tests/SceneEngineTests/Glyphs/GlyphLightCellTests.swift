@@ -53,8 +53,11 @@ import CozyCore
         let centre = Scene.middle(image, cellAt: 1914, 0)
         #expect(abs(Int(centre.r) - Int(Self.darkRed.r)) <= 1)
         #expect(centre.b > 200)
-        let corner = Scene.pixel(image, 1914, 0)
+        // The cell's top-right pixel lies off the dot, and its ground is the cell's own: the canvas ends right and
+        // above it.
+        let corner = Scene.pixel(image, 1919, 0)
         #expect(corner.r < centre.r)
+        #expect(corner.b > 200)
     }
 
     @Test(arguments: [GlyphLayer.Kind.still, .loop])
