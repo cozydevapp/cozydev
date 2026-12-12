@@ -277,6 +277,34 @@ The format's rules that decide a build's ways (`vocabulary.md` has each in full)
   `stage` begins with `reset`, which undoes `remote motion full`. `stage` refuses a Mac untouched past the app's limit
   and brings its window front and to the moment's size itself. Stage while they are there.
 
+## Drawing a glyph theme: what the probe scenes showed
+
+Six rules, each found in a scene that broke it or kept it. The calls are in `vocabulary.md`, "A glyph theme's free
+marks and light".
+
+- **The largest surface is the calmest.** Dark, sparse, light only where it is caught; a third to half of the frame
+  is quiet, and no shape is evenly bright (the glade's pool and bank, the rain b scene's water).
+- **One job a channel.** The mark's kind and direction say form and flow, the ink says the light here, the ground
+  carries the slow light (depth, shadow, a lantern's reach), and size says almost nothing (the glade).
+- **One material, one kind of mark.** Rock is squares on tile, water strokes with dots only as light, grass free
+  lenses, mist soft free dots; everything as dots read as snow (the glade, the gorge's letters).
+- **Form from light, not from outline.** Give a body a height, light it from one side, and let a lit side, a body and
+  a shaded side tell it; an outline round a large body read as a low-resolution display (the glade's rock, the
+  moss's fine cells).
+- **Deep dark and few bright things.** Most of every frame is near black and a few things glow; a clouded wood of
+  thousands of dim points needs its one pale light (the tree and the path as point clouds).
+- **Things touch the world they stand in.** A shadow under it, a reflection below it, its light on the neighbour:
+  the heron's shade and broken reflection, the koi's shadow, the rain's rings where it lands (the heron, the koi,
+  the rain b scene).
+
+Two more were learnt on the way:
+
+- **A pulse keeps a floor.** Urgency has to show in a still picture, so the check judges a loop bound to `asking` or
+  `urgent` at its weakest frame, not at second 0; a pulse that goes down to almost nothing fails, and one with a
+  floor passes.
+- **A reach is where the light has gone to nothing.** It is wider than the glow looks: a third of it is where the
+  light is strongest, so a reach is chosen for where the light should end, not where it should be seen.
+
 ## Learned in Sea Railway
 
 - **The first theme built straight through with the studio's tools** (Sea Railway's write-up, 2026-11-18): two judges

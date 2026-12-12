@@ -630,6 +630,69 @@ not a condition yet.
 python3 -c "import json,sys,os; p=sys.argv[1]; d=json.load(open(p)); fr=sum(len(b['frames']) for b in d['sprites'].values()); sh=sum(len(x['shapes']) for x in d['plates'].values())+sum(len(f) for b in d['sprites'].values() for f in b['frames']); print(f\"layers {len(d['layers'])}/16, frames {fr}/1536, places {len(d['places'])}/96, shapes {sh}/16384, file {os.path.getsize(p)}/4194304 bytes\")" Themes/<name>/<name>.scene.json
 ```
 
+## A glyph theme's free marks and light
+
+A glyph theme (`cozy.glyphs`) is a grid of 3 pt cells, each one mark in one ink. Besides the grid it may lay marks
+anywhere, in points, and spread light. Every number below is what the call takes; outside it the bake refuses.
+
+**In a cell**, `f.put(column, row, {...})`:
+- `mark`: `dot`, `dash`, `bar`, `long`, `slash`, `backslash`, `lens`, `square`, `ring`.
+- `size` 0...1 (1 left out), for every mark but the lens. A lens takes `angle` and `weight` instead and refuses `size`;
+  the others refuse `angle` and `weight`.
+- `angle` in radians, -2π...2π (0), counter-clockwise on screen from lying flat; kept to the nearest sixteenth of a
+  half turn. `weight` 0...3 whole (1).
+- `tile: true`: the cell keeps its own ground, unblended with its neighbours', inside a darker joint (false).
+- `emit: true`: the cell feeds the glow with its ink (false). Its layer then needs `.emits`, below.
+
+**Light in a cell**, `f.light(column, row, {ink, strength, lay, glow})`: the ink times `strength` 0...1 is added to the
+ink and ground under it, and the mark is left as it lies. `lay` (true) lays it on its own cell; `glow: "near"` or
+`"wide"` feeds that reach of the theme's glow. A light lays or feeds, or both; neither is refused.
+
+**The glow**, `g.glow({near, wide, haze})`, once a theme: `near: {reach, gain}` with reach 3...16 pt, `wide: {reach,
+gain}` with reach 16...64 pt, gain 0...16 for both; at least one of the two; `haze` 0...1 (0), how much the light lies
+on empty ground too. A light or an emitting put that feeds a reach `g.glow` does not give is refused.
+
+**A layer's emit**, `layer.emits({strength, reach})` on a layer handle: its emitting puts' ink times `strength` 0...4,
+into `"near"` or `"wide"`. A layer with an emitting put has one; a free layer has none.
+
+**Free layers**, which hold marks by point, not by cell: `g.freeStill(name, draw)`, `g.freeLoop(name, timing, draw)`
+and `g.freeClip(name, timing, draw)`, timed as the loop and the clip are, and drawn with `f.mark(x, y, {...})`, x and y
+in points from the canvas's top-left (a mark whose centre is outside the canvas is left out):
+- `mark`: `dot`, `lens`, `square` or `ring`; `size` in points, over 0 and up to 32.
+- `ink`; `angle` in radians (0), turned to 1/256 of a turn; `alpha` 0...1 (1), kept to 1/15.
+- `add: true` adds its ink to what lies under it (false). `weight` 0...7 whole (3): a lens's thickness, a dot's
+  softness from 4.
+
+**Particles**, `g.particles`, gain:
+- `fade: [in, out]`: each 0...1, summing to at most 1; a grain grows in over that share of its life and out over that
+  share at its end.
+- `tail` 1...4 whole: it is drawn at that many places within the tick, the earlier fainter.
+- `along: true`: a lens turns along its path, so it takes no `angle`; only a lens does it.
+- `sway: {amount, period}`: sideways to its path, `amount` 0...16 cells over `period` 0.5...120 s.
+- `free: {size, sizeSpread, add, weight, glow}`: the grains lie anywhere, drawn as free marks. `size` in points, over 0
+  and up to 32; `sizeSpread` 0...1 (0), each grain smaller by its own share; `add` (false); `weight` 0...7 (3);
+  `glow: {strength, reach}` feeds that reach with strength 0...4. `mark` is `dot`, `lens`, `square` or `ring`; `count`
+  up to 4 096 (512 otherwise); `over`, `size` and `weight` go in `free`, not beside it.
+
+**Waves**, `g.waves`, gain `drops: {rate, life, speed, wavelength, strength}`, all five given: `rate` drops a second
+over 100 × 100 cells, 0...200; `life` of a ring 0.2...4 s; `speed` 1...40 cells a second; `wavelength` 1...12 cells;
+`strength` 0...8, its slope added to the waves'. A rate or a strength of 0 is no rings. One place of the water holds at
+most 4 rings at once, life × rate × (the larger of 8 and speed × life + wavelength)² / 10 000, or the bake refuses.
+
+The caps, as the reader holds them:
+
+| | cap | | cap |
+|---|---|---|---|
+| file, head, all unpacked | 6, 1, 16 MiB | cells and free marks a frame | 8 000 |
+| canvas columns, rows | 128, 512 | stack entries | 24 |
+| inks, stops an ink | 4 096, 8 | a loop, a clip | 120 s, 30 s |
+| waves a field, particles a field | 16, 512 | steps in a ramp | 8 |
+| free grains a field, a theme | 4 096, 8 192 | a free mark's size | 32 pt |
+| free area a frame, all layers | 576 000 pt² | rings a place | 4 |
+
+The free area a frame is each free layer's largest frame's marks (each mark's own area) and, for a free field, its
+grains × tail × size². A frame's cells and free marks count together in the 8 000.
+
 ## The man's poses
 
 `stand`, `walk`, `run`, `turn`, `look`, `gaze`, `point`, `wave`, `light`, `lantern`, `fish`, `cast`, `bite`, `land`,
