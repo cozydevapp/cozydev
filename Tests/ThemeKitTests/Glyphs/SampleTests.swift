@@ -18,4 +18,23 @@ import Testing
         let fails = try GlyphCheck.run(folder: Self.glade).filter { $0.severity == .fail }
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
+
+    static let caps = repo.appendingPathComponent("Samples/caps-1")
+
+    /// The scene the step's cost is measured on stands at its caps: the stack, the cells and free marks a frame, the
+    /// free grains and the free marks' and grains' area each at 95 % of its cap or over, and nothing over a cap, so
+    /// what it costs is what the heaviest theme the reader takes could cost.
+    @Test func theSceneAtTheCapsStandsAtThem() throws {
+        let theme = try GlyphBake.theme(folder: Self.caps)
+        let file = try GlyphFile.write(theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        let over = uses.filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let held = ["stack entries", "cells a frame", "free grains", "free marks' area a frame"]
+        let short = held.compactMap { name -> String? in
+            guard let use = uses.first(where: { $0.name == name }) else { return "\(name): not counted" }
+            return Double(use.used) >= 0.95 * Double(use.cap) ? nil : "\(name) \(use.used)/\(use.cap)"
+        }
+        #expect(short.isEmpty, "under 95 % of the cap: \(short)")
+    }
 }

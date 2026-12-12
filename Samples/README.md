@@ -13,3 +13,10 @@ scene belongs to its step; a later step redraws its own.
   a pool the rock goes down into wet and mirrored, a grass bank of free swaying blades, a lantern whose light the glow
   lays on the stone, the grass and the water, and fireflies. Night is its home; the golden hour and the day are kept
   from breaking, no more. `SampleTests` holds it to its caps and its check.
+- `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
+  frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
+  widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its
+  cases in `gates.json` hold it to the heavy theme's 4 ms a frame.
+
+`gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
+pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
