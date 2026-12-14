@@ -55,7 +55,7 @@ public struct GlyphTraits: Equatable, Sendable {
             case .layer(let layer) where layer.cloud != nil:
                 // Its records are points: nothing of the cells' passes is read from them.
                 clouds.insert(i)
-                if layer.cloud?.chars != nil { charClouds.insert(i) }
+                if layer.cloud?.chars == true { charClouds.insert(i) }
                 if (layer.cloud?.emitters ?? 0) > 0 { emitters.insert(i) }
             case .layer(let layer) where layer.free:
                 // Its records are no cells: nothing of the cells' passes is read from them.

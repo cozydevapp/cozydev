@@ -121,27 +121,27 @@ final class GlyphGather {
         return true
     }
 
-    /// The cells' pass's draw of the gathered cells in `ramp`'s characters: the encoder's pipeline is set here, and
-    /// the gather's colour bound at fragment texture 1, where a still's plate is bound again before its own draw.
-    func encodeCells(_ ramp: GlyphCloudChars, textures: Textures, into encoder: MTLRenderCommandEncoder) {
-        var bytes = Self.ramp(ramp)
+    /// The cells' pass's draw of the gathered cells in `material`'s characters: the encoder's pipeline is set here,
+    /// and the gather's colour bound at fragment texture 1, where a still's plate is bound again before its own draw.
+    func encodeCells(_ material: GlyphMaterial, textures: Textures, into encoder: MTLRenderCommandEncoder) {
+        var bytes = Self.ramp(material)
         encoder.setRenderPipelineState(cells)
         bytes.withUnsafeMutableBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0) }
         encoder.setFragmentTexture(textures.colour, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    /// A cloud's gain held to `GlyphCaps.cloudCharGain`; one that is not a number is its least.
+    /// A material's gain held to `GlyphCaps.cloudCharGain`; one that is not a number is its least.
     static func gain(_ gain: Double) -> Double {
         let range = GlyphCaps.cloudCharGain
         return gain.isNaN ? range.lowerBound : min(max(gain, range.lowerBound), range.upperBound)
     }
 
-    /// `GlyphGatherRamp` in GlyphGather.metal: the ramp's first `GlyphCaps.chars` characters, each held to the
+    /// `GlyphGatherRamp` in GlyphGather.metal: the material's first `GlyphCaps.chars` characters, each held to the
     /// characters a theme can have (one past its own is drawn as no character), its count, and `dim` held to 0…1.
-    static func ramp(_ chars: GlyphCloudChars) -> [UInt32] {
-        let among = chars.among.prefix(GlyphCaps.chars)
-        let dim = chars.dim.isNaN ? 0 : min(max(chars.dim, 0), 1)
+    static func ramp(_ material: GlyphMaterial) -> [UInt32] {
+        let among = material.among.prefix(GlyphCaps.chars)
+        let dim = material.dim.isNaN ? 0 : min(max(material.dim, 0), 1)
         var out = [UInt32](repeating: 0, count: 4 + GlyphCaps.chars)
         out[0] = UInt32(among.count)
         out[1] = Float(dim).bitPattern

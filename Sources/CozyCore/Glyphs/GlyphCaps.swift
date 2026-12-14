@@ -39,6 +39,8 @@ public enum GlyphCaps {
     public static let rampSteps = 8
     /// A theme's characters (`GlyphChars`), each distinct.
     public static let chars = 64
+    /// A theme's materials, which the five bits of a cloud point name.
+    public static let materials = 32
     /// The grains a free particles field may have, its count as the world may move it too, and a theme's in all.
     public static let grains = 4096
     public static let grainsATheme = 8192
@@ -76,7 +78,7 @@ public enum GlyphCaps {
     public static let cloudFogStart: ClosedRange<Double> = 0...1024
     public static let cloudFogLength: ClosedRange<Double> = 0.01...1024
     public static let cloudSizeAt: ClosedRange<Double> = 0.01...1024
-    /// What a cloud in characters multiplies its points' light by before it picks a character of its ramp.
+    /// What a material multiplies its points' light by before it picks a character of its ramp.
     public static let cloudCharGain: ClosedRange<Double> = 0.01...64
     /// The glow's bounds: a near reach and a wide one in points, a reach's gain, the haze, and a layer's emit strength.
     public static let nearReach: ClosedRange<Double> = 3...16
@@ -236,6 +238,7 @@ public enum GlyphCaps {
             whole("inks", theme.inks.count, inks),
             whole("ink stops", theme.inks.stops.count, inkStops),
             whole("characters", theme.chars?.count ?? 0, chars),
+            whole("materials", theme.materials.count, materials),
             held("ticks a loop plays", loopTicks),
             held("ticks a clip plays", clipTicks),
             held("waves in a field", waves),

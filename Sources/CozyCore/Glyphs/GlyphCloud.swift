@@ -37,8 +37,8 @@ public struct GlyphCamera: Equatable, Sendable {
 /// distance `d` from the eye); `sizeAt` the distance at which a point has its own size; `light` the direction toward
 /// the light, nil for a cloud its normals' direction does not light; `ambient` what a point facing away from the light
 /// keeps; `back` what a point facing away from the eye keeps (1 is all of it); `lit` how much of the glow a point that
-/// does not shine takes; `emitters` how many of the first points shine; `chars` the characters it is drawn in, nil for
-/// a cloud drawn as dots.
+/// does not shine takes; `emitters` how many of the first points shine; `chars` whether its points are gathered into
+/// characters, each in the theme's material it names (R1), and not drawn as dots.
 public struct GlyphCloud: Equatable, Sendable {
     public var camera: GlyphCamera
     public var unit: Double
@@ -47,11 +47,11 @@ public struct GlyphCloud: Equatable, Sendable {
     public var light: [Double]?
     public var ambient: Double, back: Double, lit: Double
     public var emitters: Int
-    public var chars: GlyphCloudChars?
+    public var chars: Bool
 
     public init(
         camera: GlyphCamera, unit: Double, fog: [Double], sizeAt: Double, light: [Double]? = nil, ambient: Double,
-        back: Double, lit: Double, emitters: Int, chars: GlyphCloudChars? = nil
+        back: Double, lit: Double, emitters: Int, chars: Bool = false
     ) {
         self.camera = camera
         self.unit = unit
@@ -66,41 +66,46 @@ public struct GlyphCloud: Equatable, Sendable {
     }
 }
 
-/// The characters a cloud is drawn in (R8): each cell takes the point nearest the eye of those landing in it, and the
-/// character of `among`, the cloud's ramp of the theme's characters by index, the character of the least light first,
-/// that the point's light times `gain` (held to 0…1) falls on; its ink is lit by `dim + (1 − dim) × light`. The theme's
-/// clouds in characters are one picture: they all have the same.
-public struct GlyphCloudChars: Equatable, Sendable {
+/// What a point of a cloud in characters is drawn in: each cell takes the point nearest the eye of those landing in
+/// it, and the character of `among`, the material's ramp of the theme's characters by index, the character of the
+/// least light first, that the point's light times `gain` (held to 0…1) falls on; its ink is lit by
+/// `dim + (1 − dim) × light`. `ground` is the ink laid under the written cell, nil for none.
+public struct GlyphMaterial: Equatable, Sendable {
     public var among: [Int]
     public var gain: Double
     public var dim: Double
+    public var ground: Int?
 
-    public init(among: [Int], gain: Double, dim: Double) {
+    public init(among: [Int], gain: Double, dim: Double, ground: Int? = nil) {
         self.among = among
         self.gain = gain
         self.dim = dim
+        self.ground = ground
     }
 }
 
 /// One point of a cloud, 12 bytes (three little-endian `UInt32`). Word 0: `x | y << 16`. Word 1: `z | light << 16 |
-/// size << 24`. Word 2: `ink` 12 bits, a `flat` bit (12), five bits that must be zero (13–17) and the normal's 14
-/// bits (18–31). `x`, `y` and `z` are `Int16` steps of the cloud's `unit`; `size` is in eighths of a point. Whether a
+/// size << 24`. Word 2: `ink` 12 bits, a `flat` bit (12), the point's material among the theme's in five bits
+/// (13–17; 0 in a cloud of dots) and the normal's 14 bits (18–31). `x`, `y` and `z` are `Int16` steps of the cloud's `unit`; `size` is in eighths of a point. Whether a
 /// point shines is its place in the cloud, not a bit.
 public struct GlyphCloudPoint: Equatable, Sendable {
     public static let bytes = 12
 
     public var x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int
+    /// The index of the theme's material the point is drawn in, 0 to 31 (R1).
+    public var material: Int
     /// The 14-bit octahedral code of the point's normal; nil is a flat point, which has none.
     public var normal: Int?
     /// What the bits held that no point of the model has: set only by `at`, for the reader to refuse.
-    public private(set) var hasSpareBits = false, flatHasNormal = false
+    public private(set) var flatHasNormal = false
 
     /// A point, each part held to its bits (a size of 0 is the reader's to refuse, as a free mark's is).
-    public init(x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int, normal: Int? = nil) {
+    public init(x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int, normal: Int? = nil, material: Int = 0) {
         precondition([x, y, z].allSatisfy { (-32768...32767).contains($0) }, "a cloud point's place out of range")
         precondition((0...255).contains(light) && (0...255).contains(size), "a cloud point's light or size out of range")
         precondition((0...4095).contains(ink), "a cloud point's ink out of range")
         precondition(normal.map { (0..<(1 << 14)).contains($0) } ?? true, "a cloud point's normal out of range")
+        precondition((0...31).contains(material), "a cloud point's material out of range")
         self.x = x
         self.y = y
         self.z = z
@@ -108,6 +113,7 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         self.size = size
         self.ink = ink
         self.normal = normal
+        self.material = material
     }
 
     /// Points across, as the point has its own size.
@@ -126,8 +132,7 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         let flat = w2 >> 12 & 1 == 1, code = Int(w2 >> 18)
         var point = GlyphCloudPoint(
             x: signed(w0), y: signed(w0 >> 16), z: signed(w1), light: Int(w1 >> 16 & 0xff), size: Int(w1 >> 24),
-            ink: Int(w2 & 0xfff), normal: flat ? nil : code)
-        point.hasSpareBits = w2 >> 13 & 0x1f != 0
+            ink: Int(w2 & 0xfff), normal: flat ? nil : code, material: Int(w2 >> 13 & 0x1f))
         point.flatHasNormal = flat && code != 0
         return point
     }
@@ -137,7 +142,7 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         func u16(_ value: Int) -> UInt32 { UInt32(UInt16(bitPattern: Int16(value))) }
         let w0 = u16(x) | u16(y) << 16
         let w1 = u16(z) | UInt32(light) << 16 | UInt32(size) << 24
-        let w2 = UInt32(ink) | (normal == nil ? 1 << 12 : UInt32(normal ?? 0) << 18)
+        let w2 = UInt32(ink) | UInt32(material) << 13 | (normal == nil ? 1 << 12 : UInt32(normal ?? 0) << 18)
         for word in [w0, w1, w2] { for i in 0..<4 { data.append(UInt8(truncatingIfNeeded: word >> (8 * UInt32(i)))) } }
     }
 

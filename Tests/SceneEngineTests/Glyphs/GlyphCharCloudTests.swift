@@ -77,15 +77,22 @@ import CozyCore
         column * 4 < GlyphChars.side(of: cell, level: level).width * i ? 255 : 0
     }
 
-    /// A theme of `stack` on a canvas `columns` cells across and 100 down, with `chars`.
+    /// A material of the characters `among`, its light times `gain` and its ink dimmed by `dim`.
+    static func material(among: [Int] = [0, 1, 2, 3, 4], gain: Double = 1, dim: Double = 1) -> GlyphMaterial {
+        GlyphMaterial(among: among, gain: gain, dim: dim)
+    }
+
+    /// A theme of `stack` on a canvas `columns` cells across and 100 down, with `chars` and `materials`.
     static func theme(
-        _ stack: [GlyphEntry], columns: Int = 60, chars: GlyphChars? = quarters, glow: GlyphGlow? = nil
+        _ stack: [GlyphEntry], columns: Int = 60, chars: GlyphChars? = quarters, glow: GlyphGlow? = nil,
+        materials: [GlyphMaterial] = [material()]
     ) -> GlyphTheme {
         var theme = Scene.theme(
             canvas: GlyphCanvas(columns: columns, rows: 100, anchor: .top, cell: cell, densities: [1]),
             stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: inks)], stack: stack)
         theme.chars = chars
         theme.glow = glow
+        theme.materials = materials
         return theme
     }
 
@@ -99,16 +106,15 @@ import CozyCore
         return Cloud.point((x - middle) * depth / 300, -(y - 300) * depth / 300, z, light: light, size: 1, ink: ink)
     }
 
-    /// A cloud of `points` in the characters `among`, its light times `gain` and its ink dimmed by `dim`.
+    /// A cloud of `points` in characters, each in the material it names.
     static func cloud(
-        _ points: [GlyphCloudPoint], among: [Int] = [0, 1, 2, 3, 4], gain: Double = 1, dim: Double = 1,
-        name: String = "cloud", when: [String] = [], middle: Double = 120, emitters: Int = 0,
+        _ points: [GlyphCloudPoint], name: String = "cloud", when: [String] = [], middle: Double = 120, emitters: Int = 0,
         emit: GlyphEmit? = nil, motion: GlyphCloudMotion? = nil
     ) -> GlyphEntry {
         var model = Cloud.model(
             camera: GlyphCamera(eye: [0, 0, -10], look: [0, 0, 0], fov: 90, centre: [middle, 300], motion: motion),
             fog: [1024, 1024], emitters: emitters)
-        model.chars = GlyphCloudChars(among: among, gain: gain, dim: dim)
+        model.chars = true
         var records = Data()
         for point in points { point.append(to: &records) }
         return Cloud.layer(records, puts: points.count, name: name, when: when, emit: emit, model: model)
@@ -168,7 +174,7 @@ import CozyCore
         // A quarter, a half and all of a point's light: 0.251 × 5, 0.502 × 5 and 1 × 5 fall on characters 1, 2 and
         // 4 of the five.
         let points = [Self.point(10, 20, light: 64), Self.point(14, 20, light: 128), Self.point(18, 20, light: 255)]
-        let image = try render(Self.theme([Self.cloud(points, dim: 0.3)])).image
+        let image = try render(Self.theme([Self.cloud(points)], materials: [Self.material(dim: 0.3)])).image
         let bare = try render(Self.theme([])).image
         let shown = [10, 14, 18].map { Self.shows(image, over: bare, $0, 20) }
         #expect(shown.map(\.character) == [1, 2, 4])
@@ -356,8 +362,8 @@ import CozyCore
         ]
         for model in models {
             let theme = Self.theme(
-                [Self.cloud([Self.point(30, 30, light: model.light)], among: model.among, gain: model.gain)],
-                chars: model.chars)
+                [Self.cloud([Self.point(30, 30, light: model.light)])], chars: model.chars,
+                materials: [Self.material(among: model.among, gain: model.gain)])
             let drawn = try render(theme)
             if let shows = model.shows {
                 #expect(Self.shows(drawn.image, over: bare, 30, 30).character == shows, "\(model.name)")

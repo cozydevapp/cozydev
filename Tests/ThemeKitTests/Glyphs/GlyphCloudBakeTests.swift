@@ -236,8 +236,15 @@ import Testing
         for (among, indices) in [(" .#", [0, 1, 4]), ("#. ", [4, 1, 0]), ("A'", [5, 6])] {
             let folder = try Self.lettered(chars: set, given: #"{among: "\#(among)", gain: 2.5, dim: 0.25}"#)
             let theme = try GlyphBake.theme(folder: folder.url, draw: GlyphCharBakeTests.full)
-            let cloud = try #require(try Self.layer("tree", in: theme).cloud)
-            #expect(cloud.chars == GlyphCloudChars(among: indices, gain: 2.5, dim: 0.25), "\(among)")
+            let layer = try Self.layer("tree", in: theme)
+            let cloud = try #require(layer.cloud)
+            // The cloud is in characters, its point names a material of the theme's, and that material is the ramp.
+            #expect(cloud.chars, "\(among)")
+            let named = GlyphCloudPoint.at(0, in: layer.cells).material
+            #expect(theme.materials.indices.contains(named), "\(among): material \(named) of \(theme.materials.count)")
+            if theme.materials.indices.contains(named) {
+                #expect(theme.materials[named] == GlyphMaterial(among: indices, gain: 2.5, dim: 0.25), "\(among)")
+            }
         }
         let over = GlyphCaps.cloudCharGain.upperBound + 1
         for (chars, given, says) in [

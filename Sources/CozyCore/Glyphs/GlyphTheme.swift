@@ -584,13 +584,17 @@ public struct GlyphTheme: Equatable, Sendable {
     /// The theme's characters, which its puts, tones' steps and grid particles fields of mark `char` name; nil for a
     /// theme without any. The same in every density: their images are drawn for density 1's cell.
     public var chars: GlyphChars?
+    /// What the points of its clouds in characters are drawn in, each point naming one by its index; none for a theme
+    /// without such a cloud. The same in every density.
+    public var materials: [GlyphMaterial]
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
         rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1,
-        chars: GlyphChars? = nil
+        chars: GlyphChars? = nil, materials: [GlyphMaterial] = []
     ) {
         self.chars = chars
+        self.materials = materials
         self.name = name
         self.title = title
         self.author = author
