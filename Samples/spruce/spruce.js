@@ -10,11 +10,12 @@
 // the question is urgent the star burns red and beats once a second with its rays reaching out.
 //
 // Drawn anew as a scene of letters, not the step-2 tree with a switch: a cell takes one point, so the points are laid
-// on the boughs' outer shell for one to three a cell on the near side (a cloud is the same in every density), and
-// their own light, the cloud's light and the ramp's gain are chosen so the ramp's whole length is used. World units are metres: x to
-// the right, y up, z away from the eye; the tree's foot at the origin, the eye 10 m before it. Units on the canvas are
-// points of the strip: x from the strip's left edge (240 pt left of the window's right edge), y down from the core's
-// top; the canvas reaches 40 pt left of the strip and 60 pt over the core, and is anchored at the bottom.
+// on the boughs' outer shell, about three a cell on the near side at density 1 (a cloud is the same in every density),
+// and their own light, the cloud's light and the ramp's gain are chosen so the ramp's whole length is used. World units
+// are metres: x to the right, y up, z away from the eye; the tree's foot at the origin, the eye 10 m before it. Units
+// on the canvas are points of the strip: x from the strip's left edge (240 pt left of the window's right edge), y down
+// from the core's top; the canvas reaches 40 pt left of the strip and 60 pt over the core, and is anchored at the
+// bottom.
 
 const TAU = Math.PI * 2;
 const CW = 4, CH = 6, COLS = 70, ROWS = 110;           // density 1's cell and canvas
@@ -132,18 +133,18 @@ const envelope = (y) => y < 0.4 || y > TOP ? 0.06 : 0.08 + 0.9 * Math.pow(clamp(
 
 // The tree's points: the boughs' needles and snow, the trunk, and the warm lights apart. A point is {x, y, z, normal,
 // kind, light}: kind 0..2 a green, 3 snow, 4 the trunk, 5..6 a light. A cloud is written once for every density, so
-// the same 9 500 serve both grids: about three a cell on the tree's near side in density 1 and one and a half in 1.5. Most lie on a tier's outer part, which shows; fewer inside, seen only through the
-// notches. Their light is their own and smooth round the tree, so a cell whose nearest point changes as the tree turns
-// mostly keeps its letter: the lit side is the light's, and a tier's inner part, under the next one's skirt, is shaded.
+// the same points, about 9 470, serve both grids: about three a cell on the tree's near side at density 1 and one and
+// a half at 1.5. Most lie on a tier's outer part, which shows; fewer inside, seen only through the notches. Their light
+// is their own and smooth round the tree, so a cell whose nearest point changes as the tree turns mostly keeps its
+// letter: the lit side is the light's, and a tier's inner part, under the next one's skirt, is shaded.
 function treePoints() {
   const r = mulberry(29);
   const points = [];
-  const total = TOTAL;
   const weights = TIER.map((t) => Math.pow(t.radius, 1.15));
   const sum = weights.reduce((a, b) => a + b, 0);
   TIER.forEach((t, k) => {
     const next = TIER[k + 1];
-    const n = Math.round(total * weights[k] / sum);
+    const n = Math.round(TOTAL * weights[k] / sum);
     for (let i = 0; i < n; i++) {
       const a = r() * TAU, ca = Math.cos(a), sa = Math.sin(a), out = reach(t, a, k);
       // Out along the bough: mostly its outer half, a sixth anywhere.
@@ -220,8 +221,8 @@ const snowTop = (x) => FOOT[1] - mound(x);
 const snowHalf = (y, side) => Math.min(side < 0 ? FOOT[0] - 26 : 214 - FOOT[0],
   50 + 2.4 * Math.max(0, y - FOOT[1] + 14)) - 12 * vnoise(y / 6.5, side * 3.1 + 7);
 // The light the snow catches at a point of the strip, 0...1, or -1 off the snow: its crest catches the light where the
-// mound turns to it (the left), less in the tree's shadow to the right; its body is a faint dark with specks of light
-// that grow sparser toward its ends and the window's foot.
+// mound turns to it (the left), less in the tree's shadow to the right; its body is pale, faint in the dark and the
+// lightest thing in the scene by day, with specks of light that grow sparser toward its ends and the window's foot.
 function snowAt(x, y) {
   const top = snowTop(x), d = x - FOOT[0];
   if (y < top || Math.abs(d) > snowHalf(y, Math.sign(d) || 1)) return -1;
@@ -256,7 +257,8 @@ function generate() {
     body: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.body(k)))),
     speck: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.speck * look.body(k)))),
   }));
-  const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM), urgentDim = ink(URGENT_DIM), urgent = ink(URGENT), urgentHeart = ink(URGENT_HEART);
+  const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM);
+  const urgent = ink(URGENT), urgentDim = ink(URGENT_DIM), urgentHeart = ink(URGENT_HEART);
   const inkOf = [needle[0], needle[1], needle[2], snow, wood, lamp[0], lamp[1]];
 
   // The grid of this density: a cell's sides in points.
@@ -374,8 +376,8 @@ function generate() {
     }
   }).when("asking", "!urgent");
 
-  // ---- the urgency: the star burns red and beats once a second, its rays reaching out, never under a floor that
-  // already shows ----
+  // ---- the urgency: the star burns red and beats once a second, its size, its rays' reach and its halo
+  // swelling with each beat; it is the urgency's only sign ----
   g.loop("star-urgent", { seconds: 1, every: 2 }, (f, k, t) => {
     const beat = 0.5 - 0.5 * Math.cos(TAU * t);
     drawStar(f, 0.85 + 0.15 * beat, 1, 0.42 + 0.18 * beat);

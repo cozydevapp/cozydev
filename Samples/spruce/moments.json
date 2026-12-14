@@ -26,7 +26,7 @@
     },
     {
       "name": "urgent",
-      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the star burns red and beats once a second, its rays reaching out, and a warm ring of light beats on the snow round the foot.",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the star burns red and beats once a second, swelling in size, reach and halo, the urgency's only sign.",
       "at": "2026-10-26T23:30",
       "steps": [{"at": 0, "do": "signal asking 121"}],
       "watch": {"from": 0.5, "to": 3},
