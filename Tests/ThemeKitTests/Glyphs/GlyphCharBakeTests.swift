@@ -126,6 +126,39 @@ import Testing
         }
     }
 
+    @Test func aCharacterOutsideTheBasicPlaneIsOneCharacterOfTheSet() throws {
+        // "😀" is two UTF-16 units in JavaScript and one code point in the set.
+        let folder = try Self.folder(chars: #""a😀""#, body: #"g.still("words", (f) => f.put(3, 50, {mark: "char", char: "😀", ink: white}));"#)
+        let theme = try GlyphBake.theme(folder: folder.url, draw: Self.full)
+        #expect(theme.chars?.set == "a😀" && theme.chars?.count == 2)
+        let cells = try Self.cells("words", in: theme)
+        #expect(cells.map(\.mark) == [.char] && cells.map(\.size) == [1])
+    }
+
+    @Test(arguments: [
+        (#""a\uD800""#, "half of a pair"),
+        (#""abca""#, "twice"),
+        (#""a\u0001""#, "control character"),
+        (
+            #"Array.from({length: \#(GlyphCaps.chars + 1)}, (_, k) => String.fromCodePoint(0x100 + k)).join("")"#,
+            "\(GlyphCaps.chars + 1) characters"
+        ),
+    ])
+    func charsPastTheirBoundsAreRefusedByCozyGlyphs(chars: String, says: String) throws {
+        let folder = try Self.folder(chars: chars, body: "")
+        var drawn = 0
+        do {
+            _ = try GlyphBake.theme(folder: folder.url, draw: { set, cell in
+                drawn += 1
+                return Self.full(set, cell)
+            })
+            Issue.record("chars \(chars) was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains("cozy.glyphs") && line.contains(says), "\(line)")
+        }
+        #expect(drawn == 0)
+    }
+
     @Test func theStandardCharactersAreGivenToAThemeThatAsksForThem() throws {
         let folder = try Self.folder(chars: "true", body: "")
         let theme = try GlyphBake.theme(folder: folder.url, draw: Self.full)
@@ -158,7 +191,7 @@ import Testing
             "\(GlyphCaps.cellSide.lowerBound) to \(GlyphCaps.cellSide.upperBound) pt"
         ),
         (
-            "{set: \"ab\", cell: [99, 99]}",
+            "{set: \"ab\", cell: [\(GlyphCaps.cellSide.upperBound + 1), \(GlyphCaps.cellSide.upperBound + 1)]}",
             "\(GlyphCaps.cellSide.lowerBound) to \(GlyphCaps.cellSide.upperBound) pt"
         ),
     ])
