@@ -249,7 +249,6 @@ import Testing
         let over = GlyphCaps.cloudCharGain.upperBound + 1
         for (chars, given, says) in [
             (set, ##"{among: " Z#"}"##, "is not one of the theme's characters"),
-            (set, ##"{among: "#"}"##, "at least two"),
             (set, ##"{among: "# #"}"##, "twice"),
             (set, ##"{among: " #", gain: \##(over)}"##, "gain"),
             (nil, ##"{among: " #"}"##, "give the theme's characters as chars in cozy.glyphs"),
@@ -262,17 +261,85 @@ import Testing
                 #expect(line.contains("tree") && line.contains(says), "\(line)")
             }
         }
-        // A second cloud whose ramp is the first's reversed: the theme's clouds in characters are one picture.
-        let two = try GlyphCharBakeTests.folder(chars: set, body: """
+    }
+
+    /// The points of a cloud in characters, in the order given: none of them shines.
+    static func bakedPoints(_ layer: String, chars: String, body: String) throws -> (GlyphTheme, [GlyphCloudPoint]) {
+        let folder = try GlyphCharBakeTests.folder(chars: chars, body: """
             const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});
-            g.cloud("tree", {camera, sizeAt: 10, chars: {among: " .#"}}, (c) => c.point(0, 0, 0, {ink: white, size: 1}));
-            g.cloud("bush", {camera, sizeAt: 10, chars: {among: "#. "}}, (c) => c.point(1, 0, 0, {ink: white, size: 1}));
+            \(body)
             """)
+        let theme = try GlyphBake.theme(folder: folder.url, draw: GlyphCharBakeTests.full)
+        return (theme, Self.points(of: try Self.layer(layer, in: theme)))
+    }
+
+    @Test func aCloudsOwnCharsMakeAMaterialAndTwoThatSayTheSameAreOne() throws {
+        let set = #"" .|_#A'""#
+        let tree = #"g.cloud("tree", {camera, sizeAt: 10, chars: {among: " .#", gain: 2, dim: 0.5}}, (c) => c.point(0, 0, 0, {ink: white, size: 1}));"#
+        let bush = #"g.cloud("bush", {camera, sizeAt: 10, chars: {among: " .#", gain: 2, dim: 0.5}}, (c) => c.point(1, 0, 0, {ink: white, size: 1}));"#
+        let (two, _) = try Self.bakedPoints("bush", chars: set, body: tree + "\n" + bush)
+        #expect(two.materials == [GlyphMaterial(among: [0, 1, 4], gain: 2, dim: 0.5)])
+        let fern = #"g.cloud("fern", {camera, sizeAt: 10, chars: {among: " .#", gain: 2, dim: 0.25}}, (c) => c.point(2, 0, 0, {ink: white, size: 1}));"#
+        let (three, fernPoints) = try Self.bakedPoints("fern", chars: set, body: [tree, bush, fern].joined(separator: "\n"))
+        #expect(three.materials.count == 2)
+        let bushPoints = Self.points(of: try Self.layer("bush", in: three))
+        let treePoints = Self.points(of: try Self.layer("tree", in: three))
+        #expect(treePoints.map(\.material) == bushPoints.map(\.material))
+        #expect(fernPoints.map(\.material) != bushPoints.map(\.material))
+        if let fern = fernPoints.first, three.materials.indices.contains(fern.material) {
+            #expect(three.materials[fern.material] == GlyphMaterial(among: [0, 1, 4], gain: 2, dim: 0.25))
+        }
+    }
+
+    @Test func aPointTakesTheMaterialItNamesAndElseItsClouds() throws {
+        let (theme, points) = try Self.bakedPoints("tree", chars: #"" .|_#A'""#, body: """
+            const b = g.material({among: "A'", gain: 3, dim: 0.1});
+            const a = g.material({among: " .#", gain: 2, dim: 0.5});
+            g.cloud("tree", {camera, sizeAt: 10, chars: a}, (c) => {
+              c.point(0, 0, 0, {ink: white, size: 1});
+              c.point(1, 0, 0, {ink: white, size: 1, chars: b});
+            });
+            """)
+        let a = try #require(theme.materials.firstIndex(of: GlyphMaterial(among: [0, 1, 4], gain: 2, dim: 0.5)))
+        let b = try #require(theme.materials.firstIndex(of: GlyphMaterial(among: [5, 6], gain: 3, dim: 0.1)))
+        #expect(points.map(\.material) == [a, b])
+    }
+
+    @Test func aMaterialOfOneCharacterAndAGroundBakes() throws {
+        let (theme, points) = try Self.bakedPoints("tree", chars: #"" =#""#, body: """
+            const m = g.material({among: "=", ground: white});
+            g.cloud("tree", {camera, sizeAt: 10, chars: m}, (c) => c.point(0, 0, 0, {ink: white, size: 1}));
+            """)
+        let point = try #require(points.first)
+        let material = try #require(theme.materials.indices.contains(point.material) ? theme.materials[point.material] : nil)
+        #expect(material.among == [1])
+        let ground = try #require(material.ground)
+        let white = RGB(r: 255, g: 255, b: 255)
+        #expect(theme.inks.stops.allSatisfy { $0.colours.indices.contains(ground) && $0.colours[ground] == white })
+    }
+
+    static let lens = #"const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});"#
+    static let set = #"" .|_#A'""#
+
+    @Test(arguments: [
+        (nil, ##"g.material({among: " #"});"##, "chars"),
+        (Self.set, ##"g.material({among: ""});"##, "among"),
+        (Self.set, ###"g.material({among: "##"});"###, "twice"),
+        (Self.set, "for (let k = 0; k <= \(GlyphCaps.materials); k++) g.material({among: \"#\", gain: 1 + k / 64});",
+         "materials"),
+        (Self.set, Self.lens + ##" const m = g.material({among: "#"}); g.cloud("tree", {camera, sizeAt: 10}, (c) => c.point(0, 0, 0, {ink: white, size: 1, chars: m}));"##,
+         "dots"),
+        (Self.set, Self.lens + ##" g.cloud("tree", {camera, sizeAt: 10, chars: {among: "#"}}, (c) => c.point(0, 0, 0, {ink: white, size: 1, chars: {among: " #"}}));"##,
+         "g.material"),
+        (Self.set, ##"g.material({among: "#", ground: 99});"##, "ink"),
+    ] as [(String?, String, String)])
+    func whatAMaterialCannotBeIsRefusedWithALine(_ chars: String?, _ body: String, _ says: String) throws {
+        let folder = try GlyphCharBakeTests.folder(chars: chars, body: body)
         do {
-            _ = try GlyphBake.theme(folder: two.url, draw: GlyphCharBakeTests.full)
-            Issue.record("two clouds of different characters were baked")
+            _ = try GlyphBake.theme(folder: folder.url, draw: GlyphCharBakeTests.full)
+            Issue.record("\(body) was baked")
         } catch BakeError.script(.exception(let line)) {
-            #expect(line.contains("bush") && line.contains("one picture"), "\(line)")
+            #expect(line.contains(says), "\(line)")
         }
     }
 }

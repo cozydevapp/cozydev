@@ -2816,9 +2816,10 @@
   const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
   const GLYPH_CLOUD_LIGHT_REACH = 1000, GLYPH_CLOUD_LIGHT_LENGTH = 0.001;
   const GLYPH_CLOUD_FOG_START = [0, 1024], GLYPH_CLOUD_FOG_LENGTH = [0.01, 1024], GLYPH_CLOUD_SIZE_AT = [0.01, 1024];
-  // A cloud in characters: what its points' light is multiplied by (GlyphCaps.cloudCharGain), and its gain and dim
-  // when the theme does not say.
-  const GLYPH_CLOUD_CHAR_GAIN = [0.01, 64], GLYPH_CLOUD_GAIN = 1, GLYPH_CLOUD_DIM = 0.4;
+  // A material: what its points' light is multiplied by (GlyphCaps.cloudCharGain), and its gain and dim when the
+  // theme does not say; and the materials a theme may have, which the five bits of a cloud point name
+  // (GlyphCaps.materials).
+  const GLYPH_CLOUD_CHAR_GAIN = [0.01, 64], GLYPH_CLOUD_GAIN = 1, GLYPH_CLOUD_DIM = 0.4, GLYPH_MATERIALS = 32;
   const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
   // What a theme's clouds may cover in square points at the points' own size, a shining point nine times its area
   // for its halo (GlyphCaps.cloudArea).
@@ -3170,8 +3171,9 @@
     // The cameras g.camera made, which a cloud takes, and the points the theme's clouds hold so far.
     const cameras = new Set();
     let cloudTotal = 0, cloudCover = 0;
-    // The first cloud in characters and its {among, gain, dim}: the theme's clouds in characters are one picture.
-    let cloudPicture = null;
+    // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
+    // index, and each handle by its numbers, so that two calls that say the same give the same handle.
+    const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3483,7 +3485,7 @@
 
     // What a cloud may give, and what a cloud's point.
     const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars"];
-    const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit"];
+    const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit", "chars"];
 
     // Seconds kept to the nearest tick, and held to the ticks `bounds` (the calm's), the message in seconds.
     function periodTicks(value, bounds, at, what) {
@@ -3499,6 +3501,41 @@
     function numbersWithin(value, count, low, high, at, what) {
       list(value, count, count, at, what);
       return value.map((n, k) => within(n, low, high, at, what + "[" + k + "]"));
+    }
+
+    // A material made of {among, gain, dim, ground} (R1): `among` a string of the theme's characters, the darkest
+    // first, each once, at least one; `gain` 0.01...64 (1); `dim` 0...1 (0.4); `ground` an ink, or none. One already
+    // made of the same numbers is given again.
+    function materialMade(given, at) {
+      if (chars === undefined) {
+        fail(at, "a material draws the theme's characters; give the theme's characters as chars in cozy.glyphs");
+      }
+      fields(given, ["among", "gain", "dim", "ground"], at, "a material");
+      if (typeof given.among !== "string") {
+        throw new TypeError(at + ": among is a string of the theme's characters, the darkest first, not " + show(given.among));
+      }
+      const among = Array.from(given.among).map((ch) => chars.index(ch, at + ", among"));
+      if (among.length === 0) fail(at, "among has no character; a material has at least one");
+      among.forEach((i, k) => {
+        if (among.indexOf(i) !== k) fail(at, "among: " + show(Array.from(given.among)[k]) + " is there twice");
+      });
+      const made = {
+        among,
+        gain: given.gain === undefined ? GLYPH_CLOUD_GAIN : within(given.gain, GLYPH_CLOUD_CHAR_GAIN[0], GLYPH_CLOUD_CHAR_GAIN[1], at, "gain"),
+        dim: given.dim === undefined ? GLYPH_CLOUD_DIM : within(given.dim, 0, 1, at, "dim"),
+      };
+      if (given.ground !== undefined) made.ground = inkIn(given.ground, at + ", ground");
+      const numbers = JSON.stringify([made.among, made.gain, made.dim, made.ground === undefined ? null : made.ground]);
+      const known = materialByNumbers.get(numbers);
+      if (known !== undefined) return known;
+      if (materials.length >= GLYPH_MATERIALS) {
+        fail(at, "a theme has at most " + GLYPH_MATERIALS + " materials, and this would be the " + (materials.length + 1) + "th");
+      }
+      const handle = Object.freeze({among: Array.from(given.among).join(""), gain: made.gain, dim: made.dim, ground: made.ground});
+      materialIndex.set(handle, materials.length);
+      materialByNumbers.set(numbers, handle);
+      materials.push(made);
+      return handle;
     }
 
     // A cloud layer: one frame whose points are the layer's cells, drawn once with c.point(x, y, z, {...}); the
@@ -3523,32 +3560,12 @@
       const ambient = options.ambient === undefined ? 0 : within(options.ambient, 0, 1, at, "ambient");
       const back = options.back === undefined ? 1 : within(options.back, 0, 1, at, "back");
       const lit = options.lit === undefined ? 0 : within(options.lit, 0, 1, at, "lit");
-      // The characters it is drawn in (R8): `among` a string of the theme's characters, the darkest first; `gain` what
-      // a point's light is multiplied by before it picks one; `dim` the ink a dark point keeps.
-      let ramp;
+      // The material its points are drawn in when they name none (R1): a handle from g.material, or {among, gain, dim,
+      // ground} written here, which makes one. Without it the cloud is drawn as dots.
+      let material;
       if (options.chars !== undefined) {
-        if (chars === undefined) {
-          fail(at, "a cloud in characters draws the theme's; give the theme's characters as chars in cozy.glyphs");
-        }
-        const given = fields(options.chars, ["among", "gain", "dim"], at, "a cloud's chars");
-        if (typeof given.among !== "string") {
-          throw new TypeError(at + ": chars.among is a string of the theme's characters, the darkest first, not " + show(given.among));
-        }
-        const among = Array.from(given.among).map((ch) => chars.index(ch, at + ", chars.among"));
-        if (among.length < 2) fail(at, "chars.among has " + among.length + " character" + (among.length === 1 ? "" : "s") + "; a cloud's ramp has at least two");
-        among.forEach((i, k) => {
-          if (among.indexOf(i) !== k) fail(at, "chars.among: " + show(Array.from(given.among)[k]) + " is there twice");
-        });
-        ramp = {
-          among,
-          gain: given.gain === undefined ? GLYPH_CLOUD_GAIN : within(given.gain, GLYPH_CLOUD_CHAR_GAIN[0], GLYPH_CLOUD_CHAR_GAIN[1], at, "chars.gain"),
-          dim: given.dim === undefined ? GLYPH_CLOUD_DIM : within(given.dim, 0, 1, at, "chars.dim"),
-        };
-        if (cloudPicture === null) {
-          cloudPicture = {name: layerName, ramp};
-        } else if (JSON.stringify(cloudPicture.ramp) !== JSON.stringify(ramp)) {
-          fail(at, "its chars differ from " + show(cloudPicture.name) + "'s; the theme's clouds in characters are one picture");
-        }
+        material = materialIndex.has(options.chars) ? materialIndex.get(options.chars)
+          : materialIndex.get(materialMade(options.chars, at + ", chars"));
       }
 
       const owner = "cloud " + show(layerName);
@@ -3557,7 +3574,8 @@
       const api = Object.freeze({
         // A point at (x, y, z) in world units, kept to steps of the cloud's unit: `ink`, `size` in points an eighth to
         // 31.875 (kept to the nearest eighth), `light` 0...1 (1), `normal` [x, y, z] of any length over 0 (none for a
-        // flat point), `emit: true` for a point that shines.
+        // flat point), `emit: true` for a point that shines, and in a cloud in characters `chars`, a material from
+        // g.material the point is drawn in (the cloud's when not given).
         point(x, y, z, given) {
           const here = owner + ", point " + count;
           if (!open) fail(here, "a cloud's c works only while its draw runs");
@@ -3595,6 +3613,17 @@
             if (!(sum > 0) || !Number.isFinite(sum)) fail(here, "a normal has a length over 0, not [" + given.normal.join(", ") + "]");
             rest = cloudCode(nx, ny, nz) * 262144;
           }
+          let named = material;
+          if (given.chars !== undefined) {
+            if (material === undefined) {
+              fail(here, "chars is given to a point of a cloud of dots; give the cloud chars to draw it in characters");
+            }
+            if (!materialIndex.has(given.chars)) {
+              fail(here, "chars is a material made with g.material, not " + show(given.chars));
+            }
+            named = materialIndex.get(given.chars);
+          }
+          if (named !== undefined) rest += named * 8192;
           const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
           const area = (size / 8) * (size / 8) * (shines ? 9 : 1);
           if (cloudCover + area > GLYPH_CLOUD_AREA) {
@@ -3625,7 +3654,7 @@
         ambient, back, lit, emitters,
       };
       if (light !== undefined) head.light = light;
-      if (ramp !== undefined) head.chars = {among: ramp.among.slice(), gain: ramp.gain, dim: ramp.dim};
+      if (material !== undefined) head.chars = true;
       if (camera.motion !== undefined) {
         head.motion = Object.assign({}, camera.motion);
         for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
@@ -4176,9 +4205,16 @@
       // with the distance past start; [0, 1024]), `sizeAt` the distance at which a point has its own size (given),
       // `light` the direction toward the light (none), `ambient` what a point facing away from it keeps (0), `back`
       // what a point facing away from the eye keeps (1), `lit` how much of the glow a point that does not shine
-      // takes (0), `chars` {among, gain, dim} the theme's characters it is drawn in, `among` a string of them the
-      // darkest first, `gain` 0.01...64 (1) and `dim` 0...1 (0.4) (none: it is drawn as dots). The handle has when
-      // and emits.
+      // takes (0), `chars` the material its points are drawn in when they name none, a handle from g.material or
+      // {among, gain, dim, ground} as g.material takes it (none: it is drawn as dots). The handle has when and emits.
+      // A material a cloud in characters and its points are drawn in, {among, gain, dim, ground}: `among` a string of
+      // the theme's characters, the darkest first, each once; `gain` 0.01...64 (1) what a point's light is multiplied
+      // by before it picks one; `dim` 0...1 (0.4) the ink a dark point keeps; `ground` an ink laid under the written
+      // cell, or none. A frozen handle; two calls that say the same give the same one. At most 32 a theme.
+      material(given) {
+        return materialMade(given, "g.material");
+      },
+
       cloud(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.cloud(" + show(layerName) + ")";
@@ -4207,6 +4243,10 @@
           stack: [],
         });
         if (glow !== null) made.glow = glow;
+        if (materials.length > 0) {
+          made.materials = materials.map((m) => Object.assign({among: m.among.slice(), gain: m.gain, dim: m.dim},
+            m.ground === undefined ? {} : {ground: m.ground}));
+        }
         const bytes = [];
         const has = (reach) => glow !== null && glow[reach] !== undefined;
         for (const entry of stack) {

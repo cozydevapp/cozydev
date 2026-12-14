@@ -42,29 +42,52 @@ extension GlyphCheck {
             colours: inks.stops.map { $0.colours.indices.contains(mark.ink) ? $0.colours[mark.ink] : RGB(r: 0, g: 0, b: 0) })
     }
 
-    /// What a cloud's point draws: its place, light, size, normal and ink's colour at every stop, never the ink's number.
+    /// What a cloud's point draws: its place, light, size, normal and ink's colour at every stop, never the ink's number,
+    /// and in a cloud in characters what its material draws (its characters, gain, dim and its ground's colour at every
+    /// stop), never the material's number.
     struct CloudDrawn: Equatable {
         var x: Int, y: Int, z: Int, light: Int, size: Int, normal: Int?
         var colours: [RGB]
+        var material: MaterialDrawn?
     }
 
-    static func drawn(_ point: GlyphCloudPoint, inks: GlyphInks) -> CloudDrawn {
-        CloudDrawn(
+    /// What a material draws: its characters, darkest first, its gain and dim, and its ground's colour at every stop
+    /// (none without a ground).
+    struct MaterialDrawn: Equatable {
+        var among: [Unicode.Scalar], gain: Double, dim: Double
+        var ground: [RGB]?
+    }
+
+    static func colours(of ink: Int, in inks: GlyphInks) -> [RGB] {
+        inks.stops.map { $0.colours.indices.contains(ink) ? $0.colours[ink] : RGB(r: 0, g: 0, b: 0) }
+    }
+
+    static func drawn(_ point: GlyphCloudPoint, chars: Bool, theme: GlyphTheme) -> CloudDrawn {
+        var material: MaterialDrawn?
+        if chars, theme.materials.indices.contains(point.material) {
+            let m = theme.materials[point.material]
+            let set = Array((theme.chars?.set ?? "").unicodeScalars)
+            material = MaterialDrawn(
+                among: m.among.map { set.indices.contains($0) ? set[$0] : Unicode.Scalar(0) }, gain: m.gain, dim: m.dim,
+                ground: m.ground.map { colours(of: $0, in: theme.inks) })
+        }
+        return CloudDrawn(
             x: point.x, y: point.y, z: point.z, light: point.light, size: point.size, normal: point.normal,
-            colours: inks.stops.map { $0.colours.indices.contains(point.ink) ? $0.colours[point.ink] : RGB(r: 0, g: 0, b: 0) })
+            colours: colours(of: point.ink, in: theme.inks), material: material)
     }
 
     /// How many of a cloud's points differ between two bakes, by their number, and one more if its head (camera, light,
     /// fog, emitters) does. A cloud is held whole: its points move, so no cell or place stands for one.
-    static func cloudChanged(_ a: GlyphLayer, _ b: GlyphLayer, inks: (GlyphInks, GlyphInks)) -> Int {
-        func points(_ layer: GlyphLayer, _ inks: GlyphInks) -> [Int: CloudDrawn] {
+    static func cloudChanged(_ a: GlyphLayer, _ b: GlyphLayer, themes: (GlyphTheme, GlyphTheme)) -> Int {
+        func points(_ layer: GlyphLayer, _ theme: GlyphTheme) -> [Int: CloudDrawn] {
             var out: [Int: CloudDrawn] = [:]
+            let chars = layer.cloud?.chars ?? false
             for i in 0..<(layer.cells.count / GlyphCloudPoint.bytes) {
-                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), inks: inks)
+                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), chars: chars, theme: theme)
             }
             return out
         }
-        return changed(points(a, inks.0), points(b, inks.1)) + (a.cloud == b.cloud ? 0 : 1)
+        return changed(points(a, themes.0), points(b, themes.1)) + (a.cloud == b.cloud ? 0 : 1)
     }
 
     /// The first, middle and last frame of a layer.
@@ -92,7 +115,7 @@ extension GlyphCheck {
                 }
                 for frame in frames {
                     let differs = layer.cloud != nil
-                        ? cloudChanged(layer, other, inks: (whole.inks, alone.inks))
+                        ? cloudChanged(layer, other, themes: (whole, alone))
                         : layer.free
                         ? changed(
                             records(layer, frame: frame) { drawn($0, inks: whole.inks) },

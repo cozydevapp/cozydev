@@ -131,6 +131,20 @@ import Testing
         #expect(Self.names(findings).contains("pure"), "\(findings)")
     }
 
+    @Test func aPointWhoseMaterialDependsOnAnEarlierCallFailsPure() throws {
+        // The loop's draw raises a counter a frame, and the cloud's point takes one of two materials by it: the whole
+        // bake draws the loop's four frames, a bake of one tick draws one, and the two materials draw otherwise.
+        let folder = try GlyphCharBakeTests.folder(chars: #"" .#""#, body: """
+            let n = 0;
+            g.loop("tick", {seconds: 1 / 6, every: 1}, (f, k) => { n++; f.put(2, 0, {mark: "dot", ink: white}); });
+            const a = g.material({among: " .#", dim: 0.5}), b = g.material({among: " .#", dim: 0.25});
+            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});
+            g.cloud("tree", {camera, sizeAt: 10, chars: a}, (c) => c.point(0, 0, 0, {ink: white, size: 1, chars: n % 2 ? a : b}));
+            """)
+        let found = try GlyphCheck.run(folder: folder.url, only: ["pure"]).filter { $0.severity == .fail }
+        #expect(found.count == 1 && found.first?.rule == "pure" && found.first?.detail.contains("tree") == true, "\(found)")
+    }
+
     @Test func aGlowThatFlashesFailsF1() throws {
         // When urgent, every other frame of a loop holds white lights on every other cell of the whole canvas, 64 × 64
         // cells (192 pt square, more than the area a flash must cover), that feed the glow and lay nothing: the cells
