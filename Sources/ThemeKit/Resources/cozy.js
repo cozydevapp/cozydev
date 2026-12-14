@@ -2839,6 +2839,8 @@
   // with the marker and goes on with {set, cell} as JSON; the bake draws them and runs the source again with
   // COZY_GLYPH_CHARS, {asked, set, cell, shapes, covers}.
   const GLYPH_CHARS = 64, GLYPH_CHAR = 10, GLYPH_WANTS = "COZY_WANTS_CHARS ";
+  // A flap's flips and its stagger at most (g.flap).
+  const GLYPH_FLIPS = 48, GLYPH_STAGGER = 2;
 
   // The characters a theme names in `chars`, counted by code point: 1 to 64 of them, each once, none a control
   // character (U+0000...U+001F, U+007F...U+009F) or half of a pair, as GlyphChars.problem holds them.
@@ -2996,24 +2998,74 @@
     return step(u) | step(v) << 7;
   }
 
+  // How much nearer another character must be before `nearest` lets go of the one it keeps, as a distance over the
+  // six numbers, when the theme does not say.
+  const GLYPH_KEEP_BY = 0.12;
+
   // What a theme knows of its characters from what the bake gave: `api`, which the theme reads as g.chars ({set,
-  // count, index(ch) or -1, shape(ch) its six numbers, cover(ch)}), and `index(ch, where)`, a character's place or
-  // a refusal that names the set.
+  // count, index(ch) or -1, shape(ch) its six numbers, cover(ch), nearest, shade, wheel}), `index(ch, where)`, a
+  // character's place or a refusal that names the set, `wheel`, each character's place on the wheel by its index, and
+  // `byWheel`, the character's index at each place of the wheel.
   function charsOf(given) {
-    const set = given.set, list = Array.from(set), places = new Map(list.map((ch, i) => [ch, i]));
+    const set = given.set, chars = Array.from(set), places = new Map(chars.map((ch, i) => [ch, i]));
     const shapes = given.shapes.map((shape) => Object.freeze(shape.slice())), covers = given.covers.slice();
     const index = (ch, where) => {
       const i = typeof ch === "string" ? places.get(ch) : undefined;
       if (i === undefined) fail(where, show(ch) + " is not one of the theme's characters, which are " + show(set));
       return i;
     };
+    // The set by cover, rising, equal covers in the set's order; and each character's place on it.
+    const byCover = chars.map((_, i) => i).sort((a, b) => covers[a] - covers[b] || a - b);
+    const wheel = new Array(chars.length);
+    byCover.forEach((i, k) => { wheel[i] = k; });
+    // The squared distance from a character's shape to the samples.
+    const away = (i, samples) => {
+      let sum = 0;
+      for (let b = 0; b < 6; b++) sum += (shapes[i][b] - samples[b]) ** 2;
+      return sum;
+    };
+    // The character whose shape is nearest six numbers 0...1 (R6's boxes, R7's rule): by squared distance over all of
+    // `among` (every character without it), the lowest index winning a tie; with `keep`, that one unless the nearest
+    // lies nearer than it by more than `by` (0.12 without it), both as distances.
+    function nearest(samples, options, where) {
+      list(samples, 6, 6, where, "the samples");
+      samples.forEach((v, b) => within(v, 0, 1, where, "sample " + b));
+      const given = options === undefined ? {} : fields(options, ["among", "keep", "by"], where, "the options");
+      let among = null;
+      if (given.among !== undefined) {
+        if (typeof given.among !== "string") throw new TypeError(where + ": among is a string of the theme's characters, not " + show(given.among));
+        among = Array.from(given.among).map((ch) => index(ch, where + ", among")).sort((a, b) => a - b);
+        if (among.length === 0) fail(where, "among has no character; give at least one, or no among for all");
+      }
+      const keep = given.keep === undefined ? -1 : index(given.keep, where + ", keep");
+      const by = given.by === undefined ? GLYPH_KEEP_BY : number(given.by, where, "by");
+      if (by < 0) fail(where, "by is 0 or more, not " + by);
+      let best = -1, bestAway = Infinity;
+      for (const i of among === null ? chars.keys() : among) {
+        const d = away(i, samples);
+        if (d < bestAway) { best = i; bestAway = d; }
+      }
+      if (keep >= 0 && keep !== best && !(Math.sqrt(away(keep, samples)) - Math.sqrt(bestAway) > by)) best = keep;
+      return chars[best];
+    }
     const api = Object.freeze({
-      set, count: list.length,
+      set, count: chars.length,
       index: (ch) => (typeof ch === "string" && places.has(ch) ? places.get(ch) : -1),
       shape: (ch) => shapes[index(ch, "g.chars.shape")],
       cover: (ch) => covers[index(ch, "g.chars.cover")],
+      // The character whose shape is nearest `samples`, six numbers 0...1 for a cell's light in its six boxes, with
+      // {among, keep, by}: see nearest above.
+      nearest: (samples, options) => nearest(samples, options, "g.chars.nearest"),
+      // The character nearest an even light `level` 0...1 in all six boxes, with nearest's options.
+      shade: (level, options) => {
+        const at = "g.chars.shade";
+        const v = within(level, 0, 1, at, "the level");
+        return nearest([v, v, v, v, v, v], options, at);
+      },
+      // The set's characters by cover, rising, equal covers in the set's order.
+      wheel: byCover.map((i) => chars[i]).join(""),
     });
-    return {api, index};
+    return {api, index, wheel, byWheel: byCover};
   }
 
   function glyphs(options) {
@@ -3269,10 +3321,18 @@
           return runs.flatMap((run) => [run.shades.length, run.puts.length]);
         },
         size: () => placed.size,
+        // For the library, never the theme: the cells the draw placed, by place (row × columns + column), and a
+        // packed cell laid at a place as a put would lay it.
+        cells: () => placed,
+        place(place, cell) {
+          if (!isShadeCell(cell) && Math.floor(cell / TWO_32) >> 15 & 1) feeding.emits = true;
+          placed.set(place, cell);
+        },
       };
     }
 
-    // A layer of `count` frames each held `every` ticks; draw(f, k) draws frame k when `wanted` takes it.
+    // A layer of `count` frames each held `every` ticks; draw(f, k, frame) draws frame k when `wanted` takes it, `frame`
+    // the library's own hold on it (frameOf).
     function layer(layerName, kind, every, count, draw, at, chain, wanted) {
       if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
       const bytes = cellBytes(), frames = [];
@@ -3287,7 +3347,7 @@
           if (!wanted(k)) { frames.push(empty.slice()); continue; }
           const frame = frameOf(owner + " frame " + k, feeding);
           try {
-            draw(frame.api, k);
+            draw(frame.api, k, frame);
           } finally {
             frames.push(frame.close(bytes));
           }
@@ -3905,6 +3965,82 @@
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return layer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
+      },
+
+      // A clip that flips one picture of the theme's characters into another (R9), returned as g.clip returns one:
+      // from(f) and to(f) each draw a picture with puts alone, and {every 1...4 ticks a frame (2), flips 1...48 (8),
+      // stagger 0...2 (0.6), seed (1)} say how. Each place either picture puts a cell in begins at a frame of its own,
+      // ⌊share × stagger × flips⌋ with `share` from cozy.hash of its column, row and the seed, and lands `flips`
+      // frames later: before that it shows from's cell, from then on to's, so the last frame is `to` cell for cell.
+      // Between the two, a place that is a character in either picture goes forward round the wheel (g.chars.wheel)
+      // from its character in `from` to its character in `to` (the wheel's first where it is another mark or none),
+      // ⌊k × n ÷ flips⌋ of its n steps at its k-th frame, in to's ink, through and ground (from's where to has none).
+      // A place whose two cells are equal never changes. The clip has ⌈flips × (1 + stagger)⌉ + 1 frames.
+      flap(layerName, timing, from, to) {
+        const chain = chainHere();
+        const at = "g.flap(" + show(layerName) + ")";
+        fresh(layerName, at);
+        if (chars === undefined) {
+          fail(at, "a flap flips the theme's characters; give the theme's characters as chars in cozy.glyphs");
+        }
+        fields(timing, ["every", "flips", "stagger", "seed"], at, "the timing");
+        const every = timing.every === undefined ? 2 : wholeWithin(timing.every, 1, GLYPH_EVERY, at, "every");
+        const flips = timing.flips === undefined ? 8 : wholeWithin(timing.flips, 1, GLYPH_FLIPS, at, "flips");
+        const stagger = timing.stagger === undefined ? 0.6 : within(timing.stagger, 0, GLYPH_STAGGER, at, "stagger");
+        const seed = timing.seed === undefined ? 1 : whole(timing.seed, at, "the seed");
+        if (!Number.isSafeInteger(seed)) fail(at, "the seed is a whole number within ±(2^53 − 1), not " + seed);
+        // Each picture's cells by place, drawn as a frame is and held to puts.
+        const picture = (draw, word) => {
+          if (typeof draw !== "function") throw new TypeError(at + ": " + word + " is a function, not " + show(draw));
+          const owner = "flap " + show(layerName) + " " + word;
+          const frame = frameOf(owner, {reaches: new Set(), emits: false});
+          drawing = owner;
+          try {
+            draw(frame.api);
+          } finally {
+            drawing = null;
+          }
+          for (const cell of frame.cells().values()) {
+            if (isShadeCell(cell)) fail(at, word + " draws a shade or a light; a flap's pictures are puts alone");
+          }
+          return frame.cells();
+        };
+        const before = picture(from, "from"), after = picture(to, "to");
+        // A put's fields, from its 48 bits as packPut lays them.
+        const charOf = (cell) => {
+          if (cell === undefined) return 0;
+          const lo = cell % TWO_32;
+          return (lo >>> 17 & 0x1f) === GLYPH_CHAR ? chars.wheel[lo >>> 22 & 0x3f] : 0;
+        };
+        const isChar = (cell) => cell !== undefined && ((cell % TWO_32) >>> 17 & 0x1f) === GLYPH_CHAR;
+        const count = Math.ceil(flips * (1 + stagger)) + 1, wheelSize = chars.api.count;
+        const seeded = hash(seed);
+        const places = [];
+        for (const place of new Set([...before.keys(), ...after.keys()])) {
+          const was = before.get(place), will = after.get(place);
+          const column = place % denseColumns, row = Math.floor(place / denseColumns);
+          const share = hash((hash((seeded + column) >>> 0) + row) >>> 0) / TWO_32;
+          const begins = Math.min(Math.floor(share * stagger * flips), count - 1 - flips);
+          const start = charOf(was), steps = (charOf(will) - start + wheelSize) % wheelSize;
+          // The flipping cell's ink, through and ground: to's, or from's where to has none.
+          const lend = will === undefined ? was : will, hi = Math.floor(lend / TWO_32);
+          const ink = ((lend % TWO_32) >>> 28) | (hi & 0xff) << 4, through = hi >> 8 & 7, ground = hi >> 11 & 7;
+          const flipping = (isChar(was) || isChar(will)) && steps !== 0;
+          places.push({place, was, will, begins, start, steps, ink, through, ground, flipping, column, row});
+        }
+        return layer(layerName, "clip", every, count, (f, k, frame) => {
+          for (const p of places) {
+            const step = k - p.begins;
+            let cell;
+            if (step >= flips) cell = p.will;
+            else if (step >= 1 && p.flipping) {
+              const char = chars.byWheel[(p.start + Math.floor(step * p.steps / flips)) % wheelSize];
+              cell = packPut(p.column % GLYPH_TILE_COLUMNS, p.row % GLYPH_TILE_ROWS, GLYPH_CHAR, char, p.ink, p.through,
+                p.ground, false, false);
+            } else cell = p.was;
+            if (cell !== undefined) frame.place(p.place, cell);
+          }
+        }, at, chain, all);
       },
 
       // A free layer of one frame: draw(f) lays its marks with f.mark(x, y, {...}).
