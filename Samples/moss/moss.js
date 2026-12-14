@@ -2,10 +2,10 @@
 // lights itself. The trunk stands up the right of the strip through the whole height of the core, moss climbing its
 // left flank in cushions and tongues; glowing shelf fungi grow on it in tiers from its foot to high up, with tiny
 // blue pinheads among the moss and a branch stub hung with beards of moss; at its foot a fallen log lies across the
-// litter with a cluster of small glowing caps on its back. Far trunks and two hanging vines stand in the dark behind,
-// seen only where the plants' light reaches them. Spores lift off the caps and two pale lights drift through the air.
+// litter with a cluster of small glowing caps on its back. Far trunks, crooked and rough with bark, stand in the dark
+// behind, seen only where the plants' light reaches them. Spores rise past the fungi and pale lights drift up the air.
 // When the agent asks, the closed bud of the plant that grows from the trunk's flank opens into a glowing star of a
-// flower whose light falls on the bark, the moss and the vine round it; when the question is urgent, the flower
+// flower whose light falls on the bark and the moss round it; when the question is urgent, the flower
 // flushes rose and amber and beats once a second, laying a warm ring of light about it.
 //
 // Every cell is 2 × 2 pt and a cell is one pixel of the painting: a cell of one colour on a hard ground, edge to edge,
@@ -119,16 +119,8 @@ const BEARDS = (() => {
   }
   return out;
 })();
-// Vines hanging from the dark above, wandering, with a few leaves near their ends.
-const VINES = [{ x: 58, end: 268, amp: 4, wave: 37, drift: 0.02 }, { x: 88, end: 164, amp: 3.2, wave: 29, drift: -0.015 }];
-const vineX = (v, y) => v.x + v.amp * Math.sin(y / v.wave + v.x) + 1.4 * Math.sin(y / 11 + v.x * 0.3) + v.drift * y;
-for (const v of VINES) {
-  const r = mulberry(v.x);
-  v.stubs = [];
-  for (let at = v.end - 2; at > -60; at -= 9 + 22 * r() + (v.end - at) * 0.12) v.stubs.push(at);
-}
-// Far trunks behind, slender, their middle and half width.
-const FAR = [{ x: 34, w: 6, lean: 0.02 }, { x: 112, w: 3.5, lean: -0.03 }, { x: 232, w: 11, lean: 0.01 }];
+// Far trunks behind, slender, their middle and half width at the foot, and their lean.
+const FAR = [{ x: 34, w: 6.5, lean: 0.035 }, { x: 112, w: 4.5, lean: -0.045 }, { x: 232, w: 11, lean: 0.02 }];
 
 // The trunk's height toward the eye at a point, or null off it: a round trunk, its moss standing proud in cushions.
 function mossOnTrunk(x, y, u) {
@@ -154,7 +146,7 @@ function furrow(x, y, u) {
 }
 
 // What solid thing stands at a point, front to back: the log, the roots and the trunk, the ground, the branch and its
-// beards, the vines, the far trunks; or null for the air. Each with its height z toward the eye and whether moss lies
+// beards; or null for the air. Each with its height z toward the eye and whether moss lies
 // there.
 function solid(x, y) {
   // The log.
@@ -202,24 +194,20 @@ function solid(x, y) {
   }
   return null;
 }
-// What stands behind in the dark: a vine or a far trunk, or null.
+// What stands behind in the dark: a far trunk's bark ("far"), a stroke in it ("stroke"), or null.
 function behind(x, y) {
-  for (const v of VINES) {
-    if (y > v.end + 4) continue;
-    const vx = vineX(v, y);
-    if (Math.abs(x - vx) <= 0.9) return "vine";
-    // A few short leaf stubs angled down and out of the vine, more toward its end.
-    for (const at of v.stubs) {
-      const side = Math.round(at) % 2 ? 1 : -1, ax = vineX(v, at), dx = (x - ax) * side, dy = y - at;
-      const along = dx * 0.8 + dy * 0.6, across = -dx * 0.6 + dy * 0.8;
-      if (along > 0 && along < 4.5 && Math.abs(across) <= 0.7 + 0.25 * Math.sin(Math.PI * along / 4.5)) return "vine";
-    }
-  }
   for (const f of FAR) {
-    // Tapering upward, its bark's edge rough, a little crooked.
+    // Leaning and tapering upward, a little crooked, each edge rough on its own: knots and peeled bark a cell or two
+    // deep, a few points long.
     const mid = f.x + f.lean * (y - 300) + 2.5 * sn(y / 60, f.x) + 0.8 * sn(y / 17, f.x + 5);
-    const w = f.w * (0.72 + 0.28 * smooth(-OFFY, 600, y)) + 0.5 * sn(y / 9, f.x + 2) + 0.35 * sn(y / 3.1, f.x + 7) + 4 * smooth(520, 600, y);
-    if (Math.abs(x - mid) <= w) return "far";
+    const w = f.w * (0.6 + 0.4 * smooth(-OFFY, 600, y)) + 4 * smooth(520, 600, y);
+    const left = mid - w - 1.3 * sn(y / 6.5, f.x + 2) - 1.6 * Math.max(0, sn(y / 23, f.x + 9) - 0.4);
+    const right = mid + w + 1.3 * sn(y / 5.5, f.x + 4) + 1.6 * Math.max(0, sn(y / 19, f.x + 11) - 0.4);
+    if (x < left || x > right) continue;
+    // Its bark in short upright strokes, each a cell wide and a few points long, scattered across it.
+    const lane = Math.floor((x - left) / 2.6), off = 13 * h2(lane * 1.7 + f.x, 3.3), seg = Math.floor((y + off) / 13);
+    if ((y + off) - seg * 13 < 4 + 4 * h2(lane, seg + f.x) && h2(lane * 2.3 + f.x, seg * 0.7) < 0.42) return "stroke";
+    return "far";
   }
   return null;
 }
@@ -230,6 +218,8 @@ function behind(x, y) {
 // the trunk, each [x, y]. The plant that grows from the trunk's flank: its leaves from one foot, and its stalk to the
 // bud, where the question's flower opens.
 const SHELVES = [
+  [[177, -34, 4.5, 3.6], [173, -24, 6, 4.4]],
+  [[205, 18, 4.5, 3.4]],
   [[188, 76, 5.5, 4.4], [184, 87, 7.5, 5.4]],
   [[164, 131, 8, 5.4], [158, 145, 10, 6.6], [165, 159, 7, 5]],
   [[195, 214, 5, 3.8], [198, 224, 4, 3]],
@@ -264,10 +254,10 @@ function plantAt(x, y) {
   for (const tier of SHELVES) for (const [bx, by, w, h] of tier.slice().reverse()) {
     // Seen a little from above, a lens that tapers to its ends: its upper side, the lit rim along its lip, and a
     // darker row of gills under the lip.
-    // Thickest where it grows from the bark, on the side toward the trunk's middle, thinning a little to a round tip.
+    // Thickest where it grows from the bark, on the side toward the trunk's middle, thinning a little to a blunt round tip.
     const toward = bx < trunkMid(by) ? 1 : -1, t = (bx + toward * w - x) * toward / (2 * w);
     if (t < 0 || t > 1) continue;
-    const s = Math.sqrt(Math.max(0, 1 - t ** 4)) * (0.6 + 0.4 * (1 - t)), top = by - h * 0.95 * s, lip = by + h * 0.3 * s;
+    const s = Math.sqrt(Math.max(0, 1 - t ** 8)) * (0.62 + 0.38 * (1 - t)), top = by - h * 0.95 * s, lip = by + h * 0.3 * s;
     const under = lip + Math.max(1.2, h * 0.45 * s);
     if (y < top || y > under) continue;
     if (y > lip) return "gill";
@@ -452,7 +442,7 @@ function generate() {
     }
     const shine = airOn(x, y, lights) * keep;
     const back = behind(x, y);
-    if (back === "vine") return tone("far", step(0.7 * (1 - Math.exp(-1.8 * shine)), RAMPS.far.n.length, i, j), 1);
+    if (back === "stroke") return tone("far", step(0.7 * (1 - Math.exp(-1.8 * shine)), RAMPS.far.n.length, i, j), 1);
     if (back === "far") return tone("far", step(0.45 * (1 - Math.exp(-1.8 * shine)), RAMPS.far.n.length, i, j), 0);
     // The air: its shine round the lights, and a faint mist low down where the log's caps light it.
     const mist = 0.1 * smooth(470, 590, y) * keep;
@@ -461,7 +451,7 @@ function generate() {
 
   // ---- the plants, worked out once a density: their cells and their parts ----
   const PLANTS = new Map();
-  for (let j = rowOf(30); j < ROWS_D; j++) for (let i = colOf(0); i < COLUMNS; i++) {
+  for (let j = 0; j < ROWS_D; j++) for (let i = colOf(0); i < COLUMNS; i++) {
     const p = plantAt(SX(i), SY(j));
     if (p !== null) PLANTS.set(j * COLUMNS + i, p);
   }
@@ -497,13 +487,15 @@ function generate() {
     }
   }).when("dark");
 
-  // ---- the spores, rising off the shelves and the caps, and two pale lights drifting through the air: free grains,
+  // ---- the spores, rising past the shelves and the caps, and pale lights drifting through the air: free grains,
   // which move between the cells ----
   const area = (x, y, w, h) => ({ column: Math.floor((x + OFFX) / CW), row: Math.floor((y + OFFY) / CW), columns: Math.ceil(w / CW), rows: Math.ceil(h / CW) });
   const sporeInk = g.ink("#c4ffb4"), wispInk = g.ink("#9ff0c8");
-  [[136, 120, 40, 40], [130, 285, 40, 45], [56, 520, 52, 24], [160, 400, 28, 36], [170, 64, 26, 30]].forEach(([x, y, w, h], n) => {
-    g.particles({ name: "spores-" + n, count: 3 + (n % 2), area: area(x, y, w, h), velocity: [0.1, -1.1], spread: 0.35, life: 13 + 2 * n,
-      fade: [0.2, 0.5], sway: { amount: 1.6, period: 6 + n }, mark: "dot", ink: sporeInk,
+  // As the wisps below, each field a column as tall as the canvas whose grains rise straight up with no spread or sway,
+  // so none ever wraps round its area inside the window: one comes into being only as a fade over seconds.
+  [[130, 30, 12], [150, 26, 14], [176, 30, 9], [58, 40, 12], [196, 22, 9]].forEach(([x, w, count], n) => {
+    g.particles({ name: "spores-" + n, count, area: area(x, -OFFY, w, 600 + OFFY), velocity: [0, -0.5 - 0.08 * n], spread: 0,
+      life: 13 + 2 * n, fade: [0.3, 0.5], mark: "dot", ink: sporeInk,
       free: { size: 1.1, sizeSpread: 0.4, add: true, weight: 5, glow: { strength: 0.9, reach: "near" } } }).when("dark");
   });
   // A field's grains wrap round its area, so the wisps rise straight up, all alike, through an area as tall as the
@@ -565,7 +557,9 @@ function generate() {
     const level = 2 + Math.round(3 * beat);
     bloom(f, 1, level);
     for (const [i, j, d] of RING) {
-      const strength = (0.3 + 0.24 * beat) * Math.exp(-((d / 24) ** 2));
+      // A Gaussian lowered so it reaches nothing at 56 pt, inside the ring's 60, with no last faint step at its rim.
+      const fall = Math.max(0, (Math.exp(-((d / 24) ** 2)) - Math.exp(-((56 / 24) ** 2))) / (1 - Math.exp(-((56 / 24) ** 2))));
+      const strength = (0.3 + 0.24 * beat) * fall;
       if (strength > 0.02) f.light(i, j, { ink: warm, strength });
     }
   }).when("urgent").emits({ strength: 0.5, reach: "wide" });
