@@ -318,6 +318,23 @@ import Testing
         #expect(theme.inks.stops.allSatisfy { $0.colours.indices.contains(ground) && $0.colours[ground] == white })
     }
 
+    @Test func aSourceMayDrawMorePointsInCharactersThanInDots() throws {
+        func cloud(_ chars: String) -> String {
+            Self.lens + " g.cloud(\"tree\", {camera, sizeAt: 10\(chars)}, (c) => { for (let k = 0; k < "
+                + "\(GlyphCaps.cloudPoints + 1); k++) c.point(0, 0, 0, {ink: white, size: 1}); });"
+        }
+        let letters = try GlyphCharBakeTests.folder(chars: Self.set, body: cloud(#", chars: {among: " .#"}"#))
+        let theme = try GlyphBake.theme(folder: letters.url, draw: GlyphCharBakeTests.full)
+        #expect(Self.points(of: try Self.layer("tree", in: theme)).count == GlyphCaps.cloudPoints + 1)
+        let dots = try GlyphCharBakeTests.folder(chars: Self.set, body: cloud(""))
+        do {
+            _ = try GlyphBake.theme(folder: dots.url, draw: GlyphCharBakeTests.full)
+            Issue.record("a cloud of dots of \(GlyphCaps.cloudPoints + 1) points was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains("tree") && line.contains("dots"), "\(line)")
+        }
+    }
+
     static let lens = #"const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});"#
     static let set = #"" .|_#A'""#
 

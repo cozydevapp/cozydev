@@ -50,11 +50,14 @@ public enum GlyphCaps {
     public static let freeArea = 576_000
     /// The largest a free mark may be, in points across.
     public static let freeMarkPoints: Double = 32
-    /// Point clouds: the points of one cloud and of a theme's clouds together, the area they cover at their own size
-    /// (each point `(size / 8)²` pt², a shining one nine times that for its halo), and the most a drawn point may be
-    /// magnified by its nearness.
+    /// Point clouds: the points of one cloud of dots and of a theme's clouds of dots together, the points of a theme's
+    /// clouds in characters together (one of them may hold them all), the area they cover at their own size (each
+    /// point of a cloud of dots and each shining point `(size / 8)²` pt², a shining one nine times that for its halo;
+    /// a point gathered into the cells that does not shine covers nothing), and the most a drawn point may be
+    /// magnified by its nearness. A cloud's shining points, in either kind, are at most `cloudPoints`.
     public static let cloudPoints = 32_768
     public static let cloudPointsATheme = 65_536
+    public static let charCloudPoints = 262_144
     public static let cloudArea = 576_000.0
     public static let cloudScale = 4.0
     /// A point's step in world units, and the camera's bounds: every coordinate of `eye`, `look` and a turn's `pivot`
@@ -166,13 +169,16 @@ public enum GlyphCaps {
         }
     }
 
-    /// What a theme's clouds cover, in square points at the points' own size: each point `(size / 8)²`, a shining one
-    /// (the first `emitters` of its cloud) nine times that. Points past the records the layer holds count for nothing.
+    /// What a theme's clouds cover, in square points at the points' own size: each point of a cloud of dots
+    /// `(size / 8)²`, a shining one (the first `emitters` of its cloud, in either kind) nine times that; a point of a
+    /// cloud in characters that does not shine is gathered into the cells and covers nothing (R9). Points past the
+    /// records the layer holds count for nothing.
     public static func cloudCover(of theme: GlyphTheme) -> Double {
         theme.layers.reduce(0) { sum, layer in
             guard let cloud = layer.cloud else { return sum }
             let held = layer.cells.count / GlyphCloudPoint.bytes
-            return sum + (0..<held).reduce(0) { total, i in
+            let counted = cloud.chars ? min(max(cloud.emitters, 0), held) : held
+            return sum + (0..<counted).reduce(0) { total, i in
                 total + GlyphCloudPoint.at(i, in: layer.cells).area * (i < cloud.emitters ? 9 : 1)
             }
         }
@@ -196,11 +202,17 @@ public enum GlyphCaps {
         }
 
         let layers = theme.layers
-        var cloudTotal = 0
-        for layer in layers where layer.cloud != nil {
+        // Clouds of dots and clouds in characters are counted apart (R9).
+        var cloudTotal = 0, charCloudTotal = 0
+        for layer in layers {
+            guard let cloud = layer.cloud else { continue }
             let points = layer.cells.count / GlyphCloudPoint.bytes
-            see("points in a cloud", points, layer.name)
-            cloudTotal += points
+            if cloud.chars {
+                charCloudTotal += points
+            } else {
+                see("points in a cloud", points, layer.name)
+                cloudTotal += points
+            }
         }
         let drawn = layers.filter { $0.free || $0.kind == .loop || $0.kind == .clip }
         for layer in layers {
@@ -231,6 +243,7 @@ public enum GlyphCaps {
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
             whole("cloud points", cloudTotal, cloudPointsATheme),
+            whole("points in clouds in characters", charCloudTotal, charCloudPoints),
             whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
             whole(dense("canvas columns"), theme.columns, Int(Double(columns) * d)),
             whole(dense("canvas rows"), theme.rows, Int(Double(rows) * d)),

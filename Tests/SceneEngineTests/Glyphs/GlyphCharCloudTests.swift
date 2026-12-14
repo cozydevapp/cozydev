@@ -444,4 +444,47 @@ import CozyCore
             #expect(Self.pixels(image, 30, 30) == Self.pixels(under, 30, 30), "ground ink \(ground) of 4")
         }
     }
+
+    // MARK: Clouds longer than a cloud of dots, and late in the buffer (R9)
+
+    /// `count` copies of `point` as records, appended as bytes by doubling, not one point at a time.
+    static func records(_ point: GlyphCloudPoint, count: Int) -> Data {
+        var data = Data()
+        point.append(to: &data)
+        while data.count < count * GlyphCloudPoint.bytes { data.append(data) }
+        return data.prefix(count * GlyphCloudPoint.bytes)
+    }
+
+    /// A cloud in characters of `records`, seen as `cloud`'s camera sees it, ambient `ambient` and lit by `light`.
+    static func cloud(
+        records: Data, name: String, emitters: Int = 0, ambient: Double = 1, light: [Double]? = nil
+    ) -> GlyphEntry {
+        var model = Cloud.model(
+            camera: GlyphCamera(eye: [0, 0, -10], look: [0, 0, 0], fov: 90, centre: [120, 300]),
+            fog: [1024, 1024], light: light, ambient: ambient, emitters: emitters)
+        model.chars = true
+        return Cloud.layer(records, puts: records.count / GlyphCloudPoint.bytes, name: name, model: model)
+    }
+
+    @Test func aCloudInCharactersPastACloudOfDotsCapDrawsItsLastPoint() throws {
+        var records = Self.records(Self.point(10, 20), count: GlyphCaps.cloudPoints)
+        Self.point(40, 50).append(to: &records)
+        let image = try render(Self.theme([Self.cloud(records: records, name: "long")])).image
+        let bare = try render(Self.theme([])).image
+        #expect(Self.shows(image, over: bare, 40, 50).character == 4)
+    }
+
+    @Test func aCloudThatBeginsPastTheDotsCapKnowsItsShiningPoint() throws {
+        let first = Self.cloud(records: Self.records(Self.point(10, 20), count: GlyphCaps.cloudPointsATheme + 1), name: "first")
+        // Its normal faces the eye and the cloud's light comes from behind it: with no ambient, a point that does not
+        // shine keeps no light, and a shining one keeps its own.
+        var lamp = Self.point(40, 50)
+        lamp.normal = GlyphCloudPoint.code(of: SIMD3(0, 0, -1))
+        var records = Data()
+        lamp.append(to: &records)
+        let second = Self.cloud(records: records, name: "second", emitters: 1, ambient: 0, light: [0, 0, 1])
+        let image = try render(Self.theme([first, second])).image
+        let bare = try render(Self.theme([])).image
+        #expect(Self.shows(image, over: bare, 40, 50).character == 4)
+    }
 }

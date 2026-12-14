@@ -2805,13 +2805,15 @@
   const GLYPH_FREE_MARKS = ["dot", "lens", "square", "ring"], GLYPH_FREE_POINTS = 32;
   // The grains a free particles field may have (GlyphCaps.grains).
   const GLYPH_GRAINS = 4096;
-  // Point clouds, as GlyphCaps holds them: the points of a cloud and of a theme's clouds together, a point's step, the
-  // camera's bounds (every coordinate within ±reach, the least distance from eye to look, the most of the view's |y|,
-  // the field of view in degrees), the calm's bounds in ticks (a turn takes at least 30 s, a sway and a drift at least
+  // Point clouds, as GlyphCaps holds them: the points of a cloud of dots, of a theme's clouds of dots together and of
+  // its clouds in characters together (one of which may hold them all; a cloud's shining points, in either kind, are at
+  // most a cloud of dots' points), a point's step, the camera's bounds (every coordinate within ±reach, the least
+  // distance from eye to look, the most of the view's |y|, the field of view in degrees), the calm's bounds in ticks (a turn takes at least 30 s, a sway and a drift at least
   // 12 s, a sway is at most 8 degrees to each side, a drift at most a tenth of the distance to what it looks at), a
   // light's reach and least length, the fog's start and length, `sizeAt`, and a point's size in points (an eighth to
   // 31.875, kept to the nearest eighth).
-  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CLOUD_UNIT = [1 / 4096, 1 / 64];
+  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CHAR_CLOUDS_THEME = 262144;
+  const GLYPH_CLOUD_UNIT = [1 / 4096, 1 / 64];
   const GLYPH_CLOUD_REACH = 512, GLYPH_CLOUD_LOOK = 0.25, GLYPH_CLOUD_STEEP = 0.98, GLYPH_CLOUD_FOV = [10, 100];
   const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
   const GLYPH_CLOUD_LIGHT_REACH = 1000, GLYPH_CLOUD_LIGHT_LENGTH = 0.001;
@@ -2822,7 +2824,7 @@
   const GLYPH_CLOUD_CHAR_GAIN = [0.01, 64], GLYPH_CLOUD_GAIN = 1, GLYPH_CLOUD_DIM = 0.4, GLYPH_MATERIALS = 32;
   const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
   // What a theme's clouds may cover in square points at the points' own size, a shining point nine times its area
-  // for its halo (GlyphCaps.cloudArea).
+  // for its halo and a point of a cloud in characters that does not shine nothing (GlyphCaps.cloudArea).
   const GLYPH_CLOUD_AREA = 576000;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
@@ -3168,9 +3170,10 @@
     rows = thingRows;
     // The layer whose draw is running, if one is: a draw makes no other layer.
     let drawing = null;
-    // The cameras g.camera made, which a cloud takes, and the points the theme's clouds hold so far.
+    // The cameras g.camera made, which a cloud takes, the points the theme's clouds of dots and its clouds in
+    // characters hold so far, counted apart, and what they cover.
     const cameras = new Set();
-    let cloudTotal = 0, cloudCover = 0;
+    let cloudTotal = 0, charCloudTotal = 0, cloudCover = 0;
     // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
     // index, and each handle by its numbers, so that two calls that say the same give the same handle.
     const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
@@ -3579,12 +3582,18 @@
         point(x, y, z, given) {
           const here = owner + ", point " + count;
           if (!open) fail(here, "a cloud's c works only while its draw runs");
-          if (count >= GLYPH_CLOUD_POINTS) {
-            fail(here, "a cloud holds at most " + GLYPH_CLOUD_POINTS + " points, and this would be the " + (count + 1) + "th");
-          }
-          if (cloudTotal >= GLYPH_CLOUDS_THEME) {
-            fail(here, "a theme's clouds hold at most " + GLYPH_CLOUDS_THEME + " points together, and this would be the "
-              + (cloudTotal + 1) + "th");
+          if (material === undefined) {
+            if (count >= GLYPH_CLOUD_POINTS) {
+              fail(here, "a cloud of dots holds at most " + GLYPH_CLOUD_POINTS + " points, and this would be the "
+                + (count + 1) + "th; a cloud in characters (chars) may hold more");
+            }
+            if (cloudTotal >= GLYPH_CLOUDS_THEME) {
+              fail(here, "a theme's clouds of dots hold at most " + GLYPH_CLOUDS_THEME + " points together, and this "
+                + "would be the " + (cloudTotal + 1) + "th");
+            }
+          } else if (charCloudTotal >= GLYPH_CHAR_CLOUDS_THEME) {
+            fail(here, "a theme's clouds in characters hold at most " + GLYPH_CHAR_CLOUDS_THEME + " points together, and "
+              + "this would be the " + (charCloudTotal + 1) + "th");
           }
           const reach = GLYPH_CLOUD_STEPS * unit;
           const place = [x, y, z].map((value, k) => {
@@ -3625,7 +3634,12 @@
           }
           if (named !== undefined) rest += named * 8192;
           const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
-          const area = (size / 8) * (size / 8) * (shines ? 9 : 1);
+          if (shines && emitters >= GLYPH_CLOUD_POINTS) {
+            fail(here, "a cloud has at most " + GLYPH_CLOUD_POINTS + " shining points, and this would be the "
+              + (emitters + 1) + "th");
+          }
+          // A point of a cloud in characters that does not shine is gathered into the cells and covers nothing.
+          const area = shines ? (size / 8) * (size / 8) * 9 : material === undefined ? (size / 8) * (size / 8) : 0;
           if (cloudCover + area > GLYPH_CLOUD_AREA) {
             fail(here, "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' own size (a shining point "
               + "nine times its area), and this point would take them to " + (cloudCover + area) + " pt²");
@@ -3635,7 +3649,7 @@
             (place[0] | place[1] << 16) >>> 0, (place[2] | lights << 16 | size << 24) >>> 0, ink + rest);
           if (shines) emitters++;
           count++;
-          cloudTotal++;
+          if (material === undefined) cloudTotal++; else charCloudTotal++;
         },
       });
       drawing = owner;

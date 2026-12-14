@@ -423,6 +423,7 @@ public enum GlyphFile {
         var freeArea = 0.0
         var grains = 0
         var cloudPoints = 0
+        var charCloudPoints = 0
         var cloudCover = 0.0
         for entry in theme.stack {
             let at = "\(entry.name)"
@@ -443,7 +444,7 @@ public enum GlyphFile {
                     let held = try judgeCloud(
                         layer, cloud, at: at, canvas: canvas, chars: theme.chars, materials: theme.materials.count,
                         ink: ink, glows: glows)
-                    cloudPoints += held.points
+                    if cloud.chars { charCloudPoints += held.points } else { cloudPoints += held.points }
                     cloudCover += held.cover
                     continue
                 }
@@ -657,8 +658,13 @@ public enum GlyphFile {
         }
         guard cloudPoints <= GlyphCaps.cloudPointsATheme else {
             throw GlyphFileError(
-                "stack: the clouds hold \(cloudPoints) points, over the \(GlyphCaps.cloudPointsATheme) of the cap on cloud "
-                    + "points")
+                "stack: the clouds of dots hold \(cloudPoints) points, over the \(GlyphCaps.cloudPointsATheme) of the cap on "
+                    + "cloud points")
+        }
+        guard charCloudPoints <= GlyphCaps.charCloudPoints else {
+            throw GlyphFileError(
+                "stack: the clouds in characters hold \(charCloudPoints) points, over the \(GlyphCaps.charCloudPoints) of the "
+                    + "cap on points in clouds in characters")
         }
         guard cloudCover <= GlyphCaps.cloudArea else {
             throw GlyphFileError(
@@ -760,8 +766,18 @@ public enum GlyphFile {
         }
         let count = layer.frames[0].puts
         guard count > 0 else { throw GlyphFileError("\(at): a cloud of no points") }
-        guard count <= GlyphCaps.cloudPoints else {
-            throw GlyphFileError("\(at): a cloud of \(count) points, over the \(GlyphCaps.cloudPoints) of the cap on points in a cloud")
+        if cloud.chars {
+            guard count <= GlyphCaps.charCloudPoints else {
+                throw GlyphFileError(
+                    "\(at): a cloud in characters of \(count) points, over the \(GlyphCaps.charCloudPoints) of the cap on "
+                        + "points in clouds in characters")
+            }
+        } else {
+            guard count <= GlyphCaps.cloudPoints else {
+                throw GlyphFileError(
+                    "\(at): a cloud of dots of \(count) points, over the \(GlyphCaps.cloudPoints) of the cap on points in a "
+                        + "cloud")
+            }
         }
         guard layer.cells.count == count * GlyphCloudPoint.bytes else {
             throw GlyphFileError(
@@ -830,6 +846,11 @@ public enum GlyphFile {
         guard (0...count).contains(cloud.emitters) else {
             throw GlyphFileError("\(at): a cloud's \(cloud.emitters) emitters, it has \(count) points")
         }
+        guard cloud.emitters <= GlyphCaps.cloudPoints else {
+            throw GlyphFileError(
+                "\(at): a cloud's \(cloud.emitters) shining points, over the \(GlyphCaps.cloudPoints) of the cap on shining "
+                    + "points in a cloud")
+        }
         if let emit = layer.emit {
             try within(emit.strength, GlyphCaps.emitStrength, "\(at): emit strength")
             try glows(emit.reach, "\(at): emit")
@@ -858,7 +879,8 @@ public enum GlyphFile {
                 throw GlyphFileError("\(place) names material \(point.material); a point of a cloud of dots has none")
             }
             guard !point.flatHasNormal else { throw GlyphFileError("\(place) is flat and has a normal's bits set") }
-            cover += point.area * (i < cloud.emitters ? 9 : 1)
+            // A point gathered into the cells covers nothing unless it shines (R9).
+            if i < cloud.emitters { cover += point.area * 9 } else if !cloud.chars { cover += point.area }
         }
         return (count, cover)
     }

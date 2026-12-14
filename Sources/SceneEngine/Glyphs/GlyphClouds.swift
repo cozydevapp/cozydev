@@ -44,7 +44,8 @@ final class GlyphClouds {
     private let lit: MTLRenderPipelineState?
 
     /// `points` are each cloud's records by stack entry. A cloud holds as many points as its frame claims, held to the
-    /// whole records its bytes hold, to `GlyphCaps.cloudPoints`, and to what is left of `GlyphCaps.cloudPointsATheme`;
+    /// whole records its bytes hold and to its kind's caps (R9): a cloud of dots to `GlyphCaps.cloudPoints` and to what
+    /// is left of `GlyphCaps.cloudPointsATheme`, a cloud in characters to what is left of `GlyphCaps.charCloudPoints`;
     /// nil when no cloud holds one (Metal makes no buffer of no length). `lit` names the reaches of the theme's glow,
     /// nil for a theme without one.
     init?(
@@ -52,16 +53,18 @@ final class GlyphClouds {
         lit: (near: Bool, wide: Bool)?
     ) throws {
         var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
+        // The points each kind holds so far.
+        var dots = 0, chars = 0
         for (i, entry) in theme.stack.enumerated() {
-            guard case .layer(let layer) = entry, layer.cloud != nil, let records = points[i] else { continue }
-            let held = all.count / GlyphCloudPoint.bytes
+            guard case .layer(let layer) = entry, let cloud = layer.cloud, let records = points[i] else { continue }
             let claimed = max(0, layer.frames.first?.puts ?? 0)
-            let n = min(
-                claimed, records.count / GlyphCloudPoint.bytes, GlyphCaps.cloudPoints,
-                GlyphCaps.cloudPointsATheme - held)
+            let room = cloud.chars
+                ? GlyphCaps.charCloudPoints - chars : min(GlyphCaps.cloudPoints, GlyphCaps.cloudPointsATheme - dots)
+            let n = min(claimed, records.count / GlyphCloudPoint.bytes, room)
             guard n > 0 else { continue }
-            first[i] = held
+            first[i] = all.count / GlyphCloudPoint.bytes
             count[i] = n
+            if cloud.chars { chars += n } else { dots += n }
             all.append(records.prefix(n * GlyphCloudPoint.bytes))
         }
         guard !all.isEmpty else { return nil }
@@ -137,8 +140,9 @@ final class GlyphClouds {
     /// bounded again in `Double` before it becomes a `Float`, as the reader bounds it: one that is not finite becomes
     /// its range's lower bound; an eye nearer its `look` than `GlyphCaps.cloudLookDistance` is moved back along −z to
     /// that distance; a view steeper than `GlyphCaps.cloudSteep` is levelled to it, the eye moved about `look` at the
-    /// same distance (a view straight up or down toward +z); a `light` of no length is no light; `emitters` is held to
-    /// `GlyphCaps.cloudPoints`, and the shader to the points the cloud holds.
+    /// same distance (a view straight up or down toward +z); a `light` of no length is no light; `first` is held to the
+    /// points both kinds of cloud may hold together, so a cloud that begins late still numbers its points from its
+    /// own first; `emitters` is held to `GlyphCaps.cloudPoints`, and the shader to the points the cloud holds.
     ///
     /// The pose is the camera at the phase of `tick` in its motion's period (`phase`): a sway turns the eye about the
     /// vertical axis through `look` by `degrees × sin 2πp`, a drift moves the eye and `look` by `along × (1 − cos 2πp)
@@ -224,7 +228,7 @@ final class GlyphClouds {
         ]
         let sizeAt = bounded(cloud.sizeAt, GlyphCaps.cloudSizeAt)
         let unit = bounded(cloud.unit, GlyphCaps.cloudUnit)
-        let start = Double(min(max(first, 0), GlyphCaps.cloudPointsATheme))
+        let start = Double(min(max(first, 0), GlyphCaps.cloudPointsATheme + GlyphCaps.charCloudPoints))
         let fog = vector(cloud.fog, 1, GlyphCaps.cloudFogStart) + [
             bounded(cloud.fog.count > 1 ? cloud.fog[1] : .nan, GlyphCaps.cloudFogLength)
         ]

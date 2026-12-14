@@ -213,6 +213,97 @@ import Testing
         }
     }
 
+    // MARK: Points gathered into characters are counted apart (R9)
+
+    /// `count` copies of `point` as a cloud's records, appended as bytes by doubling, not one point at a time.
+    static func records(_ point: GlyphCloudPoint, count: Int) -> Data {
+        var data = Data()
+        point.append(to: &data)
+        while data.count < count * GlyphCloudPoint.bytes { data.append(data) }
+        return data.prefix(count * GlyphCloudPoint.bytes)
+    }
+
+    /// A cloud in characters of `count` copies of `point`, each naming material 0, its first `emitters` shining.
+    static func lettered(
+        _ count: Int, of point: GlyphCloudPoint = GlyphCloudTests.point(size: 1), emitters: Int = 0, emit: GlyphEmit? = nil,
+        name: String = "letters"
+    ) -> GlyphEntry {
+        var cloud = plain
+        cloud.chars = true
+        cloud.emitters = emitters
+        return .layer(GlyphLayer(
+            name: name, kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: count)],
+            cells: records(point, count: count), emit: emit, cloud: cloud))
+    }
+
+    /// A cloud of dots of `count` points of size 1.
+    static func dotted(_ count: Int, name: String) -> GlyphEntry {
+        .layer(GlyphLayer(
+            name: name, kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: count)],
+            cells: records(point(size: 1), count: count), cloud: plain))
+    }
+
+    /// `base` of `layers` with `GlyphMaterialTests`' characters and materials.
+    static func letteredTheme(_ layers: [GlyphEntry], glow: GlyphGlow? = nil) -> GlyphTheme {
+        var theme = base(layers: layers, glow: glow)
+        theme.chars = GlyphMaterialTests.letters(theme)
+        theme.materials = GlyphMaterialTests.materials
+        return theme
+    }
+
+    @Test func aThemeOverTheCapOnPointsInCharactersIsRefused() throws {
+        func layers(_ far: Int) -> [GlyphEntry] {
+            [Self.lettered(far, name: "far"), Self.lettered(1, name: "near")]
+        }
+        let line = try refusal(Self.letteredTheme(layers(GlyphCaps.charCloudPoints)))
+        #expect(line?.contains("in characters") == true, "\(line ?? "")")
+        let theme = Self.letteredTheme(layers(GlyphCaps.charCloudPoints - 1))
+        #expect(try read(theme) == theme)
+    }
+
+    @Test func pointsInCharactersAndInDotsAreCountedApart() throws {
+        let theme = Self.letteredTheme([
+            Self.dotted(GlyphCaps.cloudPoints, name: "far"),
+            Self.dotted(GlyphCaps.cloudPointsATheme - GlyphCaps.cloudPoints, name: "near"),
+            Self.lettered(GlyphCaps.cloudPoints + 1),
+        ])
+        let back = try read(theme)
+        #expect(back == theme)
+        let use = GlyphCaps.use(of: back, fileBytes: 0)
+        func used(_ name: String) -> Int? { use.first { $0.name == name }?.used }
+        #expect(used("cloud points") == GlyphCaps.cloudPointsATheme)
+        #expect(used("points in a cloud") == GlyphCaps.cloudPoints)
+        #expect(used("points in clouds in characters") == GlyphCaps.cloudPoints + 1)
+    }
+
+    @Test func aGatheredPointThatDoesNotShineCountsNothingTowardTheArea() throws {
+        let one = Self.point(size: 255)
+        let n = Int(GlyphCaps.cloudArea / one.area) + 1
+        let theme = Self.letteredTheme([Self.lettered(n, of: one)])
+        #expect(try read(theme) == theme)
+    }
+
+    @Test func shiningPointsInCharactersCountNineTimesTowardTheArea() throws {
+        let one = Self.point(size: 255)
+        let m = Int(GlyphCaps.cloudArea / (9 * one.area)) + 1
+        let over = Self.letteredTheme([Self.lettered(m, of: one, emitters: m, emit: Self.shining)], glow: Self.glow)
+        let line = try refusal(over)
+        #expect(line?.contains("area") == true, "\(line ?? "")")
+        let fits = Self.letteredTheme(
+            [Self.lettered(m, of: one, emitters: m - 1, emit: Self.shining)], glow: Self.glow)
+        #expect(try read(fits) == fits)
+    }
+
+    @Test func aCloudInCharactersShinesWithAtMostACloudOfDotsPoints() throws {
+        let count = GlyphCaps.cloudPoints + 1
+        let over = Self.letteredTheme([Self.lettered(count, emitters: count, emit: Self.shining)], glow: Self.glow)
+        let line = try refusal(over)
+        #expect(line?.contains("shining") == true, "\(line ?? "")")
+        let fits = Self.letteredTheme(
+            [Self.lettered(count, emitters: GlyphCaps.cloudPoints, emit: Self.shining)], glow: Self.glow)
+        #expect(try read(fits) == fits)
+    }
+
     struct Bound: Sendable, CustomTestStringConvertible {
         var name: String
         /// What the refusal's line says about the bound.
