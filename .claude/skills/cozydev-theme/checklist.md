@@ -51,6 +51,22 @@ why each matters):
   one colour edge to edge, no lattice shows, and no seam where the canvas ends.
 - **A cloud in characters in every density.** A denser grid has fewer points a cell: look for holes in it.
 
+## Solid things written in materials
+
+What the eye checks in a theme whose solids are clouds in characters, in night, dusk and day (`build.md`, "Solid
+things written in materials, light behind them", says why):
+
+- **The materials told apart at a glance.** Each surface (timber, roof, stone, snow, needles, the far plane) is known
+  by its stroke and its ink alone, without where it stands.
+- **The bodies by day are flat and dark, a silhouette only.** Each darker than the sky, the light in the letters; no
+  body is a pale slab the picture rests on. At night a body may near the sky.
+- **The shadow is written.** A shaded face is dense dim marks, with no empty band inside a solid.
+- **The light behind the written.** What stands before the clouds in characters in the stack (an aurora, a sky's wash)
+  is cut by them softly, with no stair of boxes at the edge; what stands after them (smoke, glitter, a near mist) lies
+  over. Look at it with the camera at both ends of its motion.
+- **The whole against the references**, side by side at the same size: does it read as one way of drawing, done with
+  care, and how near does it come? Write the share down.
+
 ## What `check` runs
 
 | rule | severity | what |

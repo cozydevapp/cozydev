@@ -334,9 +334,12 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
 - **A narrow strip is a long lens.** At depth z a 240 pt strip shows only about a quarter of z to each side. Place what
   frames the scene by where it lands on screen, not by metres from the path, thin it toward the strip's edge with a
   ragged edge rather than a cut, and fade a cloud's ground out well before the strip's edges.
-- **The scarce thing is points, not area.** A cloud holds 32 768 points and a theme 65 536, and the path's first build reached 65 458
-  points while using 335 000 of the 576 000 pt², and the finished one holds 52 570 and 310 733; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its
-  own. Draw small shining points with a large `sizeAt` and spend the points on what has to read. Cull at bake what the
+- **In a cloud of dots the scarce thing is points, not area.** A cloud of dots holds 32 768 points and a theme's
+  65 536, and the path's first build reached 65 458 points while using 335 000 of the 576 000 pt², and the finished one
+  holds 52 570 and 310 733; a cap is hit by a cloud per cloud, so a ground or a halo gets a cloud of its own. Draw small
+  shining points with a large `sizeAt` and spend the points on what has to read. Points in characters are counted
+  apart, 262 144 a theme, and cover no area unless they shine: there the scarce things are the cells a form gets and
+  the 32 materials (`vocabulary.md`, "A glyph theme's point clouds"). Cull at bake what the
   camera can never show: a drift toward `look` moves things outward only, so culling at the authored pose is safe; a
   sway is not.
 - **Bake the light when the eye never turns.** Without normals the direction's light does not shape a point, and
@@ -401,12 +404,14 @@ it is, ASCII art. So:
 **Whether letters at all.**
 - **Letters are a choice, not the default.** Marks, dots and free grain read as a picture; letters beside the
   terminal's text are read as text wherever they can be. Choose them when the scene is about being written: a wall
-  whose strokes are its light, a tree that turns in letters. Then draw with them as with any mark: one material, one
-  kind of stroke.
+  whose strokes are its light, a tree that turns in letters. Then draw with them as with any mark: each material
+  its own kind of stroke.
 - **No letters that read as words.** The gorge's first wall, picked from 60 characters with letters among them, read as
   "vucaaww###" and "&&K" beside the text. Its wall is now 25 strokes and no letter and no digit
   (`` .,'`:-_~=+*^!|/\()[]<>#%``), and the spruce's 18 the same kind. The standard set has letters and digits; a scene
-  beside the text takes its own.
+  beside the text takes its own. Round lowercase letters (`o e a s`) are allowed in a material where they carry a
+  texture better than a symbol (an `o` for a log's cut end), never a set that spells or reads as words: lowercase
+  written on a 4 × 8 stone face in full rows read as paragraphs of text, and was taken out.
 - **A long run of one character reads as a band.** Rows of `-----` across the snow and stacked `^^#  ___  ___` ledges
   read as lines of text. Break a run past three to five alike by picking again without that character (`among`
   without it), and draw what lies along a row with noise in it, so its crest steps a row every few cells.
@@ -442,16 +447,14 @@ it is, ASCII art. So:
   a still was a clutter of strokes where the ramp's was a lit cone. A cloud in characters takes a ramp.
 
 **A letter's ground and the dark box.**
-- **A letter stands on a share of its own ink**, so a lit letter whose share is 0 punches a black box into the lit tone
-  beside it, and on a soft ground the box spreads into a dark blot. Match the grounds instead: give every cell of a
-  surface one share and an ink that is the surface's tone over that share (the gorge's rock: 3/7, an ink of the tone ÷
-  3/7), so the grounds together are the tone and the letters stand on it. A speck on a pale body takes an ink of the
-  body over its share. Better still, in a theme of letters, leave the ground out (above).
+- **A put's letter with no ground stands on what lies under it**; one with a ground stands on a share of its own ink,
+  and a share that does not match the tone beside it punches a box into it, which on a soft ground spreads into a
+  blot. Where a surface is laid in cells, match the grounds: every cell of it one share and an ink that is the
+  surface's tone over that share (the gorge's rock: 3/7, an ink of the tone ÷ 3/7). In a theme of letters a solid's
+  tone is better a material's body (below).
 - **One share cannot match both a dim ground and a pale one.** Where a surface is dim at night and pale by day, draw
   it as two stills split on `dark`, a share each.
-- **Ink 0 is part of it.** A letter laid on ink 0 shows its own ground there: a lighter day ink 0 made the spruce's
-  first snow letters, on their pale ground, black boxes until either the ink 0 or the snow was changed. A tone's or a particles field's letters leave
-  the ground as it lies and need no match.
+- **A tone's or a particles field's letters** leave the ground as it lies and need no match.
 
 **A hard ground and a pixel a cell.**
 - **On a hard ground each cell keeps its own ground** edge to edge. With 2 pt cells a cell is a pixel of a painting
@@ -478,8 +481,8 @@ it is, ASCII art. So:
   it at full screen too, where its dots can read as beads.
 
 **A cloud in characters.**
-- **One picture a theme, one point a cell.** All of a theme's clouds in characters share one ramp, and a cell shows one
-  point's letter however many land in it, so lay the points for the cells: the spruce's 9 470 points give about three
+- **One picture a theme, one point a cell.** All of a theme's clouds in characters are gathered into one picture, and a
+  cell shows one point's letter however many land in it, so lay the points for the cells: the spruce's 9 470 points give about three
   near points a cell at density 1. A cloud is the same in every density, so a denser grid has fewer points a cell (1.6
   at 1.5): holes open and close as the boughs turn, and the flutter rises (12.1 % against 8.4 %).
 - **A point's light smooth round a turning thing.** No noise in a point's light, and a colour fixed for each bough,
@@ -487,7 +490,7 @@ it is, ASCII art. So:
 - **The ramp, dark to full.** `" .:-=+*#%@"` with a space at its head leaves the shaded side and a skirt's underside
   empty, yet hiding what is behind; `ambient` keeps the far side at `.` and `:` rather than gone. `gain` lifts the light
   until the brightest lit needles reach the last character (1.04 in the spruce); `dim` is the share of its ink a dark
-  point keeps (0.22). A light that must vanish on the far side is a second cloud with the same ramp and a `back` of 0.
+  point keeps (0.22). A light that must vanish on the far side is a second cloud in the same material with a `back` of 0.
 - **The question is not drawn by it.** Its letters change as it turns. Draw the question in cells where the motion
   leaves it standing, as the spruce's star of strokes on the axis it turns about.
 - **Baked marks cannot sit on a turning cloud.** A baked fleck of snow would slide off its bough within seconds and
@@ -507,9 +510,89 @@ it is, ASCII art. So:
 **What else the samples found.**
 - **A small area of particles that wraps pops.** A grain that leaves its area comes back at the other end at whatever
   brightness it has, so a short area round a plant showed spores popping into the open. Give a field a column as tall
-  as the canvas, its grains rising straight, so its wrap lies out of sight.
+  as the canvas, its grains rising straight, so its wrap lies out of sight. In a tiny area the grains never leave the
+  spot at all: a chimney's smoke in an area of 3 × 1 cells piled up at the mouth into a white blob that read as a lamp;
+  a column taller than a grain rises in its life made it a thin plume.
 - **A region drawn again under a light ends where the light does.** A light that falls as 1/(1 + d²) still has a tail
   at the region's edge and leaves its box standing; one that falls as a Gaussian is gone before it.
+
+## Solid things written in materials, light behind them
+
+What two probes and a sample scene taught, drawn after scenes from videos of ASCII art and judged as a whole against
+them: a waterfall over dark rock, a house and garden seen from above, and a log hut on a crag under the northern
+lights, in letters of 4 × 8 pt. The probes reached about two thirds of their references; the hut, after two rounds of
+a fresh judge, about half to two thirds. The calls are in `vocabulary.md`: `g.material`, "A cloud in characters" and
+"Light behind the written".
+
+**The style.**
+- **The solid is written**: letters in a cloud lit from the side, each surface in a material of its own. A form gets
+  about 12 cells across at least, or it reads as a speck. Lines along a surface come from lighter points along its
+  lines, not from a drawn outline.
+- **What is not solid is light**: a sky, a mist, a fall's sheet or a pool's sheen is a wash of soft free marks with no
+  letters, spray and snow and smoke are particles. Never a grey patch or a painted field of whole cells.
+- **Still water is rows of strokes; rushing water is light.**
+- **Three layers**: solids in letters on their bodies, washes without letters, and particles and free marks.
+- **One main subject in three planes** (near, the subject, far), a camera a little askew, warm light against the cold
+  night.
+- **Judge the whole against the references**, side by side, not only each picture's faults. A judge's line "materials
+  told apart" can pass while the picture is still well under its reference.
+
+**Letters.**
+- **Letters of the reference's size.** The references' letters are about 4.3 × 7.2 pt in a strip of about 80 columns;
+  a 4 × 8 pt cell at density 1 matched them. A 4 × 6 cell at density 1.5 is a letter of 2.7 × 4 pt in full screen, a
+  speck. Choose the cell and the densities so every window draws a letter about the reference's size.
+- **Every cell of a solid is written.** No space in a solid's ramp: its darkest is a dim `.` or `:`, and a shaded face
+  is dense dim marks (`: ; \`), never empty. A space suits a thing of light on the dark (the spruce), not a solid.
+- **Brightness on the ink, not the character.** Give each colour several tone inks (the hut: 8), let a point's light
+  pick its tone, and run the material at `gain` 1 and `dim` 1. The character then never depends on the camera, and a
+  swaying cloud changes 0.3 % of its written cells a tick (the turning spruce, whose light picks the letter, 8.4 %).
+- **A character by the direction of what a point draws.** Work out each point's grain (a log's course, a board, the
+  roof snow's fall line, a bough from trunk to tip, a crag's fall line), project it to the screen and read it as
+  `- / | \` in the cell's own proportion (in a 4 × 8 cell a `/` stands at about 63°). One stroke a material, with a
+  dim mark for its dark points: each kind of surface times each direction is a material on its own body, which fills
+  the 32 fast (the hut has 23). A sparse second mark breaks a field that is too even (`, '` at a fifth of the snow, `! '`
+  at a fifth of the lit stone).
+- **Materials told apart at a glance**, each by its own stroke and ink. A far fell's grey strokes beside a crag's grey
+  strokes read as one stone.
+
+**Bodies.**
+- **A body is the surface's own dark colour, darker than the sky in every light, by day too.** The light is in the
+  letters. The hut's first day gave snow and stone light bodies, a white slab and a grey slab under faint letters,
+  and read as a painted picture; with dark bodies and lit letters the day reads as the night does. A snow body a
+  little lighter than the stone's keeps the two apart.
+- **A shining point always draws a halo**, whatever its ink. Windows that are dark glass by day are a cloud of their
+  own that shows only when it is not day; the hut's day windows were pink blurs until they were.
+
+**Form.**
+- **Lit volumes, not an even sheet of one stroke.** The hut's first crag was a barcode of `|` over two thirds of the
+  strip. Light it from the side, as ribs with a broad face to the light and a short one in shade, the shade its own
+  material; joints across a lit face every few rows (`-`), a brighter crest line on each rib, ledges with snow tops.
+  Where the light must carry the form, work it out in the source and give the cloud `ambient` 1 and no `light`.
+- **Far planes recede**: a body only a little off the sky in each light (by day lighter than the near snow and
+  stone), sparser letters (`^` on the crest, `_` on snow, `.` on bare rock), colder and fainter inks, and a crest that
+  rises and falls over 6 to 12 cells, written on the sky's own ground. In near tones and with notches of 2 or 3 cells
+  the fells read as a wall right behind the roof.
+- **Fray toward the text by tone, not by dropping cells.** Cells dropped at the edge read as torn dark squares on a
+  day sky. A veil of soft free dots in the sky's ink over the edge, after the clouds in the stack, fades it.
+- **Dusk is its own light**: the afterglow on the faces turned to it (rose on lit snow and stone) and the shade cold.
+  Without it dusk reads as night with a warm hem.
+
+**The stack.**
+- **Light behind, light before.** An aurora, a sky's wash and a far mist stand before the clouds in characters in the
+  stack, so the written hides them and the ridge and the roof cut the aurora softly; smoke, snow's glitter and a low
+  near mist stand after them and lie over.
+
+**What the engine does not do yet.** Limits the probes and the hut met; a theme works within them, and none of the ways
+round them is a model:
+- The flash check refuses dense fast falling particles: a fall of 6 000 grains at 200 pt a second failed, and the
+  quarter that passed looked thin. Rushing water cannot yet be dense.
+- The free marks' area counts a lens as its size squared however thin, so strokes across cells as free marks (needles,
+  blades of grass) run out at a few thousand.
+- Free marks follow neither the camera's motion nor the gather: on a swaying camera a mist stands still while the fells
+  move under it. Soft light can bear it; strokes laid over a cloud slide off it.
+- A cloud is a still: grass and leaves do not stir.
+- A letter's weight is fixed: a `|` is about a fifth of its cell wide, the references' about a third.
+- 32 materials: kinds times directions fill them, and soft areas then band.
 
 ## Learned in Sea Railway
 

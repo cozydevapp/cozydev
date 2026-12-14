@@ -62,11 +62,28 @@ scene belongs to its step; a later step redraws its own.
   strokes picked by the shape of the light they catch, their bodies a faint pale ground with specks, the tree's shadow
   over them. The ground is dark by day as by night; the day is in the inks' colours. The question brings out a star of
   strokes at the top, on the axis the tree turns about, so it stands still as the tree turns under it; the urgency
-  burns it red and beats it once a second. `SampleTests` holds its density 1 to its caps and its check.
+  burns it red and beats it once a second. `SampleTests` holds its density 1 to its caps and its check. Since
+  materials (the cliff hut's step) its source is as it was: its cloud's `chars` written in place makes its one
+  material. What changed is a put without a ground, which now stands on what lies under it: the strokes of its snow,
+  laid with no ground, lost the dark boxes they stood in on the drifts' pale ground.
 - `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its
-  cases in `gates.json` hold it to the heavy theme's 4 ms a frame.
+  cases in `gates.json` hold it to the heavy theme's 4 ms a frame. Its dots put with no ground stand on the ground
+  under them since the cliff hut's step, so the black under them lifted, by at most 13 of 255 a channel; its source
+  is as it was.
+- `cliffhut/`: a log hut on a ledge of a snowy crag under the northern lights, in letters of 4 × 8 pt in densities
+  1 and 1.5 (the step of materials, bodies and light behind the written), and the model for a theme whose solids
+  are written. Every solid is a cloud in characters, gathered into one picture, every cell of it written on the
+  surface's own dark body, darker than the sky by day too, its brightness in tone inks and its character a stroke
+  along the direction its grain runs on the screen: 23 materials, each a kind of surface and a direction. The crag
+  is four buttresses lit from the upper right, with a shade of their own, joints, crests and snow ledges; the far
+  fells recede in rounded swells near the sky's tone, in sparse `^ _ .`; the crag frays toward the text under a
+  veil of sky. The aurora, the afterglow and the valley mist are free light before the clouds in the stack, so the
+  ridge and the roof cut them; the smoke, the snow's glitter and a low mist lie over. The windows shine at night and
+  by dusk, in a cloud of their own; dusk lights the lit faces rose. The question lights the lantern by the door
+  amber in whole cells, its light breathing on the wall and the snow; the urgency burns it red and beats it once a
+  second. The camera sways 1.2° over 48 s. `SampleTests` holds its density 1 to its caps and its check.
 - `caps-chars/`: the scene at the gather's cap, made for measuring and not for looking at: one cloud of 262 144 points
   in characters, every point a theme's clouds in characters may hold, turning slowly on a canvas of 4 × 6 pt cells that
   fills the strip in full screen, in densities 1 and 1.5, its points in three materials with grounds, and a free field
