@@ -11,18 +11,21 @@
 // stack, so the hut, the cliff, the trees and the fells hide it where they stand; the smoke from the chimney and the
 // snow's glitter lie after them, over the written.
 //
-// Three planes: the near slope at the frame's foot with two spruces in snow, the cliff with the hut on its ledge and two
-// small spruces beside it, the main subject; and a ridge of far fells behind, low under the hut's roof, which stands
-// against the sky. The camera stands across the gulf a little under the ledge, the hut turned so its gable with the door
-// faces the left and the moon, and its long wall with two windows the right, in the shade.
+// Three planes: a knoll of snow at the frame's lower left with two spruces in it, the cliff with the hut on its ledge
+// and two small spruces beside it, the main subject; and a ridge of far fells behind, low under the hut's roof, which
+// stands against the sky and the aurora's hem. The camera stands across the gulf over the hut's ridge, looking a little
+// down, the hut turned so its gable with the door faces the left and the moon, and its long wall with two windows the
+// right, in the shade.
 //
 // When the agent asks, the lantern by the door is lit bright and its light breathes on the wall and the snow round it,
 // in whole cells; when the question is urgent the lantern burns red and beats once a second.
 //
 // Units on the canvas are its points: x from the canvas's left edge, y down from its top. The canvas is 86 columns by
 // 110 rows of 4 × 6 pt in density 1 (344 × 660 pt), anchored at the bottom: the strip is its right 240 pt and the core
-// its lower 600, so the 104 pt left of the strip and the 60 over the core are the margin a larger window shows. World
-// units are metres: x to the right, y up, z away from the eye.
+// its lower 600. The 104 pt left of the strip lie under the terminal's text in a window of 960 × 600 and right of it in a
+// full screen, so nothing solid stands there: the fells, the knoll and the spruces dissolve before the strip's left edge
+// and only sky and a trace of the aurora reach over it. The 60 pt over the core are the margin a taller window shows.
+// World units are metres: x to the right, y up, z away from the eye.
 
 const TAU = Math.PI * 2;
 const CW = 4, CH = 6, COLS = 86, ROWS = 110;
@@ -119,10 +122,11 @@ function project(p) {
 }
 // Whether a point lands on the canvas with a margin for the sway.
 const onCanvas = (p, m = 16) => { const [x, y, d] = project(p); return d > 1 && x > -m && x < W + m && y > -m && y < H + m; };
-// What reaches toward the canvas's left edge dissolves before it, thinner and darker, so a wider window shows no seam
-// where the canvas ends: whether a point at canvas x is kept, by a hash of where it lies, and how many steps darker.
-const keptAtEdge = (x, a, b) => h2(a * 3.17 + 0.3, b * 5.11 + 0.7) < smooth(6, 64, x);
-const edgeSteps = (x) => clamp(Math.floor((64 - x) / 20), 0, 3);
+// What reaches toward the strip's left edge dissolves before it, thinner and darker, so nothing solid lies under the
+// text at 960 × 600 and a full screen shows no seam where it ends: whether a point at canvas x is kept, by a hash of
+// where it lies, and how many ink steps darker it is.
+const keptAtEdge = (x, a, b) => h2(a * 3.17 + 0.3, b * 5.11 + 0.7) < smooth(OFFX + 2, OFFX + 58, x);
+const edgeSteps = (x) => clamp(Math.floor((OFFX + 58 - x) / 18), 0, 3);
 
 // ---- the hut, in its own frame: x across the gable, z along its long walls, y up from the floor ----------------------
 const HW = 3.8, HD = 4.4, WALL = 2.3, RIDGE = 1.7, OVER = 0.4, LOGR = 0.14;
@@ -269,12 +273,14 @@ const BLOCKS = [
   { c: [8.4, -4.9, -4.8], h: [3.0, 1.6, 2.4], yaw: -0.08 },
   { c: [11.6, -4.4, -4.2], h: [2.8, 1.7, 2.4], yaw: 0.12 },
 ];
-const BLOCK_POWER = 2.6;
-// Down the cliff its letters sink into the dark of the gulf: an ink a step, by height.
+const BLOCK_POWER = 2.6;  // how square a block is: 2 a sphere, higher a box with rounded edges
+// Down the cliff its letters sink into the dark of the gulf: the ink step at height y, and each step's share of the
+// full colour (the fells and the knoll take the same steps toward the strip's edge).
 const FADE_STEPS = 4;
 const fadeStep = (y) => clamp(Math.floor((4.2 - y) / 2.0), 0, FADE_STEPS - 1);
-const FADE = (k) => [0.9, 0.55, 0.32, 0.18][k];  // how square a block is: 2 a sphere, higher a box with rounded edges
-const ledgeTop = (x) => BLOCKS[0].c[1] + BLOCKS[0].h[1];
+const FADE = (k) => [0.9, 0.55, 0.32, 0.18][k];
+// The top of the ledge the hut stands on.
+const LEDGE_TOP = BLOCKS[0].c[1] + BLOCKS[0].h[1];
 function blockPoints(b, k, spacing) {
   const out = [];
   const [a, bb, c] = b.h, n = BLOCK_POWER;
@@ -298,8 +304,8 @@ function blockPoints(b, k, spacing) {
     const toEye = unit(EYE.map((e, m) => e - p[m]));
     if (nrm[0] * toEye[0] + nrm[1] * toEye[1] + nrm[2] * toEye[2] < -0.12) continue;
     if (!onCanvas(p)) continue;
-    // Snow on what turns up, its edge ragged; on the ledge everywhere it faces up.
-    // The ledge under the hut is under snow; a lower block's top in patches, fewer down the cliff.
+    // Snow on what turns up, its edge ragged: the ledge under the hut wherever it faces up, a lower block's top in
+    // patches, fewer down the cliff.
     const patchy = k === 0 ? 0.55 : 0.68 + 0.08 * clamp(2 - b.c[1], 0, 6) / 6;
     const snowy = nrm[1] > patchy + 0.3 * (vnoise(p[0] * 1.1 + k, p[2] * 1.3) - 0.5);
     if (snowy) {
@@ -347,7 +353,7 @@ function sprucePoints(base, height, radius, spacing, seed) {
   return out;
 }
 
-// ---- the near plane: a slope of snow at the frame's foot, a spruce in it at the left and one at the right edge -------
+// ---- the near plane: a knoll of snow at the frame's lower left and two spruces in it, inside the strip -------------
 function nearPoints() {
   const out = [];
   // A knoll of snow at the frame's lower left, rising toward the left, its crest ragged; it ends in the air of the gulf.
@@ -362,23 +368,25 @@ function nearPoints() {
     out.push({ p, n: unit([-gx, 1, -gz]), mat: "snow", ink: "snow" + clamp(1 + edgeSteps(px), 0, FADE_STEPS - 1), light: 0.7 + 0.2 * (vnoise(xx * 2.6, zz * 2.6) - 0.5)
       + 0.24 * (vnoise(xx * 7.1 + zz, zz * 6.3) - 0.5) });
   }
-  out.push(...sprucePoints([-3.5, knoll(-3.5, -18) - 0.2, -18], 4.0, 1.1, 0.03, 5));
-  out.push(...sprucePoints([-5.0, knoll(-5.0, -21) - 0.2, -21], 2.4, 0.75, 0.03, 9));
-  return out.filter((q) => onCanvas(q.p));
+  out.push(...sprucePoints([-2.0, knoll(-2.0, -18) - 0.2, -18], 3.4, 1.0, 0.03, 5));
+  out.push(...sprucePoints([-0.2, knoll(-0.2, -16.5) - 0.2, -16.5], 2.4, 0.75, 0.03, 9));
+  // A bough that reaches toward the strip's edge dissolves there as the knoll does.
+  return out.filter((q) => onCanvas(q.p) && keptAtEdge(project(q.p)[0], q.p[0] * 7.3, q.p[1] * 3.1 + q.p[2]));
 }
 
 // ---- the mid plane's trees: two small spruces on the ledge right of the hut ------------------------------------------
 function ledgePoints() {
   const out = [];
-  out.push(...sprucePoints([6.4, ledgeTop(6.4) - 0.05, 1.4], 2.6, 0.75, 0.04, 13));
-  out.push(...sprucePoints([7.6, ledgeTop(7.6) - 0.05, 2.4], 1.9, 0.6, 0.04, 21));
+  out.push(...sprucePoints([6.4, LEDGE_TOP - 0.05, 1.4], 2.6, 0.75, 0.04, 13));
+  out.push(...sprucePoints([7.6, LEDGE_TOP - 0.05, 2.4], 1.9, 0.6, 0.04, 21));
   return out;
 }
 
 // ---- the far plane: a ridge of fells across the gulf, low under the hut's roof, snow on their tops --------------------
 const FAR_Z = 150;
 // The fells' crest: low, far under the eye, a long ridge with two tops at the left.
-const ridge = (x) => -6 + 7 * vnoise(x / 16, 1) + 4 * vnoise(x / 6, 2) + 1.2 * vnoise(x / 2.2, 3);
+// Its small tops are steep enough that the aurora's hem, coming down behind it, is cut by a jagged line.
+const ridge = (x) => -6 + 7 * vnoise(x / 16, 1) + 4 * vnoise(x / 6, 2) + 2.6 * vnoise(x / 2.2, 3) + 1.2 * vnoise(x / 0.9, 4);
 function farPoints() {
   const out = [];
   const step = 0.2;
@@ -474,8 +482,9 @@ function generate() {
   g.freeLoop("aurora", { seconds: AUR, every: AUR_EVERY }, (f, k, t) => {
     const ph = TAU * t / AUR;
     const curtains = [
-      { base: 196, amp: 30, len: 80, off: 0, gain: 1, rays: 4, step: 3.2 },
-      { base: 132, amp: 22, len: 56, off: 2.1, gain: 0.7, rays: 3, step: 3.8 },
+      // The near curtain's hem dips behind the fells' crest and the hut's roof, so they cut it.
+      { base: 262, amp: 26, len: 80, off: 0, gain: 1, rays: 4, step: 3.2 },
+      { base: 186, amp: 22, len: 56, off: 2.1, gain: 0.7, rays: 3, step: 3.8 },
     ];
     curtains.forEach((c, ci) => {
       for (let xi = 0; xi < W / c.step; xi++) {
@@ -494,7 +503,6 @@ function generate() {
           const size = 20 + 8 * h2(xi, s + ci);
           const y = hem - s * (14 + 8 * h2(xi, ci + 11)) - 8 + 9 * (h2(xi, s + 3) - 0.5);
           const level = Math.round(clamp(b * (1.15 - 0.22 * s), 0, 1) * 3.5);
-          if (level < 0) continue;
           const set = s < 2 ? auroraInks[0] : s < 3 ? auroraInks[1] : auroraInks[2];
           const alpha = Math.round(clamp(0.75 * b * (1 - 0.15 * s), 0, 1) * 15) / 15;
           if (alpha < 1 / 15) continue;
@@ -511,7 +519,9 @@ function generate() {
     // Four rows from behind the crest upward, each fainter, so the band fades into the sky over it.
     for (let k = 0; k < 4; k++) for (let x = 6 + 11 * (k % 2); x < W + 16; x += 22) {
       const y = 276 - 22 * k + 14 * (vnoise(x / 40, k * 3) - 0.5);
-      const a = Math.round(clamp([0.5, 0.4, 0.24, 0.12][k] * (0.75 + 0.5 * vnoise(x / 60, 7 + k)), 0, 1) * 15) / 15;
+      const a = Math.round(clamp([0.5, 0.4, 0.24, 0.12][k] * (0.75 + 0.5 * vnoise(x / 60, 7 + k))
+        * (0.15 + 0.85 * smooth(OFFX - 60, OFFX + 30, x)), 0, 1) * 15) / 15;
+      if (a < 1 / 15) continue;
       f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: glowInk, alpha: a, add: true });
     }
   }).when("!dark");
