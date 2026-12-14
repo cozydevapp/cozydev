@@ -1,0 +1,38 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: the bud on the trunk's flank opens into a glowing star of a flower, and its light falls on the bark, the moss and the vine round it.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "playing:bloom-opens"]},
+        {"after": 0, "within": 3, "holds": ["shows:bloom"]},
+        {"never": true, "holds": ["shows:urgent"]}
+      ]
+    },
+    {
+      "name": "answered",
+      "about": "A question asked at 1 s and answered at 4 s on an autumn night: the flower closes back into its bud.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "signal asking"}, {"at": 4, "do": "signal off"}],
+      "watch": {"from": 3.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 3, "holds": ["asking", "shows:bloom"]},
+        {"after": 1, "within": 0.2, "holds": ["playing:bloom-closes"]},
+        {"never": true, "holds": ["shows:urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the open flower flushes rose and amber and beats once a second, a warm ring of light laid round it.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 2.5, "holds": ["urgent", "shows:bloom", "shows:urgent"]}
+      ]
+    }
+  ]
+}

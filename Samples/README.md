@@ -42,6 +42,17 @@ scene belongs to its step; a later step redraws its own.
   wall's cells under a figure of rays round it flip into the rays like a departure board (`g.flap`), and back when it
   is answered; the urgency beats a ring of stars between the rays once a second. `SampleTests` holds its density 1 to
   its caps and its check.
+- `moss/`: an old trunk in a dark wood at night, seen from near, in cells of 2 × 2 pt on a hard ground (step 3b), a
+  cell one pixel of the painting, of one colour edge to edge, so no lattice shows. Moss climbs the trunk's left flank
+  in cushions; glowing shelf fungi grow on it in tiers from its foot to high up, with blue pinheads in the moss and a
+  branch stub hung with beards; a fallen log lies at its foot with small glowing caps on its back, and far trunks and
+  vines stand in the dark behind. The plants' light on the moss, the bark and the air is worked out at the bake from
+  where each grows and how each surface turns toward it, and laid in fine steps of each material's inks; the plants'
+  cells emit, one cell each, the glow's wide reach carries the shine of the air and a near reach their slowly
+  breathing halo. Spores and two pale lights drift as free grains. The question opens the bud of the plant on the
+  trunk's flank into a star of a flower whose light falls on what stands round it; the urgency flushes it red and
+  beats a warm ring of light round it once a second. The value `ground` set to `soft` draws the same scene on a soft
+  ground. `SampleTests` holds its density 1 to its caps and its check.
 - `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its

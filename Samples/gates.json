@@ -47,5 +47,12 @@
   {"name": "gorge-night-full", "about": "the gorge at night in full screen, in its density of 1.5",
    "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
    "theme": "Samples/gorge/gorge.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
+   "thisOnly": true},
+  {"name": "moss-night", "about": "the moss at night in 960 x 600: a pixel a cell on a hard ground, the plants' cells emitting into both reaches of the glow, spores and drifting lights",
+   "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "from": 5, "seconds": 8, "end": 15,
+   "theme": "Samples/moss/moss.scene.bin", "env": {"COZYDEV_DEV": "1"}, "thisOnly": true},
+  {"name": "moss-night-full", "about": "the moss at night in full screen, in its density of 1.5",
+   "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
+   "theme": "Samples/moss/moss.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
    "thisOnly": true}
 ]
