@@ -378,6 +378,127 @@ full screen (`--size full`): at full screen nothing that carries the question or
   both sides even, 1.25 both divisible by 4, 4/3 by 3, a whole density any. Sides that share a factor give finer
   steps (128 × 400 takes 1.25, 1.5 and 2; 127 × 400 only whole ones).
 
+## Letters, a hard ground, fine grain and a flap
+
+What three sample scenes taught, each drawn for the engine and judged by fresh eyes in two rounds: the gorge (a rock
+wall in strokes of the font picked by the shape of its light, a heron in fine grain, a question that flips in), the
+moss (an old trunk in 2 pt cells on a hard ground, lit by its own plants) and the spruce (a turning cloud of points
+gathered into letters). Like the probe scenes above, they do not ship with the app. The calls are in
+`vocabulary.md`, "A glyph theme's characters".
+
+**Whether letters at all.**
+- **Letters are a choice, not the default.** Marks, dots and free grain read as a picture; letters beside the
+  terminal's text are read as text wherever they can be. Choose them when the scene is about being written: a wall
+  whose strokes are its light, a tree that turns in letters. Then draw with them as with any mark: one material, one
+  kind of stroke.
+- **No letters that read as words.** The gorge's first wall, picked from 60 characters with letters among them, read as
+  "vucaaww###" and "&&K" beside the text. Its wall is now 25 strokes and no letter and no digit
+  (`` .,'`:-_~=+*^!|/\()[]<>#%``), and the spruce's 18 the same kind. The standard set has letters and digits; a scene
+  beside the text takes its own.
+- **A long run of one character reads as a band.** Rows of `-----` across the snow and stacked `^^#  ___  ___` ledges
+  read as lines of text. Break a run past three to five alike by picking again without that character (`among`
+  without it), and draw what lies along a row with noise in it, so its crest steps a row every few cells.
+
+**The cell and the window.**
+- **The smallest cell for letters is 4 × 6 pt.** Below it a letter is a speck.
+- **Sides that share a factor give finer steps of the scale.** The scale steps where a cell is whole pixels on the
+  screen, by one over the pixels a point times the largest factor the sides share: on a Retina screen in density 1
+  that is quarters for 4 × 6 and 6 × 8, eighths for 4 × 8, and halves for 5 × 7, which then jumps between window
+  sizes.
+- **A theme of letters with densities gets more letters in a larger window**, as the terminal's own text does, and
+  a density is drawn from the same source in points (above). Letters at one pixel a point are 4 × 6 pixels, blobs in
+  which `#` and `A` read alike: the picture must still hold there by where its ink lies, not by which letter it is.
+
+**Letters that keep still.**
+- **A letter must not flutter.** It changes when its light clearly does: pick with `keep` set to the letter the cell
+  had and a `by` that suits the scene (the gorge's pool keeps its lying strokes by 0.18 while the ripples' light still
+  fits them). In a loop, work the letters out ahead, in order and twice round, so the draw stays pure and frame 0
+  keeps the last frame's letter.
+- **Count the flutter.** The share of lit cells that change letter from one tick to the next, over a whole loop or
+  turn, says how calm letters are; a turning cloud in the sketch's way was 7.9 % (about two changes a cell a second),
+  and the spruce 8.4 %, counted by a
+  script that does the gather as the engine does.
+
+**Picking by shape.**
+- **For a picture whose light the source knows exactly**, worked out in six boxes a cell and given to
+  `g.chars.nearest`, a letter carries the light's shape: a lit slab top in strokes with their ink at the top, a crack's
+  lit lip in a standing stroke. The gorge's wall is a height field lit by a moon and a lantern, its light worked out on
+  a lattice of 2/3 pt, four points to a box. Keep the strokes that lie along an edge for edges: `among` the edge
+  strokes and one or two fills. A ramp by mean light alone (`g.chars.shade`) draws the same wall flatter.
+- **Not for a few scattered points.** A cloud's points are too few in a cell to say its shape: summed into six boxes
+  and picked by shape they changed 14.6 % of the lit cells a tick against 7.9 % for a ramp from the nearest point, and
+  a still was a clutter of strokes where the ramp's was a lit cone. A cloud in characters takes a ramp.
+
+**A letter's ground and the dark box.**
+- **A letter stands on a share of its own ink**, so a lit letter whose share is 0 punches a black box into the lit tone
+  beside it, and on a soft ground the box spreads into a dark blot. Match the grounds instead: give every cell of a
+  surface one share and an ink that is the surface's tone over that share (the gorge's rock: 3/7, an ink of the tone ÷
+  3/7), so the grounds together are the tone and the letters stand on it. A speck on a pale body takes an ink of the
+  body over its share (the spruce's snow: a seventh, its ink seven times the body).
+- **One share cannot match both a dim ground and a pale one.** Where a surface is dim at night and pale by day, draw
+  it as two stills split on `dark`, a share each.
+- **Ink 0 is part of it.** A letter laid on ink 0 shows its own ground there: a lighter day ink 0 made the spruce's
+  snow letters black boxes until either the ink 0 or the snow was changed. A tone's or a particles field's letters leave
+  the ground as it lies and need no match.
+
+**A hard ground and a pixel a cell.**
+- **On a hard ground each cell keeps its own ground** edge to edge. With 2 pt cells a cell is a pixel of a painting
+  (the moss): a `dot` of size 0 on `ground` 1 draws the cell its ink edge to edge, the same pixels as a `square` of
+  size 1, by the plain path.
+- **When 2 pt cells are worth their cells**: when the picture is painted with light, form from light worked out at the
+  bake and laid in fine steps of each material's inks (the moss: 26 steps of moss, 18 of bark, 18 of air), and
+  nothing in cells moves, since a moving cell steps 2 pt. Life is then in free grains and lights: the moss's spores,
+  its wisps and its breathing halo. The canvas is at most 128 columns, so 256 pt wide in 2 pt cells, and the glow's
+  work grows as the cell shrinks (above). A scene of letters or marks wants larger cells.
+- **Let the painting dissolve into ink 0** pixel by pixel toward the canvas's edges, or carry its subject past the
+  top, so a larger window shows no seam where the canvas ends.
+
+**Fine grain: the heron.**
+- **The model for a fine subject in a world of letters** is the gorge's heron: free marks on a lattice of about 1.5 pt
+  of its own, every other row offset and turned with the body; dots on the breast, lenses on the wings darker toward
+  the flight feathers, an S-neck three dots across lit as a tube. Each mark is lit by the moon from the upper left and
+  the lantern from the right, with a rim, so the body is modelled by light and not drawn round. Under it a shadow on
+  the water (a still of cell shades, longest away from the lantern), and below it its reflection where it stands in
+  water: its marks turned about the waterline, squeezed, broken into lying strokes with rows missing, swaying, fainter
+  with depth. Once a loop it looks down at the water and lifts and sets down a foot.
+- **It belongs among letters**, where its fine grain stands against the 4 × 6 cells around it. Among 3 pt dots it is
+  the same grain as everything else and reads as nothing. Free marks grow with the window without densities; look at
+  it at full screen too, where its dots can read as beads.
+
+**A cloud in characters.**
+- **One picture a theme, one point a cell.** All of a theme's clouds in characters share one ramp, and a cell shows one
+  point's letter however many land in it, so lay the points for the cells: the spruce's 9 470 points give about three
+  near points a cell at density 1. A cloud is the same in every density, so a denser grid has fewer points a cell (1.6
+  at 1.5): holes open and close as the boughs turn, and the flutter rises (12.1 % against 8.4 %).
+- **A point's light smooth round a turning thing.** No noise in a point's light, and a colour fixed for each bough,
+  not each point: every time a cell's nearest point changes, noise makes it a new letter.
+- **The ramp, dark to full.** `" .:-=+*#%@"` with a space at its head leaves the shaded side and a skirt's underside
+  empty, yet hiding what is behind; `ambient` keeps the far side at `.` and `:` rather than gone. `gain` lifts the light
+  until the brightest lit needles reach the last character (1.04 in the spruce); `dim` is the share of its ink a dark
+  point keeps (0.22). A light that must vanish on the far side is a second cloud with the same ramp and a `back` of 0.
+- **The question is not drawn by it.** Its letters change as it turns. Draw the question in cells where the motion
+  leaves it standing, as the spruce's star of strokes on the axis it turns about.
+- **Baked marks cannot sit on a turning cloud.** A baked fleck of snow would slide off its bough within seconds and
+  hang in the gaps between tiers; snow on the tree is the cloud's own points.
+
+**The flap.**
+- **For a change of state only**, the question coming and being answered, never as idle motion: a flap is the
+  loudest motion a scene of letters has, and the eye is pulled to it each time.
+- **An enter flap shorter than three seconds**, since the question waits for it: the check asks the question to show
+  in the core within 72 ticks of arriving. The gorge's is every 2, flips 10, stagger 0.9: 20 frames, 40 ticks.
+- **Flip a figure, not a region.** Let only the cells under a shape that reads flip (the gorge's rays round its
+  lantern), so the churn stays inside it; a box of flipping wall read as noise. The wheel is the theme's characters by
+  cover, so a set without letters churns no letters. The scramble before a cell lands still reads as noise to a judge;
+  an ordered roll is not something a flap does today.
+- **Its two pictures count toward a frame's cells**: every frame holds the places of both.
+
+**What else the samples found.**
+- **A small area of particles that wraps pops.** A grain that leaves its area comes back at the other end at whatever
+  brightness it has, so a short area round a plant showed spores popping into the open. Give a field a column as tall
+  as the canvas, its grains rising straight, so its wrap lies out of sight.
+- **A region drawn again under a light ends where the light does.** A light that falls as 1/(1 + d²) still has a tail
+  at the region's edge and leaves its box standing; one that falls as a Gaussian is gone before it.
+
 ## Learned in Sea Railway
 
 - **The first theme built straight through with the studio's tools** (Sea Railway's write-up, 2026-11-18): two judges

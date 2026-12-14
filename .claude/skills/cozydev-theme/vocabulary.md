@@ -636,13 +636,23 @@ A glyph theme (`cozy.glyphs`) is a grid of cells (3 × 3 pt unless the canvas sa
 anywhere, in points, and spread light. Every number below is what the call takes; outside it the bake refuses.
 
 **In a cell**, `f.put(column, row, {...})`:
-- `mark`: `dot`, `dash`, `bar`, `long`, `slash`, `backslash`, `lens`, `square`, `ring`.
+- `mark`: `dot`, `dash`, `bar`, `long`, `slash`, `backslash`, `lens`, `square`, `ring`, or `char` with `char`, one of
+  the theme's characters ("A glyph theme's characters", below).
+- `ink`; `ground` 0...1, kept to sevenths (0): the cell's ground is that share of the put's own ink, so a put's ground
+  is never a colour of its own; `through` 0...1, kept to sevenths (0): how much of what lies under the put shows
+  through its mark and its ground.
 - `size` 0...1 (1 left out), for every mark but the lens. A lens takes `angle` and `weight` instead and refuses `size`;
   the others refuse `angle` and `weight`.
 - `angle` in radians, -2π...2π (0), counter-clockwise on screen from lying flat; kept to the nearest sixteenth of a
   half turn. `weight` 0...3 whole (1).
 - `tile: true`: the cell keeps its own ground, unblended with its neighbours', inside a darker joint (false).
 - `emit: true`: the cell feeds the glow with its ink (false). Its layer then needs `.emits`, below.
+
+**A frame keeps one cell a place.** The last put, shade or light a frame gives a place is the one it keeps: a light
+laid where the same frame has put a mark takes the mark's place, and a second light on a cell replaces the first.
+Lay a cell's light and its feeding of the glow in one call, and keep a light's ring off the cells a mark stands in:
+a ring of light laid after a flower's petals bleached them white, and a lamp's glass laid in one call and fed to the
+glow in a second lost its laid light. Nothing warns of it.
 
 **Light in a cell**, `f.light(column, row, {ink, strength, lay, glow})`: the ink times `strength` 0...1 is added to the
 ink and ground under it, and the mark is left as it lies. `lay` (true) lays it on its own cell; `glow: "near"` or
@@ -696,12 +706,17 @@ grains × tail × size². A frame's cells and free marks count together in the 8
 ## A glyph theme's cell and densities
 
 Everything a glyph theme says in points is in the theme's points: at scale 1 one is a point on the screen, and the scale
-grows with the window. The canvas takes two more keys, `cell` and `densities`:
+grows with the window. The canvas takes three more keys, `cell`, `densities` and `ground`:
 - `cell: [width, height]`, each a whole number of points 2...8 (`[3, 3]`): the cell's size, the theme's own. A cell that is
   not square counts a mark's lengths in its shorter side and holds the mark in its middle.
 - `densities: [1, 1.5, ...]`: at most four, the first 1, rising, none over 4, each giving a whole number of columns
   and rows (`columns` and `rows` times the density). The canvas is the same size in points in every density; a denser
   one has more, smaller cells, drawn when the window is large enough for it. Left out, the theme has density 1 alone.
+- `ground: "soft"` or `"hard"` (`"soft"`): how a cell's ground meets its neighbours'. A soft ground flows from cell to
+  cell, so the grounds together are a smooth wash; a hard one keeps each cell's ground its own from edge to edge, so a
+  cell is a square of one colour under its mark. It is the whole theme's choice, and a soft theme pays nothing for the
+  other. With 2 pt cells a hard ground makes a cell a pixel of a painting (`build.md`, "Letters, a hard ground, fine
+  grain and a flap").
 
 The bake runs `draw` once a density, so a theme reads which one it is building from `g`, and from `f` in a frame:
 `g.density`; `g.columns` and `g.rows`, that density's; `g.cell`, `{width, height}`, a cell of it in points (the canvas's
@@ -750,6 +765,11 @@ unit the theme keeps (a point's step is the cloud's `unit`).
 - `back` 0...1 (1): what a point whose normal faces away from the eye keeps of its light, shining or not, with a
   `light` or without. A flat point (no normal) is spared. It is per cloud.
 - `lit` 0...1 (0): how much of the theme's glow a point that does not shine takes (below). 0 reads no glow at all.
+- `chars: {among, gain, dim}`: the cloud is drawn in the theme's characters, a character a cell, and not as dots
+  ("A glyph theme's characters", below).
+- A cloud is the same in every density: the bake writes its points once for all of them, so a draw that reads
+  `g.density` and lays other points in a denser one is refused when the file is written ("density 1.5 differs from
+  density 1 in <cloud>'s frames"). A denser grid cannot be given more points.
 - A cloud has at least one point, and `when` and `emits`, nothing else of a layer's: no `enter`, `exit`, `on` or
   `count`. A cloud is a still.
 
@@ -774,6 +794,7 @@ point shows through a near one. `back` is what stands in occlusion's place: a po
 being covered. As it is per cloud, a light whose halo should drop when turned away has the halo in a cloud of its own,
 with a lower `back` than its heart. A point outside the canvas is not drawn, and the fade toward the text reaches every
 point: thinned and darkened as the cells are. The canvas does not scale with the window today; the cloud is drawn on it.
+A cloud in characters is the one that does hide: in each cell the point nearest the eye wins (below).
 
 **Time.** The scene's tick, 24 a second. Light mode keeps that pace; the guard's coarse level draws a cloud every
 second tick.
@@ -791,6 +812,98 @@ The area is each point's size in points squared (`size²` pt²), a shining point
 counted at the points' own size, not as drawn: a camera near its cloud draws up to sixteen times more, and nothing
 gauges that. The stack's 24 and the 8 000 cells and free marks a frame hold as before; a cloud's points are not counted
 among the 8 000.
+
+## A glyph theme's characters
+
+A glyph theme may draw letters: a cell's mark may be one of the theme's characters, drawn from JetBrains Mono
+Regular, the font that ships with the tool. The engine has no font. The bake draws each character's images into the
+file, its coverage in four levels at 8, 4, 2 and 1 pixels a point of the cell, each drawn at its own size, and the
+engine draws from those at every scale and density, blending two levels between steps. A theme without characters
+pays nothing for them. Whether a theme should be one of letters at all is `build.md`'s ("Letters, a hard ground,
+fine grain and a flap").
+
+**The theme's characters**, `chars` in `cozy.glyphs({..., chars})`: a string of them, in the order a cell names them,
+or `true` for the standard set. One to 64, each once, counted by code point; no control character. A character the
+font has no glyph for is refused with a line that names it, and nothing is ever drawn from a font of the system. The
+standard set is these 64, beginning with a space:
+`` .':-~=+*ox%#@0123456789v^AIlitrcseanmwMWNHKXZTLJY/\|()[]<>,;_"!``. A theme with `chars` is run twice by the bake:
+the first run stops at `cozy.glyphs`, which asks for the characters' images, and the second knows them.
+
+**How a letter sits.** The font's size is the largest at which a letter's advance fits the cell's width and the tallest
+reach of printable ASCII fits its height: about 5.7 pt in a cell of 4 × 6, 6.7 in 4 × 8, 7.6 in 6 × 8. The letter is
+centred across and its reach down. A character outside ASCII that reaches further is cut by its cell.
+
+**A character as a mark.** `mark: "char"` with `char` set to one of the theme's characters, in three places:
+- a put, `f.put(column, row, {mark: "char", char: "#", ink, ground, through, tile, emit})`;
+- a tone's step, `{at, ink, mark: "char", char}`;
+- a grid particles field, `g.particles({..., mark: "char", char})`.
+
+A character has no size, angle or weight; it may be a tile and may emit. Refused, each with a line: a character that
+is not one of the theme's (two letters in one `char` are not one), a character in a theme without `chars` (the line
+says to add them), `char` beside another mark, and a free mark or free grains as a character: a letter off the grid
+piles up. A put's letter stands on its own ground, a share of its own ink as any put's; a tone's or a field's letter
+leaves the cell's ground as it lies.
+
+**`g.chars`**, in a theme with characters (`undefined` in one without):
+- `set`, the characters as one string; `count`; `index(ch)`, a character's place, or −1.
+- `shape(ch)`: six numbers, the character's coverage averaged over the six boxes of its cell, two across and three
+  down, row-major from the top-left, each divided by the largest any of the theme's characters has in that box (0
+  where none has ink). The shapes are the set's: another set gives every character other numbers.
+- `cover(ch)`: its coverage over the whole cell, 0...1.
+- `nearest(samples, {among, keep, by})`: the character whose shape lies nearest `samples`, six numbers 0...1 for a
+  cell's light in its six boxes in the same order, by squared distance, the lowest index winning a tie. `among`, a
+  string of the theme's characters, limits the choice to those (all of them without it; empty is refused). `keep`, a
+  character, is returned unless the nearest lies nearer than it by more than `by` (0.12), both as distances over the
+  six numbers: give it the letter the cell had, and a letter changes only when its light clearly does.
+- `shade(level, {among, keep, by})`: `nearest` for an even light `level` 0...1 in all six boxes, a ramp by cover.
+- `wheel`: the characters by cover, rising, equal covers in the set's order. A flap turns its cells round it.
+
+**A flap**, `g.flap(name, {every, flips, stagger, seed}, from, to)`: a clip that flips one picture of characters into
+another, as a departure board does, made to be a layer's `enter` or `exit` and returned as `g.clip` returns one.
+`from(f)` and `to(f)` each draw a picture with puts alone (a shade or a light in either is refused); it needs the
+theme's characters.
+- `every` 1...4 ticks a frame (2); `flips` 1...48 (8), the frames a cell takes to land; `stagger` 0...2 (0.6), how
+  far apart the cells begin, as a share of `flips`; `seed` a whole number (1).
+- Each place either picture puts a cell in begins at a frame of its own, ⌊share × stagger × flips⌋ with the share
+  hashed from its column, its row and the seed, and lands `flips` frames later: before, it shows `from`'s cell, and
+  from then on `to`'s. Between the two, a place that is a character in either picture goes forward round the wheel
+  from its character in `from` to its character in `to` (from the wheel's first where it is another mark or none), in
+  `to`'s ink, through and ground (`from`'s where `to` has none), without tile or emit: a glowing letter glows when it
+  lands. A place whose two cells are equal never changes.
+- It has ⌈flips × (1 + stagger)⌉ + 1 frames: 14 at the defaults, 28 ticks, a little over a second. Every frame holds
+  the places of both pictures, so both count toward the cells a frame.
+- In a still scene (Reduce Motion, the pause, `shot --still`) a flap is not played: the layer it leads to shows at
+  once, as with any clip.
+
+**A cloud in characters**, `g.cloud(name, {..., chars: {among, gain, dim}}, draw)`:
+- `among`: a string of the theme's characters, the darkest first, at least two, each once: the cloud's ramp.
+- `gain` 0.01...64 (1): what a point's light is multiplied by before it picks its character.
+- `dim` 0...1 (0.4): the share of its ink a dark point keeps.
+- Each cell of the grid takes the point nearest the eye of those whose centres land in it, one point a cell however
+  large it is drawn, and shows `among[min(n − 1, ⌊light × n⌋)]` of the ramp's *n* characters, where `light` is the
+  point's light as a dot of it would be lit (its own light, the direction's, `back`, the fog), times `gain`, held to
+  0...1, in its ink times `dim + (1 − dim) × light`. A dark point takes the ramp's first character, so a ramp that
+  begins with a space leaves a dark side empty and still hides what lies behind it. A cell no point lands in, and
+  every cell's ground, are left as they lie.
+- A theme's clouds in characters are one picture: their `chars` must be the same, or the second is refused. They are
+  gathered together and laid at the stack place of the first of them that shows; a layer after it goes over it.
+- None of its points is drawn as a dot. Its shining points feed the glow as any cloud's; the fade toward the text,
+  the glow's light and the checks reach its letters as they reach any cell. A still scene shows it in its camera's
+  fixed view.
+
+**`shot --pixels 1`** draws a glyph theme as a screen of one pixel a point shows it (2, a Retina screen's, when not
+given): the window an older or an external display gives, where a letter in a 4 × 6 cell is 4 × 6 pixels. Only `shot`
+takes it, and only for a glyph theme.
+
+| | cap | | cap |
+|---|---|---|---|
+| characters | 64, each once | a cloud's ramp (`among`) | 2 or more of the theme's |
+| a cloud's `gain`, `dim` | 0.01...64, 0...1 | a flap's `every`, `flips`, `stagger` | 1...4, 1...48, 0...2 |
+
+The characters' images weigh `count × width × height × 85` bytes for a cell of `width × height` pt (64 + 16 + 4 + 1
+pixels a point of the cell, the four levels), written once for all densities and counted in every density's decoded
+bytes: 64 characters in a 4 × 6 cell are 130 560 bytes, in an 8 × 8 one 348 160. The 64 are a cap of their own; the
+images count toward the 16 MiB of a density's decoded bytes.
 
 ## The man's poses
 

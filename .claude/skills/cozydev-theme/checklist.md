@@ -33,6 +33,24 @@ margin: the grid grows with the window, and what read at one size can fall outsi
 another. For each density the theme lists, `check --densities all` judges it in its own window; every density passes
 its lines, or the theme does not.
 
+## A glyph theme of letters, a hard ground or a flap
+
+What the eye checks besides, by day and by night (`build.md`, "Letters, a hard ground, fine grain and a flap", says
+why each matters):
+
+- **The letters beside the text.** `shot --text` at 960 × 600 and in full screen: no run of letters reads as a word,
+  no row of one character reads as a band, and no letter stands in a box darker or lighter than the ground beside it.
+  Then the same at `--pixels 1`, where a letter is a few pixels: the picture still reads by where its ink lies.
+- **No flutter.** A film of each loop that draws letters, and of a whole turn or drift of a cloud in characters, as a
+  series of `shot --time` a tick or a few apart: the lit side holds, and no cell changes letter where its light did
+  not clearly change. Count the share of cells that change a tick where you can, and write it down.
+- **The flap in motion and with the scene still.** A film over the flap's ticks, entering and exiting: the churn stays
+  inside its figure and lands within three seconds of the question. Then `shot --still` with the question on: the
+  picture the flap leads to shows at once.
+- **A hard ground at a scale that is not whole.** A window that shows the theme at, say, 1.5 (1200 × 900): every cell is
+  one colour edge to edge, no lattice shows, and no seam where the canvas ends.
+- **A cloud in characters in every density.** A denser grid has fewer points a cell: look for holes in it.
+
 ## What `check` runs
 
 | rule | severity | what |
