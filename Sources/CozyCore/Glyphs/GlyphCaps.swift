@@ -37,6 +37,8 @@ public enum GlyphCaps {
     public static let dropStrength: ClosedRange<Double> = 0...8
     public static let ringsAPlace = 4
     public static let rampSteps = 8
+    /// A theme's characters (`GlyphChars`), each distinct.
+    public static let chars = 64
     /// The grains a free particles field may have, its count as the world may move it too, and a theme's in all.
     public static let grains = 4096
     public static let grainsATheme = 8192
@@ -94,8 +96,8 @@ public enum GlyphCaps {
         densities.prefix(Self.densities).reduce(0) { $0 + bounded($1) * bounded($1) }
     }
 
-    /// The blocks a file may hold: the stack's cap a density.
-    public static func blocks(for densities: [Double]) -> Int { stack * min(max(densities.count, 1), Self.densities) }
+    /// The blocks a file may hold: the stack's cap a density, and one more for the characters' images.
+    public static func blocks(for densities: [Double]) -> Int { stack * min(max(densities.count, 1), Self.densities) + 1 }
 
     /// Cells and free marks drawn a frame in density `density`: `cellsAFrame` × d², rounded down.
     public static func cellsAFrame(at density: Double) -> Int {
@@ -218,7 +220,9 @@ public enum GlyphCaps {
         return [
             whole("file bytes", fileBytes, Self.fileBytes(for: densities)),
             whole("head bytes", GlyphFile.headBytes(of: theme), headBytes(for: densities)),
-            whole(dense("decoded bytes"), layers.reduce(0) { $0 + $1.cells.count }, decodedBytes(at: d)),
+            whole(
+                dense("decoded bytes"), layers.reduce(theme.chars?.images.count ?? 0) { $0 + $1.cells.count },
+                decodedBytes(at: d)),
             whole(dense("cells a frame"), drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame(at: d)),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
@@ -229,6 +233,7 @@ public enum GlyphCaps {
             whole("stack entries", theme.stack.count, stack),
             whole("inks", theme.inks.count, inks),
             whole("ink stops", theme.inks.stops.count, inkStops),
+            whole("characters", theme.chars?.count ?? 0, chars),
             held("ticks a loop plays", loopTicks),
             held("ticks a clip plays", clipTicks),
             held("waves in a field", waves),

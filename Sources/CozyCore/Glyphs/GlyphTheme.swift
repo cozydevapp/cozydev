@@ -47,9 +47,10 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
 ///
 /// A lens is a fat short stroke that thins toward its ends; its `size` holds its angle in its low four bits (k × π/16,
 /// counter-clockwise on screen from lying flat) and its weight 0...3 in its high two. A square is a rounded box and a
-/// ring a hollow circle, both sized by `size` as a dot is.
+/// ring a hollow circle, both sized by `size` as a dot is. A character is one of the theme's characters (`GlyphChars`),
+/// its `size` which of them, 0 to the set's count less one; it has no size, angle or weight of its own.
 public enum GlyphMark: Int, Sendable, CaseIterable, Codable {
-    case none = 0, dot, dash, bar, long, slash, backslash, lens, square, ring
+    case none = 0, dot, dash, bar, long, slash, backslash, lens, square, ring, char
 
     /// A lens's size for an angle in radians, counter-clockwise on screen from lying flat, and a weight 0...3: the
     /// angle to the nearest sixteenth of a half turn, since a lens turned by a half turn is the same lens. An angle
@@ -580,11 +581,16 @@ public struct GlyphTheme: Equatable, Sendable {
     /// The density its cell layers' cells are in, one of `canvas.densities`; its free layers, clouds and fields are
     /// the same in every density.
     public var density: Double
+    /// The theme's characters, which its puts, tones' steps and grid particles fields of mark `char` name; nil for a
+    /// theme without any. The same in every density: their images are drawn for density 1's cell.
+    public var chars: GlyphChars?
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
-        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1
+        rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1,
+        chars: GlyphChars? = nil
     ) {
+        self.chars = chars
         self.name = name
         self.title = title
         self.author = author

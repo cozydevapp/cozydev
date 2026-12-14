@@ -39,7 +39,8 @@ public struct GlyphTraits: Equatable, Sendable {
         self.clouds = clouds
     }
 
-    /// The rich marks a mark number is: a lens, a square or a ring.
+    /// The rich marks a mark number is: a lens, a square or a ring. A character is not one: it is drawn from the
+    /// theme's images, not by the rich marks pass.
     static func isRich(_ mark: GlyphMark) -> Bool { mark == .lens || mark == .square || mark == .ring }
 
     public init(of theme: GlyphTheme) {
