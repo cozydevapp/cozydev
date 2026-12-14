@@ -64,14 +64,22 @@ const SNOW = byStop([226, 236, 255], [255, 230, 204], [244, 248, 250]);
 const WOOD = byStop([170, 120, 84], [204, 136, 86], [176, 130, 96]);
 // The lights in the boughs, full at night, dimmer by day.
 const LAMPS = [byStop([255, 196, 110], [255, 208, 140], [178, 160, 124]), byStop([255, 150, 84], [255, 170, 110], [176, 140, 112])];
-// The snow on the ground: one hue a stop. Its body is a faint ground of 5 to 10 % of the hue, lighter than the dark
-// beside it at every hour; a speck in the body is seven times its body's ground, so its own ground (a seventh of its
-// ink) is the body's exactly; the crest's strokes are 75 to 100 % of the hue on a ground a little over the body's.
+// The snow on the ground, drawn twice, since a letter's ground is a share of its own ink in sevenths and so the share
+// that matches a dim body (a seventh) cannot match a pale one. In the dark, one hue a stop: the body a ground of 7 to
+// 11 % of it, about three times the dark beside it, a speck seven times its body's ground, so its own ground (a seventh
+// of its ink) is the body's exactly, the crest's strokes 75 to 100 % of the hue on a seventh, a rim a little lighter
+// than the body. In the light, a pale blue-white, the lightest thing in the scene: the body 50 to 60 % of it, a speck
+// 1.4 times its body's ground on five sevenths of its ink, and the crest's strokes 92 to 100 % of it on six sevenths,
+// so the rim stands whiter than the body under it.
 const SNOW_HUE = byStop([214, 226, 255], [255, 228, 200], [236, 242, 250]);
+const SNOW_DAY_HUE = { night: [70, 76, 96], dawn: [84, 90, 110], dusk: [84, 86, 104], gold: [255, 226, 200], day: [236, 244, 255] };
 const scaled = (c, v) => ({ night: c.night.map((x) => x * v), dawn: c.dawn.map((x) => x * v), dusk: c.dusk.map((x) => x * v),
   gold: c.gold.map((x) => x * v), day: c.day.map((x) => x * v) });
 const SNOW_STEPS = 6, BODY_STEPS = 8;
-const bodyShare = (k) => 0.05 + 0.05 * k / (BODY_STEPS - 1);
+const SNOW_LOOKS = [
+  { when: "dark", hue: SNOW_HUE, body: (k) => 0.07 + 0.04 * k / (BODY_STEPS - 1), speck: 7, crest: [0.75, 1], ground: 1 / 7, rim: 1 / 7 },
+  { when: "!dark", hue: SNOW_DAY_HUE, body: (k) => 0.5 + 0.1 * k / (BODY_STEPS - 1), speck: 1.4, crest: [0.92, 1], ground: 5 / 7, rim: 6 / 7 },
+];
 // The star: gold, its heart nearly white; urgent, red and its heart orange.
 const STAR = byStop([255, 214, 120], [255, 214, 130], [255, 222, 150]);
 const STAR_HEART = byStop([255, 246, 214], [255, 244, 214], [255, 246, 222]);
@@ -153,7 +161,7 @@ function treePoints() {
       const y = upper(t, q, a);
       // Snow lies in patches on the boughs' outer part where the sky is open over it.
       const patch = vnoise(a * t.boughs / 2.4 + k * 3.7, q * 3 + k);
-      if (q > 0.5 && q < 0.97 && under > 0.9 && patch > 0.6 - 0.06 * t.f) {
+      if (q > 0.5 && q < 0.97 && under > 0.9 && patch > (k < 2 ? 0.5 : 0.6 - 0.06 * t.f)) {
         points.push({ x: ca * rad, y: y + 0.02, z: sa * rad, normal: [0.3 * ca, 1, 0.3 * sa], kind: 3, light: 0.98 });
         continue;
       }
@@ -180,6 +188,9 @@ function treePoints() {
 // The warm lights, on the upper side of boughs all round and up the tree, a little in from the tips, so none stands
 // outside the outline at the flanks, and lying a little over the needles, so each wins its cell where it faces the
 // eye: {x, y, z, normal, kind 5 or 6}.
+// A light's normal is turned LEAD ahead of where it hangs, so it faces the eye most on the lit left and has gone dark
+// before it comes round the shaded right flank, where no lit needles stand about it.
+const LEAD = Math.PI / 6;
 const LIGHTS = (() => {
   const out = [];
   for (let k = 0; k < TIERS - 1; k++) {
@@ -188,7 +199,7 @@ const LIGHTS = (() => {
       const b = Math.floor(h2(k, i + 5) * t.boughs) + i * Math.floor(t.boughs / count);
       const a = t.phase + TAU * b / t.boughs, q = 0.8;
       const rad = t.radius * reach(t, a, k) * q;
-      out.push({ x: Math.cos(a) * rad, y: upper(t, q, a) + 0.035, z: Math.sin(a) * rad, normal: [Math.cos(a), 0.2, Math.sin(a)],
+      out.push({ x: Math.cos(a) * rad, y: upper(t, q, a) + 0.035, z: Math.sin(a) * rad, normal: [Math.cos(a + LEAD), 0.2, Math.sin(a + LEAD)],
         kind: (k + i) % 3 === 2 ? 6 : 5 });
     }
   }
@@ -218,7 +229,7 @@ function snowAt(x, y) {
   const shade = 1 - 0.45 * smooth(4, 30, d) * (1 - smooth(60, 100, d));
   const crestLight = (0.62 + 0.5 * clamp(slope, -0.6, 0.6)) * shade;
   const under = y - top;
-  if (under < 3) return clamp(crestLight * (0.55 + 0.45 * vnoise(x / 3.5, 9.1)), 0.2, 1) + 2;
+  if (under < 3) return clamp(crestLight * (0.7 + 0.3 * vnoise(x / 3.5, 9.1)), 0.45, 1) + 2;
   // A speck: one small patch in about fourteen, a point and a half across and high, fewer away from the mound.
   const fewer = (1 - smooth(0.6, 1, Math.abs(d) / snowHalf(y, Math.sign(d) || 1))) * (1 - 0.5 * smooth(0, 50, under));
   return h2(Math.floor(x / 1.4) + 0.5, Math.floor(y / 1.6) + 0.5) > 1 - 0.07 * fewer ? 1 : 0;
@@ -239,19 +250,22 @@ function generate() {
   const ink = (colour) => g.ink(STOPS.map((s) => hex(colour[s.name])));
   ink(DARK);  // ink 0: the dark the tree stands in
   const needle = NEEDLES.map(ink), snow = ink(SNOW), wood = ink(WOOD), lamp = LAMPS.map(ink);
-  const snowInk = Array.from({ length: SNOW_STEPS }, (_, k) => ink(scaled(SNOW_HUE, 0.75 + 0.25 * k / (SNOW_STEPS - 1))));
-  const bodyInk = Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(SNOW_HUE, bodyShare(k))));
-  const speckInk = Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(SNOW_HUE, 7 * bodyShare(k))));
+  const snowSets = SNOW_LOOKS.map((look) => ({
+    when: look.when, ground: look.ground, rim: look.rim,
+    crest: Array.from({ length: SNOW_STEPS }, (_, k) => ink(scaled(look.hue, mix(look.crest[0], look.crest[1], k / (SNOW_STEPS - 1))))),
+    body: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.body(k)))),
+    speck: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.speck * look.body(k)))),
+  }));
   const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM), urgentDim = ink(URGENT_DIM), urgent = ink(URGENT), urgentHeart = ink(URGENT_HEART);
   const inkOf = [needle[0], needle[1], needle[2], snow, wood, lamp[0], lamp[1]];
 
   // The grid of this density: a cell's sides in points.
   const cw = g.cell.width, ch = g.cell.height;
 
-  // ---- the snow on the ground: a still under the tree. Every cell of it is a put: its body a space on its faint
-  // ground, its crest and specks the stroke nearest the shape of their light; no row holds one stroke for more than
-  // five cells, the sixth taking the next nearest ----
-  g.still("snow", (f) => {
+  // ---- the snow on the ground: a still under the tree, one for the dark and one for the light. Every cell of it is a
+  // put: its body a space on its ground, its crest and specks the stroke nearest the shape of their light; no row holds
+  // one stroke for more than five cells, the sixth taking the next nearest ----
+  const drawSnow = (set) => (f) => {
     for (let j = 0; j < g.rows; j++) {
       let last = null, run = 0;
       for (let i = 0; i < g.columns; i++) {
@@ -270,15 +284,17 @@ function generate() {
         }
         run = char === last ? run + 1 : 1;
         last = char;
-        const away = Math.abs(x0 + cw / 2 - FOOT[0]) / 110 + Math.max(0, y0 - FOOT[1]) / 90;
+        const away = 0.5 * (Math.abs(x0 + cw / 2 - FOOT[0]) / 110 + Math.max(0, y0 - FOOT[1]) / 90);
         const level = clamp(Math.round((1 - away) * (BODY_STEPS - 1)), 0, BODY_STEPS - 1);
-        if (char === " ") { f.put(i, j, { mark: "char", char, ink: bodyInk[level], ground: 1 }); continue; }
-        if (!edge) { f.put(i, j, { mark: "char", char, ink: speckInk[level], ground: 1 / 7 }); continue; }
+        if (char === " ") { f.put(i, j, { mark: "char", char, ink: set.body[level], ground: 1 }); continue; }
+        if (!edge) { f.put(i, j, { mark: "char", char, ink: set.speck[level], ground: set.ground }); continue; }
         const step = clamp(Math.round(most * SNOW_STEPS) - 1, 0, SNOW_STEPS - 1);
-        f.put(i, j, { mark: "char", char, ink: snowInk[step], ground: 1 / 7 });
+        f.put(i, j, { mark: "char", char, ink: set.crest[step], ground: set.rim });
       }
     }
-  });
+  };
+  g.still("snow", drawSnow(snowSets[0])).when("dark");
+  g.still("snow-day", drawSnow(snowSets[1])).when("!dark");
 
   // ---- the tree: one cloud of needles, snow and trunk, and the lights in a cloud of their own ----
   const camera = g.camera({ eye: EYE, look: LOOK, fov: FOV, centre: CENTRE, motion: { turn: { period: 40 } } });
