@@ -3,25 +3,45 @@
 using namespace metal;
 
 // A glyph theme's clouds in characters (GlyphGather.swift, R8): gathered into the cells, each cell its nearest point's
-// character. Two steps a frame where such a cloud shows:
+// character in that point's own material (R1, R4, R5). Two steps a frame where such a cloud shows:
 //   1. the gather pass, before the cells' pass: every point of each showing cloud in characters that `glyphCloudSee`
-//      sees is one point of one texel, the cell its centre lies in, in a texture of one texel a cell of the grid. It
-//      writes its ink's colour and, as alpha, its light times the cloud's gain, held to 1/255…1 so a dark point still
-//      lands; a depth texture keeps the nearest, its depth over a reach no point of a cloud can pass;
+//      sees, and whose material is one of the theme's with a character, is one point of one texel, the cell its centre
+//      lies in, in textures of one texel a cell of the grid. Its light times its material's gain, held to 1/255…1 so a
+//      dark point still lands and rounded to the nearest 255th, picks the character `among[min(n − 1, ⌊light × n⌋)]`
+//      and dims its ink by `dim + (1 − dim) × light`; it writes that ink and the character into `written`, and its
+//      material's ground ink into `body`. A depth texture keeps the nearest, its depth over a reach no point of a cloud
+//      can pass;
 //   2. in the cells' pass, at the stack place of the first of those clouds that shows, one full-grid draw: a cell a
-//      point landed in takes mark `char`, the character of the ramp its light falls on, and the ink dimmed by `dim`;
-//      its ground is masked off by the pipeline, and a cell no point landed in is discarded, so both are as they lie.
+//      point landed in takes mark `char` of the character `written` holds, in its ink; its ground is masked off by the
+//      pipeline, and a cell no point landed in is discarded, so both are as they lie.
 
-// What the gather pass reads of one cloud beside its view: x its gain, held to GlyphCaps.cloudCharGain; y the reach a
-// point's depth is counted over, so that every depth a point can have lies within 0…1.
+// What the gather pass reads beside a cloud's view: x how many materials the buffer holds; y the reach a point's depth
+// is counted over, so that every depth a point can have lies within 0…1.
 struct GlyphGatherDraw {
     float4 gather;
+};
+
+// One material as GlyphGather.record writes it: its gain and `dim`, already held to their bounds; how many characters
+// it has (0 to 64); its ground's ink plus one, 0 for none; and the theme's character of each step, the least light's
+// first.
+struct GlyphGatherMaterial {
+    float gain;
+    float dim;
+    uint count;
+    uint ground;
+    uint among[64];
 };
 
 struct GlyphGatherOut {
     float4 position [[position]];
     float size [[point_size]];
-    float4 colour [[flat]];
+    float4 written [[flat]];
+    float4 body [[flat]];
+};
+
+struct GlyphGatherTexel {
+    float4 written [[color(0)]];
+    float4 body [[color(1)]];
 };
 
 // The frame is the glow's emit pass's (GlyphScene's `gridFrame`): `span` the canvas's right edge and top in points,
@@ -31,39 +51,49 @@ vertex GlyphGatherOut glyph_gather_vertex(uint vid [[vertex_id]], const device G
                                           constant GlyphFreeDraw &d [[buffer(1)]],
                                           constant GlyphCloudView &c [[buffer(2)]],
                                           constant GlyphGatherDraw &g [[buffer(3)]],
+                                          constant GlyphGatherMaterial *materials [[buffer(4)]],
                                           texture2d<float, access::read> inks [[texture(0)]]) {
     GlyphGatherOut out;
     out.size = 1.0;
-    out.colour = float4(0.0);
+    out.written = float4(0.0);
+    out.body = float4(0.0);
     GlyphCloudSeen s;
     float2 cell = float2(-1.0);
-    if (glyphCloudSee(points[vid], vid - uint(c.canvas.w), c, d, s)) {
+    // The point's material, bits 13–17 of its third word (R1); one the buffer lacks, or of no character, lands
+    // nowhere (R3).
+    uint index = (points[vid].w2 >> 13u) & 31u;
+    bool held = index < uint(g.gather.x) && materials[min(index, 31u)].count > 0u;
+    if (held && glyphCloudSee(points[vid], vid - uint(c.canvas.w), c, d, s)) {
         cell = floor((s.at - d.target.zw) / float2(d.look.w, d.place.w));
     }
-    // A point not seen, or whose cell is off the grid, is put outside the target.
+    // A point not seen, of no material, or whose cell is off the grid, is put outside the target.
     if (any(cell < 0.0) || any(cell >= d.target.xy)) {
         out.position = float4(-2.0, -2.0, 0.0, 1.0);
         return out;
     }
+    constant GlyphGatherMaterial &m = materials[index];
     float2 clip = (cell + 0.5) / d.target.xy * 2.0 - 1.0;
     out.position = float4(clip.x, -clip.y, clamp(s.depth / g.gather.y, 0.0, 1.0), 1.0);
-    float3 ink = inks.read(uint2(min(s.ink, inks.get_width() - 1u), 0u)).rgb;
-    out.colour = float4(ink, clamp(s.light * g.gather.x, 1.0 / 255.0, 1.0));
+    // The light held and rounded to the 255th an 8-bit alpha held it in before materials (R4).
+    float light = round(clamp(s.light * m.gain, 1.0 / 255.0, 1.0) * 255.0) / 255.0;
+    uint n = min(m.count, 64u);
+    uint character = min(m.among[min(n - 1u, uint(light * float(n)))], 63u);
+    uint width = inks.get_width();
+    float3 ink = inks.read(uint2(min(s.ink, width - 1u), 0u)).rgb;
+    bool ground = m.ground > 0u;
+    out.written = float4(ink * (m.dim + (1.0 - m.dim) * light),
+                         float(character + 1u + (ground ? 128u : 0u)) / 255.0);
+    float3 under = ground ? inks.read(uint2(min(m.ground - 1u, width - 1u), 0u)).rgb : float3(0.0);
+    out.body = float4(under, 1.0);
     return out;
 }
 
-fragment float4 glyph_gather_fragment(GlyphGatherOut in [[stage_in]]) {
-    return in.colour;
+fragment GlyphGatherTexel glyph_gather_fragment(GlyphGatherOut in [[stage_in]]) {
+    GlyphGatherTexel out;
+    out.written = in.written;
+    out.body = in.body;
+    return out;
 }
-
-// The ramp of the clouds in characters, as GlyphGather.ramp writes it: how many characters it has (0 to 64), `dim`,
-// and the theme's character of each step, the least light's first.
-struct GlyphGatherRamp {
-    uint count;
-    float dim;
-    uint spare0, spare1;
-    uint among[64];
-};
 
 // GlyphMark.char's number, Glyphs.metal's GLYPH_CHAR.
 constant uint GLYPH_GATHER_CHAR = 10;
@@ -74,18 +104,17 @@ struct GlyphGatherCells {
     float4 mark [[color(2)]];
 };
 
-// A cell a point landed in: the character `among[min(n − 1, ⌊light × n⌋)]` in the point's ink times
-// `dim + (1 − dim) × light`, its ground masked off by the pipeline. Any other cell is left as it lies.
+// A cell a point landed in: the character `written` holds in the ink it holds, its ground masked off by the pipeline.
+// Any other cell is left as it lies. A texel of no character (which the gather does not write) is mark 0, none.
 fragment GlyphGatherCells glyph_gather_cells_fragment(GlyphFullOut in [[stage_in]],
-                                                      constant GlyphGatherRamp &r [[buffer(0)]],
-                                                      texture2d<float, access::read> gathered [[texture(1)]]) {
-    float4 t = gathered.read(uint2(in.position.xy));
-    uint n = min(r.count, 64u);
-    if (!(t.a > 0.0) || n == 0u) discard_fragment();
-    uint step = min(n - 1u, uint(t.a * float(n)));
+                                                      texture2d<float, access::read> written [[texture(1)]]) {
+    float4 t = written.read(uint2(in.position.xy));
+    if (!(t.a > 0.0)) discard_fragment();
+    uint code = uint(round(t.a * 255.0)) & 127u;
     GlyphGatherCells out;
-    out.ink = float4(t.rgb * (r.dim + (1.0 - r.dim) * t.a), 1.0);
+    out.ink = float4(t.rgb, 1.0);
     out.ground = float4(0.0);
-    out.mark = float4(float(GLYPH_GATHER_CHAR) / 255.0, float(min(r.among[step], 63u)) / 63.0, 0.0, 1.0);
+    out.mark = code == 0u ? float4(0.0, 0.0, 0.0, 1.0)
+                          : float4(float(GLYPH_GATHER_CHAR) / 255.0, float(min(code - 1u, 63u)) / 63.0, 0.0, 1.0);
     return out;
 }

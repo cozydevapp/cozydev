@@ -96,14 +96,17 @@ import CozyCore
         return theme
     }
 
-    /// A flat point that lands in the middle of canvas cell (c, r), moved by (dx, dy) pt, at `z` from the plane the
-    /// camera looks at, on a canvas whose middle is `middle` pt across.
+    /// A flat point of material `material` that lands in the middle of canvas cell (c, r), moved by (dx, dy) pt, at
+    /// `z` from the plane the camera looks at, on a canvas whose middle is `middle` pt across.
     static func point(
         _ column: Int, _ row: Int, z: Double = 0, light: Int = 255, ink: Int = 1, dx: Double = 0, dy: Double = 0,
-        middle: Double = 120
+        middle: Double = 120, material: Int = 0
     ) -> GlyphCloudPoint {
         let x = 4 * Double(column) + 2 + dx, y = 6 * Double(row) + 3 + dy, depth = 10 + z
-        return Cloud.point((x - middle) * depth / 300, -(y - 300) * depth / 300, z, light: light, size: 1, ink: ink)
+        var point = Cloud.point(
+            (x - middle) * depth / 300, -(y - 300) * depth / 300, z, light: light, size: 1, ink: ink)
+        point.material = material
+        return point
     }
 
     /// A cloud of `points` in characters, each in the material it names.
@@ -349,7 +352,56 @@ import CozyCore
         #expect(centre(shining) > centre(dim), "\(centre(shining)) against \(centre(dim))")
     }
 
-    @Test func aHandMadeCloudOfCharactersIsDrawnAtItsBounds() throws {
+    /// Material A of all five characters, B of characters 4 and 3, both lit in full.
+    static let a = material(), b = material(among: [4, 3])
+
+    @Test func twoPointsOfOneLightAndTwoMaterialsShowTwoCharacters() throws {
+        let bare = try render(Self.theme([])).image
+        // All of a point's light falls on A's step 4 and B's step 1; 0.251 of it on A's step 1 and B's step 0.
+        for (light, expected) in [(255, [4, 3]), (64, [1, 4])] {
+            let points = [Self.point(10, 20, light: light, material: 0), Self.point(14, 20, light: light, material: 1)]
+            let image = try render(Self.theme([Self.cloud(points)], materials: [Self.a, Self.b])).image
+            let shown = [10, 14].map { Self.shows(image, over: bare, $0, 20).character }
+            #expect(shown == expected, "light \(light)")
+        }
+    }
+
+    @Test func theNearestPointWinsItsCellAcrossCloudsAndMaterials() throws {
+        let bare = try render(Self.theme([])).image
+        // A red point of A in one cloud, a blue one of B in another, in the same cell.
+        func cell(red: Double, blue: Double) throws -> (character: Int?, inks: Set<RGB>) {
+            let reds = Self.cloud([Self.point(20, 30, z: red, ink: 1, material: 0)], name: "reds")
+            let blues = Self.cloud([Self.point(20, 30, z: blue, ink: 3, material: 1)], name: "blues")
+            let image = try render(Self.theme([reds, blues], materials: [Self.a, Self.b])).image
+            return Self.shows(image, over: bare, 20, 30)
+        }
+        let blueNear = try cell(red: 5, blue: -5)
+        #expect(blueNear.character == 3 && blueNear.inks == [Self.blue], "\(blueNear)")
+        let redNear = try cell(red: -5, blue: 5)
+        #expect(redNear.character == 4 && redNear.inks == [Scene.red], "\(redNear)")
+    }
+
+    @Test func aMaterialOfOneCharacterIsDarkerAndLighterInIt() throws {
+        let bare = try render(Self.theme([])).image
+        let points = [Self.point(10, 20, light: 64), Self.point(14, 20, light: 255)]
+        let image = try render(
+            Self.theme([Self.cloud(points)], materials: [Self.material(among: [2], dim: 0)])).image
+        let shown = [10, 14].map { Self.shows(image, over: bare, $0, 20) }
+        #expect(shown.map(\.character) == [2, 2])
+        let lights = shown.map { $0.inks.map(Self.brightness).max() ?? 0 }
+        #expect(lights[0] < lights[1], "\(lights)")
+    }
+
+    @Test func aPointAtTheEdgeOfAStepTakesTheCharacterItsLightRoundsTo() throws {
+        // 63/255 × 63.6/63 is 63.6/255, which rounds to 64/255, 0.251: × 4 is step 1. Unrounded, 0.2494 × 4 is step 0.
+        let bare = try render(Self.theme([])).image
+        let theme = Self.theme(
+            [Self.cloud([Self.point(10, 20, light: 63)])],
+            materials: [Self.material(among: [0, 1, 2, 3], gain: 63.6 / 63)])
+        #expect(Self.shows(try render(theme).image, over: bare, 10, 20).character == 1)
+    }
+
+    @Test func aHandMadeThemeWhoseMaterialsDoNotFitIsDrawnWithoutThem() throws {
         let bare = try render(Self.theme([])).image
         let models: [(name: String, among: [Int], gain: Double, light: Int, chars: GlyphChars?, shows: Int?)] = [
             ("among empty", [], 1, 255, Self.quarters, 0),
@@ -369,5 +421,19 @@ import CozyCore
                 #expect(Self.shows(drawn.image, over: bare, 30, 30).character == shows, "\(model.name)")
             }
         }
+
+        // A point naming material 5 of the theme's one lands in no cell (R3).
+        let lacking = try render(Self.theme([Self.cloud([Self.point(30, 30, material: 5)])])).image
+        #expect(Self.pixels(lacking, 30, 30) == Self.pixels(bare, 30, 30), "a point of a material the theme lacks")
+
+        // Of 40 materials the gather holds the first of them, and a point of material 0 is drawn in it.
+        let many = (0..<40).map { _ in Self.material() }
+        let forty = try render(Self.theme([Self.cloud([Self.point(30, 30)])], materials: many)).image
+        #expect(Self.shows(forty, over: bare, 30, 30).character == 4, "a theme of 40 materials")
+
+        // A ground that is no ink of the theme's four is drawn without a trap.
+        var grounded = Self.material()
+        grounded.ground = 4000
+        _ = try render(Self.theme([Self.cloud([Self.point(30, 30)])], materials: [grounded]))
     }
 }

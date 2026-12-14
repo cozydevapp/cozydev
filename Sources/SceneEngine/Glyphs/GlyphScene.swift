@@ -430,7 +430,7 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         pendingClouds = nil
         if let clouds, traits.charClouds.contains(where: { clouds.first[$0] != nil }) {
-            gather = try GlyphGather(device: device, library: library)
+            gather = try GlyphGather(device: device, library: library, materials: theme.materials)
         }
         self.device = device
         var light: GlyphLight?
@@ -836,10 +836,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let cloudTick = frame.coarse ? (moment.tick >> 1) << 1 : moment.tick
 
         // The clouds in characters that show and hold points, gathered into their cells before the cells' pass; the
-        // first of them is laid in that pass at its place in the stack. Every point is drawn in the theme's first
-        // material for now; a theme without one gathers nothing.
-        var gathered: (first: Int, material: GlyphMaterial, textures: GlyphGather.Textures)?
-        if let gather, let clouds, let gatherTextures = textures.gather, let material = theme.materials.first {
+        // first of them is laid in that pass at its place in the stack. Each point is drawn in its own material; a
+        // theme without materials gathers nothing.
+        var gathered: (first: Int, textures: GlyphGather.Textures)?
+        if let gather, let clouds, let gatherTextures = textures.gather, !theme.materials.isEmpty {
             var showing: [GlyphGather.Cloud] = [], first: Int?
             // By the scene's own traits, as the free pass leaves them out by the scene's own theme.
             for draw in draws where self.traits.charClouds.contains(draw.entry) {
@@ -849,14 +849,14 @@ public final class GlyphScene: SceneSelfDrawing {
                 if first == nil { first = draw.entry }
                 let view = GlyphClouds.view(
                     of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still)
-                showing.append(GlyphGather.Cloud(view: view, first: start, count: count, gain: material.gain))
+                showing.append(GlyphGather.Cloud(view: view, first: start, count: count))
             }
             if let first, gather.encode(
                 showing, points: clouds.buffer, frame: Self.gridFrame(grid), inks: inks, textures: gatherTextures,
                 into: buffer)
             {
                 passes += 1
-                gathered = (first, material, gatherTextures)
+                gathered = (first, gatherTextures)
             }
         }
 
@@ -923,7 +923,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 }
                 // The clouds in characters gathered, at the first one's place.
                 if let gathered, draw.entry == gathered.first, let gather {
-                    gather.encodeCells(gathered.material, textures: gathered.textures, into: encoder)
+                    gather.encodeCells(textures: gathered.textures, into: encoder)
                     continue
                 }
                 // A free layer's marks are the marks' pass's; a cloud's points are not cells.

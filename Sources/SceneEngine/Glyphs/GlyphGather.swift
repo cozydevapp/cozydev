@@ -4,18 +4,25 @@ import CozyCore
 
 /// A theme's clouds in characters gathered into the cells (R8), made only for a theme with one (`GlyphTraits.charClouds`)
 /// that holds a point: each showing such cloud's points drawn into the cell their centre lies in, the nearest winning,
-/// and then, in the cells' pass at the place of the first that shows, each cell a point landed in given the character
-/// that point's light has on the ramp. `GlyphGather.metal` holds its three shaders.
+/// each in its own material's characters (R1, R5), and then, in the cells' pass at the place of the first that shows,
+/// each cell a point landed in given the character that point's light has in its material. `GlyphGather.metal` holds
+/// its three shaders.
 final class GlyphGather {
     /// The gather pass's points, depth-tested, and the cells' pass's full-grid draw.
     private let points: MTLRenderPipelineState
     private let nearest: MTLDepthStencilState
     private let cells: MTLRenderPipelineState
+    /// The theme's first `GlyphCaps.materials` materials as `GlyphGatherMaterial` records (R5), made once.
+    private let materials: MTLBuffer
+    private let materialCount: Int
 
-    /// A view's gather textures, made with its cell textures: one texel a cell of the grid drawn.
+    /// A view's gather textures, made with its cell textures: one texel a cell of the grid drawn (R4).
     struct Textures {
-        /// A cell's nearest point: its ink's colour, and its light times the gain as alpha; 0 alpha where none landed.
-        let colour: MTLTexture
+        /// A cell's nearest point: rgb its ink times `dim + (1 − dim) × light`, alpha its character plus one, plus
+        /// 128 when its material has a ground, over 255; 0 alpha where none landed.
+        let written: MTLTexture
+        /// The winning point's material's ground ink, black without one; alpha 1 wherever a point won.
+        let body: MTLTexture
         let depth: MTLTexture
     }
 
@@ -31,7 +38,21 @@ final class GlyphGather {
     /// adding a tenth of it, under 2 840 from the origin. So no point is 5 700 from the eye, and 16 r is room enough.
     static let far = 16 * GlyphCaps.cloudReach
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, materials: [GlyphMaterial]) throws {
+        let held = materials.prefix(GlyphCaps.materials)
+        // One record at least, so a theme of none still has a buffer to bind; its count says none is there.
+        var records = [UInt32]()
+        for material in held { records += Self.record(material) }
+        if records.isEmpty { records = [UInt32](repeating: 0, count: Self.recordWords) }
+        guard
+            let buffer = records.withUnsafeBytes({
+                device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
+            })
+        else { throw SceneRendererError.noBuffer("glyph gather materials") }
+        buffer.label = "glyph gather materials"
+        self.materials = buffer
+        materialCount = held.count
+
         func function(_ name: String) throws -> MTLFunction {
             guard let made = library.makeFunction(name: name) else { throw SceneRendererError.missingFunction(name) }
             return made
@@ -41,6 +62,7 @@ final class GlyphGather {
         gather.vertexFunction = try function("glyph_gather_vertex")
         gather.fragmentFunction = try function("glyph_gather_fragment")
         gather.colorAttachments[0].pixelFormat = .rgba8Unorm
+        gather.colorAttachments[1].pixelFormat = .rgba8Unorm
         gather.depthAttachmentPixelFormat = .depth32Float
         points = try device.makeRenderPipelineState(descriptor: gather)
 
@@ -76,28 +98,32 @@ final class GlyphGather {
             made.label = label
             return made
         }
-        return Textures(colour: texture(.rgba8Unorm, "glyph gather"), depth: texture(.depth32Float, "glyph gather depth"))
+        return Textures(
+            written: texture(.rgba8Unorm, "glyph gather written"), body: texture(.rgba8Unorm, "glyph gather body"),
+            depth: texture(.depth32Float, "glyph gather depth"))
     }
 
-    /// One showing cloud in characters to gather: its points from `first`, `count` of them, seen through `view`.
+    /// One showing cloud in characters to gather: its points from `first`, `count` of them, seen through `view`; each
+    /// point's gain is its material's.
     struct Cloud {
         let view: GlyphCloudView
         let first: Int, count: Int
-        let gain: Double
     }
 
     /// The gather pass into `textures`: cleared to no point and the farthest depth, then each of `clouds`' points into
     /// its cell, the nearest winning. `frame` is the grid as the glow's emit pass holds it; the inks at vertex texture
-    /// 0. Whether a pass was encoded.
+    /// 0, the materials at vertex buffer 4. Whether a pass was encoded.
     func encode(
         _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, inks: MTLTexture, textures: Textures,
         into commands: MTLCommandBuffer
     ) -> Bool {
         let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = textures.colour
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-        pass.colorAttachments[0].storeAction = .store
+        for (i, texture) in [textures.written, textures.body].enumerated() {
+            pass.colorAttachments[i].texture = texture
+            pass.colorAttachments[i].loadAction = .clear
+            pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            pass.colorAttachments[i].storeAction = .store
+        }
         pass.depthAttachment.texture = textures.depth
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
@@ -109,10 +135,11 @@ final class GlyphGather {
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
         var frame = frame
         encoder.setVertexBytes(&frame, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+        encoder.setVertexBuffer(materials, offset: 0, index: 4)
         encoder.setVertexTexture(inks, index: 0)
+        var draw = Draw(gather: SIMD4(Float(materialCount), Float(Self.far), 0, 0))
         for cloud in clouds where cloud.count > 0 {
             var view = cloud.view
-            var draw = Draw(gather: SIMD4(Float(Self.gain(cloud.gain)), Float(Self.far), 0, 0))
             encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
             encoder.setVertexBytes(&draw, length: MemoryLayout<Draw>.stride, index: 3)
             encoder.drawPrimitives(type: .point, vertexStart: cloud.first, vertexCount: cloud.count)
@@ -121,13 +148,12 @@ final class GlyphGather {
         return true
     }
 
-    /// The cells' pass's draw of the gathered cells in `material`'s characters: the encoder's pipeline is set here,
-    /// and the gather's colour bound at fragment texture 1, where a still's plate is bound again before its own draw.
-    func encodeCells(_ material: GlyphMaterial, textures: Textures, into encoder: MTLRenderCommandEncoder) {
-        var bytes = Self.ramp(material)
+    /// The cells' pass's draw of the gathered cells, each in the character the gather wrote for it: the encoder's
+    /// pipeline is set here, and `written` bound at fragment texture 1, where a still's plate is bound again before its
+    /// own draw.
+    func encodeCells(textures: Textures, into encoder: MTLRenderCommandEncoder) {
         encoder.setRenderPipelineState(cells)
-        bytes.withUnsafeMutableBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0) }
-        encoder.setFragmentTexture(textures.colour, index: 1)
+        encoder.setFragmentTexture(textures.written, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
@@ -137,14 +163,21 @@ final class GlyphGather {
         return gain.isNaN ? range.lowerBound : min(max(gain, range.lowerBound), range.upperBound)
     }
 
-    /// `GlyphGatherRamp` in GlyphGather.metal: the material's first `GlyphCaps.chars` characters, each held to the
-    /// characters a theme can have (one past its own is drawn as no character), its count, and `dim` held to 0…1.
-    static func ramp(_ material: GlyphMaterial) -> [UInt32] {
+    /// The words of one `GlyphGatherMaterial`.
+    static let recordWords = 4 + GlyphCaps.chars
+
+    /// `GlyphGatherMaterial` in GlyphGather.metal: the material's gain held as `gain(_:)` holds it, `dim` held to 0…1,
+    /// how many characters it has, its ground's ink plus one (0 for none, an ink past the theme's 4 096 held to the
+    /// last), and its first `GlyphCaps.chars` characters, each held to the characters a theme can have (one past its
+    /// own is drawn as no character).
+    static func record(_ material: GlyphMaterial) -> [UInt32] {
         let among = material.among.prefix(GlyphCaps.chars)
         let dim = material.dim.isNaN ? 0 : min(max(material.dim, 0), 1)
-        var out = [UInt32](repeating: 0, count: 4 + GlyphCaps.chars)
-        out[0] = UInt32(among.count)
+        var out = [UInt32](repeating: 0, count: recordWords)
+        out[0] = Float(gain(material.gain)).bitPattern
         out[1] = Float(dim).bitPattern
+        out[2] = UInt32(among.count)
+        out[3] = material.ground.map { UInt32(min(max($0, 0), GlyphCaps.inks - 1) + 1) } ?? 0
         for (i, index) in among.enumerated() { out[4 + i] = UInt32(min(max(index, 0), GlyphCaps.chars - 1)) }
         return out
     }
