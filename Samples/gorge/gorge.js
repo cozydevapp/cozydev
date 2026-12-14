@@ -53,9 +53,11 @@ function poly(points) {
   };
 }
 
-// The theme's characters: no digits, which read as text; strokes for every edge, round and dense letters for lit
-// faces, and the water's flat ones.
-const CHARS = " .,'`:;-_~=+*\"^!|/\\()[]<>{}ilrtcsoaenvxzumwLJTYIAXKHNMWV#%@&";
+// The theme's characters: no letter and no digit, which read as words beside the terminal's text; strokes that
+// follow an edge, two dense fills for a lit face, the water's flat strokes, and the question's rays and stars.
+const CHARS = " .,'`:-_~=+*^!|/\\()[]<>#%";
+// What the rock is written in, and what a stone in the pool is: edge strokes only.
+const ROCK_AMONG = " .,'`:-_~=^!|/\\()[]<>#%", STONE_AMONG = " .,'`-_~^:";
 // The rock's letters stand on a ground of this share of their ink, the water's and the bank's on theirs.
 const G_ROCK = 3 / 7, G_EARTH = 3 / 7;
 
@@ -77,11 +79,11 @@ const LIGHTS = {
     hfill: [0.20, 0.20, 0.34], hkey: [0.56, 0.46, 0.60],
     sky: [[14, 14, 34], [62, 44, 70]], star: [90, 90, 120],
     wd: [12, 15, 32], wg: [180, 172, 220], fall: [42, 42, 62], fallLight: [104, 98, 134], mist: [9, 9, 14] },
-  gold: { fill: [0.15, 0.15, 0.25], key: [1.0, 0.66, 0.30], warm: 0, ask: 0.8, under: [11, 10, 18],
+  gold: { fill: [0.15, 0.15, 0.25], key: [0.74, 0.49, 0.22], warm: 0, ask: 0.8, under: [11, 10, 18],
     hfill: [0.26, 0.25, 0.36], hkey: [1.0, 0.74, 0.42],
     sky: [[34, 32, 58], [156, 100, 66]], star: [160, 110, 80],
     wd: [18, 24, 30], wg: [250, 206, 130], fall: [78, 64, 50], fallLight: [190, 156, 108], mist: [18, 14, 10] },
-  day: { fill: [0.17, 0.21, 0.28], key: [0.70, 0.68, 0.60], warm: 0, ask: 0.8, under: [10, 14, 20],
+  day: { fill: [0.17, 0.21, 0.28], key: [0.46, 0.45, 0.40], warm: 0, ask: 0.8, under: [10, 14, 20],
     hfill: [0.32, 0.36, 0.42], hkey: [0.84, 0.82, 0.74],
     sky: [[30, 46, 70], [70, 92, 106]], star: [90, 116, 130],
     wd: [12, 30, 38], wg: [200, 222, 214], fall: [62, 72, 76], fallLight: [160, 174, 174], mist: [14, 17, 18] },
@@ -104,6 +106,8 @@ const rimLine = poly([[-170, 150], [-110, 128], [-60, 96], [-10, 74], [40, 58], 
   [126, 74], [138, 52], [160, 30]]);
 const rimY = (x) => rimLine(x) + 3 * sn(x / 17, 2.2) + 1.2 * sn(x / 5, 8.1);
 const LIP = 76, SHORE = 408, FOOT = 446;
+// The back wall's foot along the pool: a ragged line of fallen rock, not a ruler.
+const shoreY = (x) => SHORE + 5 * sn(x / 19, 5.5) + 2.5 * sn(x / 6.5, 9.1) + 4 * Math.max(0, sn(x / 37, 1.1));
 const fallX = (y) => 118 + 2 * Math.sin(y / 70 + 0.4);
 const bankLine = poly([[-170, 548], [-60, 540], [0, 532], [50, 526], [110, 516], [160, 506], [205, 500], [250, 496]]);
 const bankY = (x) => bankLine(x) + 2.2 * sn(x / 21, 3.3);
@@ -112,6 +116,8 @@ const footEdge = (y) => nearEdge(y) + 4;
 // How much of the scene a place left of the strip keeps: all of it from the strip's tenth point, nothing at 110 pt
 // left of it, so the rock and the bank go into the dark before the text and nothing of them stands under it.
 const keepX = (x) => smooth(-110, 10, x);
+// Where letters may stand: none under the text, from the strip's tenth point on.
+const lettersX = (x) => smooth(10, 30, x);
 
 // The rock as a height field: strata of uneven thickness, each broken into slabs of its own length that stand out of
 // the face by their own amount, so where a slab stands further out than the one over it its top is a lit edge, where
@@ -132,8 +138,8 @@ function slabOut(side, c, k) {
 // A stratum's height at x along its own line yy: its slabs, blended over `W` points at each joint.
 function courseZ(side, c, x, yy, courses) {
   const seed = side * 17.3, w = (side === 0 ? 46 : 26) + (side === 0 ? 60 : 30) * h2(c + seed, 3.3);
-  const lean = 0.5 * (h2(c + seed, 6.1) - 0.5);
-  const xx = x + 70 * h2(c + seed, 8.8) + lean * (yy - courses[c]) + 6 * sn(yy / 17, c + seed) + 2 * sn(yy / 6, c + seed + 3.1) + 600;
+  const lean = 1.1 * (h2(c + seed, 6.1) - 0.5);
+  const xx = x + 70 * h2(c + seed, 8.8) + lean * (yy - courses[c]) + 9 * sn(yy / 17, c + seed) + 3 * sn(yy / 5, c + seed + 3.1) + 600;
   const k = Math.floor(xx / w), into = xx - k * w, W = 1.0;
   if (into < W) return mix(slabOut(side, c, k - 1), slabOut(side, c, k), smooth(-W, W, into));
   if (w - into < W) return mix(slabOut(side, c, k), slabOut(side, c, k + 1), smooth(-W, W, into - w));
@@ -144,7 +150,7 @@ const CRACKS = [[0, 196, 46, 128, 0.12], [0, 222, 196, 270, -0.1], [0, 172, 300,
   [1, 74, 240, 330, -0.06], [1, 8, 300, 380, 0.1]];
 function wallZ(side, x, y) {
   const courses = side === 0 ? NEAR_COURSES : BACK_COURSES, tilt = side === 0 ? 0.05 : -0.06, seed = side * 17.3;
-  const yy = y - tilt * (x - 120) - 5 * sn(x / 41, seed + 2.1) - 1.6 * sn(x / 11, seed + 7.4);
+  const yy = y - tilt * (x - 120) - 9 * sn(x / 41, seed + 2.1) - 3 * sn(x / 13, seed + 7.4) - 1.2 * sn(x / 4, seed + 1.9);
   let c = 0;
   while (c < courses.length - 2 && yy >= courses[c + 1]) c++;
   const W = 1.3, top = yy - courses[c], bottom = courses[c + 1] - yy;
@@ -160,9 +166,11 @@ function wallZ(side, x, y) {
   return z;
 }
 // The lantern's shelf, a slab standing out of the near wall's foot.
-const SHELF = { x0: 186, x1: 224, y0: 434, y1: 444 };
+// The lantern's flame, its middle.
+const LX = 155, LY = 422, LZ = NEAR_Z + 12;
+const SHELF = { x0: LX - 14, x1: LX + 20, y0: 434, y1: 444 };
 // The stone the heron stands on, and two more in the pool: middle, half width, top, height over the water.
-const STONES = [{ x: 88, w: 17, y: 470, h: 6 }, { x: 30, w: 9, y: 452, h: 4 }, { x: 160, w: 11, y: 462, h: 4 }];
+const STONES = [{ x: 88, w: 17, y: 470, h: 6 }, { x: 30, w: 9, y: 452, h: 4 }, { x: 205, w: 11, y: 462, h: 4 }];
 // The height of the scene's rock at a point, or null where there is none (sky, water, bank).
 function rockZ(x, y) {
   if (y >= bankY(x)) return null;
@@ -172,14 +180,14 @@ function rockZ(x, y) {
   }
   const near = x >= nearEdge(y) - 1 && y < FOOT;
   let z = null;
-  if (y < SHORE && y >= rimY(x)) {
+  if (y < shoreY(x) && y >= rimY(x)) {
     z = wallZ(1, x, y);
     // The cleft: a groove the fall has cut, deeper toward its foot.
     if (y > LIP - 4) z -= 5 * Math.exp(-(((x - fallX(y)) / 10) ** 2)) * smooth(LIP - 4, LIP + 20, y);
   }
   if (near) {
     let n = NEAR_Z + wallZ(0, x, y);
-    n = Math.min(n, (x - nearEdge(y) + 1) * 2.4 + 2);
+    n = Math.min(n, (x - nearEdge(y) + 1) * (0.9 + 2.6 * vnoise(x / 5, y / 7)) + 2 * vnoise(x / 3, y / 4.5));
     if (x >= SHELF.x0 && x <= SHELF.x1 && y >= SHELF.y0 - 4 && y < SHELF.y1) {
       n = Math.max(n, Math.min(NEAR_Z + 16, NEAR_Z + (y - SHELF.y0 + 4) * 0.7 + 10, (x - SHELF.x0) * 2 + NEAR_Z,
         (SHELF.x1 - x) * 2 + NEAR_Z));
@@ -192,13 +200,12 @@ function rockZ(x, y) {
 function landAt(x, y) {
   if (y >= bankY(x)) return "bank";
   if (rockZ(x, y) !== null) return "rock";
-  if (y >= SHORE || (x >= footEdge(y) && y >= FOOT)) return "water";
+  if (y >= shoreY(x) || (x >= footEdge(y) && y >= FOOT)) return "water";
   return "sky";
 }
 
 // The lantern: its flame's middle, and its body in points (a ring, a cap, the glass between two posts, a base),
 // standing on the shelf.
-const LX = 205, LY = 422, LZ = NEAR_Z + 12;
 const LANTERN_BOX = { ring: [LX, 409, 2.4], cap: [LX - 7, 412, LX + 7, 416], glass: [LX - 5, 416, LX + 5, 429],
   base: [LX - 7, 429, LX + 7, 433] };
 const MOON = norm([-0.45, -0.72, 0.52]);
@@ -339,7 +346,7 @@ const FRONDS = (() => {
   };
   clump(18, 560, 4, 26, 0.5); clump(56, 578, 7, 40, 0.85); clump(102, 548, 3, 22, 0.4); clump(146, 568, 5, 34, 0.7);
   clump(196, 552, 6, 30, 0.5); clump(232, 574, 4, 36, 0.8); clump(34, 610, 5, 50, 1); clump(126, 612, 6, 54, 1);
-  clump(208, 610, 5, 48, 1); clump(176, 446, 3, 12, 0.15); clump(234, 444, 4, 14, 0.15);
+  clump(208, 610, 5, 48, 1); clump(LX + 22, 446, 3, 12, 0.15); clump(LX + 62, 444, 4, 14, 0.15);
   for (const [x, y, count, len] of [[214, 92, 4, 15], [234, 186, 5, 17], [180, 334, 3, 13], [70, 126, 3, 11]]) {
     clump(x, y, count, len, 0.15);
   }
@@ -402,12 +409,16 @@ function generate() {
   const of = (key, k) => perStop((L) => L[key].map((v) => v * (k === undefined ? 1 : k)));
   const fallInk = of("fall"), fallLight = of("fallLight"), mistInk = of("mist", 0.4), starInk = of("star");
   const reflectFall = perStop((L) => L.wg.map((v, k) => mix(L.wd[k], v, 0.55)));
-  const reflectWarm = perStop((L) => [226, 150, 70].map((v, k) => mix(L.wd[k], v, 0.25 + 0.6 * L.warm)));
+  // The lantern's column on the water: warm where the lantern burns, by day only the sky's glint, as the water elsewhere.
+  const reflectWarm = perStop((L) => [226, 150, 70].map((v, k) => mix(mix(L.wd[k], L.wg[k], 0.5), mix(L.wd[k], v, 0.25 + 0.6 * L.warm), Math.min(1, L.warm))));
   const glintInk = perStop((L) => L.wg.map((v, k) => mix(L.wd[k], v, 0.7)));
   const frameInk = perStop((L) => [70, 58, 46].map((c, k) => c * (L.fill[k] + L.key[k] * 0.3) + L.warm * 30 * LANTERN[k]));
   const glassInk = perStop((L) => [120, 104, 80].map((c, k) => c * (L.fill[k] + L.key[k] * 0.2) + L.warm * 50 * LANTERN[k]));
   const flame = g.ink("#ffb45a"), ember = g.ink("#ffa040"), glassFire = g.ink("#ff8a30"), urge = g.ink("#ff5a1e");
   const firefly = g.ink("#dcee6c");
+  // The urgency's stars, from a dim ember to a bright red-orange, so their pulse never falls under a floor that shows.
+  const urgeInk = [];
+  for (let k = 0; k < 6; k++) urgeInk.push(g.ink(hex([255, 84 + 22 * k, 30 + 8 * k].map((v) => v * (0.5 + 0.1 * k)))));
 
   // ---- the grid: the density's cells, and where each lies in the strip's points ----
   const COLUMNS = g.columns, ROWS_D = g.rows, cw = g.cell.width, chh = g.cell.height;
@@ -439,7 +450,7 @@ function generate() {
     const zx = (zAt(a + 1, b) - zAt(a - 1, b)) / (2 * GS), zy = (zAt(a, b + 1) - zAt(a, b - 1)) / (2 * GS);
     const n = norm([-clamp(zx, -6, 6), -clamp(zy, -6, 6), 1]);
     const turn = n[0] * MOON[0] + n[1] * MOON[1] + n[2] * MOON[2];
-    const back = x < nearEdge(y) - 1 || y >= FOOT, stone = y > SHORE;
+    const back = x < nearEdge(y) - 1 || y >= FOOT, stone = y > shoreY(x);
     const reach = stone ? 0.6 : back ? 0.62 * (0.4 + 0.6 * (1 - smooth(70, 400, y))) : (0.3 + 0.7 * smooth(-120, 40, y)) * (0.4 + 0.6 * (1 - smooth(140, 440, y)));
     let shade = 1;
     for (let k = 1; k <= 9; k++) {
@@ -477,20 +488,35 @@ function generate() {
       }
       bm /= 4; bl /= 4; bf /= 4;
       m += bm / 6; w += bl / 6; f += bf / 6;
-      boxes.push(bm + 0.3 * bf + (ask ? 0.75 : 0.65) * bl);
+      boxes.push(bm + 0.3 * bf + 0.4 * bl);
     }
     return { boxes, m, w, f, amb };
   }
-  // A rock cell as a put: its character from its six boxes by shape (or its mean alone, for the value "ramp"), kept
-  // as `keep` where that is near enough, and its ink the rock's tone over the ground share, so its ground is the tone.
+  // A rock cell as a put: its character from its six boxes by shape (or its mean alone, for the value "ramp"), among
+  // the edge strokes (a stone in the pool among its flattest), kept as `keep` where that is near enough and never the
+  // fourth alike in a row (`avoid`, the row's last three); none under the text. Its ink is the cell's light over the
+  // rock's ground share, and its ground the rock's tone without the light's edges: the share in sevenths that brings
+  // the ink nearest that tone at night, so a lit letter stands on the rock and not in a lighter box of its own.
   const SHAPE_GAIN = 1.1;
-  function rockPut(i, j, ask, keep) {
-    const c = rockCell(i, j, ask), kept = keepX(SX(i));
-    const samples = c.boxes.map((v) => clamp(v * SHAPE_GAIN * kept, 0, 1));
-    const options = keep === undefined ? undefined : { keep };
-    const char = WALL === "ramp" ? g.chars.shade(samples.reduce((s, v) => s + v, 0) / 6, options) : g.chars.nearest(samples, options);
-    const m = (0.3 * c.amb + c.m + 0.55 * c.f) * kept, w = c.w * (ask ? 1.3 : 1.5) * kept;
-    return { mark: "char", char, ink: rock(m, w, ask), ground: G_ROCK };
+  const N = LIGHTS.night, NL = (c) => 0.3 * c[0] + 0.55 * c[1] + 0.15 * c[2];
+  const rockLum = (m, w, ask) => NL(ROCK.map((c, k) => c * (N.fill[k] + N.key[k] * m) + (ask ? N.ask : N.warm) * w * (c * 0.6 + 40) * LANTERN[k]));
+  const q = (v, n) => Math.round(clamp(v, 0, 1) * n) / n;
+  function rockPut(i, j, ask, keep, avoid) {
+    const c = rockCell(i, j, ask), x = SX(i), kept = keepX(x), letters = lettersX(x);
+    const stone = SY(j) > shoreY(x);
+    let among = stone ? STONE_AMONG : ROCK_AMONG;
+    if (avoid !== undefined && avoid.length === 3 && avoid[0] === avoid[1] && avoid[1] === avoid[2] && avoid[0] !== " ") {
+      among = among.split(avoid[0]).join("");
+    }
+    const samples = c.boxes.map((v) => clamp(v * SHAPE_GAIN * kept * letters, 0, 1));
+    const options = { among };
+    if (keep !== undefined && among.includes(keep)) options.keep = keep;
+    let char = WALL === "ramp" ? g.chars.shade(samples.reduce((t, v) => t + v, 0) / 6, options) : g.chars.nearest(samples, options);
+    if (!among.includes(char) || letters <= 0) char = " ";
+    const m = (0.3 * c.amb + c.m + 0.55 * c.f) * kept, w = c.w * 1.4 * kept, tone = 0.3 * c.amb * kept;
+    const share = char === " " ? G_ROCK
+      : clamp(Math.round(7 * G_ROCK * rockLum(q(tone, Q_M), q(w, Q_W), ask) / Math.max(1e-3, rockLum(q(m, Q_M), q(w, Q_W), ask))), 1, 7) / 7;
+    return { mark: "char", char, ink: rock(m, w, ask), ground: share };
   }
 
   // ---- what each cell of the density is, worked out once ----
@@ -519,12 +545,15 @@ function generate() {
   const WORLD = new Map();
   g.still("world", (f) => {
     WORLD.clear();
+    let run = [];
     for (let j = 0; j < ROWS_D; j++) for (let i = 0; i < COLUMNS; i++) {
       const x = SX(i), y = SY(j), land = LAND[j * COLUMNS + i];
+      if (i === 0 || land !== "rock") run = [];
       if (land === "sky") {
         f.put(i, j, { mark: "dot", size: 0, ink: skyInk[Math.round(clamp((y + 180) / 330, 0, 1) * 20)], ground: 1 });
       } else if (land === "rock") {
-        const put = rockPut(i, j, false);
+        const put = rockPut(i, j, false, undefined, run.slice(-3));
+        run.push(put.char);
         WORLD.set(j * COLUMNS + i, put);
         f.put(i, j, put);
       } else if (land === "water") {
@@ -536,14 +565,14 @@ function generate() {
         const d = y - bankY(x), kept = keepX(x), n = h2(i * 2.9 + 0.1, j * 1.3 + 0.7);
         const lamp = 0.6 / (1 + (Math.hypot(x - LX, (y - LY) * 1.2) / 40) ** 2);
         const lit = (d < chh ? 0.35 + 0.25 * n : 0.06 + 0.06 * vnoise(x / 13, y / 9)) * kept;
-        const char = d < chh && n < 0.8 ? (n < 0.3 ? "_" : n < 0.55 ? "-" : n < 0.7 ? "=" : "~")
+        const char = x < 10 ? " " : d < chh && n < 0.8 ? (n < 0.3 ? "_" : n < 0.55 ? "-" : n < 0.7 ? "=" : "~")
           : n < 0.12 - 0.08 * smooth(0, 70, d) ? (n < 0.05 ? "." : ",") : " ";
         f.put(i, j, { mark: "char", char, ink: earth(lit, lamp * kept), ground: G_EARTH });
       }
     }
     // The lantern's body: its parts in points written by the shapes they make in each cell, in the frame's ink.
     for (const [i, j, samples, ink] of lanternCells()) {
-      f.put(i, j, { mark: "char", char: g.chars.nearest(samples), ink, ground: 1 / 7 });
+      f.put(i, j, { mark: "char", char: g.chars.nearest(samples, { among: ROCK_AMONG }), ink, ground: 1 / 7 });
       WORLD.delete(j * COLUMNS + i);
     }
     for (const [i, j] of glassCells()) {
@@ -588,7 +617,7 @@ function generate() {
   // glints of the sky ----
   const POOL_SECONDS = 12, POOL_EVERY = 3, POOL_FRAMES = POOL_SECONDS * 24 / POOL_EVERY;
   const POOL = [];
-  for (let j = rowOf(SHORE); j <= rowOf(546); j++) for (let i = colOf(-110); i < COLUMNS; i++) {
+  for (let j = rowOf(SHORE - 12); j <= rowOf(546); j++) for (let i = colOf(10); i < COLUMNS; i++) {
     if (landOf(i, j) !== "water") continue;
     const x = SX(i), y = SY(j), t = waterTone(x, y);
     // Not over the heron's stone, which stands in the water.
@@ -636,7 +665,7 @@ function generate() {
   });
   // A pool letter's ground is a share of its ink: the share, in sevenths, that comes nearest the water's tone under it
   // at night, the scene's home, so the letter stands on the water and not in a box of its own.
-  const N = LIGHTS.night, mean = (c) => (c[0] + c[1] + c[2]) / 3;
+  const mean = (c) => (c[0] + c[1] + c[2]) / 3;
   const nightLetter = { fall: mean(N.wg.map((v, k) => mix(N.wd[k], v, 0.55))), ring: mean(N.wg.map((v, k) => mix(N.wd[k], v, 0.55))),
     lamp: mean([226, 150, 70].map((v, k) => mix(N.wd[k], v, 0.85))), glint: mean(N.wg.map((v, k) => mix(N.wd[k], v, 0.7))) };
   for (const c of POOL) {
@@ -652,11 +681,11 @@ function generate() {
     });
   });
 
-  // ---- the canvas's left edge: its sky and water shaded down toward the window's ground over its last 120 pt, so a
+  // ---- the canvas's left edge: everything shaded down toward the window's ground over its last 165 pt, so a
   // wide window, where the canvas stops short of the left edge, shows no seam where it ends ----
   g.still("edge", (f) => {
     for (let j = 0; j < ROWS_D; j++) for (let i = 0; i < COLUMNS; i++) {
-      const factor = 0.3 + 0.7 * smooth(-OFFX, -OFFX + 120, SX(i));
+      const factor = 0.5 + 0.5 * smooth(-OFFX, -OFFX + 165, SX(i));
       if (factor < 0.98) f.shade(i, j, factor);
       else break;
     }
@@ -673,8 +702,24 @@ function generate() {
 
   // ---- the ferns: free strokes, their inks the key light and the lantern's near them ----
   const leafAt = (x, y, key, hue) => leaf(hue, key, 1.2 / (1 + (Math.hypot(x - LX, (y - LY) * 1.1) / 36) ** 2) * keepX(x));
+  // Tufts of grass and small ferns along the back wall's rim, dark against the sky, so its edge is a living line and
+  // not the cells' steps.
+  const TUFTS = [];
+  for (let x = 12; x < 150; x += 3.2 + 2.4 * h2(x, 4.4)) {
+    if (h2(x * 1.3, 2.2) < 0.25) continue;
+    const blades = 2 + Math.floor(3 * h2(x, 7.7));
+    for (let b = 0; b < blades; b++) {
+      TUFTS.push({ x: x + (b - blades / 2) * 0.9, y: rimY(x) + 1.5, len: 3 + 5 * h2(x + b, 1.9), lean: (h2(x, b + 3.3) - 0.5) * 1.2,
+        phase: h2(x, b) * TAU, hue: b % 3 });
+    }
+  }
   g.freeLoop("ferns", { seconds: LEAF_SECONDS, every: LEAF_EVERY }, (f, k, t) => {
     const u = t / LEAF_SECONDS;
+    for (const b of TUFTS) {
+      const a = Math.PI / 2 - b.lean - 0.06 * Math.sin(TAU * u + b.phase);
+      f.mark(b.x + Math.cos(a) * b.len / 2 + OFFX, b.y - Math.sin(a) * b.len / 2 + OFFY,
+        { mark: "lens", angle: a, size: b.len, weight: 1, ink: leaf(b.hue, 0.06, 0) });
+    }
     for (const b of FRONDS) {
       let x = b.x, y = b.y, a = Math.PI / 2 - b.lean * 0.55;
       const steps = Math.round(b.len / 2.1), bend = b.curl * (1.5 + 0.12 * Math.sin(TAU * u + b.phase) + 0.05 * Math.sin(TAU * 2 * u + b.phase * 1.7));
@@ -759,21 +804,47 @@ function generate() {
   // At night, every night, an ember: the glass barely lit and a small glow.
   g.still("lantern-lit", (f) => glassLights(f, 0.12, 0.12)).when("dark");
 
-  // ---- the question: the lantern turned up and breathing, never under a floor that shows, and the wall round it
-  // flipped into the wall as the brighter light shows it ----
+  // ---- the question: a figure round the lantern, rays of strokes, long and short by turns, each ending in a +; the
+  // wall's letters where the rays lie flip into them like a departure board, and only those, so the churn stays
+  // inside the figure. The lantern itself is turned up and breathes, and its light is laid on the rock round it,
+  // never under a floor that shows. ----
+  const RAYS = 12, RAY_IN = 13, RAY_OUT = 54, LYC = 422.5;
+  function rayChar(x, y) {
+    const dx = x - LX, dy = LYC - y, d = Math.hypot(dx, dy);
+    if (d < RAY_IN || d > RAY_OUT) return null;
+    const step = TAU / RAYS, k = Math.round(Math.atan2(dy, dx) / step), off = Math.abs(Math.atan2(dy, dx) - k * step) * d;
+    const reach = RAY_OUT - ((k & 1) ? 14 : 0);
+    if (d > reach || off > 0.45 * cw) return null;
+    if (d > reach - 5) return "+";
+    const deg = (((k % RAYS) + RAYS) % RAYS) * 30 % 180;
+    return deg === 0 ? "-" : deg === 90 ? "|" : deg < 90 ? "/" : "\\";
+  }
+  function rayPut(i, j, char) {
+    const c = rockCell(i, j, true), x = SX(i), y = SY(j), d = Math.hypot(x - LX, LYC - y);
+    const w = Math.max(c.w * 1.4, 1 - 0.75 * (d - RAY_IN) / (RAY_OUT - RAY_IN)), m = 0.3 * c.amb + c.m + 0.55 * c.f;
+    const share = clamp(Math.round(7 * G_ROCK * rockLum(q(0.3 * c.amb, Q_M), q(c.w * 1.4, Q_W), true)
+      / Math.max(1e-3, rockLum(q(m, Q_M), q(w, Q_W), true))), 1, 7) / 7;
+    return { mark: "char", char, ink: rock(m, w, true), ground: share };
+  }
+  const LIT = [], NEAR = [];
+  for (let j = rowOf(LYC - RAY_OUT - 6); j <= rowOf(LYC + RAY_OUT + 6); j++) {
+    for (let i = colOf(LX - RAY_OUT - 6); i <= colOf(LX + RAY_OUT + 6); i++) {
+      if (i < 0 || j < 0 || i >= COLUMNS || j >= ROWS_D) continue;
+      const was = WORLD.get(j * COLUMNS + i);
+      if (was === undefined) continue;
+      const x = SX(i), y = SY(j), d = Math.hypot(x - LX, LYC - y), char = rayChar(x, y);
+      NEAR.push([i, j, d, char !== null]);
+      if (char !== null && x >= 10) LIT.push([i, j, was, rayPut(i, j, char)]);
+    }
+  }
   g.loop("lantern-asking", { seconds: 4, every: 2 }, (f, k, t) => {
     const breath = 0.5 - 0.5 * Math.cos(TAU * t / 4);
     glassLights(f, 0.55 + 0.15 * breath, 0.7 + 0.2 * breath);
+    for (const [i, j, d] of NEAR) {
+      const strength = (0.16 + 0.06 * breath) * Math.exp(-((d / 38) ** 2));
+      if (strength > 0.02) f.light(i, j, { ink: flame, strength });
+    }
   }).when("asking");
-  // The lit wall: every rock cell whose letter or ink the turned-up light changes, its letter picked by shape under that
-  // light with the everyday letter kept where it is near enough, so only what the light really changes flips.
-  const LIT = [];
-  for (let j = rowOf(LY - 130); j <= rowOf(FOOT + 2); j++) for (let i = colOf(LX - 135); i < COLUMNS; i++) {
-    const was = WORLD.get(j * COLUMNS + i);
-    if (was === undefined) continue;
-    const put = rockPut(i, j, true, was.char);
-    if (put.char !== was.char || put.ink !== was.ink) LIT.push([i, j, was, put]);
-  }
   const FLAP = { every: 2, flips: 10, stagger: 0.9, seed: 7 };
   g.flap("wall-lights", FLAP, (f) => { for (const [i, j, was] of LIT) f.put(i, j, was); },
     (f) => { for (const [i, j, , put] of LIT) f.put(i, j, put); });
@@ -781,17 +852,17 @@ function generate() {
     (f) => { for (const [i, j, was] of LIT) f.put(i, j, was); });
   g.still("lit-wall", (f) => { for (const [i, j, , put] of LIT) f.put(i, j, put); })
     .when("asking").enter("wall-lights").exit("wall-dims");
-  // The urgency: the lit wall's light swells redder and sinks once a second, laid on its cells and fed to the glow,
-  // never back under a floor that already shows over the question's light.
-  const NEAR_LANTERN = [...WORLD.keys()].filter((at) =>
-    Math.hypot(SX(at % COLUMNS) - LX, (SY(Math.floor(at / COLUMNS)) - LY) * 1.2) < 110);
+  // The urgency: a figure of its own over the question's, a ring of stars between the rays that beats once a second
+  // from an ember to red-orange, and the light round the lantern laid redder in the same beat.
+  const RING = NEAR.filter(([i, j, d, ray]) => !ray && SX(i) >= 10 && Math.abs(d - 34) < 0.5 * chh);
   g.loop("lantern-urgent", { seconds: 1, every: 2 }, (f, k, t) => {
     const beat = 0.5 - 0.5 * Math.cos(TAU * t);
-    for (const at of NEAR_LANTERN) {
-      const i = at % COLUMNS, j = Math.floor(at / COLUMNS), x = SX(i), y = SY(j), d = Math.hypot(x - LX, (y - LY) * 1.2);
-      const s = (0.3 + 0.3 * beat) * Math.exp(-((d / 48) ** 2));
-      if (s > 0.02) f.light(i, j, { ink: urge, strength: clamp(s, 0, 1) });
+    for (const [i, j, d, ray] of NEAR) {
+      const strength = (0.18 + 0.2 * beat) * Math.exp(-((d / 44) ** 2));
+      if (ray && strength > 0.02) f.light(i, j, { ink: urge, strength });
     }
+    const level = 2 + Math.round(3 * beat);
+    for (const [i, j] of RING) f.put(i, j, { mark: "char", char: "*", ink: urgeInk[level], ground: 1 / 7 });
     for (const [i, j, mid] of glassCells()) f.light(i, j, { ink: urge, strength: clamp(0.5 + 0.4 * beat, 0, 1), glow: "wide" });
   }).when("urgent");
 
