@@ -101,13 +101,15 @@ const LEAVES = [[58, 108, 56], [74, 112, 48], [50, 100, 70]];
 // The near wall's left edge, where it turns its side to the cleft; the back wall's rim against the sky (it falls away
 // to the left, under the text, into low dark rock); the fall's line down its cleft from the lip; where the walls meet
 // the pool; the bank's edge.
-const nearEdge = (y) => 150 - 0.025 * (y - 200) + 6 * sn(y / 58, 1.3) + 2 * sn(y / 13, 4.1);
+const nearEdge = (y) => 150 - 0.025 * (y - 200) + (6 * sn(y / 58, 1.3) + (1 - smooth(340, 390, y)) * (7 * sn(y / 23, 2.7) + 3 * sn(y / 9, 6.2)))
+  + 2 * sn(y / 13, 4.1);
 const rimLine = poly([[-170, 150], [-110, 128], [-60, 96], [-10, 74], [40, 58], [80, 52], [100, 60], [110, 74],
   [126, 74], [138, 52], [160, 30]]);
 const rimY = (x) => rimLine(x) + 3 * sn(x / 17, 2.2) + 1.2 * sn(x / 5, 8.1);
 const LIP = 76, SHORE = 408, FOOT = 446;
 // The back wall's foot along the pool: a ragged line of fallen rock, not a ruler.
-const shoreY = (x) => SHORE + 5 * sn(x / 19, 5.5) + 2.5 * sn(x / 6.5, 9.1) + 4 * Math.max(0, sn(x / 37, 1.1));
+const shoreY = (x) => SHORE + 5 * sn(x / 19, 5.5) + 2.5 * sn(x / 6.5, 9.1) + 4 * Math.max(0, sn(x / 37, 1.1))
+  + 7 * Math.max(0, sn(x / 9, 3.7)) - 4 * Math.max(0, sn(x / 15, 8.2));
 const fallX = (y) => 118 + 2 * Math.sin(y / 70 + 0.4);
 const bankLine = poly([[-170, 548], [-60, 540], [0, 532], [50, 526], [110, 516], [160, 506], [205, 500], [250, 496]]);
 const bankY = (x) => bankLine(x) + 2.2 * sn(x / 21, 3.3);
@@ -127,7 +129,7 @@ const lettersX = (x) => smooth(10, 30, x);
 const NEAR_COURSES = [-260, -196, -150, -96, -50, -2, 44, 96, 140, 192, 236, 288, 332, 380, 420, 470];
 const BACK_COURSES = [-260, 34, 60, 90, 118, 152, 178, 210, 238, 264, 298, 324, 356, 384, 410, 470];
 // The strata whose slabs stand furthest out, ledges where ferns root.
-const LEDGES = new Set(["0:6", "0:9", "0:12", "1:6"]);
+const LEDGES = new Set(["1:6"]);
 const NEAR_Z = 26;
 // How far a slab stands out: course c, slab k of a wall; about a third of the joints are none, the slab running on.
 function slabOut(side, c, k) {
@@ -148,6 +150,14 @@ function courseZ(side, c, x, yy, courses) {
 // The cracks that run down a face: which wall, its x at its top, from and to which y, and its lean.
 const CRACKS = [[0, 196, 46, 128, 0.12], [0, 222, 196, 270, -0.1], [0, 172, 300, 372, 0.05], [1, 30, 128, 214, 0.08],
   [1, 74, 240, 330, -0.06], [1, 8, 300, 380, 0.1]];
+// How far a point lies under its stratum's top line, in points, on a wall.
+function underLine(side, x, y) {
+  const courses = side === 0 ? NEAR_COURSES : BACK_COURSES, tilt = side === 0 ? 0.05 : -0.06, seed = side * 17.3;
+  const yy = y - tilt * (x - 120) - 9 * sn(x / 41, seed + 2.1) - 3 * sn(x / 13, seed + 7.4) - 1.2 * sn(x / 4, seed + 1.9);
+  let c = 0;
+  while (c < courses.length - 2 && yy >= courses[c + 1]) c++;
+  return yy - courses[c];
+}
 function wallZ(side, x, y) {
   const courses = side === 0 ? NEAR_COURSES : BACK_COURSES, tilt = side === 0 ? 0.05 : -0.06, seed = side * 17.3;
   const yy = y - tilt * (x - 120) - 9 * sn(x / 41, seed + 2.1) - 3 * sn(x / 13, seed + 7.4) - 1.2 * sn(x / 4, seed + 1.9);
@@ -409,13 +419,16 @@ function generate() {
   const of = (key, k) => perStop((L) => L[key].map((v) => v * (k === undefined ? 1 : k)));
   const fallInk = of("fall"), fallLight = of("fallLight"), mistInk = of("mist", 0.4), starInk = of("star");
   const reflectFall = perStop((L) => L.wg.map((v, k) => mix(L.wd[k], v, 0.55)));
-  // The lantern's column on the water: warm where the lantern burns, by day only the sky's glint, as the water elsewhere.
-  const reflectWarm = perStop((L) => [226, 150, 70].map((v, k) => mix(mix(L.wd[k], L.wg[k], 0.5), mix(L.wd[k], v, 0.25 + 0.6 * L.warm), Math.min(1, L.warm))));
+  // The lantern's column on the water: warm where the lantern burns, by day the water's own dark tone, so not there.
+  const reflectWarm = perStop((L) => [226, 150, 70].map((v, k) => mix(mix(L.wd[k], L.wg[k], 0.1), mix(L.wd[k], v, 0.25 + 0.6 * L.warm), Math.min(1, L.warm))));
   const glintInk = perStop((L) => L.wg.map((v, k) => mix(L.wd[k], v, 0.7)));
   const frameInk = perStop((L) => [70, 58, 46].map((c, k) => c * (L.fill[k] + L.key[k] * 0.3) + L.warm * 30 * LANTERN[k]));
   const glassInk = perStop((L) => [120, 104, 80].map((c, k) => c * (L.fill[k] + L.key[k] * 0.2) + L.warm * 50 * LANTERN[k]));
   const flame = g.ink("#ffb45a"), ember = g.ink("#ffa040"), glassFire = g.ink("#ff8a30"), urge = g.ink("#ff5a1e");
   const firefly = g.ink("#dcee6c");
+  // The rock's dark tone for the free marks along its edges, at the edge still's six shades.
+  const rockEdge = [];
+  for (let k = 0; k <= 5; k++) rockEdge.push(perStop((L) => ROCK.map((c, n) => c * (L.fill[n] + L.key[n] * 0.02) * (0.5 + 0.1 * k))));
   // The urgency's stars, from a dim ember to a bright red-orange, so their pulse never falls under a floor that shows.
   const urgeInk = [];
   for (let k = 0; k < 6; k++) urgeInk.push(g.ink(hex([255, 84 + 22 * k, 30 + 8 * k].map((v) => v * (0.5 + 0.1 * k)))));
@@ -457,7 +470,9 @@ function generate() {
       const d = 1.6 * k, aa = Math.round(a + shadowStep[0] * d / GS), bb = Math.round(b + shadowStep[1] * d / GS);
       if (zAt(aa, bb) > z + rise * d + 0.6) { shade = 0.12; break; }
     }
-    MOONL[at] = smooth(0.47, 0.97, turn) * reach * shade;
+    // The near wall's lit edge catches the moon in patches, not as one column down its whole height.
+    const patch = !back && x < nearEdge(y) + 12 ? 0.2 + 0.8 * smooth(0.5, 0.62, vnoise(y / 17, x / 23 + 3.3)) : 1;
+    MOONL[at] = smooth(0.47, 0.97, turn) * reach * shade * patch;
     AMB[at] = Math.max(0, turn) * reach * (0.5 + 0.5 * shade);
     const d = [LX - x, LY - y, LZ - z], dist = Math.hypot(d[0], d[1], d[2]);
     const facing = Math.max(0, (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / dist);
@@ -513,7 +528,14 @@ function generate() {
     if (keep !== undefined && among.includes(keep)) options.keep = keep;
     let char = WALL === "ramp" ? g.chars.shade(samples.reduce((t, v) => t + v, 0) / 6, options) : g.chars.nearest(samples, options);
     if (!among.includes(char) || letters <= 0) char = " ";
-    const m = (0.3 * c.amb + c.m + 0.55 * c.f) * kept, w = c.w * 1.4 * kept, tone = 0.3 * c.amb * kept;
+    // On the back wall, where the stratum's line crosses a cell the light left blank, now and then a dim lying stroke,
+    // so the strata read by mark and not only by tone.
+    let ledge = false;
+    if (char === " " && !stone && letters > 0 && x < nearEdge(SY(j)) - 2 && SY(j) > rimY(x) + 8) {
+      const under = underLine(1, x, SY(j)), n = h2(i * 3.7 + 0.2, j * 1.9 + 0.4);
+      if (under < chh * 0.7 && n < 0.5) { char = n < 0.3 ? "_" : n < 0.42 ? "~" : "^"; ledge = true; }
+    }
+    const m = (0.3 * c.amb + c.m + 0.55 * c.f + (ledge ? 0.12 : 0)) * kept, w = c.w * 1.4 * kept, tone = 0.3 * c.amb * kept;
     const share = char === " " ? G_ROCK
       : clamp(Math.round(7 * G_ROCK * rockLum(q(tone, Q_M), q(w, Q_W), ask) / Math.max(1e-3, rockLum(q(m, Q_M), q(w, Q_W), ask))), 1, 7) / 7;
     return { mark: "char", char, ink: rock(m, w, ask), ground: share };
@@ -542,9 +564,9 @@ function generate() {
 
   // ---- the world that stands still: the sky, the rock, the pool's tone, the bank, the lantern's body ----
   // The rock's picture is kept to be flipped from when the agent asks.
-  const WORLD = new Map();
+  const WORLD = new Map(), WATER = new Map();
   g.still("world", (f) => {
-    WORLD.clear();
+    WORLD.clear(); WATER.clear();
     let run = [];
     for (let j = 0; j < ROWS_D; j++) for (let i = 0; i < COLUMNS; i++) {
       const x = SX(i), y = SY(j), land = LAND[j * COLUMNS + i];
@@ -557,8 +579,9 @@ function generate() {
         WORLD.set(j * COLUMNS + i, put);
         f.put(i, j, put);
       } else if (land === "water") {
-        const t = waterTone(x, y);
-        f.put(i, j, { mark: "dot", size: 0, ink: water(0.05 + t.cool, t.warm), ground: 1 });
+        const t = waterTone(x, y), put = { mark: "dot", size: 0, ink: water(0.05 + t.cool, t.warm), ground: 1 };
+        WATER.set(j * COLUMNS + i, put);
+        f.put(i, j, put);
       } else {
         // The bank: dark earth, its lip lit by the moon and by the lantern; a few lying strokes along the lip and
         // specks below, on a ground of the earth's tone.
@@ -622,6 +645,9 @@ function generate() {
     const x = SX(i), y = SY(j), t = waterTone(x, y);
     // Not over the heron's stone, which stands in the water.
     if (Math.abs(x - HX) < 20 && Math.abs(y - HY) < 7) continue;
+    // The lantern's letters on the water lie only in a band the height of its body; at night its long warm column is
+    // in the water's own tone, and by day that band is a small dark reflection.
+    if (t.column > 0.12 && y > FOOT + 16) continue;
     const kind = t.fall > 0.12 ? "fall" : t.column > 0.12 ? "lamp" : h2(i * 1.7, j * 2.3) < 0.06 && x > 0 ? "glint" : "ring";
     if (kind === "ring" && Math.hypot(x - fallX(SHORE), (y - SHORE) * 3) > 70) continue;
     POOL.push({ i, j, x, y, t, kind, phase: h2(i * 1.9, j * 2.3) });
@@ -781,6 +807,21 @@ function generate() {
     free: { size: 5.4, sizeSpread: 0.3, add: true, weight: 7 } });
 
   // ---- the stars in the slit of sky, and the fireflies over the ferns and the water's edge, at night ----
+  // The back wall's rim and the pool's far edge, drawn over the cells' steps: along the rim, lenses of the sky's colour
+  // above the line and of the rock's below it; along the shore, low stones of the rock's dark.
+  const edgeSky = (y) => skyInk[Math.round(clamp((y + 180) / 330, 0, 1) * 20)];
+  g.freeStill("edges", (f) => {
+    for (let x = -158; x < 150; x += 2.2) {
+      const y = rimY(x), slope = Math.atan2(rimY(x + 2) - rimY(x - 2), 4), level = Math.round(clamp(0.5 + 0.5 * smooth(-OFFX, -OFFX + 165, x), 0, 1) * 5);
+      f.mark(x + OFFX, y - 2.4 + OFFY, { mark: "lens", angle: slope, size: 6, weight: 7, ink: edgeSky(y - 3) });
+      f.mark(x + OFFX, y + 2.4 + OFFY, { mark: "lens", angle: slope, size: 6, weight: 7, ink: rockEdge[level] });
+    }
+    const r = mulberry(91);
+    for (let x = -150; x < 112; x += 3 + 5 * r()) {
+      const level = Math.round(clamp(0.5 + 0.5 * smooth(-OFFX, -OFFX + 165, x), 0, 1) * 5);
+      f.mark(x + OFFX, shoreY(x) + 0.5 + OFFY, { mark: "lens", angle: (r() - 0.5) * 0.3, size: 3 + 5 * r(), weight: 6, ink: rockEdge[level] });
+    }
+  });
   g.freeStill("stars", (f) => {
     const r = mulberry(5);
     for (let n = 0; n < 40; n++) {
@@ -830,10 +871,10 @@ function generate() {
   for (let j = rowOf(LYC - RAY_OUT - 6); j <= rowOf(LYC + RAY_OUT + 6); j++) {
     for (let i = colOf(LX - RAY_OUT - 6); i <= colOf(LX + RAY_OUT + 6); i++) {
       if (i < 0 || j < 0 || i >= COLUMNS || j >= ROWS_D) continue;
-      const was = WORLD.get(j * COLUMNS + i);
+      const rock = WORLD.get(j * COLUMNS + i), was = rock === undefined ? WATER.get(j * COLUMNS + i) : rock;
       if (was === undefined) continue;
       const x = SX(i), y = SY(j), d = Math.hypot(x - LX, LYC - y), char = rayChar(x, y);
-      NEAR.push([i, j, d, char !== null]);
+      if (rock !== undefined) NEAR.push([i, j, d, char !== null]);
       if (char !== null && x >= 10) LIT.push([i, j, was, rayPut(i, j, char)]);
     }
   }
