@@ -106,15 +106,21 @@ vertex GlyphCloudOut glyph_cloud_vertex(uint vid [[vertex_id]], uint iid [[insta
 
 // A point that does not shine is a round dot with a pixel of soft edge; one that shines is a light, a narrow and a
 // wide Gaussian of its radius out to three times it (R7). Added: its colour premultiplied by its cover, and no alpha.
-fragment float4 glyph_cloud_fragment(GlyphCloudOut in [[stage_in]]) {
+// In a theme with a cloud in characters (`glyphHides`), a cloud that stands before the written loses what of its light
+// the written hides, a shining point's as a dot's, as the free marks do (GlyphFree.metal), from the frame at buffer 1
+// and the gather's `body` at texture 0.
+fragment float4 glyph_cloud_fragment(GlyphCloudOut in [[stage_in]],
+                                     constant GlyphFreeDraw &d [[buffer(1), function_constant(glyphHides)]],
+                                     texture2d<float, access::read> body [[texture(0), function_constant(glyphHides)]]) {
     float l = length(in.local), r = in.radius;
+    float left = glyphHides ? 1.0 - glyphHiddenShare(in.position.xy, d, body) : 1.0;
     if (in.shines > 0.5) {
-        if (l > 3.0 * r) discard_fragment();
+        if (l > 3.0 * r || left <= 0.0) discard_fragment();
         float l2 = l * l, r2 = r * r;
         float shape = 0.55 * exp(-l2 / (0.35 * r2 + 0.3)) + 0.45 * exp(-l2 / (2.0 * r2 + 0.5));
-        return float4(in.colour * shape, 0.0);
+        return float4(in.colour * shape * left, 0.0);
     }
-    float cover = clamp(0.5 - (l - r), 0.0, 1.0);
+    float cover = clamp(0.5 - (l - r), 0.0, 1.0) * left;
     if (cover <= 0.0) discard_fragment();
     return float4(in.colour * cover, 0.0);
 }

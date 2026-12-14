@@ -70,6 +70,9 @@ final class GlyphDensities {
         let chars: Bool
         /// Whether the theme has a free layer, so its free marks' pipelines are made.
         let freeLayers: Bool
+        /// Whether the written hides the light before it (R8): the scene's, true only in a theme with a cloud in
+        /// characters.
+        let hides: Bool
         let device: MTLDevice
         let library: MTLLibrary
         /// The scene's glow, made at `prepare` when its own density feeds one.
@@ -89,7 +92,7 @@ final class GlyphDensities {
             // The scene's ground and characters, as its own density's pipelines were made with.
             let pipelines = try GlyphScene.pipelines(
                 traits: traits, glow: shape.glow, ground: shape.canvas.ground, chars: chars, freeLayers: freeLayers,
-                device: device, library: library)
+                hides: hides, device: device, library: library)
             let glows = shape.glow != nil && !traits.emitters.isEmpty
             var light = self.light
             if light == nil, glows, let glow = shape.glow {
@@ -99,7 +102,8 @@ final class GlyphDensities {
             }
             let reaches = GlyphScene.reaches(shape.glow)
             let cloudsLit = glows && cloudsUnlit
-                ? try GlyphClouds.pipeline(near: reaches.near, wide: reaches.wide, device: device, library: library)
+                ? try GlyphClouds.pipeline(
+                    near: reaches.near, wide: reaches.wide, hides: hides, device: device, library: library)
                 : nil
             return GlyphDensity(
                 number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light,

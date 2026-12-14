@@ -41,8 +41,41 @@ struct GlyphFreeDraw {
                    // width, w: the canvas's top in points from the window's top
     float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
     float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell across
-    uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with
+    uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with; y: 1 for a draw
+                   // that stands before the written this frame, which the written then hides (R8)
 };
+
+// Whether the free marks', the grains' and the clouds' fragments take the gather's `body` and let the written hide
+// light that stands before it: set when their pipelines are made, true only in a theme with a cloud in characters, so
+// a theme without one compiles none of it and reads no texture.
+constant bool glyphHides [[function_constant(9)]];
+
+// How much of a draw's light the written hides at the fragment at `position` (target pixels, as [[position]] gives
+// it), 0 for a draw that does not stand before the written (`d.salt.y` 0). `body` is the gather's, one texel a cell
+// of the grid drawn, its alpha 1 where a point won. In a cell a point won all of it is hidden; outside, what is left
+// rises with the distance d to the nearest cell that won, in cells along each axis, as smoothstep(0, 0.5, d), so
+// nothing is left at that cell's edge and all of it half a cell out. The four texels around the place hold every
+// cell within half a cell of it, and the one it lies in.
+static inline float glyphHiddenShare(float2 position, constant GlyphFreeDraw &d,
+                                     texture2d<float, access::read> body) {
+    if (d.salt.y == 0u) return 0.0;
+    // The place in points from the window's top-left, and in cells of the grid.
+    float2 g = (position / d.place.z - d.target.zw) / float2(d.look.w, d.place.w);
+    int2 base = int2(floor(g - 0.5));
+    int2 size = int2(body.get_width(), body.get_height());
+    float nearest = 1.0;
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            int2 cell = base + int2(i, j);
+            if (any(cell < 0) || any(cell >= size)) continue;
+            if (body.read(uint2(cell)).a < 0.5) continue;
+            float2 lo = float2(cell);
+            float2 out = max(max(lo - g, g - (lo + 1.0)), 0.0);
+            nearest = min(nearest, length(out));
+        }
+    }
+    return 1.0 - smoothstep(0.0, 0.5, nearest);
+}
 
 // The glow's emit pass (GlyphLight.metal, and a cloud's shining points in GlyphCloud.metal): what one emitter's draw
 // gives each reach, and its one or two attachments.

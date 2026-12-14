@@ -146,7 +146,13 @@ vertex GlyphFreeOut glyph_grain_vertex(uint vid [[vertex_id]], uint iid [[instan
 // The mark's shape by its distance in pixels, its ink premultiplied by how much of the pixel it covers: a lens of
 // radius 0.1 + size (0.04 + 0.02 weight) pt thinning toward its ends, a square of half side size / 2 and corner
 // 0.15 size, a ring of stroke size / 5 held to 0.5 pt…size / 2, a dot of radius size / 2.
-fragment float4 glyph_free_fragment(GlyphFreeOut in [[stage_in]], constant GlyphFreeDraw &d [[buffer(1)]]) {
+//
+// In a theme with a cloud in characters (`glyphHides`), a draw that stands before the written loses what of its cover
+// the written hides (`glyphHiddenShare`), read from the gather's `body` at texture 0. In a frame where nothing was
+// gathered no draw stands before it and the texture is not read; texture 0 then still holds the marks' cells, which
+// is harmless.
+fragment float4 glyph_free_fragment(GlyphFreeOut in [[stage_in]], constant GlyphFreeDraw &d [[buffer(1)]],
+                                    texture2d<float, access::read> body [[texture(0), function_constant(glyphHides)]]) {
     uint hi = in.hi, kind = hi & 15u;
     float2 q = in.local;
     float s = in.size, pt = d.place.z, dist;
@@ -167,6 +173,7 @@ fragment float4 glyph_free_fragment(GlyphFreeOut in [[stage_in]], constant Glyph
         dist = (length(q) - 0.5 * s) / (1.0 + glyphFreeSoft(hi, s));
     }
     float cover = clamp(0.5 - dist, 0.0, 1.0) * in.colour.a;
+    if (glyphHides) cover *= 1.0 - glyphHiddenShare(in.position.xy, d, body);
     if (cover <= 0.0) discard_fragment();
     bool add = ((hi >> 28u) & 1u) == 1u;
     return float4(in.colour.rgb * cover, add ? 0.0 : cover);

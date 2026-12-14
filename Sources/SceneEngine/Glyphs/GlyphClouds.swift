@@ -73,23 +73,27 @@ final class GlyphClouds {
         buffer = made
         self.first = first
         self.count = count
-        plain = try Self.pipeline(near: false, wide: false, device: device, library: library)
-        self.lit = try lit.map { try Self.pipeline(near: $0.near, wide: $0.wide, device: device, library: library) }
+        // The written hides light before it only in a theme with a cloud in characters (R8).
+        let hides = theme.stack.contains { if case .layer(let layer) = $0 { layer.cloud?.chars == true } else { false } }
+        plain = try Self.pipeline(near: false, wide: false, hides: hides, device: device, library: library)
+        self.lit = try lit.map {
+            try Self.pipeline(near: $0.near, wide: $0.wide, hides: hides, device: device, library: library)
+        }
     }
 
-    /// The points' pipeline, its vertex stage told which reaches of the glow it reads, blended as the free marks' are:
-    /// one, one − source alpha, and a point that gives no alpha is added.
-    static func pipeline(near: Bool, wide: Bool, device: MTLDevice, library: MTLLibrary) throws
+    /// The points' pipeline, its vertex stage told which reaches of the glow it reads and its fragment whether the
+    /// written hides it (R8), blended as the free marks' are: one, one − source alpha, and a point that gives no alpha
+    /// is added.
+    static func pipeline(near: Bool, wide: Bool, hides: Bool, device: MTLDevice, library: MTLLibrary) throws
         -> MTLRenderPipelineState
     {
         let values = MTLFunctionConstantValues()
-        var near = near, wide = wide
+        var near = near, wide = wide, hides = hides
         values.setConstantValue(&near, type: .bool, index: 5)
         values.setConstantValue(&wide, type: .bool, index: 6)
+        values.setConstantValue(&hides, type: .bool, index: 9)
         let v = try library.makeFunction(name: "glyph_cloud_vertex", constantValues: values)
-        guard let f = library.makeFunction(name: "glyph_cloud_fragment") else {
-            throw SceneRendererError.missingFunction("glyph_cloud_fragment")
-        }
+        let f = try library.makeFunction(name: "glyph_cloud_fragment", constantValues: values)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "glyph_cloud_fragment"
         descriptor.vertexFunction = v
