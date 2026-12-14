@@ -20,8 +20,8 @@
 // Drawn anew for the real engine from the level probe's moss, whose upper two thirds were thin, whose glowing cells
 // cost two each, whose air's shine was a static field of weak lights that banded on black, and whose motion stepped
 // a cell at a time. Units: points of the strip, x from the strip's left edge (240 pt left of the window's right edge),
-// y down from the core's top; the canvas reaches 16 pt left of the strip and is the core's height, anchored at the
-// bottom. Everything is drawn in points and evaluated at each cell's centre, so the 1.5 is the same scene in finer
+// y down from the core's top; the canvas reaches 16 pt left of the strip and 120 pt over the core's top, anchored at
+// the bottom. Everything is drawn in points and evaluated at each cell's centre, so the 1.5 is the same scene in finer
 // pixels.
 
 const TAU = Math.PI * 2;
@@ -94,7 +94,7 @@ const PART = {
   leaf: [[34, 92, 58], [56, 92, 44]], shade: [[16, 52, 36], [36, 62, 30]], vein: [[110, 206, 140], [96, 136, 62]], bud: [[170, 236, 190], [150, 130, 120]],
   petal: [[200, 250, 220], [236, 228, 206]], tip: [[120, 220, 190], [214, 200, 180]], heart: [[255, 255, 236], [250, 226, 150]],
 };
-// How brightly each part feeds the glow's near halo when it breathes.
+// The parts' names, in the order their inks are made.
 const PART_NAMES = Object.keys(PART);
 
 // ---- the shapes ----------------------------------------------------------------------------------------------------
@@ -151,7 +151,6 @@ function furrow(x, y, u) {
 function solid(x, y) {
   // The log.
   {
-    const s = onSegment(x, y, LOG_A[0], LOG_A[1], LOG_B[0], LOG_B[1]);
     const ax = LOG_B[0] - LOG_A[0], ay = LOG_B[1] - LOG_A[1], len = Math.hypot(ax, ay);
     const along = ((x - LOG_A[0]) * ax + (y - LOG_A[1]) * ay) / len, across = ((x - LOG_A[0]) * -ay + (y - LOG_A[1]) * ax) / len;
     const t = along / len, r = logRadius(clamp(t, 0, 1));
@@ -169,7 +168,6 @@ function solid(x, y) {
       const e = Math.hypot(along / 5, across / logRadius(0));
       if (e <= 1) return { kind: "end", z: 40 + logRadius(0), ring: Math.hypot(along / 0.5, across) , e };
     }
-    void s;
   }
   // The trunk, its roots flaring at its foot.
   const mid = trunkMid(y), half = trunkHalf(y), u = (x - mid) / (half + (x < mid ? flareLeft(y) : flareRight(y)));
@@ -301,14 +299,13 @@ function flowerAt(x, y, o) {
   const R = mix(5, 18, o), W = mix(2.4, 6.4, o);
   if (r <= mix(1.6, 3.4, o)) return "heart";
   if (r > R) return null;
-  const a = Math.atan2(dy, dx), turn = 0.3 + 0.25 * (1 - o);
+  const turn = 0.3 + 0.25 * (1 - o);
   for (let k = 0; k < 6; k++) {
     const pa = turn + k * TAU / 6 - Math.PI / 2, along = dx * Math.cos(pa) + dy * Math.sin(pa), across = -dx * Math.sin(pa) + dy * Math.cos(pa);
     if (along <= 0) continue;
     const t = along / R, half = W * Math.sin(Math.PI * Math.pow(t, 0.7)) * 0.5 + 0.3;
     if (Math.abs(across) <= half) return t > 0.68 ? "tip" : "petal";
   }
-  void a;
   return null;
 }
 
@@ -385,7 +382,7 @@ function generate() {
   for (let k = 0; k < 6; k++) ember.push(g.ink(hex([255, 150 + 16 * k, 70 + 14 * k])));
 
   // ---- the grid ----
-  const COLUMNS = g.columns, ROWS_D = g.rows, cell = g.cell.width;
+  const COLUMNS = g.columns, ROWS_D = g.rows;
   const SX = (i) => g.x(i) - OFFX, SY = (j) => g.y(j) - OFFY;
   const colOf = (x) => g.column(x + OFFX), rowOf = (y) => g.row(y + OFFY);
   // A value 0…1 chosen into one of n steps, dithered at the cell by an ordered threshold loosened by the cell's own
@@ -563,7 +560,6 @@ function generate() {
       if (strength > 0.02) f.light(i, j, { ink: warm, strength });
     }
   }).when("urgent").emits({ strength: 0.5, reach: "wide" });
-  void cell;
 
   return g.doc();
 }
