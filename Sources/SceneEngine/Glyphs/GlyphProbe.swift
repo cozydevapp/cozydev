@@ -16,7 +16,8 @@ public enum GlyphProbe {
     private static let makers: [String: () -> GlyphTheme] = {
         let themes: [(String, (Bool) -> GlyphTheme)] = [
             ("block", block), ("grain", grain), ("edges", edges), ("light", light), ("stills", stills),
-        ]
+            ("crystal-turn", crystalTurn), ("crystal-sway", crystalSway),
+        ] + pushes.map { n in ("push-\(n)", { toned in push(n, toned: toned) }) }
         var makers: [String: () -> GlyphTheme] = [:]
         for (name, make) in themes {
             makers[name] = { make(true) }
