@@ -16,10 +16,13 @@ final class GlyphDensity: @unchecked Sendable {
     let light: GlyphLight?
     /// The clouds' lit draw, made for this density when it brings the glow and the scene's clouds were made unlit.
     let cloudsLit: MTLRenderPipelineState?
+    /// Its tone layers' records and frames: made only for a theme drawn in tone.
+    let tones: GlyphTones.Layers?
 
     init(
         number: Double, runs: [Int: [[GlyphScene.Run]]], cells: MTLBuffer, traits: GlyphTraits,
-        pipelines: GlyphScene.Pipelines, light: GlyphLight?, cloudsLit: MTLRenderPipelineState? = nil
+        pipelines: GlyphScene.Pipelines, light: GlyphLight?, cloudsLit: MTLRenderPipelineState? = nil,
+        tones: GlyphTones.Layers? = nil
     ) {
         self.number = number
         self.runs = runs
@@ -28,6 +31,7 @@ final class GlyphDensity: @unchecked Sendable {
         self.pipelines = pipelines
         self.light = light
         self.cloudsLit = cloudsLit
+        self.tones = tones
     }
 }
 
@@ -105,9 +109,13 @@ final class GlyphDensities {
                 ? try GlyphClouds.pipeline(
                     near: reaches.near, wide: reaches.wide, hides: hides, device: device, library: library)
                 : nil
+            let tones = traits.tone
+                ? try GlyphTones.layers(
+                    GlyphTones.laid(of: theme), device: device, label: "glyph tone cells \(density)")
+                : nil
             return GlyphDensity(
                 number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light,
-                cloudsLit: cloudsLit)
+                cloudsLit: cloudsLit, tones: tones)
         }
 
         /// What differs between a density's stack and the scene's in what the frame reads from the scene's alone:
@@ -123,7 +131,7 @@ final class GlyphDensities {
                 switch (a, b) {
                 case (.layer(let a), .layer(let b))
                     where a.name == b.name && a.kind == b.kind && a.free == b.free && (a.cloud == nil) == (b.cloud == nil)
-                        && a.frames.count == b.frames.count:
+                        && a.tone == b.tone && a.frames.count == b.frames.count:
                     continue
                 case (.field(let a, _, _, _), .field(let b, _, _, _)) where a == b:
                     continue

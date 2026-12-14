@@ -28,11 +28,17 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var characters: Bool
     /// The gather passes the frame encoded, 0 or 1: one in a frame where a cloud in characters shows (R8).
     public var gathers: Int
+    /// The tone grid's passes the frame encoded, 0 or 1: one in a toned theme's frame where a tone entry shows (R7).
+    public var tonePasses: Int
+    /// The tone cells the frame drew as points: into a still's plate in the first frame at a size.
+    public var toneCells: Int
+    /// Whether the view holds the tone grid's textures after the frame: only a toned theme's view does.
+    public var toneTextures: Bool
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
-        characters: Bool = false, gathers: Int = 0
+        characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -46,6 +52,9 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.cellsDrawn = cellsDrawn
         self.characters = characters
         self.gathers = gathers
+        self.tonePasses = tonePasses
+        self.toneCells = toneCells
+        self.toneTextures = toneTextures
     }
 }
 
@@ -109,6 +118,11 @@ public final class GlyphScene: SceneSelfDrawing {
     var clouds: GlyphClouds?
     /// The gather of the clouds in characters (R8): made only for a theme with such a cloud that holds a point.
     private var gather: GlyphGather?
+    /// The theme's own density's tone layers until `prepare` makes them its first density's; nil after, and for a theme
+    /// without tone.
+    private var pendingTones: (records: Data, layers: [Int: GlyphTones.Layers.Layer])?
+    /// The theme's tone: made only for a theme drawn in tone (`GlyphTraits.tone`).
+    private var tones: GlyphTones?
     private var device: MTLDevice?
     /// The theme's characters as the marks' pass samples them (`GlyphCharAtlas`), made once at `prepare` and drawn
     /// with by every density and view; nil for a theme without characters, or whose images do not fit its cell.
@@ -239,10 +253,12 @@ public final class GlyphScene: SceneSelfDrawing {
         var light: GlyphLight.Textures?
         /// The gather's textures, made with the others only for a scene that gathers.
         let gather: GlyphGather.Textures?
+        /// The tone grid and the tone stills' plates, made with the others only for a theme drawn in tone.
+        let tone: GlyphTones.Textures?
 
         init(
             width: Int, height: Int, textRight: Double?, grid: GlyphGrid, ink: MTLTexture, ground: MTLTexture,
-            mark: MTLTexture, plates: [Int: MTLTexture], gather: GlyphGather.Textures?
+            mark: MTLTexture, plates: [Int: MTLTexture], gather: GlyphGather.Textures?, tone: GlyphTones.Textures?
         ) {
             self.width = width
             self.height = height
@@ -253,6 +269,7 @@ public final class GlyphScene: SceneSelfDrawing {
             self.mark = mark
             self.plates = plates
             self.gather = gather
+            self.tone = tone
         }
     }
 
@@ -351,6 +368,7 @@ public final class GlyphScene: SceneSelfDrawing {
         var free = Data()
         var firstFree: [Int: (first: Int, held: Int)] = [:], points: [Int: Data] = [:]
         pending = Self.cellLayers(of: theme, density: density)
+        pendingTones = traits.tone ? GlyphTones.laid(of: theme) : nil
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(var layer) = entry else { continue }
             if layer.cloud != nil {
@@ -439,6 +457,13 @@ public final class GlyphScene: SceneSelfDrawing {
             gather = try GlyphGather(
                 device: device, library: library, materials: theme.materials, inks: theme.inks.count)
         }
+        if traits.tone {
+            tones = try GlyphTones(theme: theme, traits: traits, device: device, library: library)
+        }
+        let toneLayers = try pendingTones.map {
+            try GlyphTones.layers($0, device: device, label: "glyph tone cells")
+        }
+        pendingTones = nil
         self.device = device
         var light: GlyphLight?
         if glows, let glow = theme.glow {
@@ -447,7 +472,8 @@ public final class GlyphScene: SceneSelfDrawing {
             light = try GlyphLight(glow: glow, grains: feeding, clouds: shining, device: device, library: library)
         }
         let made = GlyphDensity(
-            number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light)
+            number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light,
+            tones: toneLayers)
         first = made
         densities.prepared(made, maker: GlyphDensities.Maker(
             shape: theme, chars: characters != nil, freeLayers: !firstFree.isEmpty, hides: hides, device: device,
@@ -463,13 +489,15 @@ public final class GlyphScene: SceneSelfDrawing {
     ) throws -> Pipelines {
         enum Blend { case none, through, multiply, add, over, masked }
         // The fragments' function constants: the shades' `glyphLights`, whether the theme holds a light at all, and
-        // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge, and `glyphChars`,
-        // whether they take the characters' texture and draw a character from it.
+        // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge, `glyphChars`,
+        // whether they take the characters' texture and draw a character from it, and `glyphTones`, whether the theme
+        // is drawn in tone.
         let constants = MTLFunctionConstantValues()
-        var anyLight = traits.anyLight, hard = ground == .hard, chars = chars
+        var anyLight = traits.anyLight, hard = ground == .hard, chars = chars, toned = traits.tone
         constants.setConstantValue(&anyLight, type: .bool, index: 0)
         constants.setConstantValue(&hard, type: .bool, index: 7)
         constants.setConstantValue(&chars, type: .bool, index: 8)
+        constants.setConstantValue(&toned, type: .bool, index: 10)
         func make(
             _ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)], constant: Bool = false
         ) throws -> MTLRenderPipelineState {
@@ -829,7 +857,7 @@ public final class GlyphScene: SceneSelfDrawing {
             return true
         }
         var passes = 0
-        let textures = cellTextures(state, frame: frame, grid: grid, device: device)
+        let textures = cellTextures(state, frame: frame, grid: grid, tones: drawing.tones, device: device)
         let inks = inkTexture(moment.colours, device: device)
         var place = LayerPlace(
             canvas: SIMD2(Int32(grid.canvasColumn), Int32(grid.canvasRow)),
@@ -866,6 +894,17 @@ public final class GlyphScene: SceneSelfDrawing {
                 passes += 1
                 gathered = (first, gatherTextures)
             }
+        }
+
+        // The tone grid's pass (R7): the tone stills' plates in the first frame at this size, then every showing tone
+        // entry laid into the tone grid, in a frame where one shows; the toned image is drawn from it in the marks'
+        // pass.
+        var toned = GlyphTones.Encoded()
+        if let tones, let toneTextures = textures.tone, let toneLayers = drawing.tones {
+            toned = tones.encodeGrid(
+                draws, layers: toneLayers, textures: toneTextures, grid: grid, tone: theme.canvas.drawnTone,
+                into: buffer)
+            passes += toned.passes
         }
 
         var drawnCells = (draws: 0, cells: 0)
@@ -1030,13 +1069,14 @@ public final class GlyphScene: SceneSelfDrawing {
         // 3. The marks, and over them the free marks.
         let marked = encodeMarks(
             textures, using: drawing, lit: lit, rich: rich, draws: draws, grains: grains,
-            written: gathered.map { ($0.first, $0.textures.body) }, frame: frame, tick: cloudTick, clear: clear,
-            inks: inks, target: target, timing: timing, into: buffer)
+            written: gathered.map { ($0.first, $0.textures.body) }, toned: toned.laid ? textures.tone : nil, frame: frame,
+            tick: cloudTick, clear: clear, inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
             lightTextures: textures.light != nil, freeDraws: marked.free, cloudDraws: marked.clouds,
             scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
-            characters: marked.characters, gathers: gathered == nil ? 0 : 1)
+            characters: marked.characters, gathers: gathered == nil ? 0 : 1, tonePasses: toned.laid ? 1 : 0,
+            toneCells: toned.cells, toneTextures: textures.tone != nil)
         return buffer
     }
 
@@ -1151,7 +1191,9 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// The view's cell textures for this size, text edge and fit: those it has, or new ones whose plates are drawn in
     /// this frame.
-    private func cellTextures(_ state: ViewState, frame: SceneFrame, grid: GlyphGrid, device: MTLDevice) -> CellTextures {
+    private func cellTextures(
+        _ state: ViewState, frame: SceneFrame, grid: GlyphGrid, tones toneLayers: GlyphTones.Layers?, device: MTLDevice
+    ) -> CellTextures {
         if let made = state.cells, made.width == frame.width, made.height == frame.height,
             made.textRight == frame.textRight, made.grid.fit == grid.fit
         {
@@ -1180,7 +1222,12 @@ public final class GlyphScene: SceneSelfDrawing {
             width: frame.width, height: frame.height, textRight: frame.textRight, grid: grid,
             ink: texture(.rgba8Unorm, "glyph ink"), ground: texture(.rgba8Unorm, "glyph ground"),
             mark: texture(.rgba8Unorm, "glyph mark"), plates: plates,
-            gather: gather.map { _ in GlyphGather.textures(columns: grid.columns, rows: grid.rows, device: device) })
+            gather: gather.map { _ in GlyphGather.textures(columns: grid.columns, rows: grid.rows, device: device) },
+            tone: tones.map { _ in
+                GlyphTones.textures(
+                    columns: grid.columns, rows: grid.rows, tone: theme.canvas.drawnTone, layers: toneLayers,
+                    theme: theme, device: device)
+            })
         state.cells = made
         return made
     }
@@ -1270,10 +1317,12 @@ public final class GlyphScene: SceneSelfDrawing {
     /// strip), the clear alone. Then, under the same scissor, each showing free layer's frame and each showing cloud:
     /// how many draws of each. `written` is the stack index of the frame's first showing cloud in characters and the
     /// gather's body, which hides the light that stands before it (R8); nil in a frame where nothing was gathered.
+    /// `toned` is the view's tone grid in a frame that laid it: the toned image is then drawn over the marks and under
+    /// the free draws.
     private func encodeMarks(
         _ textures: CellTextures?, using drawing: GlyphDensity, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
         grains: [Int: GlyphFields.GrainUniforms] = [:], written: (first: Int, body: MTLTexture)? = nil,
-        frame: SceneFrame, tick: Int,
+        toned: GlyphTones.Textures? = nil, frame: SceneFrame, tick: Int,
         clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) -> (free: Int, clouds: Int, characters: Bool) {
@@ -1312,6 +1361,10 @@ public final class GlyphScene: SceneSelfDrawing {
         // The characters, which every density's marks were made to take when the scene holds them.
         if let characters { encoder.setFragmentTexture(characters, index: 3) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        // The toned image over the marks and under every free draw, in a frame whose tone grid was laid.
+        if let toned, let tones, let inks {
+            tones.encodeImage(textures: toned, grid: grid, tone: theme.canvas.drawnTone, inks: inks, into: encoder)
+        }
         let bound = characters != nil
         // A cloud in characters is the cells' and draws nothing here.
         let showsCloud = clouds.map { clouds in

@@ -50,6 +50,11 @@ struct GlyphFreeDraw {
 // a theme without one compiles none of it and reads no texture.
 constant bool glyphHides [[function_constant(9)]];
 
+// Whether the theme is drawn in tone (GlyphTraits.tone), set with the cells' and the marks' function constants when
+// their pipelines are made: the branches that let a cell stand before or after the toned image (R8) read it, so a
+// theme without tone compiles none of them.
+constant bool glyphTones [[function_constant(10)]];
+
 // How much of a draw's light the written hides at the fragment at `position` (target pixels, as [[position]] gives
 // it), 0 for a draw that does not stand before the written (`d.salt.y` 0). `body` is the gather's, one texel a cell
 // of the grid drawn, its alpha 1 where a point won. In a cell a point won all of it is hidden; outside, what is left
