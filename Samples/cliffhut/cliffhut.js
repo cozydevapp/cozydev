@@ -79,10 +79,12 @@ const SKY = byStop([5, 8, 16], [124, 92, 124], [128, 158, 198], 0.45);
 // The letters' inks, each material its own; the brightest a material shows, its light taking it down.
 const LOG = byStop([204, 150, 108], [240, 172, 112], [236, 180, 128]);
 const BOARD = byStop([184, 136, 100], [222, 156, 104], [220, 166, 120]);
-const SNOW = byStop([206, 220, 255], [255, 218, 204], [255, 255, 255]);
+// At dusk the lit letters take most of the afterglow's rose; the faces in shade keep the night's cold (STONE_SHADE).
+const SNOW = byStop([206, 220, 255], [255, 190, 172], [255, 255, 255], 0.9);
 const SNOW_SHADE = byStop([110, 128, 184], [196, 150, 176], [214, 226, 246]);
-const STONE = byStop([140, 152, 188], [214, 170, 150], [214, 218, 228]);
-const STONE_WARM = byStop([156, 150, 168], [226, 166, 136], [222, 214, 208]);
+const STONE = byStop([140, 152, 188], [255, 150, 128], [214, 218, 228], 0.9);
+const STONE_WARM = byStop([156, 150, 168], [248, 160, 130], [222, 214, 208], 0.9);
+const STONE_SHADE = byStop([140, 152, 188], [104, 116, 172], [214, 218, 228]);
 const NEEDLE = byStop([120, 184, 160], [150, 156, 98], [96, 150, 112]);
 const NEEDLE_DARK = byStop([88, 140, 126], [112, 118, 78], [66, 112, 88]);
 const FAR = byStop([46, 58, 92], [150, 116, 150], [140, 160, 196]);
@@ -96,7 +98,8 @@ const LOG_BODY = byStop([30, 20, 18], [21, 11, 14], [46, 30, 24], 0.45);
 const SNOW_BODY = byStop([32, 40, 68], [45, 31, 55], [74, 88, 116], 0.45);
 const STONE_BODY = byStop([13, 15, 24], [15, 8, 20], [40, 44, 58], 0.45);
 const NEEDLE_BODY = byStop([9, 20, 20], [11, 11, 16], [16, 32, 28], 0.45);
-const FAR_BODY = byStop([11, 15, 28], [98, 74, 112], [98, 120, 156], 0.45);
+// The far fells' body lies only a little off the sky's own in each light, so they recede behind the near snow and stone.
+const FAR_BODY = byStop([9, 12, 24], [108, 80, 114], [100, 124, 160], 0.45);
 const WINDOW_BODY = byStop([88, 62, 36], [96, 66, 40], [34, 40, 52], 0.45);
 const EAVE_BODY = byStop([10, 8, 10], [12, 8, 10], [24, 18, 18], 0.45);
 // The light: the aurora's, the mist's, the afterglow's, the smoke's, the glitter's, the stars' and the lantern's.
@@ -408,9 +411,19 @@ function cragPoints() {
       const light = 2.1 * Math.pow(lambert(nrm, 0.08), 1.5) * (0.5 + 0.45 * rib) * Math.min(under, 1) * grain * own * depthLight(yy);
       // A face the moon does not find is written in its own dense, dim marks; a lit one in strokes down its fall line.
       const lit = lambert(nrm, 0) > 0.22;
-      out.push({ p, mat: lit ? "stone" : "shade", grain: lit && Math.hypot(...fall) > 0.2 ? fall : null,
-        ink: h2(Math.floor(xx / 1.3), Math.floor(yy / 0.9)) > 0.6 ? "stoneWarm" : "stone",
-        light: lit ? Math.max(light, 0.32) : clamp(0.2 + 0.35 * light, 0.18, 0.36), fray: xx - cragLeft(yy) });
+      const warm = h2(Math.floor(xx / 1.3), Math.floor(yy / 0.9)) > 0.6 ? "stoneWarm" : "stone";
+      if (!lit) {
+        out.push({ p, mat: "shade", grain: null, ink: "stoneShade", light: clamp(0.2 + 0.35 * light, 0.18, 0.36), fray: xx - cragLeft(yy) });
+        continue;
+      }
+      // A buttress's crest catches the light along its top, a brighter standing line; across its lit face run bedding
+      // joints every metre and a half or so, lying marks, so each reads as a rib of rock with a top and a foot.
+      const crest = rib > 0.9;
+      const bed = 1.5 + 0.4 * h2(Math.floor(xx / 4.6), 3), jy = yy + 0.6 * vnoise(xx * 0.3, 7);
+      const joint = !crest && jy - bed * Math.floor(jy / bed) < 0.24;
+      out.push({ p, mat: "stone", grain: crest ? [0, -1, 0] : joint ? [1, 0, 0] : Math.hypot(...fall) > 0.2 ? fall : null,
+        at: crest || joint ? 0 : undefined, ink: warm, fray: xx - cragLeft(yy),
+        light: crest ? clamp(Math.max(light, 0.32) * 1.5, 0.7, 1) : joint ? Math.max(light, 0.32) * 0.85 : Math.max(light, 0.32) });
     }
     y -= stepAt([4, y, cragZ(4, y)], 0.6) * 0.8;
   }
@@ -460,7 +473,9 @@ function sprucePoints(base, height, radius, share, seed) {
 const FAR_Z = 150;
 // The fells' crest: a long ridge with two tops at the left; its small tops are steep enough that the aurora's hem,
 // coming down behind it, is cut by a jagged line.
-const ridge = (x) => -9.5 + 7 * vnoise(x / 16, 1) + 4.4 * vnoise(x / 6, 2) + 2.6 * vnoise(x / 2.2, 3) + 1.1 * vnoise(x / 0.9, 4);
+// Nothing in it shorter than some five metres, six cells at that distance, so the crest rises and falls in rounded
+// swells instead of stepping and notching from cell to cell.
+const ridge = (x) => -9.5 + 7 * vnoise(x / 16, 1) + 6 * vnoise(x / 6, 2) + 2.6 * vnoise(x / 3.6, 3);
 function farPoints() {
   const out = [];
   const step = stepAt([0, 0, FAR_Z], 0.6);
@@ -468,7 +483,8 @@ function farPoints() {
     const xx = x + (h2(x * 3, 1) - 0.5) * step;
     const top = ridge(xx), slope = (ridge(xx + 0.5) - ridge(xx - 0.5)) / 1.0;
     for (let below = 0; below < 30; below += step * 1.6) {
-      const yy = top - below + (h2(below * 2, xx) - 0.5) * step;
+      // The crest itself is not jittered, so no lone cell stands up out of it as a notch.
+      const yy = top - below + (below > 0 ? (h2(below * 2, xx) - 0.5) * step : 0);
       // The slope falls toward the eye as it goes down; gullies run down it.
       const z = FAR_Z + 8 * vnoise(xx / 10, 4) - 1.2 * below;
       const p = [xx, yy, z];
@@ -482,7 +498,9 @@ function farPoints() {
       const fade = 1 - 0.5 * smooth(2, 20, below);
       // Far off, the fells take their own sparse marks: `^` on the crest, `_` on the snow below it, and dim specks on
       // the bare rock, in cold, faint inks, so they recede from the crag's strokes.
-      out.push({ p, mat: "far", at: below < 0.5 ? 0 : 1, ink: snowy ? "farSnow" : "far",
+      // The crest's own row of `^` stands on the sky's ground, not the fells' body, so the silhouette's edge is letters
+      // and does not step from cell to cell as a row of blocks.
+      out.push({ p, mat: below < 0.9 ? "farCrest" : "far", at: below < 0.9 ? 0 : 1, ink: snowy ? "farSnow" : "far",
         light: snowy ? 0.8 * lambert(nrm, 0.35) * fade * edgeLight(px) : 0.06 + 0.03 * gully });
     }
   }
@@ -522,17 +540,17 @@ function generate() {
 
   // ---- the inks, every one made before anything is drawn, in one order, so each density's file holds the same ----
   const ink = (c) => g.ink(STOPS.map((s) => hex(c[s.name])));
-  ink(SKY);  // ink 0: the sky
+  const skyInk = ink(SKY);  // ink 0: the sky
   // Each colour in TONES steps, the darkest first: a point's light picks its step, so a surface's brightness is
   // carried by its ink and not by how much of the cell its mark covers.
   const families = {
-    log: LOG, board: BOARD, snow: SNOW, stone: STONE, stoneWarm: STONE_WARM, needle: NEEDLE, needleDark: NEEDLE_DARK,
+    log: LOG, board: BOARD, snow: SNOW, stone: STONE, stoneWarm: STONE_WARM, stoneShade: STONE_SHADE, needle: NEEDLE, needleDark: NEEDLE_DARK,
     far: FAR, farSnow: FAR_SNOW, window: WINDOW, windowWarm: WINDOW_WARM,
   };
   const inks = Object.fromEntries(Object.entries(families).map(([k, c]) => [k, TONES.map((v) => ink(scaled(c, v)))]));
   const bodies = {
     log: ink(LOG_BODY), snow: ink(SNOW_BODY), stone: ink(STONE_BODY), needle: ink(NEEDLE_BODY), far: ink(FAR_BODY),
-    window: ink(WINDOW_BODY), eave: ink(EAVE_BODY),
+    window: ink(WINDOW_BODY), eave: ink(EAVE_BODY), sky: skyInk,
   };
   const auroraInks = [];
   for (const colour of [AURORA_G, AURORA_T, AURORA_V]) {
@@ -563,6 +581,7 @@ function generate() {
   const materials = { log: strokes(".", bodies.log), board: strokes(".", bodies.log), roof: strokes(".", bodies.snow),
     lip: strokes(".", bodies.snow), needle: strokes(".", bodies.needle) };
   materials.far = M(".", "^_", bodies.far);
+  materials.farCrest = M(".", "^", bodies.sky);
   materials.window = M("-", "=", bodies.window);
   materials.snow = M(".", "-,'", bodies.snow, 0.22);
   materials.stone = strokes(":", bodies.stone, "!'", 0.22);
@@ -689,6 +708,16 @@ function generate() {
         * smooth(EDGE, EDGE + 40, x), 0, 1) * 15) / 15;
       if (a < 1 / 15) continue;
       f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: mistInk, alpha: a, add: true });
+    }
+  });
+
+  // ---- the veil at the crag's left edge: soft marks in the sky's own colour laid over its last cells, thickest at the
+  // strip's edge, so the fraying rock fades into the sky by tone instead of ending in lone dark cells on a pale day ----
+  g.freeStill("edge-veil", (f) => {
+    for (let k = 0; k < 3; k++) for (let y = 250 + 10 * k; y < H + 16; y += 22) {
+      const x = EDGE + 14 * k + 6 * (vnoise(y / 30, k * 5) - 0.5);
+      const a = Math.round(clamp([0.8, 0.55, 0.3][k] * (0.85 + 0.3 * vnoise(y / 40, 9 + k)), 0, 1) * 15) / 15;
+      f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: skyInk, alpha: a });
     }
   });
 
