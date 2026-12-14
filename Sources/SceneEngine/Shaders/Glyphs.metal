@@ -9,7 +9,8 @@ using namespace metal;
 //   2. the cells: the pass's clear lays ink 0 in every cell; each layer that shows is laid over in stack order, a still
 //      from its plate (a texture drawn once for the view), a loop's or clip's frame as one point a cell from the one
 //      buffer of cells; shades multiply, then lights add (drawn only for a layer that has one that lays), then puts
-//      replace, `through` mixing with what lies under; last the fade;
+//      replace, `through` mixing with what lies under, and a put of no ground leaving the ground under it; last the
+//      fade;
 //      then, in a frame where a layer that feeds the theme's glow shows, the glow (GlyphLight.metal), which writes the
 //      cells' ink and ground with its light added into a pair the marks read instead;
 //   3. the marks: every target pixel right of the grid's left edge finds its cell and draws its mark over the ground.
@@ -311,15 +312,16 @@ vertex GlyphPointOut glyph_point_vertex(uint vid [[vertex_id]], const device ush
 
 // A put: its ink's colour now, its mark, size and tile. The pipeline blends ink and ground as
 // source × (1 − a) + under × a, with a the put's `through`, so a sunk thing shows what lies under it; the mark is
-// replaced.
+// replaced. A ground of 0 is no ground: its a is 1, so the ground under the put stays as it lies, under a tile too.
 static inline GlyphCells glyphPut(uint lo, uint hi, texture2d<float, access::read> inks) {
     uint mark = (lo >> 17u) & 0x1fu, size = (lo >> 22u) & 0x3fu;
     uint ink = (lo >> 28u) | ((hi & 0xffu) << 4u);
-    float through = float((hi >> 8u) & 0x7u) / 7.0, ground = float((hi >> 11u) & 0x7u) / 7.0;
+    uint grounds = (hi >> 11u) & 0x7u;
+    float through = float((hi >> 8u) & 0x7u) / 7.0, ground = float(grounds) / 7.0;
     float3 colour = inks.read(uint2(min(ink, inks.get_width() - 1u), 0u)).rgb;
     GlyphCells out;
     out.ink = float4(colour, through);
-    out.ground = float4(colour * ground, through);
+    out.ground = float4(colour * ground, grounds == 0u ? 1.0 : through);
     out.mark = float4(float(mark) / 255.0, float(size) / 63.0, float((hi >> 14u) & 1u), 1.0);
     return out;
 }

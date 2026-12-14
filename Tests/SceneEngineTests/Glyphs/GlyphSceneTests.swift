@@ -172,4 +172,58 @@ import CozyCore
         // Only the question comes.
         #expect(revision(tick: 12, date: late, signals: Self.asking) != night)
     }
+
+    // MARK: A put without a ground
+
+    /// Cells (10, 10), (12, 10) and (14, 10) laid green, mark none on a ground of the whole ink, on a hard ground, and
+    /// `over` after them. At 960 × 600 canvas column c begins at pixel 1800 + 6c, so they begin at 1860, 1872 and 1884,
+    /// and row 10 at pixel 60.
+    static func onGreen(_ over: [GlyphEntry]) -> GlyphScene {
+        let green = [10, 12, 14].map {
+            GlyphCell.put(column: $0, row: 10, mark: .none, size: 0, ink: 2, through: 0, ground: 7)
+        }
+        let theme = Self.theme(
+            canvas: GlyphCanvas(columns: 20, rows: 20, anchor: .top, ground: .hard),
+            stack: [Self.still("green", green)] + over)
+        return GlyphScene(theme: theme, world: { WorldInputs() })
+    }
+
+    static func halfDot(_ column: Int, ground: Int, through: Int = 0) -> GlyphCell {
+        .put(column: column, row: 10, mark: .dot, size: 32, ink: 1, through: through, ground: ground)
+    }
+
+    @Test func aPutWithoutAGroundStandsOnTheGroundUnderIt() throws {
+        let scene = Self.onGreen([Self.still("dots", [Self.halfDot(10, ground: 0), Self.halfDot(12, ground: 7)])])
+        let image = try render(scene, Self.frame(960, 600, textRight: 720))
+        #expect(Self.pixel(image, 1860, 60) == Self.green)
+        #expect(Self.middle(image, cellAt: 1860, 60) == Self.red)
+        #expect(!Self.any(image, x: 1860..<1866, y: 60..<66) { $0 == Self.black })
+        #expect(!Self.any(image, x: 1872..<1878, y: 60..<66) { $0 != Self.red })
+    }
+
+    @Test func aPutThroughWithoutAGroundMixesOnlyItsInk() throws {
+        let scene = Self.onGreen([Self.still("dot", [Self.halfDot(14, ground: 0, through: 4)])])
+        let image = try render(scene, Self.frame(960, 600, textRight: 720))
+        #expect(Self.pixel(image, 1884, 60) == Self.green)
+        let middle = Self.middle(image, cellAt: 1884, 60)
+        #expect(middle != Self.red && middle != Self.green)
+    }
+
+    @Test func aTileWithoutAGroundShowsTheGroundUnderItInItsCell() throws {
+        let tile = GlyphCell.put(column: 10, row: 10, mark: .none, size: 0, ink: 1, through: 0, ground: 0, tile: true)
+        let scene = Self.onGreen([Self.still("tile", [tile])])
+        let image = try render(scene, Self.frame(960, 600, textRight: 720))
+        #expect(scene.stats(view: 1)?.richMarks == true)
+        #expect(Self.middle(image, cellAt: 1860, 60) == Self.green)
+    }
+
+    @Test func aLoopsPutWithoutAGroundStandsOnTheGroundUnderIt() throws {
+        let loop = GlyphEntry.layer(GlyphLayer(
+            name: "dot", kind: .loop, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 1)],
+            cells: Self.cells([Self.halfDot(10, ground: 0)])))
+        let image = try render(Self.onGreen([loop]), Self.frame(960, 600, textRight: 720))
+        #expect(Self.pixel(image, 1860, 60) == Self.green)
+        #expect(Self.middle(image, cellAt: 1860, 60) == Self.red)
+        #expect(!Self.any(image, x: 1860..<1866, y: 60..<66) { $0 == Self.black })
+    }
 }

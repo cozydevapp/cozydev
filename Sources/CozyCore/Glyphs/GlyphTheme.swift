@@ -65,9 +65,9 @@ public enum GlyphMark: Int, Sendable, CaseIterable, Codable {
 }
 
 /// One cell of a layer, 6 bytes in memory. A put: column, row, mark, size 0...63, ink 0...4095, through 0...7
-/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink), whether it is a tile (its own
-/// ground, unblended with its neighbours', inside a darker joint), and whether it emits (feeds the theme's glow with
-/// its own ink at its layer's `emit`). A shade: column, row, factor 0...255. A light: column, row, ink, strength
+/// (how much of what lies under shows), ground 0...7 (the ground's share of the ink; 0 is no ground, and leaves the
+/// ground under the put as it lies), whether it is a tile (its own ground, unblended with its neighbours', inside a
+/// darker joint), and whether it emits (feeds the theme's glow with its own ink at its layer's `emit`). A shade: column, row, factor 0...255. A light: column, row, ink, strength
 /// 0...255, whether it lays its ink times its strength onto the ink and ground of its own cell, leaving the mark as it
 /// is, and which reach of the glow it feeds, if any. A light lays or feeds, or both.
 ///
