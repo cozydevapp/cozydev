@@ -6,22 +6,23 @@
 //   ink, not by how sparse its letters are. A surface takes its characters from the direction its grain runs on the
 //   screen, worked out from the point's own place: the logs' courses and the eaves in lying strokes, the boards and the
 //   door in standing ones, the roof's snow in strokes down its fall line, the spruces' boughs in strokes along each
-//   bough, the far fells' flanks in strokes down their slopes; the cliff's stone, the one surface with no grain, in
-//   round lowercase marks (`o e a s`), which carry a texture without spelling anything. Form is drawn as lit volumes:
-//   the faces the moon (by day the low sun) finds are bright, the faces away and the cracks between the blocks are
-//   dark ink on dark body.
+//   bough, the crag's lit faces in strokes down their fall line with a few `! '` among them, its faces in shade in
+//   dense dim `: ; \`, and the far fells sparsely, `^` on their crest and `_` on their snow, in colder, fainter inks,
+//   so they recede. Form is drawn as lit volumes: the faces the moon (by day the low sun) finds from the upper right
+//   are bright, the faces away are dim marks on dark body. The bodies stay dark by day too, darker than the sky, so
+//   the light is carried by the letters.
 // - What is not solid is a smooth wash or free light with no letters: the aurora's curtains, the mist in the valley,
 //   the afterglow over the fells. They stand before the clouds in the stack, so the solids hide them where they stand.
 // - What moves over the solids is particles and free marks: the smoke from the chimney and the snow's glitter.
 //
-// The motif: the hut stands on a ledge of great rounded blocks, its gable with the door and the lantern turned to the
-// left and the moon, its long wall with two windows to the right in the shade; a tall spruce stands on the ledge to the
+// The motif: the hut stands on a ledge of a crag of four buttresses, its gable with the door and the lantern turned to
+// the left, its long wall with two windows to the right, toward the moon; a tall spruce stands on the ledge to the
 // right of it and two small ones to the left; a ridge of far fells lies behind, low under the hut's roof, with the
 // aurora coming down behind it, so the fells and the roof cut its hem. The camera stands across the gulf a little over
 // the ridge, swaying slowly.
 //
-// When the agent asks, the lantern by the door is lit bright and its light breathes on the wall and the snow round it,
-// in whole cells; when the question is urgent the lantern burns red and beats once a second.
+// When the agent asks, the lantern by the door is lit amber, a colour no window has, and its light breathes on the wall
+// and the snow round it, in whole cells; when the question is urgent the lantern burns red and beats once a second.
 //
 // Units on the canvas are its points: x from the canvas's left edge, y down from its top. The canvas is 86 columns by
 // 82 rows of 4 × 8 pt in density 1 (344 × 656 pt), anchored at the bottom: a letter of the references' size in a window
@@ -59,7 +60,7 @@ const STONE_SET = ".:oeas";
 // The steps of a colour a surface's light picks among, and the light under which a point takes a dark mark.
 const TONES = [0.2, 0.28, 0.38, 0.5, 0.62, 0.76, 0.9, 1.0];
 const DARK = 0.1;
-const EXTRA = "()'`.,_=~^+*o";  // the lantern, the stars, the snow's and the windows' marks
+const EXTRA = "()'`.,_=~^+*o!;";  // the lantern, the stars, the snow's and the windows' marks
 const CHARS = Array.from(new Set(Array.from(Object.values(STROKE).join("") + STONE_SET + EXTRA))).join("");
 
 // ---- the light of the day ------------------------------------------------------------------------------------------
@@ -74,36 +75,41 @@ const byStop = (night, gold, day, duskShare = 0.62) => ({
 });
 const scaled = (c, v) => Object.fromEntries(Object.entries(c).map(([k, x]) => [k, x.map((y) => y * v)]));
 // The sky, ink 0: near black at night, a deep violet at dusk, a winter blue by day, darker than the snow.
-const SKY = byStop([5, 8, 16], [92, 68, 96], [128, 158, 198], 0.45);
+const SKY = byStop([5, 8, 16], [124, 92, 124], [128, 158, 198], 0.45);
 // The letters' inks, each material its own; the brightest a material shows, its light taking it down.
-const LOG = byStop([204, 150, 108], [240, 172, 112], [214, 158, 112]);
-const BOARD = byStop([184, 136, 100], [222, 156, 104], [196, 146, 106]);
+const LOG = byStop([204, 150, 108], [240, 172, 112], [236, 180, 128]);
+const BOARD = byStop([184, 136, 100], [222, 156, 104], [220, 166, 120]);
 const SNOW = byStop([206, 220, 255], [255, 218, 204], [255, 255, 255]);
 const SNOW_SHADE = byStop([110, 128, 184], [196, 150, 176], [214, 226, 246]);
-const STONE = byStop([140, 152, 188], [214, 170, 150], [186, 190, 202]);
-const STONE_WARM = byStop([156, 150, 168], [226, 166, 136], [196, 188, 186]);
+const STONE = byStop([140, 152, 188], [214, 170, 150], [214, 218, 228]);
+const STONE_WARM = byStop([156, 150, 168], [226, 166, 136], [222, 214, 208]);
 const NEEDLE = byStop([120, 184, 160], [150, 156, 98], [96, 150, 112]);
 const NEEDLE_DARK = byStop([88, 140, 126], [112, 118, 78], [66, 112, 88]);
-const FAR = byStop([70, 86, 128], [184, 136, 156], [156, 176, 208]);
-const FAR_SNOW = byStop([118, 136, 190], [255, 206, 200], [244, 248, 255]);
-const WINDOW = byStop([236, 212, 164], [255, 214, 160], [150, 172, 196]);
-const WINDOW_WARM = byStop([255, 232, 190], [255, 226, 180], [172, 192, 212]);
-// The bodies: each surface's own dark colour, which stands as a silhouette against the sky, lighter by day.
-const LOG_BODY = byStop([30, 20, 18], [60, 38, 36], [70, 46, 36], 0.45);
-const SNOW_BODY = byStop([32, 40, 68], [110, 88, 120], [196, 208, 228], 0.45);
-const STONE_BODY = byStop([13, 15, 24], [48, 38, 52], [76, 82, 98], 0.45);
-const NEEDLE_BODY = byStop([9, 20, 20], [30, 34, 32], [24, 44, 38], 0.45);
-const FAR_BODY = byStop([11, 15, 28], [76, 58, 86], [112, 136, 172], 0.45);
-const WINDOW_BODY = byStop([88, 62, 36], [96, 66, 40], [44, 52, 66], 0.45);
-const EAVE_BODY = byStop([10, 8, 10], [36, 24, 28], [40, 30, 28], 0.45);
+const FAR = byStop([46, 58, 92], [150, 116, 150], [140, 160, 196]);
+const FAR_SNOW = byStop([92, 112, 166], [214, 178, 196], [208, 222, 244]);
+const WINDOW = byStop([236, 212, 164], [255, 214, 160], [92, 110, 134]);
+const WINDOW_WARM = byStop([255, 232, 190], [255, 226, 180], [112, 130, 152]);
+// The bodies: each surface's own dark colour, a silhouette against the sky in every light, by day and at dusk too,
+// so the light is carried by the letters on them. The snow's is the lightest of them, the far fells' lies nearest the
+// sky's own, as distance gives it. (At dusk a body is 0.45 of the way from its night to its golden hour.)
+const LOG_BODY = byStop([30, 20, 18], [21, 11, 14], [46, 30, 24], 0.45);
+const SNOW_BODY = byStop([32, 40, 68], [45, 31, 55], [74, 88, 116], 0.45);
+const STONE_BODY = byStop([13, 15, 24], [15, 8, 20], [40, 44, 58], 0.45);
+const NEEDLE_BODY = byStop([9, 20, 20], [11, 11, 16], [16, 32, 28], 0.45);
+const FAR_BODY = byStop([11, 15, 28], [98, 74, 112], [98, 120, 156], 0.45);
+const WINDOW_BODY = byStop([88, 62, 36], [96, 66, 40], [34, 40, 52], 0.45);
+const EAVE_BODY = byStop([10, 8, 10], [12, 8, 10], [24, 18, 18], 0.45);
 // The light: the aurora's, the mist's, the afterglow's, the smoke's, the glitter's, the stars' and the lantern's.
 const AURORA_G = [70, 255, 160], AURORA_T = [60, 220, 200], AURORA_V = [160, 100, 255];
 const AFTERGLOW = byStop([0, 0, 0], [170, 92, 66], [60, 66, 70], 0.6);
 const MIST = byStop([20, 28, 50], [84, 60, 80], [80, 88, 98], 0.5);
-const SMOKE = byStop([34, 36, 48], [56, 46, 54], [48, 52, 62]);
+const SMOKE = byStop([20, 26, 40], [30, 28, 40], [14, 17, 22]);
 const SPARK = byStop([220, 236, 255], [255, 236, 214], [255, 255, 255]);
 const STAR = byStop([196, 210, 255], [120, 96, 120], [0, 0, 0]);
 const LAMP = byStop([255, 196, 110], [255, 200, 124], [150, 130, 100]);
+// The question's lantern is amber, deeper than any window's cream, so it is told from them at a glance.
+const AMBER = byStop([255, 138, 34], [255, 140, 40], [255, 150, 50]);
+const AMBER_HEART = byStop([255, 214, 150], [255, 214, 150], [255, 220, 160]);
 const LAMP_HEART = byStop([255, 240, 200], [255, 236, 200], [220, 200, 160]);
 const URGENT = byStop([255, 72, 44], [255, 78, 50], [255, 86, 60]);
 const URGENT_HEART = byStop([255, 176, 110], [255, 180, 120], [255, 190, 130]);
@@ -111,7 +117,7 @@ const URGENT_HEART = byStop([255, 176, 110], [255, 180, 120], [255, 190, 130]);
 // ---- the camera ----------------------------------------------------------------------------------------------------
 // Across the gulf and a little over the hut's ridge, looking down at the ledge, so the roof's snow shows.
 const EYE = [-12, 15.2, -50], LOOK = [2.6, 7.3, 0.8], FOV = 27, CENTRE = [OFFX + 158, OFFY + 214];
-const MOON = unit([-0.6, 0.68, -0.42]);  // the moon by night, the low sun by day: from the upper left, a little before
+const MOON = unit([0.6, 0.62, -0.5]);  // the moon by night, the low sun by day: from the upper right, a little before
 const FOCAL = H / 2 / Math.tan(FOV / 2 * Math.PI / 180);
 const FORWARD = unit(LOOK.map((v, k) => v - EYE[k]));
 const RIGHT = unit([FORWARD[2], 0, -FORWARD[0]]);
@@ -148,7 +154,16 @@ const facesEye = (p, n, by = 0.02) => dot(n, unit(EYE.map((e, k) => e - p[k]))) 
 // What reaches toward the strip's left edge dissolves before it, thinner, so nothing solid lies under the text at
 // 960 × 600 and a full screen shows no seam where it ends: whether a point at canvas x is kept, by a hash of where it
 // lies, and how much of its light it keeps.
-const keptAtEdge = (x, a, b) => h2(a * 3.17 + 0.3, b * 5.11 + 0.7) < smooth(OFFX + 4, OFFX + 52, x);
+// The hash is a density-1 cell's, so a cell is dropped whole: a cell holds several points, and dropping points one by
+// one would leave each cell one and no fray at all.
+const cellHash = (x, y) => h2(Math.floor(x / CW) * 0.37 + 0.3, Math.floor(y / CH) * 0.71 + 0.7);
+// Toward the strip's left edge the cells thin; the crag's over some eighteen columns, the last ones few and far apart,
+// so its rock goes out into the night instead of being cut off.
+const edgeShare = (x) => smooth(OFFX + 4, OFFX + 52, x);
+const cragEdgeShare = (x) => Math.pow(smooth(OFFX + 4, OFFX + 76, x), 1.6);
+const keptAtEdge = (x, y, share = 1) => cellHash(x, y) < edgeShare(x) * share;
+// The leftmost a soft wash's centre may stand: its 32 pt dot then ends at the strip's edge.
+const EDGE = OFFX + 17;
 const edgeLight = (x) => 0.45 + 0.55 * smooth(OFFX + 4, OFFX + 64, x);
 
 // ---- the hut, in its own frame: x across the gable, z along its long walls, y up from the floor ----------------------
@@ -157,7 +172,7 @@ const ANGLE = 36 * Math.PI / 180, HUT = [1.6, 6.0, 0.8];
 const ca = Math.cos(ANGLE), sa = Math.sin(ANGLE);
 const toWorld = (x, y, z) => [HUT[0] + x * ca + z * sa, HUT[1] + y, HUT[2] - x * sa + z * ca];
 const turn = (n) => [n[0] * ca + n[2] * sa, n[1], -n[0] * sa + n[2] * ca];
-const DOOR = { x0: -0.7, x1: 0.2, y1: 1.95 };
+const DOOR = { x0: -0.7, x1: 0.2, y0: 0.3, y1: 1.95 };
 const GABLE_WINDOW = { x0: -0.4, x1: 0.4, y0: WALL + 0.3, y1: WALL + 0.95 };
 const SIDE_WINDOWS = [{ z0: -1.7, z1: -0.9, y0: 0.95, y1: 1.7 }, { z0: 0.5, z1: 1.3, y0: 0.95, y1: 1.7 }];
 const CHIMNEY = { x: 1.0, z: 1.4, half: 0.28, top: WALL + RIDGE + 0.55 };
@@ -201,7 +216,7 @@ function hutPoints() {
     for (let x = -half; x <= half; x += S) {
       const xx = x + jit(x, y), yy = y + jit(y, x) * 0.4;
       if (yy < WALL) {
-        if (xx >= DOOR.x0 && xx <= DOOR.x1 && yy <= DOOR.y1) {
+        if (xx >= DOOR.x0 && xx <= DOOR.x1 && yy >= DOOR.y0 && yy <= DOOR.y1) {
           const edge = xx - DOOR.x0 < 0.07 || DOOR.x1 - xx < 0.07 || DOOR.y1 - yy < 0.07;
           const seam = Math.abs(((xx - DOOR.x0) / 0.18) % 1 - 0.5) > 0.38;
           push(xx, yy, -HD / 2 - 0.06, [0, 0, -1], [0, 1, 0], "board", "board", edge ? 0.35 : seam ? 0.45 : 0.85);
@@ -278,9 +293,10 @@ function hutPoints() {
       const hgt = 0.42 * (1 - w / 0.6) * (0.7 + 0.3 * vnoise(t * 9, 2));
       const z = -HD / 2 - 0.25 + (HD + 0.5) * t;
       push(HW / 2 + 0.15 + w, hgt, z, unit([0.5, 1, 0]), null, "snow", "snow", 0.75 + 0.4 * h2(z * 9.1, w * 7.3));
+      // Before the door the bank is trodden down to its sill.
       const x = -HW / 2 - 0.25 + (HW + 0.5) * t;
-      if (x > DOOR.x0 - 0.15 && x < DOOR.x1 + 0.15) continue;
-      push(x, hgt, -HD / 2 - 0.15 - w, unit([0, 1, -0.5]), null, "snow", "snow", 0.75 + 0.4 * h2(x * 9.1, w * 7.3));
+      const trodden = x > DOOR.x0 - 0.15 && x < DOOR.x1 + 0.15;
+      push(x, trodden ? Math.min(hgt, DOOR.y0) : hgt, -HD / 2 - 0.15 - w, unit([0, 1, -0.5]), null, "snow", "snow", 0.75 + 0.4 * h2(x * 9.1, w * 7.3));
     }
   }
   return out;
@@ -339,7 +355,8 @@ function blockPoints(b, k) {
     const own = 0.72 + 0.5 * h2(p[0] * 13.1 + k, p[1] * 7.7 + p[2] * 3.3);
     // The stone's grain runs down its face: the fall line, the world's down laid into the surface.
     const fall = add([0, -1, 0], sc(nrm, nrm[1]));
-    out.push({ p, mat: "stone", grain: Math.hypot(...fall) > 0.2 ? fall : null, ink: h2(Math.floor(p[0] / 1.3), Math.floor(p[1] / 0.9) + k) > 0.6 ? "stoneWarm" : "stone",
+    const litFace = lambert(nrm, 0) > 0.22;
+    out.push({ p, mat: litFace ? "stone" : "shade", grain: litFace && Math.hypot(...fall) > 0.2 ? fall : null, ink: h2(Math.floor(p[0] / 1.3), Math.floor(p[1] / 0.9) + k) > 0.6 ? "stoneWarm" : "stone",
       light: 1.7 * Math.pow(lambert(nrm, 0.1), 1.3) * grain * low * own * depthLight(p[1]) });
   }
   return out;
@@ -350,15 +367,15 @@ function blockPoints(b, k) {
 // ledges cross it, where the snow lies. The face is a height field, z over x and y: each point is seen once.
 const cragLeft = (y) => -1.4 + 0.5 * (y - 3.7) - 1.4 * vnoise(y / 2.2, 9);
 const LEDGES = [-0.2, -5.4, -11];
-// A buttress's height out of the face, 0 in a gully to 1 on its crest: sharp ridges a few metres apart, leaning a
-// little as they fall, their spacing wandering.
+// A buttress's height out of the face, 0 in a gully to 1 on its crest: four or so across the strip, each rising
+// over a short steep face in shade and falling over a broad one turned to the moon on the right, leaning a little as they fall.
 function ribAt(x, y) {
-  const u = x / 3.6 + 0.9 * vnoise(x * 0.22, y * 0.15) + 0.05 * y;
-  return Math.pow(1 - Math.abs(2 * (u - Math.floor(u)) - 1), 0.7);
+  const u = x / 4.6 + 0.5 * vnoise(x * 0.18, y * 0.12) + 0.04 * y, s = u - Math.floor(u);
+  return s < 0.32 ? smooth(0, 1, s / 0.32) : smooth(0, 1, (1 - s) / 0.68);
 }
 function cragZ(x, y) {
   const rib = ribAt(x, y);
-  let z = -2.4 + 0.3 * (y - 3.7) - 2.2 * rib - 0.5 * vnoise(x * 0.9, y * 0.7);
+  let z = -2.4 + 0.3 * (y - 3.7) - 2.8 * rib - 0.4 * vnoise(x * 0.9, y * 0.7);
   for (const [k, yl] of LEDGES.entries()) {
     const at = yl + 1.2 * (vnoise(x * 0.35, k * 4) - 0.5);
     z += 1.7 * smooth(at, at + 0.45, y);
@@ -378,7 +395,7 @@ function cragPoints() {
       // Snow where the face turns up: the ledges' tops, ragged at their edges.
       if (nrm[1] > 0.72 + 0.2 * (vnoise(xx * 1.3, yy * 1.1) - 0.5)) {
         const tex = 0.86 + 0.18 * (vnoise(xx * 2.1, z * 2.1) - 0.5);
-        out.push({ p: [xx, yy + 0.05, z], mat: "snow", ink: "snow",
+        out.push({ p: [xx, yy + 0.05, z], mat: "snow", ink: "snow", fray: xx - cragLeft(yy),
           light: tex * (0.75 + 0.4 * h2(xx * 9.3, yy * 11.1)) * lambert(unit([nrm[0] * 0.4, 1, nrm[2] * 0.4]), 0.55) * depthLight(yy) });
         continue;
       }
@@ -388,9 +405,12 @@ function cragPoints() {
       const grain = 0.86 + 0.24 * (vnoise(xx * 1.6, yy * 2.4) - 0.5) + 0.2 * (vnoise(xx * 4.2 + z, yy * 5.5) - 0.5);
       const own = 0.72 + 0.5 * h2(xx * 13.1, yy * 7.7 + z * 3.3);
       const fall = add([0, -1, 0], sc(nrm, nrm[1]));
-      out.push({ p, mat: "stone", grain: Math.hypot(...fall) > 0.2 ? fall : null,
+      const light = 2.1 * Math.pow(lambert(nrm, 0.08), 1.5) * (0.5 + 0.45 * rib) * Math.min(under, 1) * grain * own * depthLight(yy);
+      // A face the moon does not find is written in its own dense, dim marks; a lit one in strokes down its fall line.
+      const lit = lambert(nrm, 0) > 0.22;
+      out.push({ p, mat: lit ? "stone" : "shade", grain: lit && Math.hypot(...fall) > 0.2 ? fall : null,
         ink: h2(Math.floor(xx / 1.3), Math.floor(yy / 0.9)) > 0.6 ? "stoneWarm" : "stone",
-        light: 2.1 * Math.pow(lambert(nrm, 0.08), 1.5) * (0.5 + 0.45 * rib) * Math.min(under, 1) * grain * own * depthLight(yy) });
+        light: lit ? Math.max(light, 0.32) : clamp(0.2 + 0.35 * light, 0.18, 0.36), fray: xx - cragLeft(yy) });
     }
     y -= stepAt([4, y, cragZ(4, y)], 0.6) * 0.8;
   }
@@ -453,16 +473,16 @@ function farPoints() {
       const z = FAR_Z + 8 * vnoise(xx / 10, 4) - 1.2 * below;
       const p = [xx, yy, z];
       if (!onCanvas(p, 8)) continue;
-      const px = project(p)[0];
-      if (!keptAtEdge(px, xx, yy)) continue;
+      const [px, py] = project(p);
+      if (!keptAtEdge(px, py)) continue;
       const gully = vnoise(xx / 2.0 + yy / 5, yy / 3.5);
       const nrm = unit([-slope * 1.2 + (gully - 0.5) * 0.7, 0.6, -0.8]);
       const snowy = below < 1.4 + 2.4 * vnoise(xx / 3, 5) || (gully > 0.74 && below < 10);
       // The flank's grain runs down its fall line: up the crest to the right reads `/`, down it `\`.
-      const fall = [Math.sign(slope) * Math.min(Math.abs(slope), 2) * 0.5 + (gully - 0.5) * 0.5, -1, -0.2];
       const fade = 1 - 0.5 * smooth(2, 20, below);
-      // Far off, only the snow takes strokes; the bare rock between is dim specks on the fells' body.
-      out.push({ p, mat: "far", grain: fall, ink: snowy ? "farSnow" : "far",
+      // Far off, the fells take their own sparse marks: `^` on the crest, `_` on the snow below it, and dim specks on
+      // the bare rock, in cold, faint inks, so they recede from the crag's strokes.
+      out.push({ p, mat: "far", at: below < 0.5 ? 0 : 1, ink: snowy ? "farSnow" : "far",
         light: snowy ? 0.8 * lambert(nrm, 0.35) * fade * edgeLight(px) : 0.06 + 0.03 * gully });
     }
   }
@@ -473,7 +493,14 @@ function farPoints() {
 let MADE = null;
 function made() {
   if (MADE) return MADE;
-  const keep = (list) => list.filter((q) => { const x = project(q.p)[0]; return keptAtEdge(x, q.p[0] * 7.3, q.p[1] * 3.1 + q.p[2]); });
+  // The crag's own left edge frays too: over its last metre and a half (six to ten cells) its cells thin and dim.
+  const keep = (list) => list.filter((q) => {
+    const [x, y] = project(q.p);
+    if (q.fray === undefined) return keptAtEdge(x, y);
+    // The crag's rock: what is left near the edge dims as it thins, so its last cells go out instead of ending lit.
+    q.light *= (0.4 + 0.6 * smooth(OFFX + 4, OFFX + 76, x)) * (0.45 + 0.55 * smooth(0, 1.5, q.fray));
+    return cellHash(x, y) < cragEdgeShare(x) * Math.pow(smooth(0, 1.5, q.fray), 0.7);
+  });
   const cliff = keep(cliffPoints().concat(
     sprucePoints([7.6, LEDGE_TOP - 0.05, 4.4], 4.8, 1.3, 0.5, 13),
     sprucePoints([-1.7, LEDGE_TOP - 0.05, 3.2], 2.6, 0.8, 0.5, 21)));
@@ -517,6 +544,7 @@ function generate() {
   const auroraWash = ink({ night: [10, 44, 32], dawn: [3, 12, 9], dusk: [5, 18, 14], gold: [0, 0, 0], day: [0, 0, 0] });
   const glowInk = ink(AFTERGLOW), mistInk = ink(MIST);
   const smokeInk = ink(SMOKE), sparkInk = ink(SPARK), starInk = ink(STAR), dimStarInk = ink(scaled(STAR, 0.55));
+  const amberInk = ink(AMBER), amberHeart = ink(AMBER_HEART);
   const lampInk = ink(LAMP), lampHeart = ink(LAMP_HEART), postInk = ink(scaled(LOG, 0.55));
   const urgentInk = ink(URGENT), urgentHeart = ink(URGENT_HEART);
   const cw = g.cell.width, ch = g.cell.height;
@@ -533,16 +561,18 @@ function generate() {
   const strokes = (dark, ground, extra = "", rare) =>
     Object.fromEntries(Object.entries(STROKE).map(([k, c]) => [k, M(dark, c + extra, ground, rare)]));
   const materials = { log: strokes(".", bodies.log), board: strokes(".", bodies.log), roof: strokes(".", bodies.snow),
-    lip: strokes(".", bodies.snow), needle: strokes(".", bodies.needle), far: strokes(".", bodies.far) };
+    lip: strokes(".", bodies.snow), needle: strokes(".", bodies.needle) };
+  materials.far = M(".", "^_", bodies.far);
   materials.window = M("-", "=", bodies.window);
   materials.snow = M(".", "-,'", bodies.snow, 0.22);
-  materials.stone = strokes(".:", bodies.stone, "o", 0.04);
+  materials.stone = strokes(":", bodies.stone, "!'", 0.22);
+  materials.shade = M(".", ":;\\", bodies.stone);
   materials.eave = M(".", "_", bodies.eave);
   materials.end = M(".", "o", bodies.log);
 
   // ---- the stars, in whole cells, over the strip ----
   g.still("stars", (f) => {
-    for (let j = 0; j < g.row(320); j++) for (let i = g.column(OFFX - 30); i < g.columns; i++) {
+    for (let j = 0; j < g.row(320); j++) for (let i = g.column(OFFX + 2); i < g.columns; i++) {
       const x = g.x(i), y = g.y(j);
       if (h2(Math.floor(x / 4) * 0.37, Math.floor(y / 8) * 0.71) < 0.986) continue;
       f.put(i, j, { mark: "char", char: h2(x, y) > 0.8 ? "+" : h2(x, y) > 0.4 ? "." : "'", ink: h2(y, x) > 0.5 ? starInk : dimStarInk });
@@ -570,11 +600,13 @@ function generate() {
         const hem = c.base + c.amp * Math.sin(x / c.len + c.off + 0.4 * Math.sin(ph + x / 110)) + 6 * Math.sin(x / 19 + ph * 2 + ci);
         const wave = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(x / 31 - ph * 3 + c.off), 1.5);
         const shimmer = 0.65 + 0.35 * vnoise(x / 7 + 3 * Math.cos(ph), 3 * Math.sin(ph) + ci * 5);
-        const over = smooth(OFFX - 60, OFFX + 30, x);
+        // Nothing of it lies left of the strip, where the text is.
+        if (x < OFFX + 2) continue;
+        const over = smooth(OFFX + 2, OFFX + 60, x);
         const b = wave * shimmer * c.gain * (0.1 + 0.9 * over);
         if (b < 0.1) continue;
         // The wash: a soft glow along the hem, every fourth ray.
-        if (xi % 4 === 0) {
+        if (xi % 4 === 0 && x >= EDGE) {
           const a = Math.round(clamp(0.5 * b, 0, 1) * 15) / 15;
           if (a >= 1 / 15) f.mark(x, hem - 18, { mark: "dot", size: 32, weight: 7, ink: auroraWash, alpha: a, add: true });
         }
@@ -598,10 +630,10 @@ function generate() {
   // ---- the afterglow: the sky's light low over the fells, warm at dusk and pale by day, a band of large soft lights
   // before the clouds in the stack, so the fells, the cliff and the hut stand against it ----
   g.freeStill("afterglow", (f) => {
-    for (let k = 0; k < 4; k++) for (let x = 6 + 11 * (k % 2); x < W + 16; x += 22) {
+    for (let k = 0; k < 4; k++) for (let x = EDGE + 11 * (k % 2); x < W + 16; x += 22) {
       const y = crestY + 10 - 22 * k + 14 * (vnoise(x / 40, k * 3) - 0.5);
       const a = Math.round(clamp([0.55, 0.42, 0.26, 0.12][k] * (0.75 + 0.5 * vnoise(x / 60, 7 + k))
-        * (0.15 + 0.85 * smooth(OFFX - 60, OFFX + 30, x)), 0, 1) * 15) / 15;
+        * smooth(EDGE, EDGE + 50, x), 0, 1) * 15) / 15;
       if (a < 1 / 15) continue;
       f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: glowInk, alpha: a, add: true });
     }
@@ -609,10 +641,10 @@ function generate() {
 
   // ---- the mist in the valley: a smooth wash under the fells, before the clouds, so the cliff stands before it ----
   g.freeStill("mist", (f) => {
-    for (let k = 0; k < 3; k++) for (let x = 8 + 13 * k; x < W + 16; x += 26) {
+    for (let k = 0; k < 3; k++) for (let x = EDGE + 13 * k; x < W + 16; x += 26) {
       const y = crestY + 46 + 20 * k + 12 * (vnoise(x / 30, k * 5) - 0.5);
       const a = Math.round(clamp([0.5, 0.4, 0.3][k] * (0.7 + 0.6 * vnoise(x / 50, 3 + k))
-        * (0.2 + 0.8 * smooth(OFFX - 60, OFFX + 30, x)), 0, 1) * 15) / 15;
+        * smooth(EDGE, EDGE + 50, x), 0, 1) * 15) / 15;
       if (a < 1 / 15) continue;
       f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: mistInk, alpha: a, add: true });
     }
@@ -631,27 +663,30 @@ function generate() {
       const pick = h2(q.p[0] * 17.3 + q.p[2] * 5.1, q.p[1] * 23.7);
       const rare = mat.rare === undefined ? 1 : mat.rare;
       const index = light < DARK ? Math.floor(pick * mat.dark)
-        : mat.dark + (pick < rare ? Math.floor(pick / rare * mat.lit) : 0);
+        : q.at !== undefined ? mat.dark + q.at : mat.dark + (pick < rare ? Math.floor(pick / rare * mat.lit) : 0);
       c.point(q.p[0], q.p[1], q.p[2], { ink: inks[q.ink][step], light: (index + 0.5) / mat.n, size: 1, chars: mat.m,
         emit: q.emit || undefined });
     }
   };
   const all = made();
-  g.cloud("far", Object.assign({}, look, { unit: 1 / 128, fog: [300, 400], chars: materials.far.h.m }), (c) => write(c, all.far));
-  g.cloud("cliff", Object.assign({}, look, { fog: [120, 60], chars: materials.stone.v.m }), (c) => write(c, all.cliff));
+  g.cloud("far", Object.assign({}, look, { unit: 1 / 128, fog: [300, 400], chars: materials.far.m }), (c) => write(c, all.far));
+  g.cloud("cliff", Object.assign({}, look, { fog: [120, 60], chars: materials.shade.m }), (c) => write(c, all.cliff));
+  // The windows shine only when the day is gone; by day their panes are dark glass among the logs, with no halo.
   g.cloud("hut", Object.assign({}, look, { fog: [120, 60], chars: materials.log.h.m }), (c) => {
+    write(c, all.hut.map((q) => Object.assign({}, q, { emit: false })));
+  });
+  g.cloud("windows", Object.assign({}, look, { fog: [120, 60], chars: materials.window.m }), (c) => {
     write(c, all.hut.filter((q) => q.emit));
-    write(c, all.hut.filter((q) => !q.emit));
-  }).emits({ strength: 0.45, reach: "near" });
+  }).when("!day").emits({ strength: 0.45, reach: "near" });
   g.cloud("near", Object.assign({}, look, { fog: [120, 60], chars: materials.needle.v.m }), (c) => write(c, all.near));
 
   // ---- the mist at the crag's foot: a smooth wash over the written, thickening toward the frame's bottom, so the
   // crag sinks into the valley's air and the strip's lower edge is soft ----
   g.freeStill("low-mist", (f) => {
-    for (let k = 0; k < 4; k++) for (let x = 4 + 12 * (k % 2); x < W + 16; x += 24) {
+    for (let k = 0; k < 4; k++) for (let x = EDGE + 12 * (k % 2); x < W + 16; x += 24) {
       const y = H - 14 - 30 * k + 12 * (vnoise(x / 34, k * 7) - 0.5);
       const a = Math.round(clamp([0.55, 0.42, 0.28, 0.14][k] * (0.7 + 0.6 * vnoise(x / 46, 11 + k))
-        * (0.2 + 0.8 * smooth(OFFX - 40, OFFX + 40, x)), 0, 1) * 15) / 15;
+        * smooth(EDGE, EDGE + 40, x), 0, 1) * 15) / 15;
       if (a < 1 / 15) continue;
       f.mark(x, y, { mark: "dot", size: 32, weight: 7, ink: mistInk, alpha: a, add: true });
     }
@@ -670,32 +705,39 @@ function generate() {
       if (s >= 0.025) f.light(li + dx, lj + dy, { ink: inkN, strength: s });
     }
   };
-  const drawLantern = (lit, inkN, heart) => (f) => {
-    f.put(li, lj - 1, { mark: "char", char: "^", ink: postInk });
-    f.put(li - 1, lj, { mark: "char", char: "(", ink: lit ? inkN : postInk, emit: lit });
-    f.put(li + 1, lj, { mark: "char", char: ")", ink: lit ? inkN : postInk, emit: lit });
+  // The lantern, three cells by three: its cap, its glass with the flame in the middle, its foot. `glass` lights the
+  // cap and the foot too, so the whole of it shines when the agent asks.
+  const drawLantern = (lit, inkN, heart, glass) => (f) => {
+    const all = lit && glass;
+    for (const [dx, dy, c] of [[-1, -1, "."], [0, -1, "^"], [1, -1, "."], [-1, 0, "("], [1, 0, ")"], [-1, 1, "'"], [0, 1, "="], [1, 1, "'"]]) {
+      const side = dy === 0;
+      f.put(li + dx, lj + dy, { mark: "char", char: c, ink: lit && (side || all) ? inkN : postInk, emit: lit && (side || all) });
+    }
     f.put(li, lj, { mark: "char", char: "o", ink: lit ? heart : postInk, emit: lit });
-    f.put(li, lj + 1, { mark: "char", char: "'", ink: postInk });
   };
   g.still("lantern", drawLantern(false)).when("!dark", "!asking");
   g.still("lantern-lit", drawLantern(true, lampInk, lampHeart)).when("dark", "!asking").emits({ strength: 1.2, reach: "near" });
-  g.still("lantern-asking", (f) => { halo(f, lampInk, 0.5, 50); drawLantern(true, lampInk, lampHeart)(f); })
-    .when("asking", "!urgent").emits({ strength: 2.4, reach: "wide" });
+  g.still("lantern-asking", (f) => { halo(f, amberInk, 0.38, 46); drawLantern(true, amberInk, amberHeart, true)(f); })
+    .when("asking", "!urgent").emits({ strength: 2.6, reach: "wide" });
   g.loop("lantern-breath", { seconds: 4, every: 2 }, (f, k, t) => {
     const breath = 0.5 - 0.5 * Math.cos(TAU * t / 4);
-    halo(f, lampInk, 0.12 + 0.16 * breath, 34);
+    halo(f, amberInk, 0.15 + 0.3 * breath, 30 + 14 * breath);
   }).when("asking", "!urgent");
   g.loop("lantern-urgent", { seconds: 1, every: 2 }, (f, k, t) => {
     const beat = 0.5 - 0.5 * Math.cos(TAU * t);
-    halo(f, urgentInk, 0.62 + 0.24 * beat, 60 + 14 * beat);
-    drawLantern(true, urgentInk, urgentHeart)(f);
+    halo(f, urgentInk, 0.74 + 0.22 * beat, 66 + 14 * beat);
+    drawLantern(true, urgentInk, urgentHeart, true)(f);
   }).when("urgent").emits({ strength: 3, reach: "wide" });
 
-  // ---- the smoke from the chimney: soft grains rising and drifting to the right, thinning out ----
+  // ---- the smoke from the chimney: a dim, cool, see-through column rising over it and leaning off to the right, away
+  // from the text. A grain that leaves its field comes back at the other end, so the field is a tall column over the
+  // mouth, taller than a grain rises in its life, and the grains are born all up it: a small field at the mouth kept
+  // them all there, a bright knot that read as a lamp. ----
   const [sx, sy] = project(toWorld(CHIMNEY.x, CHIMNEY.top + 0.1, CHIMNEY.z));
-  g.particles({ name: "smoke", count: 28, area: { column: Math.floor(sx / CW) - 1, row: Math.floor(sy / CH) - 1, columns: 3, rows: 1 },
-    velocity: [0.4, -1.1], spread: 0.6, life: 8, fade: [0.25, 0.65], sway: { amount: 1.4, period: 7 }, mark: "dot", ink: smokeInk,
-    free: { size: 7, sizeSpread: 0.5, add: true, weight: 7 } });
+  const smokeRows = 16, smokeRow = Math.max(0, Math.floor(sy / CH) - smokeRows);
+  g.particles({ name: "smoke", count: 20, area: { column: Math.floor(sx / CW) - 1, row: smokeRow, columns: 7, rows: Math.floor(sy / CH) - 1 - smokeRow },
+    velocity: [0.6, -1.8], spread: 0.4, life: 8, fade: [0.4, 0.5], sway: { amount: 1.5, period: 9 }, mark: "dot", ink: smokeInk,
+    free: { size: 10, sizeSpread: 0.5, add: true, weight: 7 } });
 
   // ---- the snow's glitter: points on the snow that catch the light and go out again, over the written ----
   // Only the cliff's snow, which lies about where the camera looks, so the sway leaves a glint where it lies.

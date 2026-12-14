@@ -40,7 +40,7 @@
    "date": "2026-11-07T23:30:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17,
    "theme": "Samples/caps-chars/caps-chars.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"},
    "thisOnly": true},
-  {"name": "cliffhut-night", "about": "the cliff hut at night in 960 x 600: four clouds of 112 400 points in characters in 24 materials with bodies, the aurora and the valley mist behind them, the windows and the lantern in the glow, the low mist over them",
+  {"name": "cliffhut-night", "about": "the cliff hut at night in 960 x 600: five clouds of 108 700 points in characters in 22 materials on dark bodies, the aurora and the valley mist behind them, the windows and the lantern in the glow, the low mist over them",
    "date": "2026-10-26T22:00:00+01:00", "weather": "0,15,2,10", "from": 5, "seconds": 8, "end": 15,
    "theme": "Samples/cliffhut/cliffhut.scene.bin", "env": {"COZYDEV_DEV": "1"}, "thisOnly": true},
   {"name": "cliffhut-night-full", "about": "the cliff hut at night in full screen, in its density of 1.5, letters of 4 x 8 pt as in 960 x 600",
