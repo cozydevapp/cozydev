@@ -55,13 +55,11 @@ const sc = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
 // A stroke for each direction a grain can run on the screen: lying, rising to the right, standing, falling to the
 // right. A surface with a grain takes the one its grain runs in, and a dim point a fainter mark of the same kind.
 const STROKE = { h: "-", f: "/", v: "|", b: "\\" };
-// The stone's: round lowercase marks, the darkest first, which the bake sorts by how much of the cell each covers.
-const STONE_SET = ".:oeas";
 // The steps of a colour a surface's light picks among, and the light under which a point takes a dark mark.
 const TONES = [0.2, 0.28, 0.38, 0.5, 0.62, 0.76, 0.9, 1.0];
 const DARK = 0.1;
-const EXTRA = "()'`.,_=~^+*o!;";  // the lantern, the stars, the snow's and the windows' marks
-const CHARS = Array.from(new Set(Array.from(Object.values(STROKE).join("") + STONE_SET + EXTRA))).join("");
+const EXTRA = "()'`.,_=~^+*o!;:";  // the lantern, the stars, the snow's, the windows' and the shade's marks
+const CHARS = Array.from(new Set(Array.from(Object.values(STROKE).join("") + EXTRA))).join("");
 
 // ---- the light of the day ------------------------------------------------------------------------------------------
 const STOPS = [
@@ -567,7 +565,7 @@ function generate() {
   const urgentInk = ink(URGENT), urgentHeart = ink(URGENT_HEART);
   const cw = g.cell.width, ch = g.cell.height;
 
-  // ---- the materials: one stroke a direction for each surface with a grain, the stone's lowercase, each on its body --
+  // ---- the materials: one stroke a direction for each surface with a grain, each on its body --
   // A material is its dark marks and its lit ones: a point in the dark takes one of the first, any other one of the
   // second, picked by a hash of where it lies, so a face never runs in a row of one letter. Its ink carries its
   // brightness (`dim` 1), and its light is only the place in the ramp of the mark it takes.

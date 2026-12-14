@@ -396,7 +396,8 @@ the moss is a filled cell a pixel, which reads as coarse pixel art. The spruce i
 it is, ASCII art. So:
 - **In a theme of letters the letters carry the form.** An edge is drawn in the strokes that lie along it
   (`/ \ | _ ( )`), a texture in how close the letters stand; a painted ground under them is used sparingly, never as
-  the picture itself. The spruce's snow was first a mound of pale ground with specks on it and read as a grey blur; it
+  the picture itself (a material's body is a dark silhouette, which is not that: see "Bodies" below). The
+  spruce's snow was first a mound of pale ground with specks on it and read as a grey blur; it
   is now strokes and specks alone on the dark.
 - **Judge the style as a whole**, not only each picture's faults: does it read as one way of drawing, done with care?
 - The gorge and the moss below are kept as tests of the engine, not as models of a look.
@@ -543,8 +544,8 @@ a fresh judge, about half to two thirds. The calls are in `vocabulary.md`: `g.ma
   speck. Choose the cell and the densities so every window draws a letter about the reference's size.
 - **Every cell of a solid is written.** No space in a solid's ramp: its darkest is a dim `.` or `:`, and a shaded face
   is dense dim marks (`: ; \`), never empty. A space suits a thing of light on the dark (the spruce), not a solid.
-- **Brightness on the ink, not the character.** Give each colour several tone inks (the hut: 8), let a point's light
-  pick its tone, and run the material at `gain` 1 and `dim` 1. The character then never depends on the camera, and a
+- **Brightness on the ink, not the character.** Give each colour several tone inks (the hut: 8), let the light your
+  source works out for a point pick its tone ink, and run the material at `gain` 1 and `dim` 1. The character then never depends on the camera, and a
   swaying cloud changes 0.3 % of its written cells a tick (the turning spruce, whose light picks the letter, 8.4 %).
 - **A character by the direction of what a point draws.** Work out each point's grain (a log's course, a board, the
   roof snow's fall line, a bough from trunk to tip, a crag's fall line), project it to the screen and read it as

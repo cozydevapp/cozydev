@@ -59,7 +59,7 @@ things written in materials, light behind them", says why):
 - **The materials told apart at a glance.** Each surface (timber, roof, stone, snow, needles, the far plane) is known
   by its stroke and its ink alone, without where it stands.
 - **The bodies by day are flat and dark, a silhouette only.** Each darker than the sky, the light in the letters; no
-  body is a pale slab the picture rests on. At night a body may near the sky.
+  body is a pale slab the picture rests on. At night a body may near the sky, still darker than it.
 - **The shadow is written.** A shaded face is dense dim marks, with no empty band inside a solid.
 - **The light behind the written.** What stands before the clouds in characters in the stack (an aurora, a sky's wash)
   is cut by them softly, with no stair of boxes at the edge; what stands after them (smoke, glitter, a near mist) lies
