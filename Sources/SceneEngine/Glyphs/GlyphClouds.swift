@@ -45,7 +45,8 @@ final class GlyphClouds {
 
     /// `points` are each cloud's records by stack entry. A cloud holds as many points as its frame claims, held to the
     /// whole records its bytes hold and to its kind's caps (R9): a cloud of dots to `GlyphCaps.cloudPoints` and to what
-    /// is left of `GlyphCaps.cloudPointsATheme`, a cloud in characters to what is left of `GlyphCaps.charCloudPoints`;
+    /// is left of `GlyphCaps.cloudPointsATheme`, a cloud in characters or in tone to what is left of
+    /// `GlyphCaps.charCloudPoints`, which the gathered clouds of both kinds share (R15);
     /// nil when no cloud holds one (Metal makes no buffer of no length). `lit` names the reaches of the theme's glow,
     /// nil for a theme without one.
     init?(
@@ -53,18 +54,19 @@ final class GlyphClouds {
         lit: (near: Bool, wide: Bool)?
     ) throws {
         var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
-        // The points each kind holds so far.
+        // The points each kind holds so far: dots, and the gathered clouds, in characters and in tone together.
         var dots = 0, chars = 0
         for (i, entry) in theme.stack.enumerated() {
             guard case .layer(let layer) = entry, let cloud = layer.cloud, let records = points[i] else { continue }
             let claimed = max(0, layer.frames.first?.puts ?? 0)
-            let room = cloud.chars
+            let gathered = cloud.chars || cloud.tone
+            let room = gathered
                 ? GlyphCaps.charCloudPoints - chars : min(GlyphCaps.cloudPoints, GlyphCaps.cloudPointsATheme - dots)
             let n = min(claimed, records.count / GlyphCloudPoint.bytes, room)
             guard n > 0 else { continue }
             first[i] = all.count / GlyphCloudPoint.bytes
             count[i] = n
-            if cloud.chars { chars += n } else { dots += n }
+            if gathered { chars += n } else { dots += n }
             all.append(records.prefix(n * GlyphCloudPoint.bytes))
         }
         guard !all.isEmpty else { return nil }

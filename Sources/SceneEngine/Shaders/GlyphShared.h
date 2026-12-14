@@ -3,7 +3,7 @@
 using namespace metal;
 
 // What the glyph scene's shaders share across their files (Glyphs.metal, GlyphLight.metal, GlyphFree.metal,
-// GlyphCloud.metal, GlyphGather.metal).
+// GlyphCloud.metal, GlyphGather.metal, GlyphTone.metal).
 
 // The fade's weight toward the text at a point `x` (in points from the window's left edge): 0 where the fade begins
 // and left of it, 1 where the scene's area does, `begins` and `width` the fade's start and width in points. The fade
@@ -291,3 +291,15 @@ static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant Gl
     s.size = float(w1 >> 24u) / 8.0 * min(sizeAt / depth, 4.0);
     return true;
 }
+
+// --- Tone (GlyphTone.metal draws it; GlyphGather.metal gathers a cloud in tone into it).
+
+// One surface as GlyphTones.record lays it out, every number bounded there.
+struct GlyphToneSurface {
+    uint4 head;     // x: the inks of its ramp, 2...8, or 0 for a surface that is not drawn; y: its threshold, 0 Bayer
+                    // and 1 blue; z: the reach it emits to, 0 none, 1 near, 2 wide; w: 1 when it has a `lit` ramp
+    float4 look;    // x: dither 0...1; y: grain in the theme's points, 0.5...2; z: takes 0...4; w: its emit strength
+    uint4 ramp[2];  // its ramp's inks, each one of the theme's
+    uint4 lit[2];   // its `lit` ramp's inks, as many as the ramp's
+    float4 gloss;   // x: its gloss's strength 0...4, 0 for none; y: its tightness 1...64
+};

@@ -201,3 +201,131 @@ final class GlyphGather {
         return out
     }
 }
+
+/// A theme's clouds in tone gathered to the tone grid (R10), made only for a toned theme with such a cloud that holds
+/// a point (`GlyphTraits.toneClouds`): a pass of its own beside the gather to characters, whose points land whatever
+/// the theme's materials are. Each showing cloud in tone's drawn points go into the tone cell their centre lies in, the
+/// nearest winning, each its tone in its own surface: the light `glyphCloudSee` gives it, plus its surface's gloss,
+/// plus the front's lift for the last points it draws, held to 0…1. The tone grid's pass then lays the gathered
+/// texture at the first such cloud's place in the stack as full cells of step 1 (`GlyphTones.encodeGrid`).
+/// `GlyphGather.metal` holds its shaders.
+final class GlyphToneGather {
+    private let points: MTLRenderPipelineState
+    private let nearest: MTLDepthStencilState
+
+    /// A view's gather to tone: one texel a tone cell of the grid drawn, r the winning point's tone, g its surface plus
+    /// one, alpha 1 where a point won and 0 where none did; and the depth it was won by, never stored.
+    struct Textures {
+        let written: MTLTexture
+        let depth: MTLTexture
+    }
+
+    /// `GlyphToneGatherDraw` in GlyphGather.metal.
+    struct Draw {
+        var gather: SIMD4<Float>
+        var points: SIMD4<UInt32>
+        var look: SIMD4<Float>
+    }
+
+    /// One showing cloud in tone to gather: its points from `first` in the buffer, seen through `view`; the first
+    /// `drawn` of them are drawn (R24, `points`), and the last `front` of those are its front, raised by `lift`, the
+    /// front's lift times its strength. `light` and `gloss` multiply the points' light and their surfaces' gloss.
+    struct Cloud {
+        let view: GlyphCloudView
+        let first: Int, drawn: Int, front: Int
+        let lift: Double, light: Double, gloss: Double
+    }
+
+    init(device: MTLDevice, library: MTLLibrary) throws {
+        func function(_ name: String) throws -> MTLFunction {
+            guard let made = library.makeFunction(name: name) else { throw SceneRendererError.missingFunction(name) }
+            return made
+        }
+        let gather = MTLRenderPipelineDescriptor()
+        gather.label = "glyph_tone_gather_fragment"
+        gather.vertexFunction = try function("glyph_tone_gather_vertex")
+        gather.fragmentFunction = try function("glyph_tone_gather_fragment")
+        gather.colorAttachments[0].pixelFormat = .rgba8Unorm
+        gather.depthAttachmentPixelFormat = .depth32Float
+        points = try device.makeRenderPipelineState(descriptor: gather)
+
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .less
+        depth.isDepthWriteEnabled = true
+        depth.label = "glyph tone gather nearest"
+        guard let nearest = device.makeDepthStencilState(descriptor: depth) else {
+            throw SceneRendererError.missingFunction("glyph tone gather depth state")
+        }
+        self.nearest = nearest
+    }
+
+    /// The gather to tone's textures for a tone grid of `columns` × `rows` tone cells.
+    static func textures(columns: Int, rows: Int, device: MTLDevice) -> Textures {
+        let width = max(columns, 1), height = max(rows, 1)
+        func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: format, width: width, height: height, mipmapped: false)
+            descriptor.storageMode = .private
+            descriptor.usage = format == .depth32Float ? .renderTarget : [.renderTarget, .shaderRead]
+            guard let made = device.makeTexture(descriptor: descriptor) else {
+                fatalError("GlyphToneGather: no \(width) × \(height) \(label) texture")
+            }
+            made.label = label
+            return made
+        }
+        return Textures(
+            written: texture(.rgba8Unorm, "glyph tone gather written"),
+            depth: texture(.depth32Float, "glyph tone gather depth"))
+    }
+
+    /// Whole points from a count and a share, the share held to 0…1 (one that is not a number is 0).
+    static func share(_ count: Int, _ share: Double) -> Int {
+        let held = share.isNaN ? 0 : min(max(share, 0), 1)
+        return Int((Double(max(count, 0)) * held).rounded())
+    }
+
+    /// The gather to tone into `textures`: cleared to no point and the farthest depth, then each of `clouds`' drawn
+    /// points into its tone cell, the nearest winning. `frame` is the tone grid as `GlyphScene.toneFrame` holds it;
+    /// `surfaces`, `count` and `drawn` are the tone's surfaces' records, how many there are and a bit for each that can
+    /// be drawn: a point of any other surface is not gathered. Whether a pass was encoded.
+    func encode(
+        _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, surfaces: MTLBuffer, count: Int,
+        drawn: UInt32, textures: Textures, into commands: MTLCommandBuffer
+    ) -> Bool {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = textures.written
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        pass.depthAttachment.texture = textures.depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1
+        pass.depthAttachment.storeAction = .dontCare
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        encoder.label = "glyph tone gather"
+        encoder.setRenderPipelineState(points)
+        encoder.setDepthStencilState(nearest)
+        encoder.setVertexBuffer(buffer, offset: 0, index: 0)
+        var frame = frame
+        encoder.setVertexBytes(&frame, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
+        encoder.setVertexBuffer(surfaces, offset: 0, index: 4)
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
+            Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
+        }
+        for cloud in clouds where cloud.drawn > 0 {
+            var view = cloud.view
+            let drawnPoints = UInt32(clamping: cloud.drawn)
+            let front = UInt32(clamping: min(max(cloud.front, 0), cloud.drawn))
+            var draw = Draw(
+                gather: SIMD4(
+                    Float(min(count, GlyphTones.surfaceBits)), Float(GlyphGather.far), bounded(cloud.lift, 0...1), 0),
+                points: SIMD4(drawnPoints, drawnPoints - front, drawn, 0),
+                look: SIMD4(bounded(cloud.light, 0...4), bounded(cloud.gloss, 0...4), 0, 0))
+            encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
+            encoder.setVertexBytes(&draw, length: MemoryLayout<Draw>.stride, index: 3)
+            encoder.drawPrimitives(type: .point, vertexStart: cloud.first, vertexCount: cloud.drawn)
+        }
+        encoder.endEncoding()
+        return true
+    }
+}

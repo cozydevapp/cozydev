@@ -130,3 +130,73 @@ fragment GlyphGatherCells glyph_gather_cells_fragment(GlyphFullOut in [[stage_in
     if (glyphTones) out.after = float4(1.0);
     return out;
 }
+
+// --- A theme's clouds in tone (GlyphToneGather in GlyphGather.swift, R10): gathered into a texture of one texel a tone
+// cell of the tone grid, before the tone grid's pass, which lays it at the first such cloud's place as full cells of
+// step 1 (GlyphTone.metal). Every drawn point of each showing cloud in tone that `glyphCloudSee` sees, and whose
+// surface (its five material bits) is one the theme can draw, is one point of one texel, the tone cell its centre lies
+// in; a depth texture keeps the nearest, its depth over the same reach as the gather to characters'. Its tone is its
+// light times the draw's `light`, plus its surface's gloss times the draw's `gloss`, `strength × max(dot(n, h),
+// 0)^tightness` with h the half vector of the cloud's light and the direction to the eye (only for a point with a
+// normal, in a cloud with a light), plus the front's lift for a point of the front, held to 0...1.
+
+// x: the surfaces the buffer holds; y: the reach a point's depth is counted over; z: the front's lift times its
+// strength. `points` x: how many of the cloud's points are drawn; y: the first of its front; z: a bit for each surface
+// that can be drawn. `look` x: what the points' light is multiplied by; y: what their surfaces' gloss is.
+struct GlyphToneGatherDraw {
+    float4 gather;
+    uint4 points;
+    float4 look;
+};
+
+struct GlyphToneGatherOut {
+    float4 position [[position]];
+    float size [[point_size]];
+    float4 written [[flat]];
+};
+
+// The frame is the tone grid's (GlyphScene's `toneFrame`): `span` the canvas's right edge and top in points, `target`
+// the tone grid's columns and rows and its column 0's left edge and row 0's top in points, `look.w` and `place.w`
+// points a tone cell across and down. `vertexStart` is the cloud's first point, so `vid` indexes the whole buffer.
+vertex GlyphToneGatherOut glyph_tone_gather_vertex(uint vid [[vertex_id]],
+                                                   const device GlyphCloudPoint *points [[buffer(0)]],
+                                                   constant GlyphFreeDraw &d [[buffer(1)]],
+                                                   constant GlyphCloudView &c [[buffer(2)]],
+                                                   constant GlyphToneGatherDraw &g [[buffer(3)]],
+                                                   constant GlyphToneSurface *surfaces [[buffer(4)]]) {
+    GlyphToneGatherOut out;
+    out.size = 1.0;
+    out.written = float4(0.0);
+    GlyphCloudSeen s;
+    float2 cell = float2(-1.0);
+    uint number = vid - uint(c.canvas.w);
+    GlyphCloudPoint point = points[vid];
+    // Its surface, bits 13–17 of its third word; one the theme lacks, or cannot draw, is not gathered.
+    uint surface = (point.w2 >> 13u) & 31u;
+    bool held = number < g.points.x && surface < uint(g.gather.x) && ((g.points.z >> surface) & 1u) != 0u;
+    if (held && glyphCloudSee(point, number, c, d, s)) {
+        cell = floor((s.at - d.target.zw) / float2(d.look.w, d.place.w));
+    }
+    if (any(cell < 0.0) || any(cell >= d.target.xy)) {
+        out.position = float4(-2.0, -2.0, 0.0, 1.0);
+        return out;
+    }
+    float tone = s.light * g.look.x;
+    // The gloss, on a point with a normal in a cloud with a light: its normal turned as `glyphCloudSee` turns it.
+    float strength = surfaces[surface].gloss.x * g.look.y;
+    if (strength > 0.0 && ((point.w2 >> 12u) & 1u) == 0u && c.light.w > 0.5) {
+        float3 n = glyphCloudNormal(point.w2 >> 18u);
+        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
+        float3 h = normalize(c.light.xyz - normalize(s.v));
+        tone += strength * pow(max(dot(n, h), 0.0), surfaces[surface].gloss.y);
+    }
+    if (number >= g.points.y) tone += g.gather.z;
+    float2 clip = (cell + 0.5) / d.target.xy * 2.0 - 1.0;
+    out.position = float4(clip.x, -clip.y, clamp(s.depth / g.gather.y, 0.0, 1.0), 1.0);
+    out.written = float4(clamp(tone, 0.0, 1.0), float(surface + 1u) / 255.0, 0.0, 1.0);
+    return out;
+}
+
+fragment float4 glyph_tone_gather_fragment(GlyphToneGatherOut in [[stage_in]]) {
+    return in.written;
+}

@@ -6,7 +6,8 @@ using namespace metal;
 //   1. a tone still's or part's plate: its tone cells drawn once for the view, a point of its step's side a cell, into
 //      a texture the size of the tone grid, as a still's cells are drawn into its plate (Glyphs.metal);
 //   2. the tone grid's pass: every showing tone layer laid in stack order into three textures of one texel a tone cell
-//      (R3), a still and a part from its plate and a loop's and a clip's frame as points: `base` (r the tone, g the
+//      (R3), a still and a part from its plate, a loop's and a clip's frame as points, and the clouds in tone gathered
+//      (R10) at the first one's place as full cells of step 1: `base` (r the tone, g the
 //      surface plus one in its low six bits and the step's code in its high two, b the layer's mover in its high four
 //      bits), `veil` (a sinking cell over it, its coverage in b's low four bits) and `lift` (r the tone a lift adds, g
 //      the step's code in its high two bits). Each attachment is blended by an alpha the fragment gives it, 1 to
@@ -119,6 +120,20 @@ fragment GlyphToneGridOut glyph_tone_point_lay_fragment(GlyphTonePointOut in [[s
     return glyphToneLayCell(in.lo, in.hi, lay);
 }
 
+// The clouds in tone gathered (GlyphGather.metal, R10), laid as full cells of step 1: a tone cell a point won
+// replaces `base` with its tone and surface and clears `veil` and `lift`; any other is left as it lies. The gather
+// wrote only points of a surface the theme can draw.
+fragment GlyphToneGridOut glyph_tone_gathered_lay_fragment(GlyphFullOut in [[stage_in]],
+                                                           texture2d<float, access::read> gathered [[texture(0)]]) {
+    float4 won = gathered.read(uint2(in.position.xy));
+    if (!(won.a > 0.0)) discard_fragment();
+    GlyphToneGridOut out;
+    out.base = float4(won.r, won.g, 0.0, 1.0);
+    out.veil = float4(0.0, 0.0, 0.0, 1.0);
+    out.lift = float4(0.0, 0.0, 0.0, 1.0);
+    return out;
+}
+
 fragment GlyphToneGridOut glyph_tone_plate_lift_fragment(GlyphFullOut in [[stage_in]],
                                                          constant GlyphToneLay &lay [[buffer(0)]],
                                                          texture2d<uint, access::read> plate [[texture(0)]]) {
@@ -132,14 +147,7 @@ fragment GlyphToneGridOut glyph_tone_point_lift_fragment(GlyphTonePointOut in [[
     return glyphToneLayLift(in.lo, lay);
 }
 
-// One surface as GlyphTones.record lays it out, every number bounded there.
-struct GlyphToneSurface {
-    uint4 head;     // x: the inks of its ramp, 2...8, or 0 for a surface that is not drawn; y: its threshold, 0 Bayer
-                    // and 1 blue; z: the reach it emits to, 0 none, 1 near, 2 wide; w: 1 when it has a `lit` ramp
-    float4 look;    // x: dither 0...1; y: grain in the theme's points, 0.5...2; z: takes 0...4; w: its emit strength
-    uint4 ramp[2];  // its ramp's inks, each one of the theme's
-    uint4 lit[2];   // its `lit` ramp's inks, as many as the ramp's
-};
+// A surface's record (`GlyphToneSurface`) is in GlyphShared.h, which the gather to tone reads it from too.
 
 // The toned image's frame (GlyphTones.Image).
 struct GlyphToneImage {

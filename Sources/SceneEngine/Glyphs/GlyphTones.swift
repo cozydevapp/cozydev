@@ -4,10 +4,10 @@ import CozyCore
 
 /// A theme's tone (R3–R6, R11), made only for a theme drawn in tone (`GlyphTraits.tone`): its pipelines, its
 /// thresholds' textures and its surfaces' buffer, made once at `prepare`; each view's tone grid of three textures and
-/// the plates of its tone stills and parts (`Textures`); the tone grid's pass (`encodeGrid`) and the toned image's draw
-/// in the target (`encodeImage`), which adds the glow's light a surface takes; the glow's emit pass draws the tone grid
-/// a surface feeds it from through `GlyphLight.Emitter.tone`. `GlyphTone.metal` holds its shaders. A theme without tone
-/// makes none of it.
+/// the plates of its tone stills and parts (`Textures`); the tone grid's pass (`encodeGrid`), which also lays the
+/// clouds in tone `GlyphToneGather` gathered, and the toned image's draw in the target (`encodeImage`), which adds the
+/// glow's light a surface takes; the glow's emit pass draws the tone grid a surface feeds it from through
+/// `GlyphLight.Emitter.tone`. `GlyphTone.metal` holds its shaders. A theme without tone makes none of it.
 final class GlyphTones {
     /// The surfaces a tone cell's five bits can name.
     static let surfaceBits = 32
@@ -15,6 +15,8 @@ final class GlyphTones {
     /// A plate, a point a tone cell; tone cells laid into the tone grid from a plate and as points, and a lift's the
     /// same two ways; the toned image.
     private let platePoints, layPlate, layPoints, liftPlate, liftPoints, image: MTLRenderPipelineState
+    /// The clouds in tone gathered (R10), laid as full cells of step 1: made only for a theme with a cloud in tone.
+    private let layGathered: MTLRenderPipelineState?
     /// The toned image that reads the glow's reaches: made only for a theme with a glow whose surfaces take it or whose
     /// glow has haze. A frame without a glow draws `image`, which reads none of it.
     private let litImage: MTLRenderPipelineState?
@@ -146,6 +148,8 @@ final class GlyphTones {
         layPoints = try lay("glyph_tone_point_vertex", "glyph_tone_point_lay_fragment", lift: false)
         liftPlate = try lay("glyph_full_vertex", "glyph_tone_plate_lift_fragment", lift: true)
         liftPoints = try lay("glyph_tone_point_vertex", "glyph_tone_point_lift_fragment", lift: true)
+        layGathered = traits.toneClouds.isEmpty
+            ? nil : try lay("glyph_full_vertex", "glyph_tone_gathered_lay_fragment", lift: false)
 
         // Source-over, its alpha 0 where no tone cell lies, so the target shows there.
         func image(near: Bool, wide: Bool) throws -> MTLRenderPipelineState {
@@ -192,15 +196,16 @@ final class GlyphTones {
     // MARK: The surfaces
 
     /// The words of one `GlyphToneSurface`.
-    static let recordWords = 24
+    static let recordWords = 28
 
-    /// `GlyphToneSurface` in GlyphTone.metal: how many inks its ramp has, 0 for a ramp whose count is outside
+    /// `GlyphToneSurface` in GlyphShared.h: how many inks its ramp has, 0 for a ramp whose count is outside
     /// `GlyphCaps.toneRamp` or which names an ink the theme lacks, so its cells are not drawn; its threshold; the reach
     /// it emits to, none for a strength that is not finite or not over 0; whether it has a `lit` ramp, which it has
     /// only when that is as long as its ramp and names only the theme's inks; its dither held to `GlyphCaps.toneDither`,
     /// 1 when it is not a number; its grain the nearest of `GlyphCaps.toneGrains`, 1 when it is not a number; its
     /// `takes` held to `GlyphCaps.toneTakes`, 0 when it is not finite; its emit strength held to
-    /// `GlyphCaps.emitStrength`; its ramp's inks and its `lit` ramp's.
+    /// `GlyphCaps.emitStrength`; its ramp's inks and its `lit` ramp's; and its gloss, its strength held to
+    /// `GlyphCaps.glossStrength` and its tightness to `GlyphCaps.glossTightness`, a strength of 0 for none.
     static func record(_ surface: GlyphSurface, inks: Int) -> [UInt32] {
         var out = [UInt32](repeating: 0, count: recordWords)
         let inks = min(inks, GlyphCaps.inks)
@@ -225,6 +230,8 @@ final class GlyphTones {
         out[7] = Float(strength).bitPattern
         if drawn { for (k, ink) in ramp.enumerated() { out[8 + k] = UInt32(ink) } }
         if let lit { for (k, ink) in lit.enumerated() { out[16 + k] = UInt32(ink) } }
+        out[24] = Float(surface.gloss.map { bounded($0.strength, GlyphCaps.glossStrength) } ?? 0).bitPattern
+        out[25] = Float(bounded(surface.gloss?.tightness ?? .nan, GlyphCaps.glossTightness)).bitPattern
         return out
     }
 
@@ -314,10 +321,12 @@ final class GlyphTones {
     /// The plates of the tone stills and parts in the view's first frame at its size, then, in a frame where a tone
     /// entry of `draws` shows, the tone grid's pass: cleared to no cell, then each showing tone layer laid in stack
     /// order, a still and a part from its plate and a loop's and a clip's frame as points, each by its coverage or as a
-    /// lift (R3). `grid` is the frame's grid and `tone` the canvas's tone cells a cell's side.
+    /// lift (R3), and `gathered`, the clouds in tone gathered this frame, at the stack place of the first of them that
+    /// shows, as full cells of step 1 (R10). `grid` is the frame's grid and `tone` the canvas's tone cells a cell's
+    /// side.
     func encodeGrid(
         _ draws: [GlyphDraw], layers: Layers, textures: Textures, grid: GlyphGrid, tone: Int,
-        into buffer: MTLCommandBuffer
+        gathered: (first: Int, texture: MTLTexture)? = nil, into buffer: MTLCommandBuffer
     ) -> Encoded {
         var encoded = Encoded()
         var place = Place(
@@ -348,7 +357,7 @@ final class GlyphTones {
                 }
             }
         }
-        let showing = draws.filter { layers.layers[$0.entry] != nil }
+        let showing = draws.filter { layers.layers[$0.entry] != nil || $0.entry == gathered?.first }
         guard !showing.isEmpty else { return encoded }
         let pass = MTLRenderPassDescriptor()
         for (i, texture) in [textures.base, textures.veil, textures.lift].enumerated() {
@@ -366,6 +375,12 @@ final class GlyphTones {
         encoder.setBlendColor(red: 1, green: 0, blue: 0, alpha: 0)
         encoder.setVertexBuffer(layers.records, offset: 0, index: 0)
         for draw in showing {
+            if let gathered, draw.entry == gathered.first, let layGathered {
+                encoder.setRenderPipelineState(layGathered)
+                encoder.setFragmentTexture(gathered.texture, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                continue
+            }
             guard let layer = layers.layers[draw.entry] else { continue }
             var lay = Lay(layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, 0))
             encoder.setFragmentBytes(&lay, length: MemoryLayout<Lay>.stride, index: 0)
