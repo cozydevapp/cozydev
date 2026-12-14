@@ -29,6 +29,18 @@ scene belongs to its step; a later step redraws its own.
   bottom, so a taller window shows more of the wood over the path. The question grows the light at the end in whole
   cells, with more shining points in a cloud of their own; the urgency makes it beat, warmer and wider. The day is in
   the inks' colours. `SampleTests` holds it to its caps and its check.
+- `gorge/`: a narrow gorge at night in letters of 4 × 6 pt (step 3b, characters and fine grain). A jointed rock wall
+  whose letters are picked by the shape of the light in each cell: the rock is a height field lit by the moon from
+  the upper left, which casts the slabs' shadows, by a lantern on a shelf at its foot and by a thin fall, and each
+  cell's six boxes of light go to `g.chars.nearest`, so a lit slab top is written in letters with their ink at the top
+  and a lit lip of a crack in a standing stroke; the value `wall` set to `ramp` draws the same wall by each cell's
+  mean light alone. Every rock letter takes the same share of its ink as its ground, and an ink that is the rock's tone
+  over that share, so the grounds together are the rock and no letter stands in a box. A pool whose lying letters are
+  kept from frame to frame while the ripples' light still fits them, ferns and a heron in free marks on a lattice of
+  about 1.5 pt, modelled by the moon and the lantern, its shadow and its broken reflection on the water. The question
+  turns the lantern up, and the wall round it flips letter by letter into the wall as the brighter light shows it
+  (`g.flap`), and back when it is answered; the urgency swells that light redder once a second. `SampleTests` holds its
+  density 1 to its caps and its check.
 - `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its

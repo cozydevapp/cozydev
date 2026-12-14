@@ -1,0 +1,110 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: the lantern is turned up and breathes, and the letters of the wall round it flip like a departure board into the wall as its brighter light shows it.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking",
+            "shows:lantern-asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:lit-wall"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lantern-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "answered",
+      "about": "A question asked at 1 s and answered at 4 s on an autumn night: the wall flips back, letter by letter, into the wall as the everyday ember shows it.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "signal asking"
+        },
+        {
+          "at": 4,
+          "do": "signal off"
+        }
+      ],
+      "watch": {
+        "from": 3.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "asking",
+            "shows:lit-wall"
+          ]
+        },
+        {
+          "after": 1,
+          "within": 0.2,
+          "holds": [
+            "playing:wall-dims"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lantern-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the lit wall round the lantern swells redder and sinks once a second, never back to the question's light.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 2.5,
+          "holds": [
+            "urgent",
+            "shows:lantern-asking",
+            "shows:lit-wall",
+            "shows:lantern-urgent"
+          ]
+        }
+      ]
+    }
+  ]
+}
