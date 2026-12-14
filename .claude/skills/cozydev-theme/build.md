@@ -386,6 +386,18 @@ moss (an old trunk in 2 pt cells on a hard ground, lit by its own plants) and th
 gathered into letters). Like the probe scenes above, they do not ship with the app. The calls are in
 `vocabulary.md`, "A glyph theme's characters".
 
+**Only the spruce held at the step's stop.** The gorge and the moss passed their judges, who looked at each picture's
+details, and failed as a whole: they looked low in effort, poor in their edges and textures. The gorge painted its rock
+and its fall in grounds of shaded cells with letters strewn over them, which reads as a coarse photograph under noise;
+the moss is a filled cell a pixel, which reads as coarse pixel art. The spruce is letters on the dark and reads as what
+it is, ASCII art. So:
+- **In a theme of letters the letters carry the form.** An edge is drawn in the strokes that lie along it
+  (`/ \ | _ ( )`), a texture in how close the letters stand; a painted ground under them is used sparingly, never as
+  the picture itself. The spruce's snow was first a mound of pale ground with specks on it and read as a grey blur; it
+  is now strokes and specks alone on the dark.
+- **Judge the style as a whole**, not only each picture's faults: does it read as one way of drawing, done with care?
+- The gorge and the moss below are kept as tests of the engine, not as models of a look.
+
 **Whether letters at all.**
 - **Letters are a choice, not the default.** Marks, dots and free grain read as a picture; letters beside the
   terminal's text are read as text wherever they can be. Choose them when the scene is about being written: a wall
@@ -434,11 +446,11 @@ gathered into letters). Like the probe scenes above, they do not ship with the a
   beside it, and on a soft ground the box spreads into a dark blot. Match the grounds instead: give every cell of a
   surface one share and an ink that is the surface's tone over that share (the gorge's rock: 3/7, an ink of the tone ÷
   3/7), so the grounds together are the tone and the letters stand on it. A speck on a pale body takes an ink of the
-  body over its share (the spruce's snow: a seventh, its ink seven times the body).
+  body over its share. Better still, in a theme of letters, leave the ground out (above).
 - **One share cannot match both a dim ground and a pale one.** Where a surface is dim at night and pale by day, draw
   it as two stills split on `dark`, a share each.
 - **Ink 0 is part of it.** A letter laid on ink 0 shows its own ground there: a lighter day ink 0 made the spruce's
-  snow letters black boxes until either the ink 0 or the snow was changed. A tone's or a particles field's letters leave
+  first snow letters, on their pale ground, black boxes until either the ink 0 or the snow was changed. A tone's or a particles field's letters leave
   the ground as it lies and need no match.
 
 **A hard ground and a pixel a cell.**
