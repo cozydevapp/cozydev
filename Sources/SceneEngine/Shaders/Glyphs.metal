@@ -21,7 +21,10 @@ using namespace metal;
 // A cell is three texels of three textures the size of the grid: `ink` (rgb: the mark's colour), `ground` (rgb: the
 // colour under the mark, smooth between cells) and `mark` (r: the mark's number / 255, g: its size / 63, b: 1 for a
 // tiled put; for a character, g is which of the theme's characters). Their alpha channels carry only blend factors and
-// are never read.
+// are never read. In a theme where a cell can stand after the toned image (`glyphTones`, R8) a fourth, `after`, says
+// whether what the cell holds stands after it: every draw of the cells' pass writes 1 there and the pipeline's blend
+// lays the draw's own word in its place (the encoder's blend colour, 1 after and 0 before), and the fade leaves it
+// alone; the marks are then drawn a second time after the toned image, of the cells marked after alone.
 
 // A triangle larger than the target, so a fragment runs once for every pixel (every cell, in the cells' pass).
 vertex GlyphFullOut glyph_full_vertex(uint vid [[vertex_id]]) {
@@ -31,12 +34,19 @@ vertex GlyphFullOut glyph_full_vertex(uint vid [[vertex_id]]) {
     return out;
 }
 
-// A cell in the cells' three textures, as a field or a layer writes it.
+// A cell in the cells' three textures, as a field or a layer writes it, and in a theme where a cell can stand after the
+// toned image, the word the blend turns into before or after.
 struct GlyphCells {
     float4 ink [[color(0)]];
     float4 ground [[color(1)]];
     float4 mark [[color(2)]];
+    float4 after [[color(3), function_constant(glyphTones)]];
 };
+
+// The `after` a draw writes: 1, which the pipeline's blend makes the draw's own word.
+static inline void glyphMarkAfter(thread GlyphCells &out) {
+    if (glyphTones) out.after = float4(1.0);
+}
 
 // The marks' numbers, GlyphMark's raw values.
 constant uint GLYPH_DOT = 1, GLYPH_DASH = 2, GLYPH_BAR = 3, GLYPH_LONG = 4, GLYPH_SLASH = 5, GLYPH_BACKSLASH = 6,
@@ -157,6 +167,7 @@ fragment GlyphCells glyph_waves_fragment(GlyphFullOut in [[stage_in]], constant 
     out.ink = float4(clamp(colour * k + glyphInk(inks, w.inks.w) * glint, 0.0, 1.0), 1.0);
     out.ground = float4(colour * 0.42, 1.0);
     out.mark = float4(float(dash ? GLYPH_DASH : GLYPH_DOT) / 255.0, dash ? 1.0 : size, 0.0, 1.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -178,7 +189,12 @@ struct GlyphMarkCells {
     float4 ink [[color(0)]];
     float4 ground [[color(1)]];
     float4 mark [[color(2)]];
+    float4 after [[color(3), function_constant(glyphTones)]];
 };
+
+static inline void glyphMarkAfter(thread GlyphMarkCells &out) {
+    if (glyphTones) out.after = float4(1.0);
+}
 
 fragment GlyphMarkCells glyph_tone_fragment(GlyphFullOut in [[stage_in]], constant GlyphToneField &t [[buffer(0)]],
                                             texture2d<float, access::read> inks [[texture(0)]]) {
@@ -201,6 +217,7 @@ fragment GlyphMarkCells glyph_tone_fragment(GlyphFullOut in [[stage_in]], consta
     out.ink = float4(glyphInk(inks, s.y), 1.0);
     out.ground = float4(0.0);
     out.mark = float4(s.z / 255.0, s.w, 0.0, 1.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -234,6 +251,7 @@ fragment GlyphMarkCells glyph_particle_fragment(GlyphParticleOut in [[stage_in]]
     out.ink = float4(glyphInk(inks, p.look.z), 1.0);
     out.ground = float4(0.0);
     out.mark = float4(p.look.x / 255.0, p.look.y, 0.0, 1.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -272,6 +290,7 @@ fragment GlyphMarkCells glyph_particle_look_fragment(GlyphParticleLookOut in [[s
     out.ink = float4(glyphInk(inks, p.look.z), shown);
     out.ground = float4(0.0);
     out.mark = float4(p.look.x / 255.0, size, 0.0, 1.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -323,6 +342,7 @@ static inline GlyphCells glyphPut(uint lo, uint hi, texture2d<float, access::rea
     out.ink = float4(colour, through);
     out.ground = float4(colour * ground, grounds == 0u ? 1.0 : through);
     out.mark = float4(float(mark) / 255.0, float(size) / 63.0, float((hi >> 14u) & 1u), 1.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -333,6 +353,7 @@ static inline GlyphCells glyphShade(uint lo) {
     out.ink = float4(k, k, k, 1.0);
     out.ground = float4(k, k, k, 1.0);
     out.mark = float4(0.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -346,6 +367,7 @@ static inline GlyphCells glyphLight(uint lo, uint hi, texture2d<float, access::r
     out.ink = float4(colour, 1.0);
     out.ground = float4(colour, 1.0);
     out.mark = float4(0.0);
+    glyphMarkAfter(out);
     return out;
 }
 
@@ -421,6 +443,8 @@ fragment GlyphCells glyph_fade_fragment(GlyphFullOut in [[stage_in]], constant G
     out.ink = float4(f.ink0.rgb, 1.0 - w);
     out.ground = float4(f.ink0.rgb, 1.0 - w);
     out.mark = float4(0.0, 0.0, 0.0, dropped ? 1.0 : 0.0);
+    // Its pipeline masks `after` off: the fade leaves the word as it lies.
+    if (glyphTones) out.after = float4(0.0);
     return out;
 }
 
@@ -550,5 +574,32 @@ fragment float4 glyph_marks_rich_fragment(GlyphFullOut in [[stage_in]], constant
                                           texture2d<float> groundCells [[texture(1)]],
                                           texture2d<float, access::read> markCells [[texture(2)]],
                                           texture2d_array<float> chars [[texture(3), function_constant(glyphChars)]]) {
+    return glyphMarksAt(in.position.xy, m, inkCells, groundCells, markCells, chars, true);
+}
+
+// The second marks' draw (R8), made only in a theme where a cell can stand after the toned image: drawn over it, every
+// pixel of a cell marked after is drawn as the first draw drew it, and every other is left to what lies there.
+static inline bool glyphStandsAfter(float2 position, constant GlyphMarks &m, texture2d<float, access::read> after) {
+    float2 cell = clamp(floor((position - m.place.xy) / m.place.zw), float2(0.0), m.grid.xy - 1.0);
+    return after.read(uint2(cell)).r > 0.5;
+}
+
+fragment float4 glyph_marks_after_fragment(GlyphFullOut in [[stage_in]], constant GlyphMarks &m [[buffer(0)]],
+                                           texture2d<float, access::read> inkCells [[texture(0)]],
+                                           texture2d<float> groundCells [[texture(1)]],
+                                           texture2d<float, access::read> markCells [[texture(2)]],
+                                           texture2d_array<float> chars [[texture(3), function_constant(glyphChars)]],
+                                           texture2d<float, access::read> after [[texture(4)]]) {
+    if (!glyphStandsAfter(in.position.xy, m, after)) discard_fragment();
+    return glyphMarksAt(in.position.xy, m, inkCells, groundCells, markCells, chars, false);
+}
+
+fragment float4 glyph_marks_rich_after_fragment(
+    GlyphFullOut in [[stage_in]], constant GlyphMarks &m [[buffer(0)]],
+    texture2d<float, access::read> inkCells [[texture(0)]], texture2d<float> groundCells [[texture(1)]],
+    texture2d<float, access::read> markCells [[texture(2)]],
+    texture2d_array<float> chars [[texture(3), function_constant(glyphChars)]],
+    texture2d<float, access::read> after [[texture(4)]]) {
+    if (!glyphStandsAfter(in.position.xy, m, after)) discard_fragment();
     return glyphMarksAt(in.position.xy, m, inkCells, groundCells, markCells, chars, true);
 }

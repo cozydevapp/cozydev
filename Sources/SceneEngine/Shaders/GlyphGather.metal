@@ -106,6 +106,8 @@ struct GlyphGatherCells {
     float4 ink [[color(0)]];
     float4 ground [[color(1)]];
     float4 mark [[color(2)]];
+    // The word the pipeline's blend makes before or after the toned image (R8), as every draw of the cells' pass.
+    float4 after [[color(3), function_constant(glyphTones)]];
 };
 
 // A cell a point landed in: the character `written` holds in the ink it holds, on `body`'s ground where the ground bit
@@ -125,5 +127,6 @@ fragment GlyphGatherCells glyph_gather_cells_fragment(GlyphFullOut in [[stage_in
     out.ground = float4(body.read(cell).rgb, (stored & 128u) != 0u ? 1.0 : 0.0);
     out.mark = code == 0u ? float4(0.0, 0.0, 0.0, 1.0)
                           : float4(float(GLYPH_GATHER_CHAR) / 255.0, float(min(code - 1u, 63u)) / 63.0, 0.0, 1.0);
+    if (glyphTones) out.after = float4(1.0);
     return out;
 }

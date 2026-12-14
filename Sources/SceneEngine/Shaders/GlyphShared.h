@@ -50,9 +50,10 @@ struct GlyphFreeDraw {
 // a theme without one compiles none of it and reads no texture.
 constant bool glyphHides [[function_constant(9)]];
 
-// Whether the theme is drawn in tone (GlyphTraits.tone), set with the cells' and the marks' function constants when
-// their pipelines are made: the branches that let a cell stand before or after the toned image (R8) read it, so a
-// theme without tone compiles none of them.
+// Whether a cell can stand after the toned image (GlyphTraits.cellsOverTone: the theme is drawn in tone and an entry
+// that writes cells stands after its first tone entry), set with the cells' and the marks' function constants when
+// their pipelines are made: the cells' fragments then write the word their pipeline's blend makes before or after
+// (R8), so a theme without tone, or whose cells all stand before it, compiles none of it and has no such attachment.
 constant bool glyphTones [[function_constant(10)]];
 
 // How much of a draw's light the written hides at the fragment at `position` (target pixels, as [[position]] gives

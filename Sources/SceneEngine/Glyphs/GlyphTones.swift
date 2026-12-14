@@ -302,10 +302,12 @@ final class GlyphTones {
     static func stepCode(_ step: Int) -> UInt32 { step >= 4 ? 2 : step >= 2 ? 1 : 0 }
 
     /// What the tone grid's pass encoded: its render passes, the plates' among them; whether the grid was laid, which
-    /// it is only in a frame where a tone entry shows; and the tone cells drawn as points.
+    /// it is only in a frame where a tone entry shows; the stack index of the first tone entry that shows, whose place
+    /// the toned image takes (R8), nil where none does; and the tone cells drawn as points.
     struct Encoded {
         var passes = 0
         var laid = false
+        var first: Int?
         var cells = 0
     }
 
@@ -358,6 +360,7 @@ final class GlyphTones {
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return encoded }
         encoded.passes += 1
         encoded.laid = true
+        encoded.first = showing.map(\.entry).min()
         encoder.label = "glyph tone grid"
         // A lift adds its r to what lies there and replaces its g and b.
         encoder.setBlendColor(red: 1, green: 0, blue: 0, alpha: 0)

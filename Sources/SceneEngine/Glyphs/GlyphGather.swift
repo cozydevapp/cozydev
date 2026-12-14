@@ -39,7 +39,9 @@ final class GlyphGather {
     static let far = 16 * GlyphCaps.cloudReach
 
     /// `inks` is how many inks the theme has: a material's ground outside them is no ground.
-    init(device: MTLDevice, library: MTLLibrary, materials: [GlyphMaterial], inks: Int) throws {
+    /// `after` is whether a cell can stand after the toned image (`GlyphTraits.cellsOverTone`): the gathered cells then
+    /// write the word the cells' pass keeps of it (R8), as every draw of that pass does.
+    init(device: MTLDevice, library: MTLLibrary, materials: [GlyphMaterial], inks: Int, after: Bool = false) throws {
         let held = materials.prefix(GlyphCaps.materials)
         // One record at least, so a theme of none still has a buffer to bind; its count says none is there.
         var records = [UInt32]()
@@ -81,8 +83,12 @@ final class GlyphGather {
         let laid = MTLRenderPipelineDescriptor()
         laid.label = "glyph_gather_cells_fragment"
         laid.vertexFunction = try function("glyph_full_vertex")
-        laid.fragmentFunction = try function("glyph_gather_cells_fragment")
+        let constants = MTLFunctionConstantValues()
+        var after = after
+        constants.setConstantValue(&after, type: .bool, index: 10)
+        laid.fragmentFunction = try library.makeFunction(name: "glyph_gather_cells_fragment", constantValues: constants)
         for i in 0..<3 { laid.colorAttachments[i].pixelFormat = .rgba8Unorm }
+        if after { GlyphScene.standsAfter(laid.colorAttachments[3]) }
         let ground = laid.colorAttachments[1]!
         ground.isBlendingEnabled = true
         ground.sourceRGBBlendFactor = .sourceAlpha

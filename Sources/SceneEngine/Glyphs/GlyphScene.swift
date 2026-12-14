@@ -38,12 +38,15 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The tone grid's draws into the glow's emit pass (R9): one a reach a surface feeds, in a frame where the glow
     /// runs and the tone grid was laid; none in a theme whose surfaces do not emit.
     public var toneEmits: Int
+    /// The second marks' draws over the toned image (R8), 0 or 1: one in a frame where the image is drawn and a cell
+    /// entry after its place shows, in a theme where such an entry can (`GlyphTraits.cellsOverTone`).
+    public var marksAfter: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
         characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
-        toneEmits: Int = 0
+        toneEmits: Int = 0, marksAfter: Int = 0
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -61,6 +64,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.toneCells = toneCells
         self.toneTextures = toneTextures
         self.toneEmits = toneEmits
+        self.marksAfter = marksAfter
     }
 }
 
@@ -262,6 +266,9 @@ public final class GlyphScene: SceneSelfDrawing {
         /// The tone grid and the plates of the tone stills and parts, made with the others only for a theme drawn in
         /// tone.
         let tone: GlyphTones.Textures?
+        /// Whether what a cell holds stands after the toned image (R8), one texel a cell: made the first frame drawn by
+        /// a density whose cells can stand after it.
+        var after: MTLTexture?
 
         init(
             width: Int, height: Int, textRight: Double?, grid: GlyphGrid, ink: MTLTexture, ground: MTLTexture,
@@ -295,6 +302,24 @@ public final class GlyphScene: SceneSelfDrawing {
         /// The particles that fade, trail, turn or sway, their ink laid over by how much they show: made only for a
         /// theme with such a field.
         let particlesLook: MTLRenderPipelineState?
+        /// The second marks' draw over the toned image, of the cells that stand after it, and its rich one: made only
+        /// in a theme where a cell can (`GlyphTraits.cellsOverTone`, R8), whose cells' pipelines then also write the
+        /// word that says before or after into a fourth attachment.
+        let marksAfter, marksRichAfter: MTLRenderPipelineState?
+    }
+
+    /// The format of the texture that says, a cell, whether what it holds stands after the toned image (R8).
+    static let afterFormat = MTLPixelFormat.r8Unorm
+
+    /// A cells' pass pipeline's fourth attachment, which says before or after: the fragment writes 1 and the blend lays
+    /// the encoder's blend colour in its place, 1 for a draw after the toned image and 0 for one before.
+    static func standsAfter(_ attachment: MTLRenderPipelineColorAttachmentDescriptor) {
+        attachment.pixelFormat = afterFormat
+        attachment.isBlendingEnabled = true
+        attachment.sourceRGBBlendFactor = .blendColor
+        attachment.destinationRGBBlendFactor = .zero
+        attachment.sourceAlphaBlendFactor = .blendAlpha
+        attachment.destinationAlphaBlendFactor = .zero
     }
 
     /// `GlyphLayerPlace` in Glyphs.metal.
@@ -471,7 +496,8 @@ public final class GlyphScene: SceneSelfDrawing {
         pendingClouds = nil
         if let clouds, traits.charClouds.contains(where: { clouds.first[$0] != nil }) {
             gather = try GlyphGather(
-                device: device, library: library, materials: theme.materials, inks: theme.inks.count)
+                device: device, library: library, materials: theme.materials, inks: theme.inks.count,
+                after: traits.cellsOverTone)
         }
         var light: GlyphLight?
         if glows, let glow = theme.glow {
@@ -504,13 +530,14 @@ public final class GlyphScene: SceneSelfDrawing {
         traits: GlyphTraits, glow: GlyphGlow?, ground: GlyphCanvas.Ground, chars: Bool, freeLayers: Bool,
         hides: Bool, device: MTLDevice, library: MTLLibrary
     ) throws -> Pipelines {
-        enum Blend { case none, through, multiply, add, over, masked }
+        enum Blend { case none, through, multiply, add, over, masked, after }
         // The fragments' function constants: the shades' `glyphLights`, whether the theme holds a light at all, and
         // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge, `glyphChars`,
-        // whether they take the characters' texture and draw a character from it, and `glyphTones`, whether the theme
-        // is drawn in tone.
+        // whether they take the characters' texture and draw a character from it, and the cells' `glyphTones`, whether
+        // a cell can stand after the toned image (R8).
         let constants = MTLFunctionConstantValues()
-        var anyLight = traits.anyLight, hard = ground == .hard, chars = chars, toned = traits.tone
+        let over = traits.cellsOverTone
+        var anyLight = traits.anyLight, hard = ground == .hard, chars = chars, toned = over
         constants.setConstantValue(&anyLight, type: .bool, index: 0)
         constants.setConstantValue(&hard, type: .bool, index: 7)
         constants.setConstantValue(&chars, type: .bool, index: 8)
@@ -532,6 +559,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 attachment.pixelFormat = format
                 switch blend {
                 case .none: break
+                case .after: standsAfter(attachment)
                 case .masked: attachment.writeMask = []
                 case .through, .multiply, .add, .over:
                     attachment.isBlendingEnabled = true
@@ -556,9 +584,14 @@ public final class GlyphScene: SceneSelfDrawing {
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
         let cell = MTLPixelFormat.rgba8Unorm
-        let put = [(cell, Blend.through), (cell, .through), (cell, .none)]
-        let shade = [(cell, Blend.multiply), (cell, .multiply), (cell, .masked)]
-        let light = [(cell, Blend.add), (cell, .add), (cell, .masked)]
+        // A cells' pass pipeline's attachments, with the fourth that says before or after where a cell can stand after
+        // the toned image: written by every draw but the fade's, which leaves it alone.
+        func cells(_ formats: [(MTLPixelFormat, Blend)], keeps: Bool = false) -> [(MTLPixelFormat, Blend)] {
+            over ? formats + [(afterFormat, keeps ? .masked : .after)] : formats
+        }
+        let put = cells([(cell, Blend.through), (cell, .through), (cell, .none)])
+        let shade = cells([(cell, Blend.multiply), (cell, .multiply), (cell, .masked)])
+        let light = cells([(cell, Blend.add), (cell, .add), (cell, .masked)])
         let lights = !traits.lights.isEmpty
         // The free marks' and the grains' pipelines, their vertex stage told which reaches of the glow it reads and
         // their fragment whether the written hides it.
@@ -586,32 +619,39 @@ public final class GlyphScene: SceneSelfDrawing {
         let glows = feedsGlow(traits, glow)
         let grains = !traits.grains.isEmpty
         let (near, wide) = reaches(glow)
-        let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
-        let markOnly = [(cell, Blend.none), (cell, .masked), (cell, .none)]
+        let whole = cells([(cell, Blend.none), (cell, .none), (cell, .none)])
+        let markOnly = cells([(cell, Blend.none), (cell, .masked), (cell, .none)])
+        let fade = cells([(cell, Blend.over), (cell, .over), (cell, .over)], keeps: true)
+        let target = [(MTLPixelFormat.bgra8Unorm, Blend.none)]
         return Pipelines(
-            put: try make("glyph_point_vertex", "glyph_put_fragment", put),
+            put: try make("glyph_point_vertex", "glyph_put_fragment", put, constant: true),
             shade: try make("glyph_point_vertex", "glyph_shade_fragment", shade, constant: true),
             plate: try make("glyph_point_vertex", "glyph_plate_fragment", [(.rg32Uint, .none)]),
-            platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put),
+            platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put, constant: true),
             plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade, constant: true),
-            fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
-            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)], constant: true),
-            waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole),
-            tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly),
-            particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly),
+            fade: try make("glyph_full_vertex", "glyph_fade_fragment", fade, constant: true),
+            marks: try make("glyph_full_vertex", "glyph_marks_fragment", target, constant: true),
+            waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole, constant: true),
+            tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly, constant: true),
+            particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly, constant: true),
             marksRich: traits.rich.isEmpty
                 ? nil
-                : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)], constant: true),
-            light: lights ? try make("glyph_point_vertex", "glyph_light_fragment", light) : nil,
-            plateLight: lights ? try make("glyph_full_vertex", "glyph_plate_light_fragment", light) : nil,
+                : try make("glyph_full_vertex", "glyph_marks_rich_fragment", target, constant: true),
+            light: lights ? try make("glyph_point_vertex", "glyph_light_fragment", light, constant: true) : nil,
+            plateLight: lights
+                ? try make("glyph_full_vertex", "glyph_plate_light_fragment", light, constant: true) : nil,
             free: freeLayers ? try free("glyph_free_vertex", near: false, wide: false) : nil,
             freeLit: freeLayers && glows ? try free("glyph_free_vertex", near: near, wide: wide) : nil,
             grain: grains ? try free("glyph_grain_vertex", near: false, wide: false) : nil,
             grainLit: grains && glows ? try free("glyph_grain_vertex", near: near, wide: wide) : nil,
             particlesLook: traits.animatedParticles
-                ? try make("glyph_particle_look_vertex", "glyph_particle_look_fragment", [
+                ? try make("glyph_particle_look_vertex", "glyph_particle_look_fragment", cells([
                     (cell, .over), (cell, .masked), (cell, .none),
-                ]) : nil)
+                ]), constant: true) : nil,
+            marksAfter: over
+                ? try make("glyph_full_vertex", "glyph_marks_after_fragment", target, constant: true) : nil,
+            marksRichAfter: over && !traits.rich.isEmpty
+                ? try make("glyph_full_vertex", "glyph_marks_rich_after_fragment", target, constant: true) : nil)
     }
 
     /// Never asked: the renderer hands the scene its whole frame (`encodeFrame`).
@@ -931,12 +971,22 @@ public final class GlyphScene: SceneSelfDrawing {
                 textures, place: place, using: drawing, drawn: &drawnCells, into: buffer)
         }
 
+        // The toned image's place in the stack (R8): the first tone entry that shows, nil in a frame where none does.
+        let split = toned.laid ? toned.first : nil
+        // Whether this density's cells' pipelines write, a cell, whether what it holds stands after the toned image.
+        let ordered = pipelines.marksAfter != nil
+        if ordered, textures.after == nil {
+            textures.after = Self.cellTexture(Self.afterFormat, "glyph after", grid: grid, device: device)
+        }
+
         // 2. The cells.
         let pass = MTLRenderPassDescriptor()
-        for (i, texture) in [textures.ink, textures.ground, textures.mark].enumerated() {
+        let cellTargets = [textures.ink, textures.ground, textures.mark]
+            + (ordered ? [textures.after].compactMap { $0 } : [])
+        for (i, texture) in cellTargets.enumerated() {
             pass.colorAttachments[i].texture = texture
             pass.colorAttachments[i].loadAction = .clear
-            // The clear: ink 0 in every cell, and no cell has a mark.
+            // The clear: ink 0 in every cell, no cell has a mark, and every cell stands before the toned image.
             pass.colorAttachments[i].clearColor = i < 2 ? clear : MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[i].storeAction = .store
         }
@@ -951,7 +1001,18 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.setFragmentTexture(inks, index: 0)
             // Particles drawn over the layers, by stack index, after them.
             var over: [Int] = []
+            // The word every draw of an entry writes, by the blend colour: after the toned image or before it.
+            var word: Bool?
+            func stand(_ entry: Int) {
+                guard ordered else { return }
+                let after = split.map { entry > $0 } ?? false
+                guard after != word else { return }
+                word = after
+                let value = after ? 1.0 : 0.0
+                encoder.setBlendColor(red: Float(value), green: 0, blue: 0, alpha: Float(value))
+            }
             for draw in draws {
+                stand(draw.entry)
                 // 1. A field, in its place in the stack.
                 if case .field(_, let field, _, _) = theme.stack[draw.entry] {
                     switch field {
@@ -1032,6 +1093,7 @@ public final class GlyphScene: SceneSelfDrawing {
             }
             for entry in over {
                 guard case .field(_, .particles(let particles), _, _) = theme.stack[entry] else { continue }
+                stand(entry)
                 encodeParticles(
                     particles, entry: entry, moment: moment, grid: grid, pipelines: pipelines, buffer: buffer,
                     into: encoder)
@@ -1090,18 +1152,37 @@ public final class GlyphScene: SceneSelfDrawing {
             lit = Lit(light: light, textures: lightTextures)
         }
 
-        // 3. The marks, and over them the free marks.
+        // 3. The marks, the free draws before the toned image, the image, the marks of the cells after it and the free
+        // draws after it (R7, R8). With no tone entry showing, the marks and every free draw, and nothing of tone.
+        let image = split.flatMap { first in textures.tone.map { (textures: $0, first: first) } }
+        let cellsAfter = image.map { image in
+            ordered && draws.contains { $0.entry > image.first && writesCells($0.entry, light: frame.light) }
+        } ?? false
         let marked = encodeMarks(
             textures, using: drawing, lit: lit, rich: rich, draws: draws, grains: grains,
-            written: gathered.map { ($0.first, $0.textures.body) }, toned: toned.laid ? textures.tone : nil, frame: frame,
-            tick: cloudTick, clear: clear, inks: inks, target: target, timing: timing, into: buffer)
+            written: gathered.map { ($0.first, $0.textures.body) }, toned: image, cellsAfter: cellsAfter,
+            frame: frame, tick: cloudTick, clear: clear, inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
             lightTextures: textures.light != nil, freeDraws: marked.free, cloudDraws: marked.clouds,
             scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
             characters: marked.characters, gathers: gathered == nil ? 0 : 1, tonePasses: toned.laid ? 1 : 0,
-            toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits)
+            toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits,
+            marksAfter: marked.after ? 1 : 0)
         return buffer
+    }
+
+    /// Whether an entry writes cells when it shows: a layer of cells, a field of marks in the grid, a cloud in
+    /// characters. A free layer, a free field, a cloud of points, a tone layer and, in light mode, a particles field
+    /// write none.
+    private func writesCells(_ entry: Int, light: Bool) -> Bool {
+        switch theme.stack[entry] {
+        case .field(_, .particles(let particles), _, _): return particles.free == nil && !light
+        case .field: return true
+        case .layer(let layer):
+            if let cloud = layer.cloud { return cloud.chars }
+            return !layer.free && layer.tone == nil
+        }
     }
 
     /// The grid as the glow's emit pass and the gather hold it, a cloud's point found in its cell by it: the canvas's
@@ -1224,15 +1305,7 @@ public final class GlyphScene: SceneSelfDrawing {
             return made
         }
         func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: format, width: grid.columns, height: grid.rows, mipmapped: false)
-            descriptor.storageMode = .private
-            descriptor.usage = [.renderTarget, .shaderRead]
-            guard let made = device.makeTexture(descriptor: descriptor) else {
-                fatalError("GlyphScene: no \(grid.columns) × \(grid.rows) \(label) texture")
-            }
-            made.label = label
-            return made
+            Self.cellTexture(format, label, grid: grid, device: device)
         }
         var plates: [Int: MTLTexture] = [:]
         for (i, entry) in theme.stack.enumerated() {
@@ -1253,6 +1326,21 @@ public final class GlyphScene: SceneSelfDrawing {
                     theme: theme, device: device)
             })
         state.cells = made
+        return made
+    }
+
+    /// A texture of one texel a cell of `grid`, drawn into and read by the passes.
+    private static func cellTexture(_ format: MTLPixelFormat, _ label: String, grid: GlyphGrid, device: MTLDevice)
+        -> MTLTexture
+    {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: grid.columns, height: grid.rows, mipmapped: false)
+        descriptor.storageMode = .private
+        descriptor.usage = [.renderTarget, .shaderRead]
+        guard let made = device.makeTexture(descriptor: descriptor) else {
+            fatalError("GlyphScene: no \(grid.columns) × \(grid.rows) \(label) texture")
+        }
+        made.label = label
         return made
     }
 
@@ -1339,77 +1427,101 @@ public final class GlyphScene: SceneSelfDrawing {
     /// The marks into the target, scissored to the grid's columns, by the rich marks pass when `rich`, from the
     /// glow's lit ink and ground when the frame has them; the rest is the pass's clear, ink 0. Without cells (no
     /// strip), the clear alone. Then, under the same scissor, each showing free layer's frame and each showing cloud:
-    /// how many draws of each. `written` is the stack index of the frame's first showing cloud in characters and the
-    /// gather's body, which hides the light that stands before it (R8); nil in a frame where nothing was gathered.
-    /// `toned` is the view's tone grid in a frame that laid it: the toned image is then drawn over the marks and under
-    /// the free draws.
+    /// how many draws of each, and whether the marks were drawn a second time. `written` is the stack index of the
+    /// frame's first showing cloud in characters and the gather's body, which hides the light that stands before it
+    /// (R8); nil in a frame where nothing was gathered. `toned` is the view's tone grid and the toned image's place in
+    /// the stack, in a frame where a tone entry shows (R8): the free draws before that place are drawn, then the image
+    /// over them and the marks, then, with `cellsAfter`, the marks of the cells that stand after it, and then the free
+    /// draws after it.
     private func encodeMarks(
         _ textures: CellTextures?, using drawing: GlyphDensity, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
         grains: [Int: GlyphFields.GrainUniforms] = [:], written: (first: Int, body: MTLTexture)? = nil,
-        toned: GlyphTones.Textures? = nil, frame: SceneFrame, tick: Int,
-        clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
+        toned: (textures: GlyphTones.Textures, first: Int)? = nil, cellsAfter: Bool = false, frame: SceneFrame,
+        tick: Int, clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
-    ) -> (free: Int, clouds: Int, characters: Bool) {
+    ) -> (free: Int, clouds: Int, characters: Bool, after: Bool) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clear
         pass.colorAttachments[0].storeAction = .store
         timing?.sample(pass, layer: -1)
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return (0, 0, false) }
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return (0, 0, false, false) }
         encoder.label = "glyph marks"
         defer { encoder.endEncoding() }
         let pipelines = drawing.pipelines
         guard let textures else {
             timing?.drewNothing(-1)
-            return (0, 0, false)
+            return (0, 0, false, false)
         }
         let grid = textures.grid
         // Target pixels a theme point.
         let scale = grid.fit.pixelsPerPoint * grid.fit.scale
         let left = grid.left * scale
         let x0 = min(max(Int((left + 1e-6).rounded(.down)), 0), target.width)
-        guard x0 < target.width else { return (0, 0, false) }
-        encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
+        guard x0 < target.width else { return (0, 0, false, false) }
+        let marksScissor = MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height)
+        encoder.setScissorRect(marksScissor)
         // The characters' level, worked out only for a scene that holds them.
         let level = characters == nil ? 0 : Self.characterLevel(cell: theme.canvas.cell, across: grid.cellWidth * scale)
         var marks = Marks(
             place: SIMD4(
                 Float(left), Float(grid.top * scale), Float(grid.cellWidth * scale), Float(grid.cellHeight * scale)),
             grid: SIMD4(Float(grid.columns), Float(grid.rows), Float(scale), Float(level)))
-        encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
-        encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
-        encoder.setFragmentTexture(lit?.textures.ink ?? textures.ink, index: 0)
-        encoder.setFragmentTexture(lit?.textures.ground ?? textures.ground, index: 1)
-        encoder.setFragmentTexture(textures.mark, index: 2)
-        // The characters, which every density's marks were made to take when the scene holds them.
-        if let characters { encoder.setFragmentTexture(characters, index: 3) }
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        // The toned image over the marks and under every free draw, in a frame whose tone grid was laid.
-        if let toned, let tones, let inks {
-            tones.encodeImage(
-                textures: toned, grid: grid, tone: theme.canvas.drawnTone, inks: inks,
-                glow: lit.map { ($0.light.glow, $0.textures) }, into: encoder)
+        // The marks' draw: every cell, or with `after` those that stand after the toned image alone.
+        func drawMarks(_ pipeline: MTLRenderPipelineState, after: MTLTexture? = nil) {
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
+            encoder.setFragmentTexture(lit?.textures.ink ?? textures.ink, index: 0)
+            encoder.setFragmentTexture(lit?.textures.ground ?? textures.ground, index: 1)
+            encoder.setFragmentTexture(textures.mark, index: 2)
+            // The characters, which every density's marks were made to take when the scene holds them.
+            if let characters { encoder.setFragmentTexture(characters, index: 3) }
+            if let after { encoder.setFragmentTexture(after, index: 4) }
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
+        drawMarks(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         let bound = characters != nil
         // A cloud in characters is the cells' and draws nothing here.
         let showsCloud = clouds.map { clouds in
             draws.contains { clouds.first[$0.entry] != nil && !traits.charClouds.contains($0.entry) }
         } ?? false
-        guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0, bound) }
         // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
         // it is drawn left of where the fade begins, 160 screen points left of the scene's area at every scale.
         // Counted back from the theme's points, where 1 350 px may come out as 1 349.999…: a millionth of a pixel is
         // let go before it is rounded down.
         let fadeStart = Int((max(0, grid.sceneLeft - grid.fade) * scale + 1e-6).rounded(.down))
         let xFree = min(max(x0, fadeStart), target.width)
-        guard xFree < target.width else { return (0, 0, bound) }
-        encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
-        let free = encodeFree(
-            draws, records: freeMarks, grains: grains, lit: lit, written: written, pipelines: pipelines,
-            cloudsLit: drawing.cloudsLit, grid: grid, frame: frame, tick: tick, scale: scale, inks: inks, target: target,
-            into: encoder)
-        return (free.free, free.clouds, bound)
+        let freeShows = (freeMarks != nil || !grains.isEmpty || showsCloud) && inks != nil && xFree < target.width
+        // The free draws of `shown`, under their own scissor.
+        func drawFree(_ shown: [GlyphDraw]) -> (free: Int, clouds: Int) {
+            guard freeShows, let inks, !shown.isEmpty else { return (0, 0) }
+            encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
+            return encodeFree(
+                shown, records: freeMarks, grains: grains, lit: lit, written: written, pipelines: pipelines,
+                cloudsLit: drawing.cloudsLit, grid: grid, frame: frame, tick: tick, scale: scale, inks: inks,
+                target: target, into: encoder)
+        }
+        guard let toned, let tones, let inks else {
+            let free = drawFree(draws)
+            return (free.free, free.clouds, bound, false)
+        }
+        // The free draws before the toned image's place, hidden by it where it shows tone (R8).
+        let before = drawFree(draws.filter { $0.entry < toned.first })
+        encoder.setScissorRect(marksScissor)
+        tones.encodeImage(
+            textures: toned.textures, grid: grid, tone: theme.canvas.drawnTone, inks: inks,
+            glow: lit.map { ($0.light.glow, $0.textures) }, into: encoder)
+        // The cells that stand after it, drawn whole over it, their ground with them.
+        var again = false
+        if cellsAfter, let after = textures.after,
+            let pipeline = rich ? pipelines.marksRichAfter ?? pipelines.marksAfter : pipelines.marksAfter
+        {
+            drawMarks(pipeline, after: after)
+            again = true
+        }
+        let afterFree = drawFree(draws.filter { $0.entry > toned.first })
+        return (before.free + afterFree.free, before.clouds + afterFree.clouds, bound, again)
     }
 
     /// The characters' level a cell of `across` target pixels samples: the log2 of their largest level's width (drawn
