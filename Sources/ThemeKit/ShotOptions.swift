@@ -53,6 +53,9 @@ public struct ShotOptions: Equatable {
     /// `cost --spans-only`: the live run without the timer, so each frame has its span alone and the frame line is
     /// judged on the spans, as before the own passes were timed.
     public var spansOnly = false
+    /// --pixels 1: a glyph theme's shot drawn as a screen of that many pixels a point shows it, 1 or 2 (a Retina
+    /// screen's, 2 when not given).
+    public var pixels = 2
 
     public static let longest: Double = 3600
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
@@ -93,7 +96,7 @@ public struct ShotOptions: Equatable {
         var switches = Set<String>()
         let valued: Set<String> = [
             "--at", "--tz", "--place", "--weather", "--kp", "--signals", "--event", "--event-age", "--rained", "--time",
-            "--size", "--text-right",
+            "--size", "--text-right", "--pixels",
         ]
         let bare: Set<String> = ["--still", "--coarse", "--light", "--text", "--iss", "--everyday"]
         var i = 0
@@ -205,6 +208,12 @@ public struct ShotOptions: Equatable {
                 throw ShotOptionsError("--text-right: \(text) is not points from 0 up")
             }
             options.textRight = points
+        }
+        if let text = given["--pixels"] {
+            guard let pixels = Int(text), pixels == 1 || pixels == 2 else {
+                throw ShotOptionsError("--pixels: \(text) is not 1 or 2, the pixels a point of the screen the shot shows")
+            }
+            options.pixels = pixels
         }
         options.everyday = switches.contains("--everyday")
         options.still = switches.contains("--still")

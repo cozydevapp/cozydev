@@ -64,7 +64,8 @@ public enum Usage {
                           [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
                           [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
-                          as the app draws it, the text to the app's edge without --text-right, in the density the window shows
+                          as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
+                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given)
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>

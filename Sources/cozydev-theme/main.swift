@@ -212,6 +212,8 @@ case "shot", "sheet":
                 rest.removeSubrange(at...(at + 1))
             }
             let options = try ShotOptions.parse(rest)
+            // A scene is drawn as a Retina screen shows it: only a glyph theme's shot takes another screen.
+            if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
             // A glyph theme's shot says how its window is drawn: its scale, its density and its text's edge.
             let (png, said) = glyphs
                 ? try GlyphShot.png(folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt)
@@ -616,6 +618,7 @@ case "cost":
         rest.remove(at: at)
     }
     do {
+        if rest.contains("--pixels") { fail("cost: takes no --pixels; a run is measured as the app draws it", code: 2) }
         var options = try ShotOptions.parse(rest)
         options.spansOnly = spansOnly
         // The baseline is read and its size checked first, so a missing or mismatched one does not wait for the run.

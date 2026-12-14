@@ -456,6 +456,8 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         case ("--sheets", true): sheets = number(value(), flag, command)
         case ("--time", true): fail("clip: a clip runs from --from to --to, and takes no --time", code: 2)
         case ("--tick", false): tick = number(value(), flag, command)
+        // The studio's regions are laid in a Retina screen's pixels: another screen is a shot's alone.
+        case ("--pixels", _): fail("\(command): takes no --pixels; a shot does (cozydev-theme shot --pixels 1)", code: 2)
         case ("--time", false):
             // A shot's flag without a moment, the moment's second with one.
             let text = value()

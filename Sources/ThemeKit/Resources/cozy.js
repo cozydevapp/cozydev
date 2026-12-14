@@ -2773,9 +2773,10 @@
   // A glyph theme (format 2): a grid of cells (3 × 3 pt unless the canvas's `cell` says otherwise), each holding one
   // mark in one ink, counted from the window's right edge and the canvas's anchor. A theme may list densities, each the
   // whole theme in a finer grid, and the bake runs the source once a density: g.density says which, and g and a frame's
-  // f say that density's columns and rows and where its cells lie in points (R4). cozy.glyphs gives a builder; its
-  // layers' draw functions put marks and shades in cells,
-  // and g.doc() returns the head the reader takes (GlyphFile) with every layer's cells as bytes, which the bake checks
+  // f say that density's columns and rows and where its cells lie in points (R4). A theme that names its characters
+  // (`chars`) is run twice, first to ask for them and then knowing them as g.chars, and a put, a tone's step or a grid
+  // particles field may be one of them (R5, R11). cozy.glyphs gives a builder; its layers' draw functions put marks
+  // and shades in cells, and g.doc() returns the head the reader takes (GlyphFile) with every layer's cells as bytes, which the bake checks
   // and writes. Caps, signals and the rules that need the whole theme are the reader's: the bake reads its own output
   // back and refuses with the reader's line.
 
@@ -2833,6 +2834,35 @@
   const GLYPH_WANTED = typeof globalThis.COZY_GLYPH_WANTED === "number" && Number.isFinite(globalThis.COZY_GLYPH_WANTED)
     ? globalThis.COZY_GLYPH_WANTED : 1;
   const TWO_32 = 4294967296;
+  // A theme's characters (R5, R15): at most 64 (GlyphCaps.chars), and a cell's mark when it is one (GlyphMark.char),
+  // its size then the character's place in the set. A theme asks for them by throwing an error whose message begins
+  // with the marker and goes on with {set, cell} as JSON; the bake draws them and runs the source again with
+  // COZY_GLYPH_CHARS, {asked, set, cell, shapes, covers}.
+  const GLYPH_CHARS = 64, GLYPH_CHAR = 10, GLYPH_WANTS = "COZY_WANTS_CHARS ";
+
+  // The characters a theme names in `chars`, counted by code point: 1 to 64 of them, each once, none a control
+  // character (U+0000...U+001F, U+007F...U+009F) or half of a pair, as GlyphChars.problem holds them.
+  function charSet(value, where) {
+    if (typeof value !== "string") {
+      fail(where, "chars is a string of the theme's characters, or true for the standard ones, not " + show(value));
+    }
+    const list = Array.from(value);
+    if (list.length === 0) fail(where, "chars has no character; a theme with chars has at least one");
+    if (list.length > GLYPH_CHARS) {
+      fail(where, "chars has " + list.length + " characters, over the " + GLYPH_CHARS + " a theme may have");
+    }
+    const seen = new Set();
+    list.forEach((ch, i) => {
+      const code = ch.codePointAt(0), hex = "U+" + code.toString(16).toUpperCase().padStart(4, "0");
+      if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+        fail(where, "chars: character " + i + " is a control character, " + hex);
+      }
+      if (code >= 0xd800 && code <= 0xdfff) fail(where, "chars: character " + i + " is half of a pair, " + hex);
+      if (seen.has(ch)) fail(where, "chars: " + show(ch) + " (" + hex + ") is there twice");
+      seen.add(ch);
+    });
+    return value;
+  }
 
   // A name as the reader takes one: 1 to 40 of a-z, 0-9 and -.
   function glyphName(value, where, what) {
@@ -2966,9 +2996,29 @@
     return step(u) | step(v) << 7;
   }
 
+  // What a theme knows of its characters from what the bake gave: `api`, which the theme reads as g.chars ({set,
+  // count, index(ch) or -1, shape(ch) its six numbers, cover(ch)}), and `index(ch, where)`, a character's place or
+  // a refusal that names the set.
+  function charsOf(given) {
+    const set = given.set, list = Array.from(set), places = new Map(list.map((ch, i) => [ch, i]));
+    const shapes = given.shapes.map((shape) => Object.freeze(shape.slice())), covers = given.covers.slice();
+    const index = (ch, where) => {
+      const i = typeof ch === "string" ? places.get(ch) : undefined;
+      if (i === undefined) fail(where, show(ch) + " is not one of the theme's characters, which are " + show(set));
+      return i;
+    };
+    const api = Object.freeze({
+      set, count: list.length,
+      index: (ch) => (typeof ch === "string" && places.has(ch) ? places.get(ch) : -1),
+      shape: (ch) => shapes[index(ch, "g.chars.shape")],
+      cover: (ch) => covers[index(ch, "g.chars.cover")],
+    });
+    return {api, index};
+  }
+
   function glyphs(options) {
     const where = "cozy.glyphs";
-    fields(options, ["name", "title", "author", "version", "license", "canvas"], where, "a glyph theme");
+    fields(options, ["name", "title", "author", "version", "license", "canvas", "chars"], where, "a glyph theme");
     fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground"], where, "the canvas");
     const head = {
       format: 2,
@@ -2995,6 +3045,19 @@
       cellWidth = wholeWithin(options.canvas.cell[0], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's width in points");
       cellHeight = wholeWithin(options.canvas.cell[1], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's height in points");
       if (cellWidth !== 3 || cellHeight !== 3) head.canvas.cell = [cellWidth, cellHeight];
+    }
+    // The theme's characters (R5): asked for at once while the bake has not given them for this ask and this cell,
+    // then known by what it gave, the same in every density's run.
+    let chars;
+    if (options.chars !== undefined) {
+      const asked = options.chars === true ? null : charSet(options.chars, where);
+      const given = globalThis.COZY_GLYPH_CHARS;
+      if (!isObject(given) || given.asked !== asked || !Array.isArray(given.cell)
+        || given.cell[0] !== cellWidth || given.cell[1] !== cellHeight) {
+        throw new Error(GLYPH_WANTS + JSON.stringify({set: asked, cell: [cellWidth, cellHeight]}));
+      }
+      chars = charsOf(given);
+      head.chars = given.set;
     }
     let densities = [1];
     if (options.canvas.densities !== undefined) {
@@ -3088,8 +3151,30 @@
       return flat.map((atom) => name(atom, at, "an atom"));
     }
 
-    // What a put may give: a lens takes angle and weight instead of size, and any put may be a tile and may emit.
-    const PUT_KEYS = ["mark", "size", "angle", "weight", "ink", "through", "ground", "tile", "emit"];
+    // What a put may give: a lens takes angle and weight instead of size, a character (mark "char") its `char`
+    // instead of all three, and any put may be a tile and may emit.
+    const PUT_KEYS = ["mark", "char", "size", "angle", "weight", "ink", "through", "ground", "tile", "emit"];
+
+    // The mark and its size from what a put, a tone's step or a grid particles field gives (R11): one of GLYPH_MARKS
+    // sized as glyphSize sizes it, or "char" with `char`, one of the theme's characters, whose place in the set is its
+    // size; a character has no size, angle or weight.
+    function markAndSize(given, at) {
+      if (given.mark === "char") {
+        if (chars === undefined) {
+          fail(at, "a character is one of the theme's; give the theme's characters as chars in cozy.glyphs");
+        }
+        for (const key of ["size", "angle", "weight"]) {
+          if (given[key] !== undefined) fail(at, "a character has no size, angle or weight; give no " + key);
+        }
+        return {mark: GLYPH_CHAR, size: chars.index(given.char, at)};
+      }
+      if (typeof given.mark !== "string" || GLYPH_MARKS[given.mark] === undefined) {
+        fail(at, show(given.mark) + " is not a mark: " + Object.keys(GLYPH_MARKS).concat("char").join(", "));
+      }
+      if (given.char !== undefined) fail(at, "char goes with mark \"char\", not with a " + given.mark);
+      const mark = GLYPH_MARKS[given.mark];
+      return {mark, size: glyphSize(given, mark, at)};
+    }
 
     // What a light may give.
     const LIGHT_KEYS = ["ink", "strength", "lay", "glow"];
@@ -3119,13 +3204,9 @@
           for (const key in cell) {
             if (!PUT_KEYS.includes(key)) fail(at, "unknown key " + show(key) + "; a put has " + PUT_KEYS.join(", "));
           }
-          const mark = GLYPH_MARKS[cell.mark];
-          if (typeof cell.mark !== "string" || mark === undefined) {
-            fail(at, show(cell.mark) + " is not a mark: " + Object.keys(GLYPH_MARKS).join(", "));
-          }
+          const {mark, size} = markAndSize(cell, at);
           const ink = whole(cell.ink, at, "an ink");
           if (ink < 0 || ink >= inks.length) fail(at, "ink " + ink + " is not one of the theme's; make it with g.ink");
-          const size = glyphSize(cell, mark, at);
           const through = cell.through === undefined ? 0 : steps(cell.through, 7, at, "through");
           const ground = cell.ground === undefined ? 0 : steps(cell.ground, 7, at, "ground");
           const tile = cell.tile === undefined ? false : flag(cell.tile, at, "tile");
@@ -3513,15 +3594,6 @@
       return ink;
     }
 
-    // A mark by its name, as its number.
-    function markOf(value, where) {
-      const mark = GLYPH_MARKS[value];
-      if (typeof value !== "string" || mark === undefined) {
-        fail(where, show(value) + " is not a mark: " + Object.keys(GLYPH_MARKS).join(", "));
-      }
-      return mark;
-    }
-
     const all = () => true;
 
     // Which of a loop's frames a bake draws: all, or with COZY_GLYPH_TICKS the frames those ticks show, as
@@ -3541,6 +3613,12 @@
       // points, a cell's centre in points from the canvas's top-left (x, y), and the cell a point lies in (column, row).
       density, columns: denseColumns, rows: denseRows, cell: denseCell,
       x: grid.x, y: grid.y, column: grid.column, row: grid.row,
+
+      // The theme's characters, as the bake drew them (undefined in a theme without chars): `set`, `count`,
+      // `index(ch)` (its place in the set, or -1), `shape(ch)` (its coverage over the six boxes of its cell, two
+      // across and three down from the top-left, each over the most any of the set has there) and `cover(ch)` (its
+      // coverage of the whole cell, 0...1).
+      chars: chars === undefined ? undefined : chars.api,
 
       // The glyph rim by the sun's elevation: [[elevation, alpha], …], rising.
       rim(given) {
@@ -3695,9 +3773,9 @@
         list(params.ramp, 1, GLYPH_RAMP, here, "the ramp's steps");
         const ramp = params.ramp.map((step, k) => {
           const s = here + " step " + k;
-          fields(step, ["at", "ink", "mark", "size", "angle", "weight"], s, "a step");
-          const mark = markOf(step.mark, s);
-          return {at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark, size: glyphSize(step, mark, s)};
+          fields(step, ["at", "ink", "mark", "char", "size", "angle", "weight"], s, "a step");
+          const {mark, size} = markAndSize(step, s);
+          return {at: within(step.at, 0, 1, s, "at"), ink: inkIn(step.ink, s), mark, size};
         });
         for (let k = 1; k < ramp.length; k++) {
           if (!(ramp[k].at > ramp[k - 1].at)) fail(here, "the steps rise in at; step " + k + " does not");
@@ -3721,19 +3799,20 @@
       particles(params) {
         const chain = chainHere();
         const at = "g.particles";
-        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "size", "angle", "weight", "ink",
-          "over", "fade", "tail", "along", "sway", "free"], at, "a particles field");
+        fields(params, ["name", "count", "area", "velocity", "spread", "life", "mark", "char", "size", "angle", "weight",
+          "ink", "over", "fade", "tail", "along", "sway", "free"], at, "a particles field");
         fresh(params.name, at);
         const here = "g.particles(" + show(params.name) + ")";
         list(params.velocity, 2, 2, here, "the velocity [x, y]");
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
-        const mark = markOf(params.mark, here);
         const free = params.free !== undefined;
+        // Free grains are their own marks, never a character; a grid field's may be one (R11).
+        if (free && !GLYPH_FREE_MARKS.includes(params.mark)) {
+          fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);
+        }
+        const {mark, size} = markAndSize(params, here);
         if (free) {
-          if (!GLYPH_FREE_MARKS.includes(params.mark)) {
-            fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);
-          }
           for (const key of ["over", "size", "weight"]) {
             if (params[key] !== undefined) fail(here, "free grains have no " + key + " beside free; give it in free");
           }
@@ -3742,7 +3821,7 @@
           count: wholeWithin(params.count, 0, free ? GLYPH_GRAINS : GLYPH_PARTICLES, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
           spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
-          mark, size: glyphSize(params, mark, here),
+          mark, size,
           ink: inkIn(params.ink, here), over: params.over === undefined ? false : flag(params.over, here, "over"),
         };
         if (params.fade !== undefined) {

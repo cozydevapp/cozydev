@@ -117,7 +117,7 @@ public struct GlyphChars: Equatable, Sendable {
 
     /// What is wrong with a set of characters, or nil: one to `GlyphCaps.chars`, each once, none a control character
     /// (U+0000…U+001F, U+007F…U+009F).
-    static func problem(_ set: String) -> String? {
+    public static func problem(_ set: String) -> String? {
         let scalars = Array(set.unicodeScalars)
         guard !scalars.isEmpty else { return "chars: no character; a theme with chars has at least one" }
         guard scalars.count <= GlyphCaps.chars else {
@@ -135,7 +135,7 @@ public struct GlyphChars: Equatable, Sendable {
     }
 
     /// What is wrong with images of `count` characters for a cell, or nil: they are `bytes(count:cell:)` bytes.
-    static func imagesProblem(_ bytes: Int, count: Int, cell: GlyphCellSize) -> String? {
+    public static func imagesProblem(_ bytes: Int, count: Int, cell: GlyphCellSize) -> String? {
         let want = Self.bytes(count: count, cell: cell)
         guard bytes != want else { return nil }
         return "chars: the images are \(bytes) bytes; \(count) characters in a cell of \(cell.width) × \(cell.height) pt "

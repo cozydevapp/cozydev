@@ -4,7 +4,7 @@ import Foundation
 import SceneEngine
 
 /// A glyph theme as the studio pictures it: drawn by the engine's own `GlyphScene`, two pixels a point as the app draws
-/// it on a Retina screen. A shot is the app's frame on one tick: a fresh scene asked once a tick from tick 0, as a
+/// it on a Retina screen, or one as it draws it on a screen of one (`ShotOptions.pixels`). A shot is the app's frame on one tick: a fresh scene asked once a tick from tick 0, as a
 /// window's link asks it, with no signal until `signalsAt` and the options' signals from then on, so a clip the question
 /// enters plays as it would. The world is seen at the clock `at` − (`seconds` − s), as a format-1 shot's is, with the
 /// options' place, weather and Kp; its wind is the weather's and does not move, so each waves field's running flow is
@@ -17,6 +17,9 @@ import SceneEngine
 public enum GlyphShot {
     /// The scene's pixels a point, as `GlyphScene.pixelsPerPoint` gives a Retina screen.
     public static let scale = 2
+
+    /// The pixels a point a shot is drawn at: the options' `pixels`, 1 or 2.
+    static func pixels(_ options: ShotOptions) -> Int { options.pixels == 1 ? 1 : scale }
 
     /// The theme at the options' moment, two pixels a point, after `options.seconds` of the scene: the player is stepped
     /// from tick 0 with no signal and the options' signals arrive at `signalsAt` seconds, so a clip plays as it would.
@@ -63,7 +66,7 @@ public enum GlyphShot {
     /// What a picture of the theme in the window says of how it is drawn: "scale 1.5, density 1.5, the text to
     /// 1000 pt" (or "no text").
     static func said(theme: GlyphTheme, options: ShotOptions) -> String {
-        let fit = grid(theme: theme, options: options, scale: scale).fit
+        let fit = grid(theme: theme, options: options, scale: pixels(options)).fit
         // Three decimals at most: a scale of 4/3 is said 1.333.
         func number(_ x: Double) -> String { GlyphFile.word((x * 1000).rounded() / 1000) }
         return "scale \(number(fit.scale)), density \(number(theme.density)), "
@@ -304,8 +307,8 @@ final class GlyphShotRun {
             textRight: options.textRight)
     }
 
-    /// The scene asked for every tick before `tick` not yet asked, then `tick` drawn, two pixels a point. A tick already
-    /// passed is refused: the run only goes forward.
+    /// The scene asked for every tick before `tick` not yet asked, then `tick` drawn at the options' pixels a point. A
+    /// tick already passed is refused: the run only goes forward.
     func draw(tick: Int, still: Bool, renderer: SceneRenderer) throws -> RGBAImage {
         guard tick >= next else { throw StudioError("tick \(tick) is behind the run, which is at tick \(next)") }
         if !prepared {
@@ -319,6 +322,7 @@ final class GlyphShotRun {
         let shown = frame(tick, still: still)
         _ = scene.revision(layer: 0, frame: shown)
         next = tick + 1
-        return try OffscreenRender.render(glyphs: scene, frame: shown, scale: GlyphShot.scale, renderer: renderer)
+        return try OffscreenRender.render(
+            glyphs: scene, frame: shown, scale: GlyphShot.pixels(options), renderer: renderer)
     }
 }
