@@ -6,11 +6,12 @@ import Foundation
 extension GlyphCheck {
     /// A frame's cells with their places in the whole canvas of a density, `columns` × `rows` of its cells: each
     /// cell's own column and row within its tile, its tile's origin added (R1). The cells lie as the frame's runs lay
-    /// them, every tile's shades and then every tile's puts; a count past the cells the layer holds is cut to them.
+    /// them, every tile's shades and then every tile's puts; a count past the cells the layer holds is cut to them. A
+    /// tone layer's records are tone cells, never read as cells: it has none here.
     static func placed(_ layer: GlyphLayer, frame: Int, columns: Int, rows: Int)
         -> [(cell: GlyphCell, column: Int, row: Int)]
     {
-        guard layer.frames.indices.contains(frame) else { return [] }
+        guard layer.tone == nil, layer.frames.indices.contains(frame) else { return [] }
         let f = layer.frames[frame]
         let held = layer.cells.count / GlyphCell.bytes
         let tiles = f.tiles.isEmpty ? [GlyphFrame.Tile(shades: f.shades, puts: f.puts)] : f.tiles

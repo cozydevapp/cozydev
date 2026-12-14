@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""make-blue-noise: writes the glyph engine's blue-noise threshold, 64 x 64 ranks made by void and cluster.
+
+Usage: python3 -I scripts/make-blue-noise [<out>] [--seed <n>]
+    <out> defaults to Sources/CozyCore/Resources/Glyphs/blue-64.bin; the seed to 2026.
+
+The file is 4 096 little-endian UInt16 ranks, row-major, each of 0...4 095 once. The method is Ulichney's void and
+cluster (1993), as MomentsInGraphics/BlueNoise (CC0, Christoph Peters) does it: a Gaussian of sigma 1.5 over the
+torus, an initial pattern of a tenth of the texels relaxed until the tightest cluster is the largest void, then the
+ranks below it by taking away the tightest cluster, and those above it by filling the largest void. Ties go to the
+lowest index. It is pure Python with its own seeded generator (splitmix64), so the same seed writes the same bytes on
+any machine; it takes a few seconds.
+"""
+import math
+import struct
+import sys
+from pathlib import Path
+
+SIDE = 64
+N = SIDE * SIDE
+SIGMA = 1.5
+SEED_FRACTION = 0.1
+
+
+def splitmix64(state: int):
+    """An endless run of 64-bit numbers from a seed."""
+    mask = (1 << 64) - 1
+    while True:
+        state = (state + 0x9E3779B97F4A7C15) & mask
+        z = state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & mask
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & mask
+        yield z ^ (z >> 31)
+
+
+def kernel() -> list:
+    """The Gaussian over the torus: the weight at each offset, its wrapped images summed."""
+    k = [0.0] * N
+    for dy in range(SIDE):
+        for dx in range(SIDE):
+            total = 0.0
+            for wy in (-1, 0, 1):
+                for wx in (-1, 0, 1):
+                    x = dx + wx * SIDE
+                    y = dy + wy * SIDE
+                    total += math.exp(-(x * x + y * y) / (2 * SIGMA * SIGMA))
+            k[dy * SIDE + dx] = total
+    return k
+
+
+class Field:
+    """A binary pattern and the energy its ones give every texel."""
+
+    def __init__(self, k: list):
+        self.k = k
+        self.ones = [False] * N
+        self.energy = [0.0] * N
+        # Each texel's row of the kernel, laid so that rows[p][q] is the weight between p and q.
+        self.rows = []
+        for p in range(N):
+            px, py = p % SIDE, p // SIDE
+            row = [0.0] * N
+            for q in range(N):
+                dx = (q % SIDE - px) % SIDE
+                dy = (q // SIDE - py) % SIDE
+                row[q] = k[dy * SIDE + dx]
+            self.rows.append(row)
+
+    def set(self, p: int, one: bool) -> None:
+        if self.ones[p] == one:
+            return
+        self.ones[p] = one
+        sign = 1.0 if one else -1.0
+        row, e = self.rows[p], self.energy
+        for q in range(N):
+            e[q] += sign * row[q]
+
+    def tightest_cluster(self) -> int:
+        best, at = -1.0, -1
+        for p in range(N):
+            if self.ones[p] and self.energy[p] > best:
+                best, at = self.energy[p], p
+        return at
+
+    def largest_void(self) -> int:
+        best, at = math.inf, -1
+        for p in range(N):
+            if not self.ones[p] and self.energy[p] < best:
+                best, at = self.energy[p], p
+        return at
+
+
+def make(seed: int) -> list:
+    k = kernel()
+    field = Field(k)
+    # The initial pattern: a tenth of the texels, chosen by a seeded shuffle.
+    order = list(range(N))
+    numbers = splitmix64(seed)
+    for i in range(N - 1, 0, -1):
+        j = next(numbers) % (i + 1)
+        order[i], order[j] = order[j], order[i]
+    first = max(1, min((N - 1) // 2, int(N * SEED_FRACTION)))
+    for p in order[:first]:
+        field.set(p, True)
+    # Relaxed: the tightest cluster moves to the largest void until it would come back to where it was.
+    while True:
+        cluster = field.tightest_cluster()
+        field.set(cluster, False)
+        void = field.largest_void()
+        if void == cluster:
+            field.set(cluster, True)
+            break
+        field.set(void, True)
+    relaxed = list(field.ones)
+    ranks = [0] * N
+    # Below: the tightest cluster taken away, rank by rank down to 0.
+    below = Field.__new__(Field)
+    below.k, below.rows = k, field.rows
+    below.ones, below.energy = list(field.ones), list(field.energy)
+    for rank in range(first - 1, -1, -1):
+        cluster = below.tightest_cluster()
+        below.set(cluster, False)
+        ranks[cluster] = rank
+    # Above: the largest void filled, rank by rank up to the last. Past half the texels the tightest cluster of
+    # zeros is the same texel as the largest void of ones, so one rule serves both of Ulichney's later phases.
+    assert field.ones == relaxed
+    for rank in range(first, N):
+        void = field.largest_void()
+        field.set(void, True)
+        ranks[void] = rank
+    assert sorted(ranks) == list(range(N))
+    return ranks
+
+
+def main() -> None:
+    args = sys.argv[1:]
+    seed = 2026
+    if "--seed" in args:
+        i = args.index("--seed")
+        seed = int(args[i + 1])
+        del args[i:i + 2]
+    if len(args) > 1:
+        sys.exit("usage: make-blue-noise [<out>] [--seed <n>]")
+    out = Path(args[0]) if args else Path(__file__).resolve().parent.parent / "Sources/CozyCore/Resources/Glyphs/blue-64.bin"
+    ranks = make(seed)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(struct.pack("<%dH" % N, *ranks))
+    print("make-blue-noise: wrote %d ranks to %s (seed %d)" % (N, out, seed))
+
+
+if __name__ == "__main__":
+    main()

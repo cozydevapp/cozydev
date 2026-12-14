@@ -375,12 +375,12 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// A theme's cell layers at `density`: each one's frames as runs of cells, by stack index, and their cells end to
-    /// end, in stack order. A free layer and a cloud are not cells, and have none.
+    /// end, in stack order. A free layer, a cloud and a tone layer are not cells, and have none.
     static func cellLayers(of theme: GlyphTheme, density: Double) -> (runs: [Int: [[Run]]], cells: Data) {
         let columns = theme.canvas.columns(at: density), rows = theme.canvas.rows(at: density)
         var all = Data(), runs: [Int: [[Run]]] = [:]
         for (i, entry) in theme.stack.enumerated() {
-            guard case .layer(let layer) = entry, layer.cloud == nil, !layer.free else { continue }
+            guard case .layer(let layer) = entry, layer.cloud == nil, !layer.free, layer.tone == nil else { continue }
             runs[i] = Self.runs(of: layer, base: all.count / GlyphCell.bytes, columns: columns, rows: rows)
             all.append(layer.cells)
         }
@@ -934,8 +934,9 @@ public final class GlyphScene: SceneSelfDrawing {
                     gather.encodeCells(textures: gathered.textures, into: encoder)
                     continue
                 }
-                // A free layer's marks are the marks' pass's; a cloud's points are not cells.
-                guard case .layer(let layer) = theme.stack[draw.entry], !layer.free, layer.cloud == nil else { continue }
+                // A free layer's marks are the marks' pass's; a cloud's points and a tone layer's tone cells are not cells.
+                guard case .layer(let layer) = theme.stack[draw.entry], !layer.free, layer.cloud == nil, layer.tone == nil
+                else { continue }
                 // A layer's lights that lay, drawn after its shades and before its puts; nil for any other layer.
                 let light = traits.lights.contains(draw.entry) ? pipelines.light : nil
                 if layer.kind == .still, let plate = textures.plates[draw.entry] {
@@ -1169,7 +1170,7 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         var plates: [Int: MTLTexture] = [:]
         for (i, entry) in theme.stack.enumerated() {
-            if case .layer(let layer) = entry, layer.kind == .still, !layer.free, layer.cloud == nil,
+            if case .layer(let layer) = entry, layer.kind == .still, !layer.free, layer.cloud == nil, layer.tone == nil,
                 !layer.frames.isEmpty
             {
                 plates[i] = texture(.rg32Uint, "glyph plate \(layer.name)")

@@ -112,3 +112,41 @@ enum FitCases {
         }
     }
 }
+
+extension GlyphFitTests {
+    /// R12: a canvas of 2 × 2 pt cells with tone cells of 1 pt fits where the tone cell is whole pixels, not only the
+    /// cell, and its floor is still the cell's.
+    @Test func aTonedThemeStepsWhereItsToneCellIsWholePixels() {
+        let cell = GlyphCellSize(width: 2, height: 2)
+        let canvas = GlyphCanvas(columns: 120, rows: 300, anchor: .top, cell: cell, densities: [1, 2], tone: 2)
+        let tone = canvas.drawnTone, side = Double(canvas.toneCell?.width ?? 0)
+        #expect(tone == 2 && side == 1)
+
+        #expect(GlyphFit.step(cell: cell, density: 1, pixelsPerPoint: 2, tone: tone) == 0.5)
+        #expect(GlyphFit(desired: 1.3, cell: cell, density: 1, pixelsPerPoint: 2, tone: tone).scale == 1)
+        #expect(GlyphFit(desired: 1.6, cell: cell, density: 1, pixelsPerPoint: 2, tone: tone).scale == 1.5)
+        for density in [1.0, 2.0] {
+            let step = GlyphFit.step(cell: cell, density: density, pixelsPerPoint: 2, tone: tone)
+            var scale = GlyphFit.floor(cell: cell, density: density, pixelsPerPoint: 2, tone: tone)
+            while scale <= GlyphFit.ceiling + FitCases.eps {
+                let fit = GlyphFit(desired: scale, cell: cell, density: density, pixelsPerPoint: 2, tone: tone)
+                let pixels = side * fit.scale / density * 2
+                #expect(
+                    FitCases.whole(pixels) && fit.tonePixels.width == Int(pixels.rounded())
+                        && fit.tonePixels.height == fit.tonePixels.width,
+                    "density \(density) at \(fit.scale): a tone cell of \(pixels) pixels, \(fit.tonePixels)")
+                scale += step
+            }
+        }
+
+        #expect(GlyphFit.step(cell: cell, density: 2, pixelsPerPoint: 2, tone: tone) == 1)
+        #expect(GlyphFit(desired: 1.2, cell: cell, density: 2, pixelsPerPoint: 2, tone: tone).scale == 1)
+        #expect(GlyphFit.step(cell: cell, density: 1, pixelsPerPoint: 2) == 0.25)
+
+        // The grid hands the canvas's tone to its fit.
+        let desired = GlyphFit.desired(width: 960, height: 600, textRight: 720)
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: canvas, pixelsPerPoint: 2)
+        #expect(grid.fit == GlyphFit(desired: desired, cell: cell, density: 1, pixelsPerPoint: 2, tone: tone))
+        #expect(grid.fit.scale.truncatingRemainder(dividingBy: 0.5) == 0)
+    }
+}

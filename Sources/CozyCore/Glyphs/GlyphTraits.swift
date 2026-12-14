@@ -27,11 +27,36 @@ public struct GlyphTraits: Equatable, Sendable {
     /// The clouds drawn in characters (`GlyphCloud.chars`), by stack index: they stay in `clouds` and, with shining
     /// points, in `emitters`.
     public var charClouds: Set<Int>
+    /// Whether the theme is drawn in tone: its canvas has a tone cell (`GlyphCanvas.toneCell`) and its stack a tone
+    /// entry, a tone layer or a cloud in tone. Without it every trait of tone below is empty.
+    public var tone: Bool
+    /// The clouds in tone (`GlyphCloud.tone`), by stack index: they stay in `clouds` and, with shining points, in
+    /// `emitters`.
+    public var toneClouds: [Int]
+    /// The reaches of the glow fed from tone: by a surface that emits, or by the front of a cloud in tone.
+    public var toneEmits: (near: Bool, wide: Bool) {
+        get { (toneEmitsNear, toneEmitsWide) }
+        set { (toneEmitsNear, toneEmitsWide) = newValue }
+    }
+    private var toneEmitsNear: Bool, toneEmitsWide: Bool
+    /// Whether an entry that writes cells (a layer of cells, a field of marks, a cloud in characters) stands after the
+    /// stack's first tone entry.
+    public var cellsOverTone: Bool
+    /// The thresholds the theme's surfaces name.
+    public var thresholds: Set<GlyphSurface.Threshold>
 
     public init(
         rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
-        grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = [], charClouds: Set<Int> = []
+        grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = [], charClouds: Set<Int> = [],
+        tone: Bool = false, toneClouds: [Int] = [], toneEmits: (near: Bool, wide: Bool) = (false, false),
+        cellsOverTone: Bool = false, thresholds: Set<GlyphSurface.Threshold> = []
     ) {
+        self.tone = tone
+        self.toneClouds = toneClouds
+        toneEmitsNear = toneEmits.near
+        toneEmitsWide = toneEmits.wide
+        self.cellsOverTone = cellsOverTone
+        self.thresholds = thresholds
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
@@ -50,23 +75,39 @@ public struct GlyphTraits: Equatable, Sendable {
     public init(of theme: GlyphTheme) {
         var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
         var animatedParticles = false, grains = Set<Int>(), clouds = Set<Int>(), charClouds = Set<Int>()
+        var toneEntries: [Int] = [], toneClouds: [Int] = [], cellEntries: [Int] = [], fronts: [GlyphReach] = []
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
+            case .layer(let layer) where layer.cloud?.tone == true && layer.cloud?.chars != true:
+                // Gathered to tone: its records are points, and nothing of the cells' passes is read from them.
+                clouds.insert(i)
+                toneEntries.append(i)
+                toneClouds.append(i)
+                if (layer.cloud?.emitters ?? 0) > 0 { emitters.insert(i) }
+                if let reach = layer.cloud?.front?.emit?.reach { fronts.append(reach) }
+            case .layer(let layer) where layer.tone != nil && layer.cloud == nil && !layer.free:
+                // Its records are tone cells: never read as cells, though they are six bytes as a cell's are.
+                toneEntries.append(i)
             case .layer(let layer) where layer.cloud != nil:
                 // Its records are points: nothing of the cells' passes is read from them.
                 clouds.insert(i)
-                if layer.cloud?.chars == true { charClouds.insert(i) }
+                if layer.cloud?.chars == true {
+                    charClouds.insert(i)
+                    cellEntries.append(i)
+                }
                 if (layer.cloud?.emitters ?? 0) > 0 { emitters.insert(i) }
             case .layer(let layer) where layer.free:
                 // Its records are no cells: nothing of the cells' passes is read from them.
                 free = true
             case .layer(let layer):
+                cellEntries.append(i)
                 if Self.hasRichPut(layer.cells) { rich.insert(i) }
                 let found = Self.lights(layer.cells)
                 if found.lays { lights.insert(i) }
                 if found.any { anyLight = true }
                 if found.feeds || Self.hasEmittingPut(layer.cells) { emitters.insert(i) }
             case .field(_, .tone(let tone), _, _):
+                cellEntries.append(i)
                 if tone.ramp.contains(where: { Self.isRich($0.mark) }) { rich.insert(i) }
             case .field(_, .particles(let particles), _, _) where particles.free != nil:
                 // Its grains are drawn by their own shapes over the marks, not in the cells.
@@ -74,12 +115,21 @@ public struct GlyphTraits: Equatable, Sendable {
                 grains.insert(i)
                 if particles.free?.glow != nil { emitters.insert(i) }
             case .field(_, .particles(let particles), _, _):
+                cellEntries.append(i)
                 if Self.isRich(particles.mark) { rich.insert(i) }
                 if particles.animated { animatedParticles = true }
             case .field(_, .waves, _, _):
-                break
+                cellEntries.append(i)
             }
         }
+        let tone = theme.canvas.toneCell != nil && !toneEntries.isEmpty
+        let reaches = tone ? theme.surfaces.compactMap(\.emits?.reach) + fronts : []
+        self.tone = tone
+        self.toneClouds = tone ? toneClouds : []
+        toneEmitsNear = reaches.contains(.near)
+        toneEmitsWide = reaches.contains(.wide)
+        cellsOverTone = tone && cellEntries.contains { $0 > toneEntries[0] }
+        thresholds = tone ? Set(theme.surfaces.map(\.threshold)) : []
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight

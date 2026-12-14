@@ -256,6 +256,14 @@ SOFTWARE.
 a colour's lightness without moving its hue. Oklab is by Björn Ottosson, who released the code and the matrices into the
 public domain (or, at the user's choice, under the MIT License).
 
+## Blue noise
+
+`Sources/CozyCore/Resources/Glyphs/blue-64.bin`, the glyph engine's blue-noise threshold, is 64 × 64 ranks made by
+`scripts/make-blue-noise` with the void-and-cluster method of Robert Ulichney ("The void-and-cluster method for dither
+array generation", Proc. SPIE 1913, 1993). The script was written for cozydev with MomentsInGraphics/BlueNoise
+(https://github.com/MomentsInGraphics/BlueNoise, by Christoph Peters) as the reference read; that code is dedicated to
+the public domain under CC0 1.0, and none of it is copied.
+
 ## quickjs-ng
 
 cozydev runs a theme's JavaScript with quickjs-ng (https://github.com/quickjs-ng/quickjs), vendored in

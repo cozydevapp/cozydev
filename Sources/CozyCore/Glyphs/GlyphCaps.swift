@@ -89,6 +89,17 @@ public enum GlyphCaps {
     public static let glowGain: ClosedRange<Double> = 0...16
     public static let haze: ClosedRange<Double> = 0...1
     public static let emitStrength: ClosedRange<Double> = 0...4
+    /// Tone: the tone cells a canvas's cell side may hold, and a tone layer's step in tone cells.
+    public static let tones = [1, 2, 4]
+    public static let toneSteps = [1, 2, 4]
+    /// A surface's bounds: the inks in its ramp (and in its `lit`, which has as many), its dither, its grain in the
+    /// theme's points, how much of the glow it takes, and its gloss's strength and tightness.
+    public static let toneRamp = 2...8
+    public static let toneDither: ClosedRange<Double> = 0...1
+    public static let toneGrains: [Double] = [0.5, 1, 2]
+    public static let toneTakes: ClosedRange<Double> = 0...4
+    public static let glossStrength: ClosedRange<Double> = 0...4
+    public static let glossTightness: ClosedRange<Double> = 1...64
 
     /// A theme's densities: at most four, the first 1, rising, none over `densest`.
     public static let densities = 4
@@ -214,7 +225,8 @@ public enum GlyphCaps {
                 cloudTotal += points
             }
         }
-        let drawn = layers.filter { $0.free || $0.kind == .loop || $0.kind == .clip }
+        // A tone layer's records are tone cells, not cells: none of them counts among the cells a frame.
+        let drawn = layers.filter { $0.tone == nil && ($0.free || $0.kind == .loop || $0.kind == .clip) }
         for layer in layers {
             let ticks = layer.frames.count * layer.every
             if layer.kind == .loop { see("ticks a loop plays", ticks, layer.name) }

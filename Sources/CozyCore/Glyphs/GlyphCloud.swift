@@ -38,7 +38,9 @@ public struct GlyphCamera: Equatable, Sendable {
 /// the light, nil for a cloud its normals' direction does not light; `ambient` what a point facing away from the light
 /// keeps; `back` what a point facing away from the eye keeps (1 is all of it); `lit` how much of the glow a point that
 /// does not shine takes; `emitters` how many of the first points shine; `chars` whether its points are gathered into
-/// characters, each in the theme's material it names (R1), and not drawn as dots.
+/// characters, each in the theme's material it names (R1), and not drawn as dots; `tone` whether they are gathered to
+/// the tone grid instead, each point's five material bits then naming its surface; `front` the last of its drawn
+/// points, lifted and perhaps feeding the glow.
 public struct GlyphCloud: Equatable, Sendable {
     public var camera: GlyphCamera
     public var unit: Double
@@ -48,10 +50,12 @@ public struct GlyphCloud: Equatable, Sendable {
     public var ambient: Double, back: Double, lit: Double
     public var emitters: Int
     public var chars: Bool
+    public var tone: Bool
+    public var front: GlyphFront?
 
     public init(
         camera: GlyphCamera, unit: Double, fog: [Double], sizeAt: Double, light: [Double]? = nil, ambient: Double,
-        back: Double, lit: Double, emitters: Int, chars: Bool = false
+        back: Double, lit: Double, emitters: Int, chars: Bool = false, tone: Bool = false, front: GlyphFront? = nil
     ) {
         self.camera = camera
         self.unit = unit
@@ -63,6 +67,22 @@ public struct GlyphCloud: Equatable, Sendable {
         self.lit = lit
         self.emitters = emitters
         self.chars = chars
+        self.tone = tone
+        self.front = front
+    }
+}
+
+/// The front of a cloud in tone: the last `points` of the points it draws, whose tone is raised by `lift` times the
+/// front's strength, and which feed the glow as shining points do when it has an `emit`.
+public struct GlyphFront: Equatable, Sendable {
+    public var points: Int
+    public var lift: Double
+    public var emit: GlyphEmit?
+
+    public init(points: Int, lift: Double, emit: GlyphEmit? = nil) {
+        self.points = points
+        self.lift = lift
+        self.emit = emit
     }
 }
 

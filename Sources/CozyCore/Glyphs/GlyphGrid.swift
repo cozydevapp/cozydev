@@ -31,13 +31,15 @@ public struct GlyphGrid: Equatable, Sendable {
     public let canvasColumn: Int, canvasRow: Int
 
     /// The grid the window asks for on a screen of `pixelsPerPoint`: the fit of `GlyphFit.desired`, in the density
-    /// `GlyphFit.density` chooses from the canvas's, or `drawn` while another density is the one drawn.
+    /// `GlyphFit.density` chooses from the canvas's, or `drawn` while another density is the one drawn, stepped where
+    /// the canvas's tone cell is whole pixels.
     public init(
         width: Int, height: Int, textRight: Double?, canvas: GlyphCanvas, pixelsPerPoint: Double, drawn: Double? = nil
     ) {
         let desired = GlyphFit.desired(width: Double(width), height: Double(height), textRight: textRight)
         let density = drawn ?? GlyphFit.density(desired: desired, of: canvas.densities)
-        let fit = GlyphFit(desired: desired, cell: canvas.cell, density: density, pixelsPerPoint: pixelsPerPoint)
+        let fit = GlyphFit(
+            desired: desired, cell: canvas.cell, density: density, pixelsPerPoint: pixelsPerPoint, tone: canvas.drawnTone)
         self.init(width: width, height: height, textRight: textRight, canvas: canvas, fit: fit)
     }
 

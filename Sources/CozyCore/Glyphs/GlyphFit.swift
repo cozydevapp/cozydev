@@ -21,6 +21,8 @@ public struct GlyphFit: Equatable, Sendable {
     public static let smallestSide = 2.0
     /// What a fit bounds its inputs to: a cell's side in points, a density, and the pixels a point.
     static let sides = GlyphCaps.cellSide, densities = 1.0...4.0, pixels = 1.0...8.0
+    /// A tone cell's side in the theme's points: a cell's side over its tone, so down to 1 (R12).
+    static let toneSides = 1...8
     /// Below this a whole number of steps is counted as reached: a density of 4/3 is a step of itself.
     static let slack = 1e-9
 
@@ -34,6 +36,8 @@ public struct GlyphFit: Equatable, Sendable {
     public let cellPixels: GlyphCellSize
     /// The screen's pixels a point, a whole number.
     public let pixelsPerPoint: Double
+    /// A tone cell of the density drawn, its sides in whole pixels; the cell's own without tone.
+    public let tonePixels: GlyphCellSize
 
     /// The scale at which the core (240 × 600 of the theme's points) lies wholly in the strip (the width right of the
     /// text's edge, the whole width without one) and the height; 0 with no strip and for anything not finite.
@@ -52,17 +56,18 @@ public struct GlyphFit: Equatable, Sendable {
         return densities.filter { $0 <= desired + slack }.max() ?? first
     }
 
-    /// The step a scale is counted in: the least scale at which a cell of `density` is whole pixels on the screen.
-    public static func step(cell: GlyphCellSize, density: Double, pixelsPerPoint: Double) -> Double {
+    /// The step a scale is counted in: the least scale at which a cell of `density` is whole pixels on the screen, and
+    /// with a `tone` its tone cell too (R12).
+    public static func step(cell: GlyphCellSize, density: Double, pixelsPerPoint: Double, tone: Int = 1) -> Double {
         let (c, d, p) = bounded(cell, density, pixelsPerPoint)
-        return d / (p * Double(gcd(c.width, c.height)))
+        return d / (p * Double(whole(toneCell(c, tone))))
     }
 
     /// R6's floor: the scale at which the theme's cell (density 1's) has its shorter side `smallestSide` on the screen,
     /// raised to the nearest step of the density drawn, and in density 1 never over 1.
-    public static func floor(cell: GlyphCellSize, density: Double, pixelsPerPoint: Double) -> Double {
+    public static func floor(cell: GlyphCellSize, density: Double, pixelsPerPoint: Double, tone: Int = 1) -> Double {
         let (c, d, p) = bounded(cell, density, pixelsPerPoint)
-        let per = p * Double(gcd(c.width, c.height))
+        let per = p * Double(whole(toneCell(c, tone)))
         let least = smallestSide / Double(min(c.width, c.height))
         let steps = (least * per / d - slack).rounded(.up)
         let raised = steps * d / per
@@ -70,14 +75,16 @@ public struct GlyphFit: Equatable, Sendable {
     }
 
     public init(
-        desired: Double, cell: GlyphCellSize = .standard, density: Double = 1, pixelsPerPoint: Double = 2
+        desired: Double, cell: GlyphCellSize = .standard, density: Double = 1, pixelsPerPoint: Double = 2,
+        tone: Int = 1
     ) {
         let (c, d, p) = Self.bounded(cell, density, pixelsPerPoint)
-        let per = p * Double(Self.gcd(c.width, c.height))
+        let t = Self.toneCell(c, tone)
+        let per = p * Double(Self.whole(t))
         let wanted = desired.isFinite ? min(max(desired, 0), Self.ceiling) : 0
         // Whole steps, counted over the scale; the step's own value is d / per.
         let steps = (wanted * per / d + Self.slack).rounded(.down)
-        let scale = max(steps * d / per, Self.floor(cell: c, density: d, pixelsPerPoint: p))
+        let scale = max(steps * d / per, Self.floor(cell: c, density: d, pixelsPerPoint: p, tone: tone))
         self.scale = scale
         self.density = d
         self.cell = c
@@ -85,7 +92,22 @@ public struct GlyphFit: Equatable, Sendable {
         cellPixels = GlyphCellSize(
             width: Int((Double(c.width) * scale / d * p).rounded()),
             height: Int((Double(c.height) * scale / d * p).rounded()))
+        tonePixels = GlyphCellSize(
+            width: Int((Double(t.width) * scale / d * p).rounded()),
+            height: Int((Double(t.height) * scale / d * p).rounded()))
     }
+
+    /// The tone cell of a bounded cell in the theme's points: its sides over `tone`, each 1...8; the cell itself for a
+    /// tone that is not one of `GlyphCaps.tones` or does not divide both sides, drawn as a canvas without tone.
+    static func toneCell(_ cell: GlyphCellSize, _ tone: Int) -> GlyphCellSize {
+        guard GlyphCaps.tones.contains(tone), cell.width % tone == 0, cell.height % tone == 0 else { return cell }
+        return GlyphCellSize(
+            width: min(max(cell.width / tone, toneSides.lowerBound), toneSides.upperBound),
+            height: min(max(cell.height / tone, toneSides.lowerBound), toneSides.upperBound))
+    }
+
+    /// The largest side, in the theme's points, of which both of a cell's sides are whole multiples.
+    static func whole(_ cell: GlyphCellSize) -> Int { gcd(cell.width, cell.height) }
 
     static func bounded(_ cell: GlyphCellSize, _ density: Double, _ pixels: Double)
         -> (cell: GlyphCellSize, density: Double, pixels: Double)

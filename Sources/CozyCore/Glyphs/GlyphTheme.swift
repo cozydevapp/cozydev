@@ -18,10 +18,12 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
     public var densities: [Double]
     /// How the cells' grounds meet; the same in every density.
     public var ground: Ground
+    /// The tone cells a cell's side holds, 1, 2 or 4 (`GlyphCaps.tones`); nil for a theme without tone.
+    public var tone: Int?
 
     public init(
         columns: Int, rows: Int, anchor: Anchor, cell: GlyphCellSize = .standard, densities: [Double] = [1],
-        ground: Ground = .soft
+        ground: Ground = .soft, tone: Int? = nil
     ) {
         self.columns = columns
         self.rows = rows
@@ -29,7 +31,21 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
         self.cell = cell
         self.densities = densities
         self.ground = ground
+        self.tone = tone
     }
+
+    /// The tone cell in the theme's points, density 1's cell's sides over `tone`; nil without a tone, and for a tone
+    /// that is not one of `GlyphCaps.tones` or does not divide both of the cell's sides, which the engine draws as a
+    /// canvas without tone. A tone cell's sides are whole points.
+    public var toneCell: GlyphCellSize? {
+        guard let tone, GlyphCaps.tones.contains(tone), cell.width % tone == 0, cell.height % tone == 0,
+            cell.width > 0, cell.height > 0
+        else { return nil }
+        return GlyphCellSize(width: cell.width / tone, height: cell.height / tone)
+    }
+
+    /// The tone the engine draws the canvas in: `tone` where it has a tone cell, else 1.
+    public var drawnTone: Int { toneCell == nil ? 1 : tone ?? 1 }
 
     /// The canvas's columns in a density's cells: density 1's count times the density, rounded.
     public func columns(at density: Double) -> Int { Self.count(columns, at: density) }
@@ -257,11 +273,15 @@ public struct GlyphLayer: Equatable, Sendable {
     /// A cloud layer: a still of one frame, `GlyphFrame(first: 0, shades: 0, puts: n)`, whose `cells` are
     /// `GlyphCloudPoint` records, seen through the cloud's camera. Its `emit` is its shining points' strength and reach.
     public var cloud: GlyphCloud?
+    /// A tone layer: a still, a loop or a clip whose `cells` are `GlyphToneCell` records, `GlyphToneCell.recordBytes`
+    /// each, and whose frames count them as a free layer's count its marks (`GlyphFrame(first:, shades: 0, puts: n)`).
+    /// Its records are never read as cells.
+    public var tone: GlyphToneLayer?
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
         enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
-        free: Bool = false, cloud: GlyphCloud? = nil
+        free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -276,11 +296,13 @@ public struct GlyphLayer: Equatable, Sendable {
         self.emit = emit
         self.free = free
         self.cloud = cloud
+        self.tone = tone
     }
 
-    /// The bytes one of the layer's cells, free marks or cloud points takes.
+    /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes.
     public var recordBytes: Int {
-        cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes : GlyphCell.bytes
+        cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes
+            : tone != nil ? GlyphToneCell.recordBytes : GlyphCell.bytes
     }
 }
 
@@ -587,14 +609,18 @@ public struct GlyphTheme: Equatable, Sendable {
     /// What the points of its clouds in characters are drawn in, each point naming one by its index; none for a theme
     /// without such a cloud. The same in every density.
     public var materials: [GlyphMaterial]
+    /// What its tone cells and the points of its clouds in tone are drawn in, each naming one by its index; none for a
+    /// theme without tone. The same in every density.
+    public var surfaces: [GlyphSurface]
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
         rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1,
-        chars: GlyphChars? = nil, materials: [GlyphMaterial] = []
+        chars: GlyphChars? = nil, materials: [GlyphMaterial] = [], surfaces: [GlyphSurface] = []
     ) {
         self.chars = chars
         self.materials = materials
+        self.surfaces = surfaces
         self.name = name
         self.title = title
         self.author = author
