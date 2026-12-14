@@ -53,6 +53,16 @@ scene belongs to its step; a later step redraws its own.
   trunk's flank into a star of a flower whose light falls on what stands round it; the urgency flushes it red and
   beats a warm ring of light round it once a second. The value `ground` set to `soft` draws the same scene on a soft
   ground. `SampleTests` holds its density 1 to its caps and its check.
+- `spruce/`: a spruce of points at night in letters of 4 × 6 pt (step 3b, a cloud gathered into characters), turning
+  once in 40 s under a light from the upper left that does not turn. Each cell shows the character its nearest point's
+  light has on a ramp from a space to `@`, so the lit side is written in full letters, the shaded side in sparse ones,
+  and a dark point leaves its cell empty yet hides what is behind it. Its boughs hang in eleven tiers whose skirts droop
+  at their tips, snow lies in patches on their upper sides, warm lights at their tips shine into the near glow, which
+  lies on the letters about them, and its foot stands in snow written in low strokes picked by the shape of the light
+  its drifts' crests catch, the tree's shadow over it. The ground is dark by day as by night; the day is in the inks'
+  colours. The question brings out a star of strokes at the top, on the axis the tree turns about, so it stands still
+  as the tree turns under it; the urgency burns it red and beats it once a second, and lays a warm ring of light on the
+  snow round the foot. `SampleTests` holds its density 1 to its caps and its check.
 - `caps-1/`: the scene at step 1's caps, made for measuring and not for looking at: the full stack, 8 000 free marks a
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its

@@ -1,0 +1,38 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: a star of strokes comes out at the spruce's top, on the axis it turns about, so it stands still as the tree turns under it, and light breathes round its heart.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "playing:star-rises"]},
+        {"after": 0, "within": 3, "holds": ["shows:star"]},
+        {"never": true, "holds": ["shows:star-urgent"]}
+      ]
+    },
+    {
+      "name": "answered",
+      "about": "A question asked at 1 s and answered at 4 s on an autumn night: the star draws its rays in and goes out.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "signal asking"}, {"at": 4, "do": "signal off"}],
+      "watch": {"from": 3.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 3, "holds": ["asking", "shows:star"]},
+        {"after": 1, "within": 0.2, "holds": ["playing:star-sets"]},
+        {"never": true, "holds": ["shows:star-urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the star burns red and beats once a second, its rays reaching out, and a warm ring of light beats on the snow round the foot.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 2.5, "holds": ["urgent", "shows:star", "shows:star-urgent"]}
+      ]
+    }
+  ]
+}

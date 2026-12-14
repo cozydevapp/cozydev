@@ -84,6 +84,25 @@ import Testing
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
 
+    static let spruce = repo.appendingPathComponent("Samples/spruce")
+
+    /// The spruce at night, the step's sample of a cloud gathered into characters: a conifer of points turning under a
+    /// light that does not turn, each cell the character its nearest point's light has on a ramp. Its density 1 bakes
+    /// within the bake's budget, fits every cap, and passes its check in that density alone (its 1.5 is baked and
+    /// checked whole from the command line, R13), the question and the urgency in its own moments included.
+    @Test func theSpruceBakesFitsItsCapsAndPassesItsCheck() throws {
+        let theme = try GlyphBake.theme(folder: Self.spruce)
+        let file = try GlyphFile.write(theme)
+        let over = GlyphCaps.use(of: theme, fileBytes: file.count).filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let moments = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: Self.spruce.appendingPathComponent("moments.json"))) as? [String: Any]
+        let named = (moments?["moments"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        #expect(Set(["asking", "urgent"]).isSubset(of: named), "the moments the check holds: \(named)")
+        let fails = try GlyphCheck.run(folder: Self.spruce, densities: [1]).filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
+    }
+
     static let caps = repo.appendingPathComponent("Samples/caps-1")
 
     /// The scene the step's cost is measured on stands at its caps: the stack, the cells and free marks a frame, the
