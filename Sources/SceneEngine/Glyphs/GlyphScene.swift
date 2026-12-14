@@ -24,10 +24,13 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// layer's shades among them), and the cells those draws cover.
     public var cellDraws: Int
     public var cellsDrawn: Int
+    /// Whether the marks' pass bound the theme's characters' texture: only a scene that made one binds it.
+    public var characters: Bool
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
-        cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0
+        cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
+        characters: Bool = false
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -39,6 +42,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.density = density
         self.cellDraws = cellDraws
         self.cellsDrawn = cellsDrawn
+        self.characters = characters
     }
 }
 
@@ -98,6 +102,9 @@ public final class GlyphScene: SceneSelfDrawing {
     /// The clouds' points: made only for a theme with a cloud that holds a point.
     var clouds: GlyphClouds?
     private var device: MTLDevice?
+    /// The theme's characters as the marks' pass samples them (`GlyphCharAtlas`), made once at `prepare` and drawn
+    /// with by every density and view; nil for a theme without characters, or whose images do not fit its cell.
+    private var characters: MTLTexture?
     /// The theme's own density, made at `prepare`.
     private var first: GlyphDensity?
     /// The theme's own density's glow: made only for a theme with one and a layer that feeds it. Internal for the tests.
@@ -393,9 +400,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let device = renderer.device, library = renderer.library
         let glows = theme.glow != nil && !traits.emitters.isEmpty
         let (near, wide) = Self.reaches(theme.glow)
+        characters = theme.chars.flatMap { GlyphCharAtlas.texture(of: $0, cell: theme.canvas.cell, device: device) }
         let pipelines = try Self.pipelines(
-            traits: traits, glow: theme.glow, ground: theme.canvas.ground, freeLayers: !firstFree.isEmpty,
-            device: device, library: library)
+            traits: traits, glow: theme.glow, ground: theme.canvas.ground, chars: characters != nil,
+            freeLayers: !firstFree.isEmpty, device: device, library: library)
         let laid = pending ?? ([:], Data())
         let cells = try Self.buffer(laid.cells, device: device, label: "glyph cells")
         pending = nil
@@ -424,23 +432,25 @@ public final class GlyphScene: SceneSelfDrawing {
             number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light)
         first = made
         densities.prepared(made, maker: GlyphDensities.Maker(
-            shape: theme, freeLayers: !firstFree.isEmpty, device: device, library: library, light: light,
-            cloudsUnlit: clouds != nil && !glows))
+            shape: theme, chars: characters != nil, freeLayers: !firstFree.isEmpty, device: device, library: library,
+            light: light, cloudsUnlit: clouds != nil && !glows))
     }
 
-    /// The pipelines a density's cells use (`traits`), with the theme's glow, ground and free layers: those the theme
-    /// does not use are not made.
+    /// The pipelines a density's cells use (`traits`), with the theme's glow, ground, characters (whether the scene
+    /// holds their texture) and free layers: those the theme does not use are not made.
     static func pipelines(
-        traits: GlyphTraits, glow: GlyphGlow?, ground: GlyphCanvas.Ground, freeLayers: Bool, device: MTLDevice,
-        library: MTLLibrary
+        traits: GlyphTraits, glow: GlyphGlow?, ground: GlyphCanvas.Ground, chars: Bool, freeLayers: Bool,
+        device: MTLDevice, library: MTLLibrary
     ) throws -> Pipelines {
         enum Blend { case none, through, multiply, add, over, masked }
         // The fragments' function constants: the shades' `glyphLights`, whether the theme holds a light at all, and
-        // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge.
+        // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge, and `glyphChars`,
+        // whether they take the characters' texture and draw a character from it.
         let constants = MTLFunctionConstantValues()
-        var anyLight = traits.anyLight, hard = ground == .hard
+        var anyLight = traits.anyLight, hard = ground == .hard, chars = chars
         constants.setConstantValue(&anyLight, type: .bool, index: 0)
         constants.setConstantValue(&hard, type: .bool, index: 7)
+        constants.setConstantValue(&chars, type: .bool, index: 8)
         func make(
             _ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)], constant: Bool = false
         ) throws -> MTLRenderPipelineState {
@@ -968,13 +978,14 @@ public final class GlyphScene: SceneSelfDrawing {
         }
 
         // 3. The marks, and over them the free marks.
-        let freeDraws = encodeMarks(
+        let marked = encodeMarks(
             textures, using: drawing, lit: lit, rich: rich, draws: draws, grains: grains, frame: frame, tick: cloudTick, clear: clear,
             inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
-            lightTextures: textures.light != nil, freeDraws: freeDraws.free, cloudDraws: freeDraws.clouds,
-            scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells)
+            lightTextures: textures.light != nil, freeDraws: marked.free, cloudDraws: marked.clouds,
+            scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
+            characters: marked.characters)
         return buffer
     }
 
@@ -1206,51 +1217,67 @@ public final class GlyphScene: SceneSelfDrawing {
         grains: [Int: GlyphFields.GrainUniforms] = [:], frame: SceneFrame, tick: Int,
         clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
-    ) -> (free: Int, clouds: Int) {
+    ) -> (free: Int, clouds: Int, characters: Bool) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].clearColor = clear
         pass.colorAttachments[0].storeAction = .store
         timing?.sample(pass, layer: -1)
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return (0, 0) }
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return (0, 0, false) }
         encoder.label = "glyph marks"
         defer { encoder.endEncoding() }
         let pipelines = drawing.pipelines
         guard let textures else {
             timing?.drewNothing(-1)
-            return (0, 0)
+            return (0, 0, false)
         }
         let grid = textures.grid
         // Target pixels a theme point.
         let scale = grid.fit.pixelsPerPoint * grid.fit.scale
         let left = grid.left * scale
         let x0 = min(max(Int((left + 1e-6).rounded(.down)), 0), target.width)
-        guard x0 < target.width else { return (0, 0) }
+        guard x0 < target.width else { return (0, 0, false) }
         encoder.setScissorRect(MTLScissorRect(x: x0, y: 0, width: target.width - x0, height: target.height))
+        // The characters' level, worked out only for a scene that holds them.
+        let level = characters == nil ? 0 : Self.characterLevel(cell: theme.canvas.cell, across: grid.cellWidth * scale)
         var marks = Marks(
             place: SIMD4(
                 Float(left), Float(grid.top * scale), Float(grid.cellWidth * scale), Float(grid.cellHeight * scale)),
-            grid: SIMD4(Float(grid.columns), Float(grid.rows), Float(scale), 0))
+            grid: SIMD4(Float(grid.columns), Float(grid.rows), Float(scale), Float(level)))
         encoder.setRenderPipelineState(rich ? pipelines.marksRich ?? pipelines.marks : pipelines.marks)
         encoder.setFragmentBytes(&marks, length: MemoryLayout<Marks>.stride, index: 0)
         encoder.setFragmentTexture(lit?.textures.ink ?? textures.ink, index: 0)
         encoder.setFragmentTexture(lit?.textures.ground ?? textures.ground, index: 1)
         encoder.setFragmentTexture(textures.mark, index: 2)
+        // The characters, which every density's marks were made to take when the scene holds them.
+        if let characters { encoder.setFragmentTexture(characters, index: 3) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        let bound = characters != nil
         let showsCloud = clouds.map { clouds in draws.contains { clouds.first[$0.entry] != nil } } ?? false
-        guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0) }
+        guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0, bound) }
         // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
         // it is drawn left of where the fade begins, 160 screen points left of the scene's area at every scale.
         // Counted back from the theme's points, where 1 350 px may come out as 1 349.999…: a millionth of a pixel is
         // let go before it is rounded down.
         let fadeStart = Int((max(0, grid.sceneLeft - grid.fade) * scale + 1e-6).rounded(.down))
         let xFree = min(max(x0, fadeStart), target.width)
-        guard xFree < target.width else { return (0, 0) }
+        guard xFree < target.width else { return (0, 0, bound) }
         encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
-        return encodeFree(
+        let free = encodeFree(
             draws, records: freeMarks, grains: grains, lit: lit, pipelines: pipelines, cloudsLit: drawing.cloudsLit, grid: grid, frame: frame,
             tick: tick, scale: scale, inks: inks, target: target, into: encoder)
+        return (free.free, free.clouds, bound)
+    }
+
+    /// The characters' level a cell of `across` target pixels samples: the log2 of their largest level's width (drawn
+    /// for `cell`, density 1's) over the cell's pixels, so a cell as many pixels across as a level is that level texel
+    /// for pixel; held to the levels the images have, and to the largest for anything not finite.
+    static func characterLevel(cell: GlyphCellSize, across: Double) -> Double {
+        let largest = Double(GlyphChars.side(of: cell, level: 0).width)
+        guard across.isFinite, across > 0 else { return 0 }
+        let level = log2(largest / across)
+        return level.isFinite ? min(max(level, 0), Double(GlyphChars.levels - 1)) : 0
     }
 
     /// Each showing free layer's frame that holds marks, one instanced draw of a four-vertex strip a mark, each

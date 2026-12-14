@@ -66,6 +66,8 @@ final class GlyphDensities {
     /// and the device and library the scene was prepared with.
     struct Maker: @unchecked Sendable {
         let shape: GlyphTheme
+        /// Whether the scene holds its characters' texture, which this density's marks then take as its own did.
+        let chars: Bool
         /// Whether the theme has a free layer, so its free marks' pipelines are made.
         let freeLayers: Bool
         let device: MTLDevice
@@ -84,10 +86,10 @@ final class GlyphDensities {
             let traits = GlyphTraits(of: theme)
             let laid = GlyphScene.cellLayers(of: theme, density: density)
             let cells = try GlyphScene.buffer(laid.cells, device: device, label: "glyph cells \(density)")
-            // The scene's ground, as its own density's pipelines were made with.
+            // The scene's ground and characters, as its own density's pipelines were made with.
             let pipelines = try GlyphScene.pipelines(
-                traits: traits, glow: shape.glow, ground: shape.canvas.ground, freeLayers: freeLayers, device: device,
-                library: library)
+                traits: traits, glow: shape.glow, ground: shape.canvas.ground, chars: chars, freeLayers: freeLayers,
+                device: device, library: library)
             let glows = shape.glow != nil && !traits.emitters.isEmpty
             var light = self.light
             if light == nil, glows, let glow = shape.glow {
