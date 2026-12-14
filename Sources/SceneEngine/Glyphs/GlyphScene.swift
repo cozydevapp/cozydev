@@ -79,8 +79,11 @@ public final class GlyphScene: SceneSelfDrawing {
     /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
     public var pixelsPerPoint: Double { 2 }
     /// The glow's passes, timed as the scene's layer beside the cells' pass: room for them only in a theme that has a
-    /// glow and something to feed it.
-    public var timedPasses: Int { theme.glow != nil && !traits.emitters.isEmpty ? GlyphLight.mostPasses : 0 }
+    /// glow and something to feed it; and the gather's pass, timed by itself (R10), in a theme with a cloud in
+    /// characters.
+    public var timedPasses: Int {
+        (theme.glow != nil && !traits.emitters.isEmpty ? GlyphLight.mostPasses : 0) + (traits.charClouds.isEmpty ? 0 : 1)
+    }
 
     private let world: () -> WorldInputs
     private let pinnedDate: (() -> Date)?
@@ -858,7 +861,7 @@ public final class GlyphScene: SceneSelfDrawing {
             }
             if let first, gather.encode(
                 showing, points: clouds.buffer, frame: Self.gridFrame(grid), inks: inks, textures: gatherTextures,
-                into: buffer)
+                timing: timing, into: buffer)
             {
                 passes += 1
                 gathered = (first, gatherTextures)

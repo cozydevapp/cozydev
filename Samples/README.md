@@ -67,6 +67,11 @@ scene belongs to its step; a later step redraws its own.
   frame, two fields of 4 096 free grains, the free area near its cap, lights feeding both reaches of the glow at their
   widest, and a waves field under drops at the highest rate the reader takes. `SampleTests` holds it at its caps; its
   cases in `gates.json` hold it to the heavy theme's 4 ms a frame.
+- `caps-chars/`: the scene at the gather's cap, made for measuring and not for looking at: one cloud of 262 144 points
+  in characters, every point a theme's clouds in characters may hold, turning slowly on a canvas of 4 × 6 pt cells that
+  fills the strip in full screen, in densities 1 and 1.5, its points in three materials with grounds, and a free field
+  of grains feeding the near reach before it in the stack. `SampleTests` holds it at its cap; its cases in
+  `gates.json` give the gather's own time a scene to be read on.
 
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.

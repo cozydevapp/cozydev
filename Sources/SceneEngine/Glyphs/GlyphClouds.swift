@@ -131,9 +131,10 @@ final class GlyphClouds {
             type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
     }
 
-    /// How many points of `cloud`, at stack entry `entry`, shine: its first `emitters`, held to the points it holds.
+    /// How many points of `cloud`, at stack entry `entry`, shine: its first `emitters`, held to `GlyphCaps.cloudPoints`
+    /// as `view` holds them, and to the points it holds, which a cloud in characters may have more of than that.
     func shining(_ cloud: GlyphCloud, entry: Int) -> Int {
-        min(max(cloud.emitters, 0), count[entry] ?? 0)
+        min(max(cloud.emitters, 0), GlyphCaps.cloudPoints, count[entry] ?? 0)
     }
 
     /// The uniforms for drawing `cloud`, whose points begin at `first` in the buffer, on `canvas`. Every number is

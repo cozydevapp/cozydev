@@ -16,10 +16,13 @@ import Metal
 public final class LayerTimer {
     /// The figures' passes in a frame's rows.
     public static let figures = -2
+    /// The gather's pass, which gathers a glyph theme's clouds in characters into their cells (R10): timed by itself,
+    /// apart from the scene's layer and from the compositor.
+    public static let gather = -3
 
     /// One pass's times in a frame.
     public struct PassTime: Equatable, Sendable {
-        /// The layer the pass drew; -1 is the compositor's own passes, `figures` the figures'.
+        /// The layer the pass drew; -1 is the compositor's own passes, `figures` the figures', `gather` the gather's.
         public var layer: Int
         /// The pass's two stages' own times added; nil without `stages` or for a pass that drew nothing.
         public var stagesMs: Double?

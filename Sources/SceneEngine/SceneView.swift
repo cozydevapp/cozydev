@@ -1154,7 +1154,7 @@ public final class SceneView: NSView {
             specs: engine.content.layers, stack: stack, textures: textures, meter: meter, target: base)
         let held = engine.forcedLevel != nil && engine.forcedLevel != engine.guardLevel ? engine.guardLevel : nil
         let lines = SceneHUD.lines(
-            rows: rows, compose: meter.compose,
+            rows: rows, compose: meter.compose, gather: meter.gather,
             guardLine: SceneHUD.GuardLine(
                 level: engine.level, guardsOwn: held, judged: engine.lastJudged, motion: motion))
         hud.show(

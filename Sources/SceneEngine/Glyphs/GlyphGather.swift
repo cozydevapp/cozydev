@@ -119,10 +119,11 @@ final class GlyphGather {
 
     /// The gather pass into `textures`: cleared to no point and the farthest depth, then each of `clouds`' points into
     /// its cell, the nearest winning. `frame` is the grid as the glow's emit pass holds it; the inks at vertex texture
-    /// 0, the materials at vertex buffer 4. Whether a pass was encoded.
+    /// 0, the materials at vertex buffer 4. With `timing` the pass is sampled under `LayerTimer.gather`, its own row
+    /// (R10). Whether a pass was encoded.
     func encode(
         _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, inks: MTLTexture, textures: Textures,
-        into commands: MTLCommandBuffer
+        timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
     ) -> Bool {
         let pass = MTLRenderPassDescriptor()
         for (i, texture) in [textures.written, textures.body].enumerated() {
@@ -135,6 +136,7 @@ final class GlyphGather {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
+        timing?.sample(pass, layer: LayerTimer.gather)
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "glyph gather"
         encoder.setRenderPipelineState(points)
@@ -145,6 +147,8 @@ final class GlyphGather {
         encoder.setVertexBuffer(materials, offset: 0, index: 4)
         encoder.setVertexTexture(inks, index: 0)
         var draw = Draw(gather: SIMD4(Float(materialCount), Float(Self.far), 0, 0))
+        // A pass with no point to draw has no time to give (`LayerTimer`).
+        if !clouds.contains(where: { $0.count > 0 }) { timing?.drewNothing(LayerTimer.gather) }
         for cloud in clouds where cloud.count > 0 {
             var view = cloud.view
             encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)

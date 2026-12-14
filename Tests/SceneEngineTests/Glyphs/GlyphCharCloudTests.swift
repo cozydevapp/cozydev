@@ -487,4 +487,36 @@ import CozyCore
         let bare = try render(Self.theme([])).image
         #expect(Self.shows(image, over: bare, 40, 50).character == 4)
     }
+
+    @Test func aHandMadeCloudInCharactersShinesAtMostACloudsShiningPoints() throws {
+        // More shining points than a cloud may have, in a cloud in characters that holds them all: the reader refuses
+        // it; made by hand, the light pass draws no more than the cap.
+        let count = GlyphCaps.cloudPoints + 1
+        let entry = Self.cloud(records: Self.records(Self.point(10, 20), count: count), name: "many", emitters: count)
+        let theme = Self.theme([entry])
+        guard case .layer(let layer) = theme.stack[0], let cloud = layer.cloud else {
+            Issue.record("the cloud's layer holds no cloud")
+            return
+        }
+        let clouds = try #require(try GlyphClouds(
+            theme: theme, points: [0: layer.cells], device: renderer.device, library: renderer.library, lit: nil))
+        #expect(clouds.count[0] == count)
+        #expect(clouds.shining(cloud, entry: 0) == GlyphCaps.cloudPoints)
+    }
+
+    @Test func aGatheringFramesGatherIsTimedByItself() throws {
+        // A GPU that cannot sample at stage boundaries has no timer, and nothing here to time.
+        let scene = GlyphScene(theme: Self.theme([Self.cloud([Self.point(10, 20)])]), world: { WorldInputs() })
+        guard let timer = LayerTimer(device: renderer.device, content: scene) else { return }
+        let timing = try #require(timer.begin())
+        _ = try OffscreenRender.render(
+            glyphs: scene, frame: Scene.frame(960, 600, textRight: 720), scale: 2, renderer: renderer, timing: timing)
+        let passes = timer.finishPasses(timing)
+        #expect(scene.stats(view: 1)?.gathers == 1)
+        // The gather's one pass with a time of its own, beside the scene's layer and the compositor.
+        let gather = passes.filter { $0.layer == LayerTimer.gather }
+        #expect(gather.count == 1, "\(passes.map(\.layer))")
+        #expect(gather.allSatisfy { $0.spanMs != nil })
+        #expect(passes.contains { $0.layer == 0 } && passes.contains { $0.layer == -1 })
+    }
 }

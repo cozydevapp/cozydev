@@ -121,4 +121,21 @@ import Testing
         }
         #expect(short.isEmpty, "under 95 % of the cap: \(short)")
     }
+
+    static let capsChars = repo.appendingPathComponent("Samples/caps-chars")
+
+    /// The scene the gather's own time is read on stands at the gather's cap: its points in clouds in characters at
+    /// 95 % of the cap or over, nothing over a cap, and its check passes in density 1 (its 1.5 is baked and checked
+    /// whole from the command line, R12), the question and the urgency in its own moments included.
+    @Test func theSceneAtTheGatherCapStandsAtIt() throws {
+        let theme = try GlyphBake.theme(folder: Self.capsChars)
+        let file = try GlyphFile.write(theme)
+        let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
+        let over = uses.filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let use = try #require(uses.first { $0.name == "points in clouds in characters" })
+        #expect(Double(use.used) >= 0.95 * Double(use.cap), "\(use.used)/\(use.cap)")
+        let fails = try GlyphCheck.run(folder: Self.capsChars, densities: [1]).filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
+    }
 }

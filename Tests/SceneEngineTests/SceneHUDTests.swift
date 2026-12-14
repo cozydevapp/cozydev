@@ -91,7 +91,7 @@ import CozyCore
         #expect(meter.compose.redraws == 5)
 
         let lines = SceneHUD.lines(
-            rows: rows, compose: meter.compose,
+            rows: rows, compose: meter.compose, gather: meter.gather,
             guardLine: SceneHUD.GuardLine(
                 level: .full, guardsOwn: .coarse, judged: GPUGuard.Judged(ms: 12.5, longFrames: 0, maxMs: 0.8),
                 motion: .moving(light: false)))
@@ -124,5 +124,29 @@ import CozyCore
         #expect(meter.compose.msPerDraw == 0.1)
         meter.close()
         #expect(meter.layers.map(\.redraws) == [0, 0])
+    }
+
+    @Test func aGathersTimeIsItsOwn() {
+        var meter = HUDMeter(count: 1)
+        meter.drew([0])
+        meter.timed([(layer: LayerTimer.gather, ms: 0.4), (layer: -1, ms: 1.0), (layer: 0, ms: 2.0)])
+        meter.close()
+        #expect(meter.gather.ms == 0.4)
+        #expect(meter.gather.msPerDraw == 0.4)
+        #expect(meter.compose.ms == 1.0)
+        #expect(meter.layers[0].ms == 2.0)
+
+        let guardLine = SceneHUD.GuardLine(level: .full, guardsOwn: nil, judged: nil, motion: .moving(light: false))
+        let row = HUDRow(
+            index: 0, name: "glyphs", cadence: .everyTicks(1), coarse: false, box: nil, state: .stacked, redraws: 1,
+            msPerDraw: 2)
+        let gathered = SceneHUD.lines(rows: [row], compose: meter.compose, gather: meter.gather, guardLine: guardLine)
+        #expect(gathered.filter { $0.hasPrefix("gather ") }.count == 1, "\(gathered)")
+        #expect(gathered.contains("gather 1/s 0.400 ms"), "\(gathered)")
+
+        // A second without a gather shows no line of it.
+        meter.close()
+        let none = SceneHUD.lines(rows: [row], compose: meter.compose, gather: meter.gather, guardLine: guardLine)
+        #expect(!none.contains { $0.hasPrefix("gather") }, "\(none)")
     }
 }

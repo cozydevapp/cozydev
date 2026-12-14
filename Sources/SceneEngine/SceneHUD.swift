@@ -18,9 +18,13 @@ public struct HUDMeter: Equatable {
 
     private var open: [Layer]
     private var openCompose = Layer()
+    private var openGather = Layer()
     /// The last second closed; zeros before the first.
     public private(set) var layers: [Layer]
     public private(set) var compose = Layer()
+    /// The gather's passes (`LayerTimer.gather`), counted apart from the compositor and the layers: each one timed is
+    /// a redraw, since the gather runs only in a frame that draws it.
+    public private(set) var gather = Layer()
 
     public init(count: Int) {
         open = Array(repeating: Layer(), count: count)
@@ -33,26 +37,36 @@ public struct HUDMeter: Equatable {
         openCompose.redraws += 1
     }
 
-    /// A frame's passes as `LayerTimer.finish` gives them; -1 is the compositor's.
+    /// A frame's passes as `LayerTimer.finish` gives them; `LayerTimer.gather` is the gather's, and every other layer
+    /// under 0 the compositor's.
     public mutating func timed(_ passes: [(layer: Int, ms: Double?)]) {
         for pass in passes {
             guard let ms = pass.ms else { continue }
-            if pass.layer < 0 {
+            if pass.layer == LayerTimer.gather {
+                openGather.redraws += 1
+                openGather.timed += 1
+                openGather.ms += ms
+            } else if pass.layer < 0 {
                 openCompose.ms += ms
             } else if open.indices.contains(pass.layer) {
                 open[pass.layer].timed += 1
                 open[pass.layer].ms += ms
             }
         }
-        if passes.contains(where: { $0.layer < 0 && $0.ms != nil }) { openCompose.timed += 1 }
+        // The gather's pass is not the compositor's.
+        if passes.contains(where: { $0.layer < 0 && $0.layer != LayerTimer.gather && $0.ms != nil }) {
+            openCompose.timed += 1
+        }
     }
 
-    /// Ends the second: what it counted becomes `layers` and `compose`, and the next starts at zero.
+    /// Ends the second: what it counted becomes `layers`, `compose` and `gather`, and the next starts at zero.
     public mutating func close() {
         layers = open
         compose = openCompose
+        gather = openGather
         open = Array(repeating: Layer(), count: open.count)
         openCompose = Layer()
+        openGather = Layer()
     }
 }
 
@@ -132,8 +146,11 @@ public enum SceneHUD {
         }
     }
 
-    /// The view's text, one line a layer under the guard's and the compositor's.
-    public static func lines(rows: [HUDRow], compose: HUDMeter.Layer, guardLine: GuardLine) -> [String] {
+    /// The view's text, one line a layer under the guard's, the compositor's and, in a second that timed one, the
+    /// gather's.
+    public static func lines(
+        rows: [HUDRow], compose: HUDMeter.Layer, gather: HUDMeter.Layer, guardLine: GuardLine
+    ) -> [String] {
         var lines: [String] = []
         let level = SceneOverrides.name(guardLine.level)
         let held = guardLine.guardsOwn.map { " (held; the guard says \(SceneOverrides.name($0)))" } ?? ""
@@ -144,6 +161,11 @@ public enum SceneHUD {
         lines.append("guard \(level)\(held) · \(budget) · motion \(SceneOverrides.name(guardLine.motion))")
         let composeMs = compose.msPerDraw.map { String(format: "%.3f ms", $0) } ?? "-"
         lines.append("compose \(compose.redraws)/s \(composeMs)")
+        // The gather's own line, only in a second that timed one (R10). The timer samples a pass from its vertex stage's
+        // start to its fragment stage's end, so on a tile-based GPU the span can hold neighbouring work.
+        if let gatherMs = gather.msPerDraw {
+            lines.append(String(format: "gather %d/s %.3f ms", gather.redraws, gatherMs))
+        }
         for row in rows {
             let cadence: String
             switch row.cadence {
