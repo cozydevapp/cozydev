@@ -237,6 +237,25 @@ import Testing
         #expect(flipping > 0)
     }
 
+    @Test func aPlaceInBothPicturesFlipsInItsTargetsInkThroughAndGround() throws {
+        // In the fixture `from` is white on a ground of 2/7 and `to` gold through 3/7, so a flip that took `from`'s
+        // colours would show here.
+        let (frames, from, to) = try Self.flapped()
+        let shared = to.keys.filter { from[$0] != nil && from[$0] != to[$0] && to[$0]?.mark == .char }
+        #expect(!shared.isEmpty)
+        var flipping = 0
+        for place in shared {
+            let source = try #require(from[place]), target = try #require(to[place])
+            for frame in frames {
+                guard let cell = frame[place], cell != source, cell != target else { continue }
+                flipping += 1
+                #expect(cell.ink == target.ink && cell.through == target.through && cell.ground == target.ground,
+                        "\(place): \(cell)")
+            }
+        }
+        #expect(flipping > 0)
+    }
+
     @Test(arguments: [
         (nil, "{}", #"(f) => f.put(0, 50, {mark: "dot", ink: white})"#, "give the theme's characters as chars"),
         (#""ab""#, "{flips: 0}", #"(f) => f.put(0, 50, {mark: "char", char: "b", ink: white})"#, "flips is"),
