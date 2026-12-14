@@ -35,11 +35,15 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var toneCells: Int
     /// Whether the view holds the tone grid's textures after the frame: only a toned theme's view does.
     public var toneTextures: Bool
+    /// The tone grid's draws into the glow's emit pass (R9): one a reach a surface feeds, in a frame where the glow
+    /// runs and the tone grid was laid; none in a theme whose surfaces do not emit.
+    public var toneEmits: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
-        characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false
+        characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
+        toneEmits: Int = 0
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -56,6 +60,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.tonePasses = tonePasses
         self.toneCells = toneCells
         self.toneTextures = toneTextures
+        self.toneEmits = toneEmits
     }
 }
 
@@ -92,7 +97,7 @@ public final class GlyphScene: SceneSelfDrawing {
     /// glow and something to feed it; and the gather's pass, timed by itself (R10), in a theme with a cloud in
     /// characters.
     public var timedPasses: Int {
-        (theme.glow != nil && !traits.emitters.isEmpty ? GlyphLight.mostPasses : 0) + (traits.charClouds.isEmpty ? 0 : 1)
+        (Self.feedsGlow(traits, theme.glow) ? GlyphLight.mostPasses : 0) + (traits.charClouds.isEmpty ? 0 : 1)
     }
 
     private let world: () -> WorldInputs
@@ -423,13 +428,22 @@ public final class GlyphScene: SceneSelfDrawing {
         (glow?.near != nil || glow?.wide == nil, glow?.wide != nil)
     }
 
+    /// Whether a theme with `traits` and `glow` has a glow and something to feed it: an entry that feeds it, or a
+    /// surface that emits from tone to a reach the glow has. Only then is its glow made.
+    static func feedsGlow(_ traits: GlyphTraits, _ glow: GlyphGlow?) -> Bool {
+        guard glow != nil else { return false }
+        let reaches = reaches(glow)
+        return !traits.emitters.isEmpty || (traits.toneEmits.near && reaches.near)
+            || (traits.toneEmits.wide && reaches.wide)
+    }
+
     // MARK: SceneContent
 
     /// The pipelines and the buffer of cells, once: the theme's own density, and what a read of another needs.
     public func prepare(_ renderer: SceneRenderer) throws {
         guard first == nil else { return }
         let device = renderer.device, library = renderer.library
-        let glows = theme.glow != nil && !traits.emitters.isEmpty
+        let glows = Self.feedsGlow(traits, theme.glow)
         let (near, wide) = Self.reaches(theme.glow)
         characters = theme.chars.flatMap { GlyphCharAtlas.texture(of: $0, cell: theme.canvas.cell, device: device) }
         // Whether the written hides the light before it (R8): only in a theme with a cloud in characters, read from
@@ -459,20 +473,21 @@ public final class GlyphScene: SceneSelfDrawing {
             gather = try GlyphGather(
                 device: device, library: library, materials: theme.materials, inks: theme.inks.count)
         }
+        var light: GlyphLight?
+        if glows, let glow = theme.glow {
+            let feeding = traits.grains.contains { traits.emitters.contains($0) }
+            let shining = traits.clouds.contains { traits.emitters.contains($0) }
+            light = try GlyphLight(
+                glow: glow, grains: feeding, clouds: shining, tone: traits.toneEmits, device: device, library: library)
+        }
         if traits.tone {
-            tones = try GlyphTones(theme: theme, traits: traits, device: device, library: library)
+            tones = try GlyphTones(theme: theme, traits: traits, light: light, device: device, library: library)
         }
         let toneLayers = try pendingTones.map {
             try GlyphTones.layers($0, device: device, label: "glyph tone cells")
         }
         pendingTones = nil
         self.device = device
-        var light: GlyphLight?
-        if glows, let glow = theme.glow {
-            let feeding = traits.grains.contains { traits.emitters.contains($0) }
-            let shining = traits.clouds.contains { traits.emitters.contains($0) }
-            light = try GlyphLight(glow: glow, grains: feeding, clouds: shining, device: device, library: library)
-        }
         let made = GlyphDensity(
             number: density, runs: laid.runs, cells: cells, traits: traits, pipelines: pipelines, light: light,
             tones: toneLayers)
@@ -568,7 +583,7 @@ public final class GlyphScene: SceneSelfDrawing {
             attachment.destinationAlphaBlendFactor = .oneMinusSourceAlpha
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
-        let glows = glow != nil && !traits.emitters.isEmpty
+        let glows = feedsGlow(traits, glow)
         let grains = !traits.grains.isEmpty
         let (near, wide) = reaches(glow)
         let whole = [(cell, Blend.none), (cell, .none), (cell, .none)]
@@ -1049,10 +1064,12 @@ public final class GlyphScene: SceneSelfDrawing {
                 light: frame.light)
         }
 
-        // The glow, in a frame where an entry that feeds it shows; its lit ink and ground are what the marks read.
-        var glowPasses = 0
+        // The glow, in a frame where an entry that feeds it shows, or where the tone grid was laid in a theme whose
+        // surfaces feed it; its lit ink and ground are what the marks read, and its light what the toned image takes.
+        var glowPasses = 0, toneEmits = 0
         var lit: Lit?
-        if let light = drawing.light, draws.contains(where: { traits.emitters.contains($0.entry) }) {
+        let fromTone = toned.laid && !(drawing.light?.toneReaches.isEmpty ?? true)
+        if let light = drawing.light, fromTone || draws.contains(where: { traits.emitters.contains($0.entry) }) {
             let lightTextures = textures.light ?? light.textures(
                 columns: grid.columns, rows: grid.rows, cellWidth: grid.cellWidth, cellHeight: grid.cellHeight,
                 device: device)
@@ -1064,6 +1081,11 @@ public final class GlyphScene: SceneSelfDrawing {
                 encodeEmitters(
                     draws, grains: grains, textures: textures, place: place, using: drawing, grid: grid, frame: frame,
                     tick: cloudTick, into: emitter)
+                // The tone grid a surface feeds the glow from, after the cells' emitters (R9).
+                if fromTone, let tones, let toneTextures = textures.tone {
+                    toneEmits = emitter.tone(
+                        toneTextures, surfaces: tones.surfaces, count: tones.surfaceCount, tone: theme.canvas.drawnTone)
+                }
             }
             lit = Lit(light: light, textures: lightTextures)
         }
@@ -1078,7 +1100,7 @@ public final class GlyphScene: SceneSelfDrawing {
             lightTextures: textures.light != nil, freeDraws: marked.free, cloudDraws: marked.clouds,
             scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
             characters: marked.characters, gathers: gathered == nil ? 0 : 1, tonePasses: toned.laid ? 1 : 0,
-            toneCells: toned.cells, toneTextures: textures.tone != nil)
+            toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits)
         return buffer
     }
 
@@ -1365,7 +1387,9 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         // The toned image over the marks and under every free draw, in a frame whose tone grid was laid.
         if let toned, let tones, let inks {
-            tones.encodeImage(textures: toned, grid: grid, tone: theme.canvas.drawnTone, inks: inks, into: encoder)
+            tones.encodeImage(
+                textures: toned, grid: grid, tone: theme.canvas.drawnTone, inks: inks,
+                glow: lit.map { ($0.light.glow, $0.textures) }, into: encoder)
         }
         let bound = characters != nil
         // A cloud in characters is the cells' and draws nothing here.

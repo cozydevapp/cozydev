@@ -20,6 +20,11 @@ final class GlyphLight {
     private let emitGrains: MTLRenderPipelineState?
     /// The shining points of a cloud, a tent of two cells a side each: made only for a theme with a cloud that shines.
     let emitClouds: MTLRenderPipelineState?
+    /// The tone grid's draw, one a reach a surface feeds (R9): made only for a theme whose surfaces emit to a reach the
+    /// glow has (`GlyphTraits.toneEmits`).
+    private let emitTone: MTLRenderPipelineState?
+    /// The reaches the tone grid feeds, each one the glow has: a draw each.
+    let toneReaches: [GlyphReach]
 
     static let emitFormat = MTLPixelFormat.rgba16Float
     /// The most passes `encode` makes: the emit pass, two for each reach, the lit pass.
@@ -131,6 +136,23 @@ final class GlyphLight {
                 type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
         }
 
+        /// The tone grid's cells whose surface emits, a draw a reach it feeds, each emit texel the mean of the light of
+        /// the tone cells it covers, `tone` a cell's side (R9): `surfaces` and `count` are the tone's surfaces. How many
+        /// draws it made.
+        func tone(_ textures: GlyphTones.Textures, surfaces: MTLBuffer, count: Int, tone: Int) -> Int {
+            guard let pipeline = light.emitTone else { return 0 }
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setFragmentBuffer(surfaces, offset: 0, index: 1)
+            encoder.setFragmentTexture(textures.base, index: 1)
+            encoder.setFragmentTexture(textures.veil, index: 2)
+            for reach in light.toneReaches {
+                var head = SIMD4<UInt32>(UInt32(max(tone, 1)), UInt32(count), reach == .wide ? 1 : 0, 0)
+                encoder.setFragmentBytes(&head, length: MemoryLayout<SIMD4<UInt32>>.stride, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            }
+            return light.toneReaches.count
+        }
+
         /// A still's cells from its plate, over the whole grid.
         func plate(_ plate: MTLTexture, emit: GlyphEmit?) {
             var draw = light.draw(emit)
@@ -142,9 +164,11 @@ final class GlyphLight {
     }
 
     /// `grains`: whether a free field of the theme feeds the glow, so its grains' emit pipeline is made; `clouds`:
-    /// whether a cloud of the theme has shining points, so their emit pipeline is made.
+    /// whether a cloud of the theme has shining points, so their emit pipeline is made; `tone`: the reaches the
+    /// theme's surfaces feed from tone, so the tone grid's emit pipeline is made for those of them the glow has.
     init(
-        glow given: GlyphGlow, grains: Bool = false, clouds: Bool = false, device: MTLDevice, library: MTLLibrary
+        glow given: GlyphGlow, grains: Bool = false, clouds: Bool = false, tone: (near: Bool, wide: Bool) = (false, false),
+        device: MTLDevice, library: MTLLibrary
     ) throws {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
@@ -198,6 +222,13 @@ final class GlyphLight {
             ? try make(
                 "glyph_cloud_emit_vertex", pair ? "glyph_cloud_emit_pair_fragment" : "glyph_cloud_emit_fragment", emits)
             : nil
+        toneReaches = [
+            tone.near && glow.near != nil ? GlyphReach.near : nil, tone.wide && glow.wide != nil ? .wide : nil,
+        ].compactMap { $0 }
+        emitTone = toneReaches.isEmpty
+            ? nil
+            : try make(
+                "glyph_full_vertex", pair ? "glyph_tone_emit_pair_fragment" : "glyph_tone_emit_fragment", emits)
         blur = try make("glyph_full_vertex", "glyph_blur_fragment", [(Self.emitFormat, .none)])
         blurDown = glow.wide == nil
             ? nil : try make("glyph_full_vertex", "glyph_blur_down_fragment", [(Self.emitFormat, .none)])

@@ -97,12 +97,13 @@ final class GlyphDensities {
             let pipelines = try GlyphScene.pipelines(
                 traits: traits, glow: shape.glow, ground: shape.canvas.ground, chars: chars, freeLayers: freeLayers,
                 hides: hides, device: device, library: library)
-            let glows = shape.glow != nil && !traits.emitters.isEmpty
+            let glows = GlyphScene.feedsGlow(traits, shape.glow)
             var light = self.light
             if light == nil, glows, let glow = shape.glow {
                 light = try GlyphLight(
                     glow: glow, grains: traits.grains.contains { traits.emitters.contains($0) },
-                    clouds: traits.clouds.contains { traits.emitters.contains($0) }, device: device, library: library)
+                    clouds: traits.clouds.contains { traits.emitters.contains($0) }, tone: traits.toneEmits,
+                    device: device, library: library)
             }
             let reaches = GlyphScene.reaches(shape.glow)
             let cloudsLit = glows && cloudsUnlit

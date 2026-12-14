@@ -9,7 +9,8 @@ using namespace metal;
 //      texture a reach the theme declares, added up in linear light: a feeding light its ink times its strength to its
 //      reach, an emitting put its ink times its layer's emit strength to its layer's reach, a grain its ink times its
 //      field's strength to its field's reach, a shining point its ink times its light times its cloud's emit strength
-//      to its cloud's reach. Nothing else writes there;
+//      to its cloud's reach, and the tone grid where a surface emits, its tone times its strength in its ramp's ink to
+//      its surface's reach (GlyphTone.metal, R9). Nothing else writes there;
 //   2. blur: each reach a separable Gaussian, the near one at the grid's size, the wide one at half of it, its
 //      horizontal pass sampling the emit texture between texels;
 //   3. lit: every cell's ink and ground with the light added, weighed by the fade, into the pair the marks' pass reads.

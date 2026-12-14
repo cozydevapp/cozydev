@@ -13,9 +13,12 @@ using namespace metal;
 //      replace and 0 to leave, and a lift's r by adding, so nothing reads the target and the stored bytes come through
 //      whole;
 //   3. the toned image: one draw over the scene's area in the target, where each pixel finds its tone cell, reads it
-//      soft by its step (R4), and is given the ink its tone has against a threshold fixed to the canvas (R5, R6), and
-//      shows only where the fade's weight is over that threshold (R11); where no cell lies its alpha is 0 and the target
-//      shows.
+//      soft by its step (R4), adds the glow's light its surface takes, and is given the ink its tone has against a
+//      threshold fixed to the canvas, from its `lit` ramp where its tone is mostly the glow's (R5, R6), with the haze
+//      laid over it, and shows only where the fade's weight is over that threshold (R11); where no cell lies its alpha
+//      is 0 and the target shows;
+//   4. the tone grid's draw into the glow's emit pass (R9): each emit texel the light of the tone cells it covers whose
+//      surface emits to the draw's reach.
 
 // A tone layer's draw into its plate (GlyphTones.Place): where the canvas's top-left tone cell lies in the tone grid,
 // the grid's size in tone cells, and the layer's step.
@@ -132,9 +135,10 @@ fragment GlyphToneGridOut glyph_tone_point_lift_fragment(GlyphTonePointOut in [[
 // One surface as GlyphTones.record lays it out, every number bounded there.
 struct GlyphToneSurface {
     uint4 head;     // x: the inks of its ramp, 2...8, or 0 for a surface that is not drawn; y: its threshold, 0 Bayer
-                    // and 1 blue
-    float4 look;    // x: dither 0...1; y: grain in the theme's points, 0.5...2
+                    // and 1 blue; z: the reach it emits to, 0 none, 1 near, 2 wide; w: 1 when it has a `lit` ramp
+    float4 look;    // x: dither 0...1; y: grain in the theme's points, 0.5...2; z: takes 0...4; w: its emit strength
     uint4 ramp[2];  // its ramp's inks, each one of the theme's
+    uint4 lit[2];   // its `lit` ramp's inks, as many as the ramp's
 };
 
 // The toned image's frame (GlyphTones.Image).
@@ -142,22 +146,34 @@ struct GlyphToneImage {
     float4 place;   // x, y: the tone grid's top-left in target pixels; z, w: target pixels a tone cell across and down
     float4 span;    // x: target pixels a theme point; y: where the fade begins and z its width, in the theme's points
     int4 origin;    // x, y: the canvas's top-left in target pixels; z, w: in the tone grid's texels
-    uint4 count;    // x: the surfaces
+    uint4 count;    // x: the surfaces; y: tone cells a cell's side
+    float4 glow;    // x: the near reach's gain, y: the wide one's, z: the haze
 };
+
+// Which of the glow's reaches the toned image reads, set when its pipeline is made: both false for the image of a
+// frame without a glow, or of a theme none of whose surfaces takes the glow and whose glow has no haze, which then
+// binds and reads none of it.
+constant bool glyphToneNear [[function_constant(11)]];
+constant bool glyphToneWide [[function_constant(12)]];
+constant bool glyphToneGlow = glyphToneNear || glyphToneWide;
 
 // A pixel's threshold, 0...1 exclusive (a rank plus a half, over the count): its place in the threshold is its offset
 // from the canvas's top-left in whole texels of `grain` pixels, moved by `shift` texels and wrapped by the threshold's
-// side, so the pattern is fixed to the canvas and does not swim when the window is resized.
+// side, so the pattern is fixed to the canvas and does not swim when the window is resized; with `mirror`, Bayer's is
+// read mirrored across, so a second read of its regular matrix does not follow the first.
 static inline float glyphToneThreshold(uint kind, float2 pixel, int2 origin, float grain, int2 shift,
-                                       texture2d<uint, access::read> bayer, texture2d<uint, access::read> blue) {
+                                       texture2d<uint, access::read> bayer, texture2d<uint, access::read> blue,
+                                       bool mirror = false) {
     int side = kind == 1u ? 64 : 8;
     int2 at = (int2(floor((floor(pixel) - float2(origin)) / grain)) + shift) % side;
     at += select(int2(0), int2(side), at < 0);
+    if (mirror && kind != 1u) at.x = side - 1 - at.x;
     uint rank = kind == 1u ? blue.read(uint2(at)).r : bayer.read(uint2(at)).r;
     return (float(rank) + 0.5) / float(side * side);
 }
 
 static inline uint glyphToneInk(constant GlyphToneSurface &s, uint k) { return s.ramp[k >> 2u][k & 3u]; }
+static inline uint glyphToneLitInk(constant GlyphToneSurface &s, uint k) { return s.lit[k >> 2u][k & 3u]; }
 
 static inline uint glyphToneNamed(float4 texel) { return uint(texel.g * 255.0 + 0.5); }
 
@@ -195,10 +211,14 @@ static inline float glyphToneSoft(texture2d<float, access::read> grid, float2 p,
 
 // Every target pixel of the scene's area (R5). Its cell is the veil's where a sinking cell lies and its coverage is
 // over the pixel's coverage threshold (the blue one, 13 across and 41 down, at the sinking surface's grain), else the
-// base's, else none. Its tone, the cell's read soft by its step plus the lift's, along its surface's ramp of n inks,
+// base's, else none. Its tone t, the cell's read soft by its step plus the lift's plus `takes × L`, L the luminance of
+// the glow's two reaches at the pixel each times its gain, held to 0...1, along its surface's ramp of n inks,
 // p = t (n − 1), the pair of inks i and i + 1 at p mixed by w = saturate((f − threshold × dither) / (1 − dither)), a
-// step at a dither of 1 and a blend at 0, f = p − i. It shows only where the fade's weight is over the threshold, so
-// the dots drop out toward the text in their own steady order, the dark between them first.
+// step at a dither of 1 and a blend at 0, f = p − i. With a `lit` ramp the share of the tone that is glow,
+// takes × L / max(t, 1/4), picks it where it is over the second threshold (29 across and 17 down, Bayer's mirrored).
+// Then the haze, the glow's light times it added in linear light, and nothing more of the glow. It shows only where
+// the fade's weight is over the threshold, so the dots drop out toward the text in their own steady order, the dark
+// between them first.
 fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant GlyphToneImage &u [[buffer(0)]],
                                           constant GlyphToneSurface *surfaces [[buffer(1)]],
                                           texture2d<float, access::read> base [[texture(0)]],
@@ -206,7 +226,9 @@ fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant
                                           texture2d<uint, access::read> bayer [[texture(2)]],
                                           texture2d<uint, access::read> blue [[texture(3)]],
                                           texture2d<float, access::read> veil [[texture(4)]],
-                                          texture2d<float, access::read> lift [[texture(5)]]) {
+                                          texture2d<float, access::read> lift [[texture(5)]],
+                                          texture2d<float> near [[texture(6), function_constant(glyphToneNear)]],
+                                          texture2d<float> wide [[texture(7), function_constant(glyphToneWide)]]) {
     float2 p = (in.position.xy - u.place.xy) / u.place.zw;
     float2 g = floor(p);
     if (any(g < 0.0) || any(g >= float2(base.get_width(), base.get_height()))) return float4(0.0);
@@ -239,13 +261,113 @@ fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant
     float threshold = glyphToneThreshold(s.head.y, in.position.xy, u.origin.xy, grain, int2(0), bayer, blue);
     if (!(glyphFadeWeight(in.position.x / u.span.x, u.span.y, u.span.z) > threshold)) return float4(0.0);
 
-    float p1 = clamp(tone, 0.0, 1.0) * float(n - 1u);
+    // The glow's light at the pixel, the two reaches each times its gain, read between the cells' texels: the near
+    // reach's at the grid's size, the wide one's at half of it.
+    float3 light = float3(0.0);
+    if (glyphToneGlow) {
+        constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
+        float2 cell = p / float(max(u.count.y, 1u));
+        if (glyphToneNear) {
+            light += near.sample(smooth, cell / float2(near.get_width(), near.get_height())).rgb * u.glow.x;
+        }
+        if (glyphToneWide) {
+            light += wide.sample(smooth, cell * 0.5 / float2(wide.get_width(), wide.get_height())).rgb * u.glow.y;
+        }
+    }
+    float taken = s.look.z * dot(light, float3(0.2126, 0.7152, 0.0722));
+    float t = clamp(tone + taken, 0.0, 1.0);
+
+    float p1 = t * float(n - 1u);
     float i = min(floor(p1), float(n - 2u)), f = p1 - i;
     float dither = s.look.x, soft = 1.0 - dither;
     // Below a 256th the blend would leave a few pixels between two inks; there it is the step it nears.
     float w = soft < 1.0 / 256.0 ? (f > threshold * dither ? 1.0 : 0.0) : saturate((f - threshold * dither) / soft);
+    // The `lit` ramp where the share of the tone that is glow is over the second threshold; a faint glow on a dark
+    // cell is held to a quarter so it does not turn it whole.
+    bool lit = false;
+    if (s.head.w != 0u && taken > 0.0) {
+        float second = glyphToneThreshold(s.head.y, in.position.xy, u.origin.xy, grain, int2(29, 17), bayer, blue, true);
+        lit = taken / max(t, 0.25) > second;
+    }
     uint last = inks.get_width() - 1u;
-    float3 a = inks.read(uint2(min(glyphToneInk(s, uint(i)), last), 0u)).rgb;
-    float3 b = inks.read(uint2(min(glyphToneInk(s, uint(i) + 1u), last), 0u)).rgb;
-    return float4(mix(a, b, w), 1.0);
+    uint ia = lit ? glyphToneLitInk(s, uint(i)) : glyphToneInk(s, uint(i));
+    uint ib = lit ? glyphToneLitInk(s, uint(i) + 1u) : glyphToneInk(s, uint(i) + 1u);
+    float3 a = inks.read(uint2(min(ia, last), 0u)).rgb;
+    float3 b = inks.read(uint2(min(ib, last), 0u)).rgb;
+    float3 c = mix(a, b, w);
+    // The haze: the glow's light laid over the colour in linear light, and nothing else of it.
+    if (glyphToneGlow && u.glow.z > 0.0) c = pow(pow(c, 2.2) + light * u.glow.z, 1.0 / 2.2);
+    return float4(c, 1.0);
+}
+
+// 4. The glow fed from tone (R9) --------------------------------------------------------------------------------------
+
+// The tone grid's draw into the glow's emit pass (GlyphLight.Emitter.tone): x tone cells a cell's side, y the
+// surfaces, z the reach the draw feeds, 0 near and 1 wide.
+struct GlyphToneEmit {
+    uint4 head;
+};
+
+// What a tone texel of `base` or `veil` gives the draw's reach: its tone times its surface's emit strength times its
+// ramp's ink at that tone, in linear light; nothing for a surface that does not emit to that reach.
+static inline float3 glyphToneEmittedBy(float4 texel, constant GlyphToneEmit &e,
+                                        constant GlyphToneSurface *surfaces, texture2d<float, access::read> inks) {
+    uint surface = glyphToneNamed(texel) & 63u;
+    if (surface == 0u || surface > e.head.y) return float3(0.0);
+    constant GlyphToneSurface &s = surfaces[surface - 1u];
+    uint n = s.head.x;
+    if (n < 2u || s.head.z != e.head.z + 1u) return float3(0.0);
+    float t = texel.r, p = t * float(n - 1u);
+    float i = min(floor(p), float(n - 2u));
+    uint last = inks.get_width() - 1u;
+    float3 a = pow(inks.read(uint2(min(glyphToneInk(s, uint(i)), last), 0u)).rgb, 2.2);
+    float3 b = pow(inks.read(uint2(min(glyphToneInk(s, uint(i) + 1u), last), 0u)).rgb, 2.2);
+    return t * s.look.w * mix(a, b, p - i);
+}
+
+// An emit texel, a cell of the grid: the mean of what the tone cells it covers give, each the full cell there, or
+// where a sinking cell lies over it, the two mixed by the sinking cell's coverage.
+static inline float3 glyphToneEmitted(float2 position, constant GlyphToneEmit &e,
+                                      constant GlyphToneSurface *surfaces, texture2d<float, access::read> inks,
+                                      texture2d<float, access::read> base, texture2d<float, access::read> veil) {
+    uint side = max(e.head.x, 1u);
+    uint2 cell = uint2(position), size = uint2(base.get_width(), base.get_height());
+    float3 sum = float3(0.0);
+    for (uint j = 0u; j < side; j++) {
+        for (uint i = 0u; i < side; i++) {
+            uint2 at = cell * side + uint2(i, j);
+            if (any(at >= size)) continue;
+            float3 full = glyphToneEmittedBy(base.read(at), e, surfaces, inks);
+            float4 over = veil.read(at);
+            if ((glyphToneNamed(over) & 63u) != 0u) {
+                float coverage = float(uint(over.b * 255.0 + 0.5) & 15u) / 15.0;
+                full = mix(full, glyphToneEmittedBy(over, e, surfaces, inks), coverage);
+            }
+            sum += full;
+        }
+    }
+    return sum / float(side * side);
+}
+
+// A glow of one reach: the draw is made only for that reach.
+fragment float4 glyph_tone_emit_fragment(GlyphFullOut in [[stage_in]], constant GlyphToneEmit &e [[buffer(0)]],
+                                         constant GlyphToneSurface *surfaces [[buffer(1)]],
+                                         texture2d<float, access::read> inks [[texture(0)]],
+                                         texture2d<float, access::read> base [[texture(1)]],
+                                         texture2d<float, access::read> veil [[texture(2)]]) {
+    return float4(glyphToneEmitted(in.position.xy, e, surfaces, inks, base, veil), 1.0);
+}
+
+// A glow of both reaches: the draw's reach gets the light and the other nothing.
+fragment GlyphEmitPair glyph_tone_emit_pair_fragment(GlyphFullOut in [[stage_in]],
+                                                     constant GlyphToneEmit &e [[buffer(0)]],
+                                                     constant GlyphToneSurface *surfaces [[buffer(1)]],
+                                                     texture2d<float, access::read> inks [[texture(0)]],
+                                                     texture2d<float, access::read> base [[texture(1)]],
+                                                     texture2d<float, access::read> veil [[texture(2)]]) {
+    float3 light = glyphToneEmitted(in.position.xy, e, surfaces, inks, base, veil);
+    GlyphEmitPair out;
+    out.near = float4(e.head.z == 0u ? light : float3(0.0), 1.0);
+    out.wide = float4(e.head.z == 1u ? light : float3(0.0), 1.0);
+    return out;
 }

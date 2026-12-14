@@ -5,7 +5,9 @@ import CozyCore
 /// A theme's tone (R3–R6, R11), made only for a theme drawn in tone (`GlyphTraits.tone`): its pipelines, its
 /// thresholds' textures and its surfaces' buffer, made once at `prepare`; each view's tone grid of three textures and
 /// the plates of its tone stills and parts (`Textures`); the tone grid's pass (`encodeGrid`) and the toned image's draw
-/// in the target (`encodeImage`). `GlyphTone.metal` holds its shaders. A theme without tone makes none of it.
+/// in the target (`encodeImage`), which adds the glow's light a surface takes; the glow's emit pass draws the tone grid
+/// a surface feeds it from through `GlyphLight.Emitter.tone`. `GlyphTone.metal` holds its shaders. A theme without tone
+/// makes none of it.
 final class GlyphTones {
     /// The surfaces a tone cell's five bits can name.
     static let surfaceBits = 32
@@ -13,8 +15,11 @@ final class GlyphTones {
     /// A plate, a point a tone cell; tone cells laid into the tone grid from a plate and as points, and a lift's the
     /// same two ways; the toned image.
     private let platePoints, layPlate, layPoints, liftPlate, liftPoints, image: MTLRenderPipelineState
+    /// The toned image that reads the glow's reaches: made only for a theme with a glow whose surfaces take it or whose
+    /// glow has haze. A frame without a glow draws `image`, which reads none of it.
+    private let litImage: MTLRenderPipelineState?
     /// The surfaces as `GlyphToneSurface` records, every number bounded (`record`).
-    private let surfaces: MTLBuffer
+    let surfaces: MTLBuffer
     let surfaceCount: Int
     /// A bit for each of the surfaces whose ramp can be drawn: a cell of any other is not laid.
     let drawnSurfaces: UInt32
@@ -67,12 +72,16 @@ final class GlyphTones {
         Layers(records: try GlyphScene.buffer(laid.records, device: device, label: label), layers: laid.layers)
     }
 
-    init(theme: GlyphTheme, traits: GlyphTraits, device: MTLDevice, library: MTLLibrary) throws {
+    /// `light` is the theme's glow, made before its tone: its reaches are what the toned image reads.
+    init(theme: GlyphTheme, traits: GlyphTraits, light: GlyphLight?, device: MTLDevice, library: MTLLibrary) throws {
         let held = theme.surfaces.prefix(Self.surfaceBits)
-        var records = [UInt32](), drawn: UInt32 = 0
+        var records = [UInt32](), drawn: UInt32 = 0, takes = false
         for (k, surface) in held.enumerated() {
             let record = Self.record(surface, inks: theme.inks.count)
-            if record[0] != 0 { drawn |= 1 << UInt32(k) }
+            if record[0] != 0 {
+                drawn |= 1 << UInt32(k)
+                if Float(bitPattern: record[6]) > 0 { takes = true }
+            }
             records += record
         }
         drawnSurfaces = drawn
@@ -89,9 +98,12 @@ final class GlyphTones {
         blue = try Self.texture(.blue, device: device)
         bayer = traits.thresholds.contains(.bayer) ? try Self.texture(.bayer, device: device) : nil
 
-        func function(_ name: String) throws -> MTLFunction {
-            guard let made = library.makeFunction(name: name) else { throw SceneRendererError.missingFunction(name) }
-            return made
+        func function(_ name: String, near: Bool = false, wide: Bool = false) throws -> MTLFunction {
+            let constants = MTLFunctionConstantValues()
+            var near = near, wide = wide
+            constants.setConstantValue(&near, type: .bool, index: 11)
+            constants.setConstantValue(&wide, type: .bool, index: 12)
+            return try library.makeFunction(name: name, constantValues: constants)
         }
         let plate = MTLRenderPipelineDescriptor()
         plate.label = "glyph_tone_plate_fragment"
@@ -136,18 +148,26 @@ final class GlyphTones {
         liftPoints = try lay("glyph_tone_point_vertex", "glyph_tone_point_lift_fragment", lift: true)
 
         // Source-over, its alpha 0 where no tone cell lies, so the target shows there.
-        let image = MTLRenderPipelineDescriptor()
-        image.label = "glyph_tone_image_fragment"
-        image.vertexFunction = try function("glyph_full_vertex")
-        image.fragmentFunction = try function("glyph_tone_image_fragment")
-        let target = image.colorAttachments[0]!
-        target.pixelFormat = .bgra8Unorm
-        target.isBlendingEnabled = true
-        target.sourceRGBBlendFactor = .sourceAlpha
-        target.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        target.sourceAlphaBlendFactor = .one
-        target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        self.image = try device.makeRenderPipelineState(descriptor: image)
+        func image(near: Bool, wide: Bool) throws -> MTLRenderPipelineState {
+            let image = MTLRenderPipelineDescriptor()
+            image.label = "glyph_tone_image_fragment"
+            image.vertexFunction = try function("glyph_full_vertex")
+            image.fragmentFunction = try function("glyph_tone_image_fragment", near: near, wide: wide)
+            let target = image.colorAttachments[0]!
+            target.pixelFormat = .bgra8Unorm
+            target.isBlendingEnabled = true
+            target.sourceRGBBlendFactor = .sourceAlpha
+            target.destinationRGBBlendFactor = .oneMinusSourceAlpha
+            target.sourceAlphaBlendFactor = .one
+            target.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+            return try device.makeRenderPipelineState(descriptor: image)
+        }
+        self.image = try image(near: false, wide: false)
+        if let light, takes || light.glow.haze > 0 {
+            litImage = try image(near: light.glow.near != nil, wide: light.glow.wide != nil)
+        } else {
+            litImage = nil
+        }
     }
 
     /// A threshold's ranks as an r16Uint texture of its side.
@@ -172,12 +192,15 @@ final class GlyphTones {
     // MARK: The surfaces
 
     /// The words of one `GlyphToneSurface`.
-    static let recordWords = 16
+    static let recordWords = 24
 
     /// `GlyphToneSurface` in GlyphTone.metal: how many inks its ramp has, 0 for a ramp whose count is outside
-    /// `GlyphCaps.toneRamp` or which names an ink the theme lacks, so its cells are not drawn; its threshold; its
-    /// dither held to `GlyphCaps.toneDither`, 1 when it is not a number; its grain the nearest of `GlyphCaps.toneGrains`,
-    /// 1 when it is not a number; and its ramp's inks.
+    /// `GlyphCaps.toneRamp` or which names an ink the theme lacks, so its cells are not drawn; its threshold; the reach
+    /// it emits to, none for a strength that is not finite or not over 0; whether it has a `lit` ramp, which it has
+    /// only when that is as long as its ramp and names only the theme's inks; its dither held to `GlyphCaps.toneDither`,
+    /// 1 when it is not a number; its grain the nearest of `GlyphCaps.toneGrains`, 1 when it is not a number; its
+    /// `takes` held to `GlyphCaps.toneTakes`, 0 when it is not finite; its emit strength held to
+    /// `GlyphCaps.emitStrength`; its ramp's inks and its `lit` ramp's.
     static func record(_ surface: GlyphSurface, inks: Int) -> [UInt32] {
         var out = [UInt32](repeating: 0, count: recordWords)
         let inks = min(inks, GlyphCaps.inks)
@@ -185,11 +208,23 @@ final class GlyphTones {
         let drawn = GlyphCaps.toneRamp.contains(ramp.count) && ramp.allSatisfy { $0 >= 0 && $0 < inks }
         out[0] = drawn ? UInt32(ramp.count) : 0
         out[1] = surface.threshold == .blue ? 1 : 0
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+        }
+        let strength = surface.emits.map { bounded($0.strength, GlyphCaps.emitStrength) } ?? 0
+        if let emits = surface.emits, strength > 0 { out[2] = emits.reach == .wide ? 2 : 1 }
+        let lit = surface.lit.flatMap { lit in
+            drawn && lit.count == ramp.count && lit.allSatisfy { $0 >= 0 && $0 < inks } ? lit : nil
+        }
+        out[3] = lit == nil ? 0 : 1
         let range = GlyphCaps.toneDither
         let dither = surface.dither.isNaN ? range.upperBound : min(max(surface.dither, range.lowerBound), range.upperBound)
         out[4] = Float(dither).bitPattern
         out[5] = Float(grain(surface.grain)).bitPattern
+        out[6] = Float(bounded(surface.takes, GlyphCaps.toneTakes)).bitPattern
+        out[7] = Float(strength).bitPattern
         if drawn { for (k, ink) in ramp.enumerated() { out[8 + k] = UInt32(ink) } }
+        if let lit { for (k, ink) in lit.enumerated() { out[16 + k] = UInt32(ink) } }
         return out
     }
 
@@ -364,14 +399,17 @@ final class GlyphTones {
         var span: SIMD4<Float>
         var origin: SIMD4<Int32>
         var count: SIMD4<UInt32>
+        var glow: SIMD4<Float>
     }
 
     /// The toned image's draw into the marks' pass, under its scissor: one full-target draw that reads the tone grid
     /// (each attachment soft by its step, R4), the surfaces and the thresholds and lays each pixel's ink where a tone
-    /// cell lies, toward the text only where the fade's weight is over the pixel's threshold. The marks' pipeline is
-    /// left set to this one.
+    /// cell lies, toward the text only where the fade's weight is over the pixel's threshold. `glow` is the frame's
+    /// glow, its numbers and its textures, in a frame where it ran: its light is then added to the tone a surface takes
+    /// and its haze laid over the pixel (R5). The marks' pipeline is left set to this one.
     func encodeImage(
-        textures: Textures, grid: GlyphGrid, tone: Int, inks: MTLTexture, into encoder: MTLRenderCommandEncoder
+        textures: Textures, grid: GlyphGrid, tone: Int, inks: MTLTexture,
+        glow: (glow: GlyphGlow, textures: GlyphLight.Textures)? = nil, into encoder: MTLRenderCommandEncoder
     ) {
         let fit = grid.fit
         // Target pixels a theme point; the grid's edges and the canvas's lie on whole pixels.
@@ -386,8 +424,16 @@ final class GlyphTones {
                 Int32(clamping: Int(left) + grid.canvasColumn * cell.width),
                 Int32(clamping: Int(top) + grid.canvasRow * cell.height),
                 Int32(clamping: grid.canvasColumn * Int(tone)), Int32(clamping: grid.canvasRow * Int(tone))),
-            count: SIMD4(UInt32(surfaceCount), 0, 0, 0))
-        encoder.setRenderPipelineState(self.image)
+            count: SIMD4(UInt32(surfaceCount), UInt32(tone), 0, 0),
+            glow: SIMD4(
+                Float(glow?.glow.near?.gain ?? 0), Float(glow?.glow.wide?.gain ?? 0), Float(glow?.glow.haze ?? 0), 0))
+        if let litImage, let glow {
+            encoder.setRenderPipelineState(litImage)
+            if let near = glow.textures.near { encoder.setFragmentTexture(near.emit, index: 6) }
+            if let wide = glow.textures.wide { encoder.setFragmentTexture(wide.blurred, index: 7) }
+        } else {
+            encoder.setRenderPipelineState(self.image)
+        }
         encoder.setFragmentBytes(&image, length: MemoryLayout<Image>.stride, index: 0)
         encoder.setFragmentBuffer(surfaces, offset: 0, index: 1)
         encoder.setFragmentTexture(textures.base, index: 0)
