@@ -91,8 +91,9 @@ import CozyCore
         let (image, stats) = try render(Self.theme([Self.marks("marks", rows: [128, 192]), Self.tone("tone")]))
         #expect(!Self.holdsGreen(image, Self.a))
         #expect(Self.holdsGreen(image, Self.b))
-        // Every cell stands before the tone: no second marks' draw.
+        // Every cell stands before the tone: no second marks' draw, and no texture that says before or after.
         #expect(stats.marksAfter == 0)
+        #expect(!stats.afterTexture)
     }
 
     @Test func aMarkAfterTheTonedImageLiesOverIt() throws {
@@ -103,6 +104,7 @@ import CozyCore
         // A's pixels are the marks' and the tone's, black; a square's edge blends the two.
         #expect(others.allSatisfy { $0.r == 0 && $0.b == 0 }, "\(Set(others).prefix(4))")
         #expect(stats.marksAfter == 1)
+        #expect(stats.afterTexture)
     }
 
     @Test func aShadeAndAFieldOfMarksAfterTheTonedImageLieOverIt() throws {

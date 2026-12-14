@@ -41,12 +41,15 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The second marks' draws over the toned image (R8), 0 or 1: one in a frame where the image is drawn and a cell
     /// entry after its place shows, in a theme where such an entry can (`GlyphTraits.cellsOverTone`).
     public var marksAfter: Int
+    /// Whether the view holds the texture that says, a cell, before or after the toned image: only a view drawn by a
+    /// density whose cells can stand after it (`GlyphTraits.cellsOverTone`) does, and only its cells' pipelines write it.
+    public var afterTexture: Bool
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
         characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
-        toneEmits: Int = 0, marksAfter: Int = 0
+        toneEmits: Int = 0, marksAfter: Int = 0, afterTexture: Bool = false
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -65,6 +68,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.toneTextures = toneTextures
         self.toneEmits = toneEmits
         self.marksAfter = marksAfter
+        self.afterTexture = afterTexture
     }
 }
 
@@ -1168,7 +1172,7 @@ public final class GlyphScene: SceneSelfDrawing {
             scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
             characters: marked.characters, gathers: gathered == nil ? 0 : 1, tonePasses: toned.laid ? 1 : 0,
             toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits,
-            marksAfter: marked.after ? 1 : 0)
+            marksAfter: marked.after ? 1 : 0, afterTexture: textures.after != nil)
         return buffer
     }
 
