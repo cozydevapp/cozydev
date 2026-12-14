@@ -82,10 +82,10 @@ let package = Package(
         // target that links CQuickJS; the app never depends on it. Its shots
         // draw through the app's own SceneEngine, offscreen.
         // cozy.js, the library a theme is written against, runs before the theme's own sources; page.js is the script of the
-        // page the theme tool makes.
+        // page the theme tool makes. Fonts holds JetBrains Mono Regular, from which the bake draws a theme's characters.
         .target(
             name: "ThemeKit", dependencies: ["CozyCore", "CQuickJS", "SceneEngine"],
-            resources: [.copy("Resources/cozy.js"), .copy("Resources/page.js")],
+            resources: [.copy("Resources/cozy.js"), .copy("Resources/page.js"), .copy("Resources/Fonts")],
             swiftSettings: fastDebug),
         .executableTarget(name: "cozydev-theme", dependencies: ["ThemeKit", "CozyCore"]),
         .testTarget(
