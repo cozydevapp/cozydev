@@ -132,6 +132,12 @@ enum Debug {
         environment["COZYDEV_SCENE_STATS"].flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// `COZYDEV_PASS_STATS=1` adds each timed pass's mean and count to the
+    /// stats line, as the developer view's lines give them; without it, and
+    /// without the developer view, the stats are written with no per-pass
+    /// timer, so a cost run measures what it always has.
+    static var passStats: Bool { environment["COZYDEV_PASS_STATS"] == "1" }
+
     /// `COZYDEV_AGENT_STATS=<path>` has the app write every tab's agent there
     /// on each change, as JSON keyed by the tab's place (`AgentStats`), for
     /// smoke and measurements.

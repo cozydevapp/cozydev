@@ -185,11 +185,12 @@ public final class SceneView: NSView {
     private var redrawingAll = true
     private var statsTimer: Timer?
     private var stats: SceneStats?
-    /// The timed passes the stats line carries, counted a second at a time from the same samples as the developer
-    /// view's, apart from its meter, which closes on the view's own timer.
+    /// The timed passes the stats line carries (`timesPasses`), counted a second at a time from the same samples as
+    /// the developer view's, apart from its meter, which closes on the view's own timer.
     private var statsMeter = HUDMeter(count: 0)
     /// The developer view, while the engine's `hud` is on: its layer over the
-    /// scene, what it counts, the per-pass timer (also made while the stats are written) and the timer that shows it.
+    /// scene, what it counts, the per-pass timer (also made while the stats carry the passes) and the timer that shows
+    /// it.
     private var hud: HUDOverlay?
     private var meter = HUDMeter(count: 0)
     private var layerTimer: LayerTimer?
@@ -418,7 +419,7 @@ public final class SceneView: NSView {
         meter = HUDMeter(count: engine.content.layers.count)
         statsMeter = HUDMeter(count: engine.content.layers.count)
         framesSinceContent = 0
-        if hud != nil || stats != nil { layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content) }
+        if timesPasses { layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content) }
         // The new scene's lantern is never compared with the old one's: its readers are all looked at once.
         lanternWatch = LanternWatch()
         look = nil
@@ -786,7 +787,7 @@ public final class SceneView: NSView {
         let counted = !redrawingAll
         let level = engine.level
         let tick = schedule.tick(at: t)
-        // The timer is made only while the developer view shows or the stats are written.
+        // The timer is made only while the developer view shows or the stats carry the passes.
         let timing = layerTimer?.begin()
 
         // A frame in which only the man moved draws his overlay alone.
@@ -1119,7 +1120,7 @@ public final class SceneView: NSView {
         if let timing, let layerTimer {
             let passes = layerTimer.finish(timing)
             if hud != nil { meter.timed(passes) }
-            if stats != nil { statsMeter.timed(passes) }
+            if stats != nil, statsCarryPasses { statsMeter.timed(passes) }
         }
         // Last, so that a tick asked for again here is drawn after this frame is counted, at the level it set.
         frameLanded()
@@ -1148,7 +1149,7 @@ public final class SceneView: NSView {
             hud = nil
             hudTimer?.invalidate()
             hudTimer = nil
-            if stats == nil { layerTimer = nil }
+            if !timesPasses { layerTimer = nil }
         }
     }
 
@@ -1280,7 +1281,7 @@ public final class SceneView: NSView {
         if wanted, statsTimer == nil {
             stats = SceneStats(window: number)
             statsMeter = HUDMeter(count: engine.content.layers.count)
-            if layerTimer == nil { layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content) }
+            if timesPasses, layerTimer == nil { layerTimer = LayerTimer(device: engine.renderer.device, content: engine.content) }
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.writeStats() }
             timer.tolerance = 0.05
             RunLoop.main.add(timer, forMode: .common)
@@ -1289,12 +1290,34 @@ public final class SceneView: NSView {
             statsTimer.invalidate()
             self.statsTimer = nil
             stats = nil
-            if hud == nil { layerTimer = nil }
+            if !timesPasses { layerTimer = nil }
         }
     }
 
     private func writeStats() {
         guard var stats else { return }
+        if statsCarryPasses { writePasses(into: &stats) }
+        let line = stats.close(at: engine.now(), motion: Self.name(motion), level: Self.name(engine.level))
+        self.stats = stats
+        engine.appendStats(line)
+    }
+
+    /// Whether the stats line carries the timed passes: with the developer view or `passStats`, never with the
+    /// stats alone, so a cost run's line and frames are as they were before the passes were timed.
+    static func statsCarryPasses(hud: Bool, passStats: Bool) -> Bool { hud || passStats }
+
+    /// Whether the view's frames carry the per-pass timer: for the developer view, or for stats that carry the passes.
+    static func timesPasses(hud: Bool, stats: Bool, passStats: Bool) -> Bool {
+        hud || (stats && statsCarryPasses(hud: hud, passStats: passStats))
+    }
+
+    private var statsCarryPasses: Bool { Self.statsCarryPasses(hud: hud != nil, passStats: engine.passStats) }
+    private var timesPasses: Bool {
+        Self.timesPasses(hud: hud != nil, stats: stats != nil, passStats: engine.passStats)
+    }
+
+    /// The second's timed passes into the stats line.
+    private func writePasses(into stats: inout SceneStats) {
         statsMeter.close()
         func pass(_ key: String, _ counted: HUDMeter.Layer) -> SceneStats.Pass {
             SceneStats.Pass(key: key, ms: counted.msPerDraw, count: counted.timed)
@@ -1303,9 +1326,6 @@ public final class SceneView: NSView {
             pass("compose", statsMeter.compose), pass("gather", statsMeter.gather), pass("tone", statsMeter.tone),
             pass("tone_gather", statsMeter.toneGather),
         ])
-        let line = stats.close(at: engine.now(), motion: Self.name(motion), level: Self.name(engine.level))
-        self.stats = stats
-        engine.appendStats(line)
     }
 
     /// The motion's name in the stats and the app's `state`.

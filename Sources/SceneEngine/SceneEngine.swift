@@ -61,6 +61,9 @@ public final class SceneEngine {
     /// Where each view appends one `SceneStats` line a second
     /// (COZYDEV_SCENE_STATS), or nil for no stats at all.
     public var statsPath: String?
+    /// Whether the stats line carries each timed pass's mean and count (COZYDEV_PASS_STATS=1), which needs the
+    /// per-pass timer; the developer view turns both on as well.
+    public var passStats = false
 
     /// The scene's own seconds at the engine's (`now()`), which the layers
     /// are drawn at; nil draws them at the engine's. The remote's pause and

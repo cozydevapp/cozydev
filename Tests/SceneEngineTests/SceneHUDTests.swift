@@ -182,4 +182,17 @@ import CozyCore
         #expect(!plain.contains { $0.hasPrefix("tone") || $0.hasPrefix("gather-tone") }, "\(plain)")
         #expect(plain.contains("compose 1/s 1.000 ms"), "\(plain)")
     }
+
+    @Test func theStatsAloneTimeNoPassAndCarryNone() {
+        // A cost run writes the stats alone: its frames carry no per-pass timer and its line no pass.
+        #expect(!SceneView.timesPasses(hud: false, stats: true, passStats: false))
+        #expect(!SceneView.statsCarryPasses(hud: false, passStats: false))
+        // The passes are timed and carried with COZYDEV_PASS_STATS=1 or with the developer view.
+        #expect(SceneView.timesPasses(hud: false, stats: true, passStats: true))
+        #expect(SceneView.statsCarryPasses(hud: false, passStats: true))
+        #expect(SceneView.timesPasses(hud: true, stats: false, passStats: false))
+        #expect(SceneView.statsCarryPasses(hud: true, passStats: false))
+        // Nothing asks for them: no timer.
+        #expect(!SceneView.timesPasses(hud: false, stats: false, passStats: true))
+    }
 }

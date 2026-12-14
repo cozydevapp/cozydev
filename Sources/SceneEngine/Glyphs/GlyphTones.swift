@@ -376,11 +376,14 @@ final class GlyphTones {
         // A lift adds its r to what lies there and replaces its g and b.
         encoder.setBlendColor(red: 1, green: 0, blue: 0, alpha: 0)
         encoder.setVertexBuffer(layers.records, offset: 0, index: 0)
+        // Whether the pass drew anything beyond its clears: one that lays nothing has no time to give (`LayerTimer`).
+        var drew = false
         for draw in showing {
             if let gathered, draw.entry == gathered.first, let layGathered {
                 encoder.setRenderPipelineState(layGathered)
                 encoder.setFragmentTexture(gathered.texture, index: 0)
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                drew = true
                 continue
             }
             guard let layer = layers.layers[draw.entry] else { continue }
@@ -393,6 +396,7 @@ final class GlyphTones {
                 for index in shown {
                     encoder.setFragmentTexture(plates[index], index: 0)
                     encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                    drew = true
                 }
                 continue
             }
@@ -405,8 +409,10 @@ final class GlyphTones {
                 guard frame.count > 0 else { continue }
                 encoder.drawPrimitives(type: .point, vertexStart: frame.first, vertexCount: frame.count)
                 encoded.cells += frame.count
+                drew = true
             }
         }
+        if !drew { timing?.drewNothing(LayerTimer.tone) }
         encoder.endEncoding()
         return encoded
     }

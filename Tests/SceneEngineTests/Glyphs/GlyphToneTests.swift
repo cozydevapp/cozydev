@@ -480,4 +480,24 @@ import CozyCore
         #expect(!Self.pixels(plain, x: region.x, y: region.y).contains { $0 == Scene.red || $0 == Self.blue })
         #expect(plainStats.tonePasses == 0)
     }
+
+    @Test func aToneGridPassThatLaysNothingGivesNoTime() throws {
+        // A loop whose showing frame holds no tone cell: the tone grid's pass is encoded and lays nothing, so its
+        // samples say nothing; a loop whose frame holds cells is timed.
+        func toneTimes(_ frame: [GlyphToneCell]) throws -> [LayerTimer.PassTime]? {
+            let scene = GlyphScene(
+                theme: Self.theme([Self.toneLayer("loop", kind: .loop, frames: [frame])], surfaces: [Self.blackAndWhite()]),
+                world: { WorldInputs() })
+            // A GPU that cannot sample at stage boundaries has no timer, and nothing here to time.
+            guard let timer = LayerTimer(device: renderer.device, content: scene) else { return nil }
+            let timing = try #require(timer.begin())
+            _ = try OffscreenRender.render(
+                glyphs: scene, frame: Scene.frame(960, 600, textRight: 720), scale: 2, renderer: renderer, timing: timing)
+            #expect(scene.stats(view: 1)?.tonePasses == 1)
+            return timer.finishPasses(timing).filter { $0.layer == LayerTimer.tone }
+        }
+        guard let empty = try toneTimes([]), let laid = try toneTimes(Self.block(tone: 128)) else { return }
+        #expect(empty.count == 1 && empty.allSatisfy { !$0.drew && $0.spanMs == nil }, "\(empty)")
+        #expect(laid.count == 1 && laid.allSatisfy { $0.drew && $0.spanMs != nil }, "\(laid)")
+    }
 }

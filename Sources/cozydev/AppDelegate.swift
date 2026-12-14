@@ -609,6 +609,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         func engine(_ content: SceneContent) throws -> SceneEngine {
             let engine = try SceneEngine(renderer: renderer, content: content, system: system)
             engine.statsPath = Debug.sceneStatsPath
+            engine.passStats = Debug.passStats
             return engine
         }
         do {
