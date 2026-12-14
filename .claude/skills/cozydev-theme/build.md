@@ -557,7 +557,8 @@ a fresh judge, about half to two thirds. The calls are in `vocabulary.md`: `g.ma
   strokes read as one stone.
 
 **Bodies.**
-- **A body is the surface's own dark colour, darker than the sky in every light, by day too.** The light is in the
+- **A body is the surface's own dark colour, darker than the sky wherever the sky is not near black: by day and at
+  dusk.** At night it is a dark silhouette just off the black sky. The light is in the
   letters. The hut's first day gave snow and stone light bodies, a white slab and a grey slab under faint letters,
   and read as a painted picture; with dark bodies and lit letters the day reads as the night does. A snow body a
   little lighter than the stone's keeps the two apart.
