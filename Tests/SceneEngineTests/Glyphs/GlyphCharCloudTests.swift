@@ -82,13 +82,15 @@ import CozyCore
         GlyphMaterial(among: among, gain: gain, dim: dim)
     }
 
-    /// A theme of `stack` on a canvas `columns` cells across and 100 down, with `chars` and `materials`.
+    /// A theme of `stack` on a canvas `columns` cells across and 100 down, with `chars` and `materials`, its ground
+    /// `ground`.
     static func theme(
         _ stack: [GlyphEntry], columns: Int = 60, chars: GlyphChars? = quarters, glow: GlyphGlow? = nil,
-        materials: [GlyphMaterial] = [material()]
+        materials: [GlyphMaterial] = [material()], ground: GlyphCanvas.Ground = .soft
     ) -> GlyphTheme {
         var theme = Scene.theme(
-            canvas: GlyphCanvas(columns: columns, rows: 100, anchor: .top, cell: cell, densities: [1]),
+            canvas: GlyphCanvas(
+                columns: columns, rows: 100, anchor: .top, cell: cell, densities: [1], ground: ground),
             stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: inks)], stack: stack)
         theme.chars = chars
         theme.glow = glow
@@ -431,9 +433,15 @@ import CozyCore
         let forty = try render(Self.theme([Self.cloud([Self.point(30, 30)])], materials: many)).image
         #expect(Self.shows(forty, over: bare, 30, 30).character == 4, "a theme of 40 materials")
 
-        // A ground that is no ink of the theme's four is drawn without a trap.
-        var grounded = Self.material()
-        grounded.ground = 4000
-        _ = try render(Self.theme([Self.cloud([Self.point(30, 30)])], materials: [grounded]))
+        // A ground that is no ink of the theme's four, past them or before the first, is no ground: on a green ground,
+        // a point of no character leaves the cell as the green alone draws it.
+        let green = Scene.still("green", [Self.put(30, 30, mark: .none, ground: 7)])
+        let under = try render(Self.theme([green])).image
+        for ground in [4000, 4, -1] {
+            let grounded = GlyphMaterial(among: [0], gain: 1, dim: 1, ground: ground)
+            let image = try render(
+                Self.theme([green, Self.cloud([Self.point(30, 30)])], materials: [grounded])).image
+            #expect(Self.pixels(image, 30, 30) == Self.pixels(under, 30, 30), "ground ink \(ground) of 4")
+        }
     }
 }

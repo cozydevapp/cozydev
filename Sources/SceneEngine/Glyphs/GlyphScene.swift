@@ -430,7 +430,8 @@ public final class GlyphScene: SceneSelfDrawing {
         }
         pendingClouds = nil
         if let clouds, traits.charClouds.contains(where: { clouds.first[$0] != nil }) {
-            gather = try GlyphGather(device: device, library: library, materials: theme.materials)
+            gather = try GlyphGather(
+                device: device, library: library, materials: theme.materials, inks: theme.inks.count)
         }
         self.device = device
         var light: GlyphLight?

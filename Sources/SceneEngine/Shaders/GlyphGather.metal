@@ -12,8 +12,11 @@ using namespace metal;
 //      material's ground ink into `body`. A depth texture keeps the nearest, its depth over a reach no point of a cloud
 //      can pass;
 //   2. in the cells' pass, at the stack place of the first of those clouds that shows, one full-grid draw: a cell a
-//      point landed in takes mark `char` of the character `written` holds, in its ink; its ground is masked off by the
-//      pipeline, and a cell no point landed in is discarded, so both are as they lie.
+//      point landed in takes mark `char` of the character `written` holds, in its ink, and where `written`'s ground
+//      bit says its material has a ground, `body`'s ink as its ground (R6), not dimmed by the point's light; a cell won
+//      by a material without one keeps its ground, as the pipeline blends the ground by the fragment's alpha, and a
+//      cell no point landed in is discarded, so it is as it lies. The fade toward the text, the cells' last pass,
+//      fades a body as any ground.
 
 // What the gather pass reads beside a cloud's view: x how many materials the buffer holds; y the reach a point's depth
 // is counted over, so that every depth a point can have lies within 0…1.
@@ -62,7 +65,8 @@ vertex GlyphGatherOut glyph_gather_vertex(uint vid [[vertex_id]], const device G
     // The point's material, bits 13–17 of its third word (R1); one the buffer lacks, or of no character, lands
     // nowhere (R3).
     uint index = (points[vid].w2 >> 13u) & 31u;
-    bool held = index < uint(g.gather.x) && materials[min(index, 31u)].count > 0u;
+    // `materials[index]` is read only when `index` is below the buffer's count: the `&&` stops before it otherwise.
+    bool held = index < uint(g.gather.x) && materials[index].count > 0u;
     if (held && glyphCloudSee(points[vid], vid - uint(c.canvas.w), c, d, s)) {
         cell = floor((s.at - d.target.zw) / float2(d.look.w, d.place.w));
     }
@@ -104,16 +108,21 @@ struct GlyphGatherCells {
     float4 mark [[color(2)]];
 };
 
-// A cell a point landed in: the character `written` holds in the ink it holds, its ground masked off by the pipeline.
-// Any other cell is left as it lies. A texel of no character (which the gather does not write) is mark 0, none.
+// A cell a point landed in: the character `written` holds in the ink it holds, on `body`'s ground where the ground bit
+// (128 of the alpha's 255) says its material has one; the pipeline blends the ground by its alpha, so without the bit
+// the cell keeps its own. Any other cell is left as it lies. A texel of no character (which the gather does not write)
+// is mark 0, none.
 fragment GlyphGatherCells glyph_gather_cells_fragment(GlyphFullOut in [[stage_in]],
-                                                      texture2d<float, access::read> written [[texture(1)]]) {
-    float4 t = written.read(uint2(in.position.xy));
+                                                      texture2d<float, access::read> written [[texture(1)]],
+                                                      texture2d<float, access::read> body [[texture(2)]]) {
+    uint2 cell = uint2(in.position.xy);
+    float4 t = written.read(cell);
     if (!(t.a > 0.0)) discard_fragment();
-    uint code = uint(round(t.a * 255.0)) & 127u;
+    uint stored = uint(round(t.a * 255.0));
+    uint code = stored & 127u;
     GlyphGatherCells out;
     out.ink = float4(t.rgb, 1.0);
-    out.ground = float4(0.0);
+    out.ground = float4(body.read(cell).rgb, (stored & 128u) != 0u ? 1.0 : 0.0);
     out.mark = code == 0u ? float4(0.0, 0.0, 0.0, 1.0)
                           : float4(float(GLYPH_GATHER_CHAR) / 255.0, float(min(code - 1u, 63u)) / 63.0, 0.0, 1.0);
     return out;
