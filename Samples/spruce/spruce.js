@@ -4,8 +4,8 @@
 // in sparse ones, and a cell whose nearest point lies in the dark is empty yet hides what is behind it. Its boughs hang
 // in seven deep tiers drooping at their tips, with snow on their upper sides; warm lights lie on the boughs, shining
 // into the near glow, which lies on the letters about them; and its foot stands in a mound of snow between two
-// drifts, their crests written in low strokes picked by the shape of the light they catch and their bodies a faint
-// pale ground with specks, the tree's shadow over them to the right. When the agent asks, a star of strokes comes out
+// drifts, their crests written in low strokes picked by the shape of the light they catch and their bodies in specks
+// on the dark, no ground painted under them, the tree's shadow over them to the right. When the agent asks, a star of strokes comes out
 // at the tree's top, on the axis it turns about, so it stands still while the tree turns under it, and breathes; when
 // the question is urgent the star burns red and beats once a second with its rays reaching out.
 //
@@ -65,21 +65,18 @@ const SNOW = byStop([226, 236, 255], [255, 230, 204], [244, 248, 250]);
 const WOOD = byStop([170, 120, 84], [204, 136, 86], [176, 130, 96]);
 // The lights in the boughs, full at night, dimmer by day.
 const LAMPS = [byStop([255, 196, 110], [255, 208, 140], [178, 160, 124]), byStop([255, 150, 84], [255, 170, 110], [176, 140, 112])];
-// The snow on the ground, drawn twice, since a letter's ground is a share of its own ink in sevenths and so the share
-// that matches a dim body (a seventh) cannot match a pale one. In the dark, one hue a stop: the body a ground of 7 to
-// 11 % of it, about three times the dark beside it, a speck seven times its body's ground, so its own ground (a seventh
-// of its ink) is the body's exactly, the crest's strokes 75 to 100 % of the hue on a seventh, a rim a little lighter
-// than the body. In the light, a pale blue-white, the lightest thing in the scene: the body 50 to 60 % of it, a speck
-// 1.4 times its body's ground on five sevenths of its ink, and the crest's strokes 92 to 100 % of it on six sevenths,
-// so the rim stands whiter than the body under it.
+// The snow on the ground, drawn twice, one hue a stop in the dark and a pale blue-white in the light, written in
+// strokes and specks alone on the dark, as the tree is: a painted ground under them read as a grey blur. In the dark
+// the specks are 49 to 77 % of the hue and the crest's strokes 75 to 100 %; in the light the specks 70 to 84 % and the
+// crest 92 to 100 %, the lightest thing in the scene.
 const SNOW_HUE = byStop([214, 226, 255], [255, 228, 200], [236, 242, 250]);
 const SNOW_DAY_HUE = { night: [70, 76, 96], dawn: [84, 90, 110], dusk: [84, 86, 104], gold: [255, 226, 200], day: [236, 244, 255] };
 const scaled = (c, v) => ({ night: c.night.map((x) => x * v), dawn: c.dawn.map((x) => x * v), dusk: c.dusk.map((x) => x * v),
   gold: c.gold.map((x) => x * v), day: c.day.map((x) => x * v) });
 const SNOW_STEPS = 6, BODY_STEPS = 8;
 const SNOW_LOOKS = [
-  { when: "dark", hue: SNOW_HUE, body: (k) => 0.07 + 0.04 * k / (BODY_STEPS - 1), speck: 7, crest: [0.75, 1], ground: 1 / 7, rim: 1 / 7 },
-  { when: "!dark", hue: SNOW_DAY_HUE, body: (k) => 0.5 + 0.1 * k / (BODY_STEPS - 1), speck: 1.4, crest: [0.92, 1], ground: 5 / 7, rim: 6 / 7 },
+  { when: "dark", hue: SNOW_HUE, body: (k) => 0.07 + 0.04 * k / (BODY_STEPS - 1), speck: 7, crest: [0.75, 1] },
+  { when: "!dark", hue: SNOW_DAY_HUE, body: (k) => 0.5 + 0.1 * k / (BODY_STEPS - 1), speck: 1.4, crest: [0.92, 1] },
 ];
 // The star: gold, its heart nearly white; urgent, red and its heart orange.
 const STAR = byStop([255, 214, 120], [255, 214, 130], [255, 222, 150]);
@@ -221,8 +218,8 @@ const snowTop = (x) => FOOT[1] - mound(x);
 const snowHalf = (y, side) => Math.min(side < 0 ? FOOT[0] - 26 : 214 - FOOT[0],
   50 + 2.4 * Math.max(0, y - FOOT[1] + 14)) - 12 * vnoise(y / 6.5, side * 3.1 + 7);
 // The light the snow catches at a point of the strip, 0...1, or -1 off the snow: its crest catches the light where the
-// mound turns to it (the left), less in the tree's shadow to the right; its body is pale, faint in the dark and the
-// lightest thing in the scene by day, with specks of light that grow sparser toward its ends and the window's foot.
+// mound turns to it (the left), less in the tree's shadow to the right; its body is specks of light, thick under the
+// crest and sparser toward its ends and the window's foot.
 function snowAt(x, y) {
   const top = snowTop(x), d = x - FOOT[0];
   if (y < top || Math.abs(d) > snowHalf(y, Math.sign(d) || 1)) return -1;
@@ -231,9 +228,10 @@ function snowAt(x, y) {
   const crestLight = (0.62 + 0.5 * clamp(slope, -0.6, 0.6)) * shade;
   const under = y - top;
   if (under < 3) return clamp(crestLight * (0.7 + 0.3 * vnoise(x / 3.5, 9.1)), 0.45, 1) + 2;
-  // A speck: one small patch in about fourteen, a point and a half across and high, fewer away from the mound.
-  const fewer = (1 - smooth(0.6, 1, Math.abs(d) / snowHalf(y, Math.sign(d) || 1))) * (1 - 0.5 * smooth(0, 50, under));
-  return h2(Math.floor(x / 1.4) + 0.5, Math.floor(y / 1.6) + 0.5) > 1 - 0.07 * fewer ? 1 : 0;
+  // A speck: one small patch in about five under the crest, a point and a half across and high, fewer away from the
+  // mound and down toward the window's foot, where one in about twenty is left.
+  const fewer = (1 - smooth(0.6, 1, Math.abs(d) / snowHalf(y, Math.sign(d) || 1))) * (1 - 0.7 * smooth(0, 50, under));
+  return h2(Math.floor(x / 1.4) + 0.5, Math.floor(y / 1.6) + 0.5) > 1 - 0.18 * fewer ? 1 : 0;
 }
 
 function generate() {
@@ -252,9 +250,8 @@ function generate() {
   ink(DARK);  // ink 0: the dark the tree stands in
   const needle = NEEDLES.map(ink), snow = ink(SNOW), wood = ink(WOOD), lamp = LAMPS.map(ink);
   const snowSets = SNOW_LOOKS.map((look) => ({
-    when: look.when, ground: look.ground, rim: look.rim,
+    when: look.when,
     crest: Array.from({ length: SNOW_STEPS }, (_, k) => ink(scaled(look.hue, mix(look.crest[0], look.crest[1], k / (SNOW_STEPS - 1))))),
-    body: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.body(k)))),
     speck: Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(look.hue, look.speck * look.body(k)))),
   }));
   const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM);
@@ -264,9 +261,9 @@ function generate() {
   // The grid of this density: a cell's sides in points.
   const cw = g.cell.width, ch = g.cell.height;
 
-  // ---- the snow on the ground: a still under the tree, one for the dark and one for the light. Every cell of it is a
-  // put: its body a space on its ground, its crest and specks the stroke nearest the shape of their light; no row holds
-  // one stroke for more than five cells, the sixth taking the next nearest ----
+  // ---- the snow on the ground: a still under the tree, one for the dark and one for the light. Its crest and specks
+  // are puts, the stroke nearest the shape of their light, with no ground under them; the rest of its body is left to
+  // the dark. No row holds one stroke for more than five cells, the sixth taking the next nearest ----
   const drawSnow = (set) => (f) => {
     for (let j = 0; j < g.rows; j++) {
       let last = null, run = 0;
@@ -288,10 +285,10 @@ function generate() {
         last = char;
         const away = 0.5 * (Math.abs(x0 + cw / 2 - FOOT[0]) / 110 + Math.max(0, y0 - FOOT[1]) / 90);
         const level = clamp(Math.round((1 - away) * (BODY_STEPS - 1)), 0, BODY_STEPS - 1);
-        if (char === " ") { f.put(i, j, { mark: "char", char, ink: set.body[level], ground: 1 }); continue; }
-        if (!edge) { f.put(i, j, { mark: "char", char, ink: set.speck[level], ground: set.ground }); continue; }
+        if (char === " ") continue;
+        if (!edge) { f.put(i, j, { mark: "char", char, ink: set.speck[level] }); continue; }
         const step = clamp(Math.round(most * SNOW_STEPS) - 1, 0, SNOW_STEPS - 1);
-        f.put(i, j, { mark: "char", char, ink: set.crest[step], ground: set.rim });
+        f.put(i, j, { mark: "char", char, ink: set.crest[step] });
       }
     }
   };
