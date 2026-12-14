@@ -1,0 +1,28 @@
+{
+  "moments": [
+    {"name": "night", "about": "The hut at night in late October: the aurora behind it, the windows and the lantern lit.", "at": "2026-10-26T22:00", "steps": [], "watch": {"from": 0, "to": 8}, "expect": []},
+    {"name": "dusk", "about": "The hut at dusk: the sky violet, the bodies coming out of it, the aurora faint.", "at": "2026-10-26T17:05", "steps": [], "watch": {"from": 0, "to": 8}, "expect": []},
+    {"name": "day", "about": "The hut by day: a pale winter sky, the solids dark bodies with lit letters on them.", "at": "2026-10-26T12:30", "steps": [], "watch": {"from": 0, "to": 8}, "expect": []},
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: the lantern by the door is lit bright and its light breathes on the wall and the snow round it.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "shows:lantern-asking", "shows:lantern-breath"]},
+        {"never": true, "holds": ["shows:lantern-urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the lantern burns red and beats once a second, its halo swelling.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 2.5, "holds": ["urgent", "shows:lantern-urgent"]}
+      ]
+    }
+  ]
+}
