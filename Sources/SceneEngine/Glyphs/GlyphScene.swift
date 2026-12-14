@@ -26,11 +26,13 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var cellsDrawn: Int
     /// Whether the marks' pass bound the theme's characters' texture: only a scene that made one binds it.
     public var characters: Bool
+    /// The gather passes the frame encoded, 0 or 1: one in a frame where a cloud in characters shows (R8).
+    public var gathers: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
-        characters: Bool = false
+        characters: Bool = false, gathers: Int = 0
     ) {
         self.passes = passes
         self.richMarks = richMarks
@@ -43,6 +45,7 @@ public struct GlyphFrameStats: Equatable, Sendable {
         self.cellDraws = cellDraws
         self.cellsDrawn = cellsDrawn
         self.characters = characters
+        self.gathers = gathers
     }
 }
 
@@ -101,6 +104,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private var pendingClouds: [Int: Data]?
     /// The clouds' points: made only for a theme with a cloud that holds a point.
     var clouds: GlyphClouds?
+    /// The gather of the clouds in characters (R8): made only for a theme with such a cloud that holds a point.
+    private var gather: GlyphGather?
     private var device: MTLDevice?
     /// The theme's characters as the marks' pass samples them (`GlyphCharAtlas`), made once at `prepare` and drawn
     /// with by every density and view; nil for a theme without characters, or whose images do not fit its cell.
@@ -229,10 +234,12 @@ public final class GlyphScene: SceneSelfDrawing {
         var platesDrawn = false
         /// The glow's textures at this size, made the first frame the glow runs.
         var light: GlyphLight.Textures?
+        /// The gather's textures, made with the others only for a scene that gathers.
+        let gather: GlyphGather.Textures?
 
         init(
             width: Int, height: Int, textRight: Double?, grid: GlyphGrid, ink: MTLTexture, ground: MTLTexture,
-            mark: MTLTexture, plates: [Int: MTLTexture]
+            mark: MTLTexture, plates: [Int: MTLTexture], gather: GlyphGather.Textures?
         ) {
             self.width = width
             self.height = height
@@ -242,6 +249,7 @@ public final class GlyphScene: SceneSelfDrawing {
             self.ground = ground
             self.mark = mark
             self.plates = plates
+            self.gather = gather
         }
     }
 
@@ -421,6 +429,9 @@ public final class GlyphScene: SceneSelfDrawing {
                 theme: theme, points: points, device: device, library: library, lit: glows ? (near, wide) : nil)
         }
         pendingClouds = nil
+        if let clouds, traits.charClouds.contains(where: { clouds.first[$0] != nil }) {
+            gather = try GlyphGather(device: device, library: library)
+        }
         self.device = device
         var light: GlyphLight?
         if glows, let glow = theme.glow {
@@ -820,6 +831,34 @@ public final class GlyphScene: SceneSelfDrawing {
         let span = SIMD4(
             Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
 
+        // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it. Its
+        // points, its gathered cells and its glow are all posed by it.
+        let cloudTick = frame.coarse ? (moment.tick >> 1) << 1 : moment.tick
+
+        // The clouds in characters that show and hold points, gathered into their cells before the cells' pass; the
+        // first of them is laid in that pass at its place in the stack.
+        var gathered: (first: Int, ramp: GlyphCloudChars, textures: GlyphGather.Textures)?
+        if let gather, let clouds, let gatherTextures = textures.gather {
+            var showing: [GlyphGather.Cloud] = [], first: (entry: Int, ramp: GlyphCloudChars)?
+            // By the scene's own traits, as the free pass leaves them out by the scene's own theme.
+            for draw in draws where self.traits.charClouds.contains(draw.entry) {
+                guard let start = clouds.first[draw.entry], let count = clouds.count[draw.entry],
+                    case .layer(let layer) = theme.stack[draw.entry], let cloud = layer.cloud, let chars = cloud.chars
+                else { continue }
+                if first == nil { first = (draw.entry, chars) }
+                let view = GlyphClouds.view(
+                    of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still)
+                showing.append(GlyphGather.Cloud(view: view, first: start, count: count, gain: chars.gain))
+            }
+            if let first, gather.encode(
+                showing, points: clouds.buffer, frame: Self.gridFrame(grid), inks: inks, textures: gatherTextures,
+                into: buffer)
+            {
+                passes += 1
+                gathered = (first.entry, first.ramp, gatherTextures)
+            }
+        }
+
         var drawnCells = (draws: 0, cells: 0)
         if !textures.platesDrawn {
             textures.platesDrawn = true
@@ -879,6 +918,11 @@ public final class GlyphScene: SceneSelfDrawing {
                                 buffer: buffer, into: encoder)
                         }
                     }
+                    continue
+                }
+                // The clouds in characters gathered, at the first one's place.
+                if let gathered, draw.entry == gathered.first, let gather {
+                    gather.encodeCells(gathered.ramp, textures: gathered.textures, into: encoder)
                     continue
                 }
                 // A free layer's marks are the marks' pass's; a cloud's points are not cells.
@@ -954,10 +998,6 @@ public final class GlyphScene: SceneSelfDrawing {
                 light: frame.light)
         }
 
-        // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it. Its
-        // points and its glow are both posed by it.
-        let cloudTick = frame.coarse ? (moment.tick >> 1) << 1 : moment.tick
-
         // The glow, in a frame where an entry that feeds it shows; its lit ink and ground are what the marks read.
         var glowPasses = 0
         var lit: Lit?
@@ -985,8 +1025,19 @@ public final class GlyphScene: SceneSelfDrawing {
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
             lightTextures: textures.light != nil, freeDraws: marked.free, cloudDraws: marked.clouds,
             scale: grid.fit.scale, density: grid.fit.density, cellDraws: drawnCells.draws, cellsDrawn: drawnCells.cells,
-            characters: marked.characters)
+            characters: marked.characters, gathers: gathered == nil ? 0 : 1)
         return buffer
+    }
+
+    /// The grid as the glow's emit pass and the gather hold it, a cloud's point found in its cell by it: the canvas's
+    /// right edge and top in the theme's points, the grid's size in cells and its top-left in the theme's points, and
+    /// a cell's sides.
+    static func gridFrame(_ grid: GlyphGrid) -> GlyphFreeFrame {
+        let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
+        return GlyphFreeFrame(
+            place: SIMD4(0, 0, 0, Float(grid.cellHeight)), span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
+            target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
+            look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
     }
 
     /// Each showing entry that feeds the glow drawn again into the glow's emit pass: a still from its plate, a loop's
@@ -1006,13 +1057,7 @@ public final class GlyphScene: SceneSelfDrawing {
             if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
                 let cloud = layer.cloud
             {
-                // The grid as the emit pass holds it: the canvas's right edge and top in the theme's points, the
-                // grid's size in cells and its top-left in the theme's points.
-                let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
-                let held = GlyphFreeFrame(
-                    place: SIMD4(0, 0, 0, Float(grid.cellHeight)), span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
-                    target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
-                    look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
+                let held = Self.gridFrame(grid)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
                 emitter.cloud(
                     view, frame: held, points: clouds.buffer, first: first,
@@ -1123,7 +1168,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let made = CellTextures(
             width: frame.width, height: frame.height, textRight: frame.textRight, grid: grid,
             ink: texture(.rgba8Unorm, "glyph ink"), ground: texture(.rgba8Unorm, "glyph ground"),
-            mark: texture(.rgba8Unorm, "glyph mark"), plates: plates)
+            mark: texture(.rgba8Unorm, "glyph mark"), plates: plates,
+            gather: gather.map { _ in GlyphGather.textures(columns: grid.columns, rows: grid.rows, device: device) })
         state.cells = made
         return made
     }
@@ -1254,7 +1300,10 @@ public final class GlyphScene: SceneSelfDrawing {
         if let characters { encoder.setFragmentTexture(characters, index: 3) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         let bound = characters != nil
-        let showsCloud = clouds.map { clouds in draws.contains { clouds.first[$0.entry] != nil } } ?? false
+        // A cloud in characters is the cells' and draws nothing here.
+        let showsCloud = clouds.map { clouds in
+            draws.contains { clouds.first[$0.entry] != nil && !traits.charClouds.contains($0.entry) }
+        } ?? false
         guard freeMarks != nil || !grains.isEmpty || showsCloud, let inks else { return (0, 0, bound) }
         // A free mark or a cloud's point is weighed by the fade at its centre, but its quad reaches further: nothing of
         // it is drawn left of where the fade begins, 160 screen points left of the scene's area at every scale.
@@ -1327,6 +1376,8 @@ public final class GlyphScene: SceneSelfDrawing {
             if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
                 let cloud = layer.cloud
             {
+                // A cloud in characters was gathered into the cells.
+                if cloud.chars != nil { continue }
                 // A cloud sets its own pipeline and binds its points at vertex buffer index 0, where a free layer's
                 // records are bound again before its next draw.
                 bind()

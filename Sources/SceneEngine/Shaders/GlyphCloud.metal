@@ -10,33 +10,15 @@ using namespace metal;
 // shine: each is drawn as a light and, in a frame with a glow, feeds it (`glyph_cloud_emit_vertex`); the others take
 // the glow by the cloud's `lit`. The fragment draws a round dot with a pixel of soft edge, or a shining point's light;
 // the pipeline blends one, one − source alpha, and the point gives no alpha, so its light is added onto the frame.
-// Nothing is sorted and nothing hides anything.
+// Nothing is sorted and nothing hides anything. A cloud in characters is not drawn here but gathered into the cells
+// (GlyphGather.metal); its shining points feed the glow here as any cloud's do.
+
+// A point's records, its view and `glyphCloudSee`, which the gather sees a point through too, are in GlyphShared.h.
 
 // Which reaches of the glow a cloud's point reads, set when the pipeline is made: both off for the pipeline of a frame
 // without a glow, which then binds no light texture. (3 and 4 are GlyphFree.metal's.)
 constant bool glyphCloudNear [[function_constant(5)]];
 constant bool glyphCloudWide [[function_constant(6)]];
-
-// The uniforms of one cloud, ten rows as GlyphCloudView in GlyphClouds.swift lays them out.
-struct GlyphCloudView {
-    float4 right;   // xyz: the camera's right
-    float4 up;      // xyz: its up
-    float4 forward; // xyz: the direction it looks
-    float4 eye;     // xyz: where it stands
-    float4 lens;    // x: the focal length in points; y, z: where `look` lands, in points from the canvas's top-left;
-                    // w: `sizeAt`
-    float4 canvas;  // x, y: the canvas's width and height in points; z: `unit`; w: the cloud's first point in the buffer
-    float4 fog;     // x: its start; y: its length; z: `ambient`; w: `back`
-    float4 light;   // xyz: the unit direction toward the light; w: 1 when the cloud has a light
-    float4 turn;    // x, y: the turn's cosine and sine; z, w: the pivot's x and z
-    float4 look;    // x: `lit`; y: `emitters`
-};
-
-// A point's 12 bytes as GlyphCloudPoint (CozyCore) packs them: word 0 x | y << 16, word 1 z | light << 16 | size << 24
-// (eighths of a point), word 2 ink 12 | flat 1 | five spare | normal 14. Three words, not a uint3, which strides 16.
-struct GlyphCloudPoint {
-    uint w0, w1, w2;
-};
 
 struct GlyphCloudOut {
     float4 position [[position]];
@@ -59,75 +41,6 @@ static inline GlyphCloudOut glyphCloudNone() {
     out.radius = 0.0;
     out.shines = 0.0;
     return out;
-}
-
-// The unit direction a 14-bit octahedral code names, as GlyphCloudPoint.direction(of:) decodes it.
-static inline float3 glyphCloudNormal(uint code) {
-    float2 f = float2(float(code & 127u), float((code >> 7u) & 127u)) / 127.0 * 2.0 - 1.0;
-    float z = 1.0 - abs(f.x) - abs(f.y);
-    if (z < 0.0) f = (1.0 - abs(f.yx)) * float2(f.x < 0.0 ? -1.0 : 1.0, f.y < 0.0 ? -1.0 : 1.0);
-    return normalize(float3(f, z));
-}
-
-// A point as its cloud's view sees it: where it lands, and the light it keeps before the fade.
-struct GlyphCloudSeen {
-    // In points from the window's top-left.
-    float2 at;
-    // From the eye, and how far along the view.
-    float3 v;
-    float depth;
-    // The fog over its distance times its fading out near the eye.
-    float fog;
-    // Its own light times `fog`, `back` and, for a point with a normal that does not shine, the cloud's light.
-    float light;
-    uint ink;
-    // Its size in points, before the window's pixels.
-    float size;
-    // Whether it is one of the cloud's first `emitters`.
-    bool shines;
-};
-
-// Point `number` of its cloud seen through the cloud's view: false when it is not drawn, behind the eye, nearer than a
-// sixteenth of `sizeAt` or outside the canvas. The marks' pass and the glow's emit pass both see a point through it, so
-// the glow stands where its point is drawn.
-static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant GlyphCloudView &c,
-                                 constant GlyphFreeDraw &d, thread GlyphCloudSeen &s) {
-    uint w0 = point.w0, w1 = point.w1, w2 = point.w2;
-    float3 p = float3(float(as_type<int>(w0 << 16u) >> 16), float(as_type<int>(w0) >> 16),
-                      float(as_type<int>(w1 << 16u) >> 16)) * c.canvas.z;
-    // The turn: the point turned about the vertical axis at the pivot, counter-clockwise seen from above (+x toward
-    // +z); its normal is turned with it below, the light's direction is not.
-    float2 off = p.xz - c.turn.zw;
-    p.xz = c.turn.zw + float2(c.turn.x * off.x - c.turn.y * off.y, c.turn.y * off.x + c.turn.x * off.y);
-
-    // Seen from the eye: behind it, or nearer than a sixteenth of `sizeAt`, it is not drawn.
-    float3 v = p - c.eye.xyz;
-    float depth = dot(v, c.forward.xyz), sizeAt = c.lens.w;
-    if (!(depth > sizeAt / 16.0)) return false;
-    // Where it lands, in points from the canvas's top-left; outside the canvas it is not drawn.
-    float2 seen = c.lens.yz + float2(dot(v, c.right.xyz), -dot(v, c.up.xyz)) / depth * c.lens.x;
-    if (!(all(seen >= 0.0) && all(seen <= c.canvas.xy))) return false;
-    // In points from the window's top-left: the canvas's right edge is the window's.
-    s.at = float2(d.span.x - c.canvas.x + seen.x, d.span.w + seen.y);
-    s.v = v;
-    s.depth = depth;
-    s.shines = float(number) < c.look.y;
-
-    // Its light: its own, the fog over its distance, fading out between an eighth and a sixteenth of `sizeAt`.
-    s.fog = exp(-max(length(v) - c.fog.x, 0.0) / c.fog.y) * smoothstep(sizeAt / 16.0, sizeAt / 8.0, depth);
-    float light = float((w1 >> 16u) & 0xffu) / 255.0 * s.fog;
-    if (((w2 >> 12u) & 1u) == 0u) {
-        // A point with a normal keeps `back` of its light as it turns from the eye, shining or not; one that does not
-        // shine takes the cloud's light on it.
-        float3 n = glyphCloudNormal(w2 >> 18u);
-        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
-        light *= mix(c.fog.w, 1.0, smoothstep(-0.25, 0.35, -dot(n, normalize(v))));
-        if (!s.shines && c.light.w > 0.5) light *= c.fog.z + (1.0 - c.fog.z) * max(dot(n, c.light.xyz), 0.0);
-    }
-    s.light = light;
-    s.ink = w2 & 0xfffu;
-    s.size = float(w1 >> 24u) / 8.0 * min(sizeAt / depth, 4.0);
-    return true;
 }
 
 // The draw's `baseInstance` is the cloud's first point, so `iid` counts from it and indexes the whole buffer; the
