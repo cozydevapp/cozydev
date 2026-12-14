@@ -3,16 +3,19 @@
 using namespace metal;
 
 // A glyph theme's tone (GlyphTones.swift), drawn only for a theme with a tone cell and a tone entry:
-//   1. a tone still's plate: its tone cells drawn once for the view, a point a cell, into a texture the size of the
-//      tone grid, as a still's cells are drawn into its plate (Glyphs.metal);
-//   2. the tone grid's pass: every showing tone entry laid in stack order into three textures of one texel a tone cell
-//      (R3): `base` (r the tone, g the surface plus one in its low six bits and the step's code in its high two, b the
-//      layer's mover in its high four bits), `veil` (a sinking cell over it) and `lift` (the tone a lift adds). Each
-//      attachment is blended by an alpha the fragment gives it, 1 to replace and 0 to leave, so nothing reads the
-//      target and the stored bytes come through whole;
-//   3. the toned image: one draw over the scene's area in the target, where each pixel finds its tone cell and is
-//      given the ink its tone has against a threshold fixed to the canvas (R5, R6), and shows only where the fade's
-//      weight is over that threshold (R11); where no cell lies its alpha is 0 and the target shows.
+//   1. a tone still's or part's plate: its tone cells drawn once for the view, a point of its step's side a cell, into
+//      a texture the size of the tone grid, as a still's cells are drawn into its plate (Glyphs.metal);
+//   2. the tone grid's pass: every showing tone layer laid in stack order into three textures of one texel a tone cell
+//      (R3), a still and a part from its plate and a loop's and a clip's frame as points: `base` (r the tone, g the
+//      surface plus one in its low six bits and the step's code in its high two, b the layer's mover in its high four
+//      bits), `veil` (a sinking cell over it, its coverage in b's low four bits) and `lift` (r the tone a lift adds, g
+//      the step's code in its high two bits). Each attachment is blended by an alpha the fragment gives it, 1 to
+//      replace and 0 to leave, and a lift's r by adding, so nothing reads the target and the stored bytes come through
+//      whole;
+//   3. the toned image: one draw over the scene's area in the target, where each pixel finds its tone cell, reads it
+//      soft by its step (R4), and is given the ink its tone has against a threshold fixed to the canvas (R5, R6), and
+//      shows only where the fade's weight is over that threshold (R11); where no cell lies its alpha is 0 and the target
+//      shows.
 
 // A tone layer's draw into its plate (GlyphTones.Place): where the canvas's top-left tone cell lies in the tone grid,
 // the grid's size in tone cells, and the layer's step.
@@ -61,25 +64,69 @@ struct GlyphToneGridOut {
 };
 
 // One layer's lay into the tone grid (GlyphTones.Lay): x the step's code (0, 1 and 2 for a step of 1, 2 and 4), y the
-// surfaces the theme has.
+// surfaces the theme has, z a bit for each surface the theme can draw (one whose ramp is whole).
 struct GlyphToneLay {
     uint4 layer;
 };
 
-// A still laid from its plate: a full cell replaces `base` and clears `veil` and `lift`. A cell naming a surface the
-// theme lacks is not laid, and nor, until sinking is drawn, is one of less than full coverage.
+// A tone cell laid by its own coverage: a full cell replaces `base` and clears `veil` and `lift`; a sinking cell
+// replaces `veil` and leaves the others (one level of under). Each attachment's alpha says which: 1 replaces, 0 leaves.
+// A cell naming a surface the theme cannot draw is not laid, so what lies under it shows.
+static inline GlyphToneGridOut glyphToneLayCell(uint lo, uint hi, constant GlyphToneLay &lay) {
+    uint surface = hi & 0x1fu, coverage = (hi >> 5u) & 0xfu;
+    if (surface >= lay.layer.y || ((lay.layer.z >> surface) & 1u) == 0u) discard_fragment();
+    float tone = float(lo >> 24u) / 255.0;
+    float named = float((surface + 1u) | (lay.layer.x << 6u)) / 255.0;
+    GlyphToneGridOut out;
+    if (coverage >= 15u) {
+        out.base = float4(tone, named, 0.0, 1.0);
+        out.veil = float4(0.0, 0.0, 0.0, 1.0);
+        out.lift = float4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        // The mover in b's high four bits is 0 until a layer can be moved; the coverage is in its low four.
+        out.base = float4(0.0);
+        out.veil = float4(tone, named, float(coverage) / 255.0, 1.0);
+        out.lift = float4(0.0);
+    }
+    return out;
+}
+
+// A lift cell: its tone added to `lift`'s r and its step's code put in g's high two bits, by the lift's blend (r adds,
+// g and b replace); `base` and `veil` are masked off in that pipeline. A lift names no surface.
+static inline GlyphToneGridOut glyphToneLayLift(uint lo, constant GlyphToneLay &lay) {
+    GlyphToneGridOut out;
+    out.base = float4(0.0);
+    out.veil = float4(0.0);
+    out.lift = float4(float(lo >> 24u) / 255.0, float(lay.layer.x << 6u) / 255.0, 0.0, 1.0);
+    return out;
+}
+
+// A still's or a part's cells laid from its plate.
 fragment GlyphToneGridOut glyph_tone_plate_lay_fragment(GlyphFullOut in [[stage_in]],
                                                         constant GlyphToneLay &lay [[buffer(0)]],
                                                         texture2d<uint, access::read> plate [[texture(0)]]) {
     uint2 cell = plate.read(uint2(in.position.xy)).xy;
     if ((cell.y & 0x10000u) == 0u) discard_fragment();
-    uint surface = cell.y & 0x1fu, coverage = (cell.y >> 5u) & 0xfu;
-    if (surface >= lay.layer.y || coverage != 15u) discard_fragment();
-    GlyphToneGridOut out;
-    out.base = float4(float(cell.x >> 24u) / 255.0, float((surface + 1u) | (lay.layer.x << 6u)) / 255.0, 0.0, 1.0);
-    out.veil = float4(0.0, 0.0, 0.0, 1.0);
-    out.lift = float4(0.0, 0.0, 0.0, 1.0);
-    return out;
+    return glyphToneLayCell(cell.x, cell.y, lay);
+}
+
+// A loop's or a clip's frame laid as points, a point of its step's side a cell.
+fragment GlyphToneGridOut glyph_tone_point_lay_fragment(GlyphTonePointOut in [[stage_in]],
+                                                        constant GlyphToneLay &lay [[buffer(0)]]) {
+    return glyphToneLayCell(in.lo, in.hi, lay);
+}
+
+fragment GlyphToneGridOut glyph_tone_plate_lift_fragment(GlyphFullOut in [[stage_in]],
+                                                         constant GlyphToneLay &lay [[buffer(0)]],
+                                                         texture2d<uint, access::read> plate [[texture(0)]]) {
+    uint2 cell = plate.read(uint2(in.position.xy)).xy;
+    if ((cell.y & 0x10000u) == 0u) discard_fragment();
+    return glyphToneLayLift(cell.x, lay);
+}
+
+fragment GlyphToneGridOut glyph_tone_point_lift_fragment(GlyphTonePointOut in [[stage_in]],
+                                                         constant GlyphToneLay &lay [[buffer(0)]]) {
+    return glyphToneLayLift(in.lo, lay);
 }
 
 // One surface as GlyphTones.record lays it out, every number bounded there.
@@ -94,17 +141,17 @@ struct GlyphToneSurface {
 struct GlyphToneImage {
     float4 place;   // x, y: the tone grid's top-left in target pixels; z, w: target pixels a tone cell across and down
     float4 span;    // x: target pixels a theme point; y: where the fade begins and z its width, in the theme's points
-    int4 origin;    // x, y: the canvas's top-left in target pixels
+    int4 origin;    // x, y: the canvas's top-left in target pixels; z, w: in the tone grid's texels
     uint4 count;    // x: the surfaces
 };
 
 // A pixel's threshold, 0...1 exclusive (a rank plus a half, over the count): its place in the threshold is its offset
-// from the canvas's top-left in whole texels of `grain` pixels, wrapped by the threshold's side, so the pattern is
-// fixed to the canvas and does not swim when the window is resized.
-static inline float glyphToneThreshold(uint kind, float2 pixel, int2 origin, float grain,
+// from the canvas's top-left in whole texels of `grain` pixels, moved by `shift` texels and wrapped by the threshold's
+// side, so the pattern is fixed to the canvas and does not swim when the window is resized.
+static inline float glyphToneThreshold(uint kind, float2 pixel, int2 origin, float grain, int2 shift,
                                        texture2d<uint, access::read> bayer, texture2d<uint, access::read> blue) {
     int side = kind == 1u ? 64 : 8;
-    int2 at = int2(floor((floor(pixel) - float2(origin)) / grain)) % side;
+    int2 at = (int2(floor((floor(pixel) - float2(origin)) / grain)) + shift) % side;
     at += select(int2(0), int2(side), at < 0);
     uint rank = kind == 1u ? blue.read(uint2(at)).r : bayer.read(uint2(at)).r;
     return (float(rank) + 0.5) / float(side * side);
@@ -112,31 +159,88 @@ static inline float glyphToneThreshold(uint kind, float2 pixel, int2 origin, flo
 
 static inline uint glyphToneInk(constant GlyphToneSurface &s, uint k) { return s.ramp[k >> 2u][k & 3u]; }
 
-// Every target pixel of the scene's area: its tone cell's tone along its surface's ramp of n inks, p = t (n − 1), the
-// pair of inks i and i + 1 at p mixed by w = saturate((f − threshold × dither) / (1 − dither)), a step at a dither
-// of 1 and a blend at 0, f = p − i. It shows only where the fade's weight is over the threshold, so the dots drop out
-// toward the text in their own steady order, the dark between them first.
+static inline uint glyphToneNamed(float4 texel) { return uint(texel.g * 255.0 + 0.5); }
+
+// A texel's tone read soft by its step (R4). A cell of step s fills s × s texels with one value; the pixel at `p` (in
+// texels) blends its own cell bilinearly with the three other cells of its step around it on the step's lattice from
+// the canvas's corner, each read at the texel of its block nearest the pixel. A neighbour whose texel there is of
+// another surface or step (`whole`), or of another step (a lift's), or lies off the grid, is left out and its weight
+// goes to the pixel's own cell. A step of 1 is read hard: its cell is the tone cell, and nothing lies between.
+static inline float glyphToneSoft(texture2d<float, access::read> grid, float2 p, float2 corner, float4 own,
+                                  bool whole) {
+    uint named = glyphToneNamed(own), code = named >> 6u;
+    if (code == 0u) return own.r;
+    float side = float(1u << min(code, 2u));
+    float2 q = (p - corner) / side;
+    float2 low = floor(q - 0.5), f = q - 0.5 - low;
+    float2 here = floor(q);
+    float2 size = float2(grid.get_width(), grid.get_height());
+    float tone = 0.0, kept = 0.0;
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            float2 block = low + float2(i, j);
+            float w = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+            if (all(block == here)) { kept += w; continue; }
+            float2 first = corner + block * side;
+            float2 at = clamp(floor(p), first, first + side - 1.0);
+            if (any(at < 0.0) || any(at >= size)) { kept += w; continue; }
+            float4 other = grid.read(uint2(at));
+            uint by = glyphToneNamed(other);
+            if (whole ? by != named : (by >> 6u) != code) { kept += w; continue; }
+            tone += w * other.r;
+        }
+    }
+    return tone + kept * own.r;
+}
+
+// Every target pixel of the scene's area (R5). Its cell is the veil's where a sinking cell lies and its coverage is
+// over the pixel's coverage threshold (the blue one, 13 across and 41 down, at the sinking surface's grain), else the
+// base's, else none. Its tone, the cell's read soft by its step plus the lift's, along its surface's ramp of n inks,
+// p = t (n − 1), the pair of inks i and i + 1 at p mixed by w = saturate((f − threshold × dither) / (1 − dither)), a
+// step at a dither of 1 and a blend at 0, f = p − i. It shows only where the fade's weight is over the threshold, so
+// the dots drop out toward the text in their own steady order, the dark between them first.
 fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant GlyphToneImage &u [[buffer(0)]],
                                           constant GlyphToneSurface *surfaces [[buffer(1)]],
                                           texture2d<float, access::read> base [[texture(0)]],
                                           texture2d<float, access::read> inks [[texture(1)]],
                                           texture2d<uint, access::read> bayer [[texture(2)]],
-                                          texture2d<uint, access::read> blue [[texture(3)]]) {
-    float2 g = floor((in.position.xy - u.place.xy) / u.place.zw);
+                                          texture2d<uint, access::read> blue [[texture(3)]],
+                                          texture2d<float, access::read> veil [[texture(4)]],
+                                          texture2d<float, access::read> lift [[texture(5)]]) {
+    float2 p = (in.position.xy - u.place.xy) / u.place.zw;
+    float2 g = floor(p);
     if (any(g < 0.0) || any(g >= float2(base.get_width(), base.get_height()))) return float4(0.0);
-    float4 cell = base.read(uint2(g));
-    uint surface = uint(cell.g * 255.0 + 0.5) & 63u;
-    if (surface == 0u || surface > u.count.x) return float4(0.0);
+    float2 corner = float2(u.origin.zw);
+
+    // The veil's cell where its coverage is over the pixel's own coverage threshold.
+    float4 over = veil.read(uint2(g));
+    uint sunk = glyphToneNamed(over) & 63u, surface = 0u;
+    float tone = 0.0;
+    if (sunk != 0u && sunk <= u.count.x) {
+        float grain = max(1.0, round(surfaces[sunk - 1u].look.y * u.span.x));
+        float coverage = float(uint(over.b * 255.0 + 0.5) & 15u) / 15.0;
+        if (coverage > glyphToneThreshold(1u, in.position.xy, u.origin.xy, grain, int2(13, 41), bayer, blue)) {
+            surface = sunk;
+            tone = glyphToneSoft(veil, p, corner, over, true);
+        }
+    }
+    if (surface == 0u) {
+        float4 cell = base.read(uint2(g));
+        surface = glyphToneNamed(cell) & 63u;
+        if (surface == 0u || surface > u.count.x) return float4(0.0);
+        tone = glyphToneSoft(base, p, corner, cell, true);
+    }
     constant GlyphToneSurface &s = surfaces[surface - 1u];
     uint n = s.head.x;
     if (n < 2u) return float4(0.0);
+    tone += glyphToneSoft(lift, p, corner, lift.read(uint2(g)), false);
 
     float grain = max(1.0, round(s.look.y * u.span.x));
-    float threshold = glyphToneThreshold(s.head.y, in.position.xy, u.origin.xy, grain, bayer, blue);
+    float threshold = glyphToneThreshold(s.head.y, in.position.xy, u.origin.xy, grain, int2(0), bayer, blue);
     if (!(glyphFadeWeight(in.position.x / u.span.x, u.span.y, u.span.z) > threshold)) return float4(0.0);
 
-    float p = clamp(cell.r, 0.0, 1.0) * float(n - 1u);
-    float i = min(floor(p), float(n - 2u)), f = p - i;
+    float p1 = clamp(tone, 0.0, 1.0) * float(n - 1u);
+    float i = min(floor(p1), float(n - 2u)), f = p1 - i;
     float dither = s.look.x, soft = 1.0 - dither;
     // Below a 256th the blend would leave a few pixels between two inks; there it is the step it nears.
     float w = soft < 1.0 / 256.0 ? (f > threshold * dither ? 1.0 : 0.0) : saturate((f - threshold * dither) / soft);

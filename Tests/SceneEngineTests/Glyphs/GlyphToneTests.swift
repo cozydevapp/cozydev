@@ -4,10 +4,11 @@ import Testing
 import CozyCore
 @testable import SceneEngine
 
-/// A still in tone drawn as ink a pixel (R3, R5, R6, R11): the share of a block's pixels that take the ramp's lighter
-/// ink is its tone, a smooth surface blends, a rising tone only lights dots, the threshold's texel is the surface's
-/// grain in whole pixels and is fixed to the canvas, the dots drop out toward the text, and a theme without tone pays
-/// for none of it.
+/// Tone drawn as ink a pixel (R3, R4, R5, R6, R11): the share of a block's pixels that take the ramp's lighter ink is
+/// its tone, a smooth surface blends, a rising tone only lights dots, the threshold's texel is the surface's grain in
+/// whole pixels and is fixed to the canvas, the dots drop out toward the text, and a theme without tone pays for none
+/// of it; a cell sinks into what lies under it by its coverage, a lift adds tone, loops play in tone, a coarse layer is
+/// read soft, and a toned theme that does not fit is drawn without its faults.
 ///
 /// The canvas is 120 × 300 cells of 2 × 2 pt with a tone of 2, anchored top at the window's right edge, so the tone
 /// grid over it is 240 × 600 tone cells of 1 pt, a tone cell 2 × 2 pixels at 2 px/pt. A block is 64 × 64 tone cells
@@ -27,7 +28,7 @@ import CozyCore
     static let blue = RGB(r: 0, g: 0, b: 255), white = RGB(r: 255, g: 255, b: 255)
     /// Ink 0 black, 1 red, 2 green, 3 blue, 4 white.
     static let inks = [Scene.black, Scene.red, Scene.green, blue, white]
-    static let black = 0, red = 1, whiteInk = 4
+    static let black = 0, red = 1, greenInk = 2, blueInk = 3, whiteInk = 4
 
     /// The suites' common canvas, and the fade's: 110 × 150 cells of 4 × 4 pt with a tone of 4, which reaches across
     /// the fade.
@@ -43,22 +44,41 @@ import CozyCore
         GlyphSurface(ramp: [black, whiteInk], dither: dither, grain: grain, threshold: threshold)
     }
 
-    static func toneStill(_ name: String, _ list: [GlyphToneCell], when: [String] = []) -> GlyphEntry {
-        var data = Data()
-        for cell in list { cell.append(to: &data) }
+    static func toneStill(
+        _ name: String, _ list: [GlyphToneCell], when: [String] = [], step: Int = 1, lift: Bool = false
+    ) -> GlyphEntry {
+        toneLayer(name, kind: .still, frames: [list], when: when, step: step, lift: lift)
+    }
+
+    /// A tone layer of `kind` whose frames hold `frames`' cells, one frame after another.
+    static func toneLayer(
+        _ name: String, kind: GlyphLayer.Kind, frames: [[GlyphToneCell]], when: [String] = [], step: Int = 1,
+        lift: Bool = false
+    ) -> GlyphEntry {
+        var data = Data(), laid: [GlyphFrame] = []
+        for list in frames {
+            laid.append(GlyphFrame(first: data.count / GlyphToneCell.recordBytes, shades: 0, puts: list.count))
+            for cell in list { cell.append(to: &data) }
+        }
         return .layer(GlyphLayer(
-            name: name, kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: list.count)],
-            cells: data, when: when, tone: GlyphToneLayer()))
+            name: name, kind: kind, every: 1, frames: laid, cells: data, when: when,
+            tone: GlyphToneLayer(step: step, lift: lift)))
     }
 
     /// The tone cells of a block `side` tone cells a side at tone cell (`column`, `row`) of the canvas.
     static func block(
-        tone: Int, surface: Int = 0, column: Int = 128, row: Int = 128, side: Int = 64, rows: Int? = nil
+        tone: Int, surface: Int = 0, column: Int = 128, row: Int = 128, side: Int = 64, rows: Int? = nil,
+        coverage: Int = GlyphToneCell.full
     ) -> [GlyphToneCell] {
         (row..<row + (rows ?? side)).flatMap { r in
-            (column..<column + side).map { c in GlyphToneCell(column: c, row: r, tone: tone, surface: surface) }
+            (column..<column + side).map { c in
+                GlyphToneCell(column: c, row: r, tone: tone, surface: surface, coverage: coverage)
+            }
         }
     }
+
+    /// A surface of one ink: a ramp of that ink twice.
+    static func plain(_ ink: Int) -> GlyphSurface { GlyphSurface(ramp: [ink, ink]) }
 
     static func theme(_ stack: [GlyphEntry], surfaces: [GlyphSurface], canvas: GlyphCanvas = canvas) -> GlyphTheme {
         var theme = Scene.theme(
@@ -71,9 +91,18 @@ import CozyCore
     func render(
         _ theme: GlyphTheme, width: Int = 960, height: Int = 600, textRight: Double = 720, scale: Int = 2
     ) throws -> (image: RGBAImage, stats: GlyphFrameStats) {
-        let scene = GlyphScene(theme: theme, world: { WorldInputs() })
+        try render(GlyphScene(theme: theme, world: { WorldInputs() }), width: width, height: height,
+            textRight: textRight, scale: scale)
+    }
+
+    /// `scene`'s frame at `tick`.
+    func render(
+        _ scene: GlyphScene, tick: Int = 0, width: Int = 960, height: Int = 600, textRight: Double = 720,
+        scale: Int = 2
+    ) throws -> (image: RGBAImage, stats: GlyphFrameStats) {
         let image = try OffscreenRender.render(
-            glyphs: scene, frame: Scene.frame(width, height, textRight: textRight), scale: scale, renderer: renderer)
+            glyphs: scene, frame: Scene.frame(width, height, textRight: textRight, tick: tick), scale: scale,
+            renderer: renderer)
         return (image, try #require(scene.stats(view: 1)))
     }
 
@@ -261,5 +290,194 @@ import CozyCore
         #expect(toned.tonePasses == 1)
         #expect(toned.toneTextures)
         #expect(toned.cellsDrawn == 0 && toned.cellDraws == 0)
+    }
+
+    // MARK: Sinking in, lifts, loops and a layer's step
+
+    @Test func aCellOfHalfCoverageShowsItselfInHalfItsPixelsAndWhatLayUnderInTheRest() throws {
+        let region = Self.region(left: 1440)
+        for coverage in [0, 8, 15] {
+            let (image, _) = try render(Self.theme(
+                [
+                    Self.toneStill("under", Self.block(tone: 128, surface: 0)),
+                    Self.toneStill("over", Self.block(tone: 128, surface: 1, coverage: coverage)),
+                ], surfaces: [Self.plain(Self.red), Self.plain(Self.blueInk)]))
+            let list = Self.pixels(image, x: region.x, y: region.y)
+            let blue = Self.share(list, { $0 == Self.blue })
+            #expect(list.allSatisfy { $0 == Self.blue || $0 == Scene.red }, "coverage \(coverage)")
+            switch coverage {
+            case 0: #expect(blue == 0)
+            case 15: #expect(blue == 1)
+            default: #expect(abs(blue - 8.0 / 15) <= 0.05, "\(blue)")
+            }
+        }
+    }
+
+    @Test func aSinkingCellKeepsItsOwnToneAndSoDoesWhatLiesUnder() throws {
+        let region = Self.region(left: 1440)
+        let (image, _) = try render(Self.theme(
+            [
+                Self.toneStill("under", Self.block(tone: 128, surface: 0)),
+                Self.toneStill("over", Self.block(tone: 128, surface: 1, coverage: 8)),
+            ],
+            surfaces: [
+                GlyphSurface(ramp: [Self.black, Self.red], threshold: .blue),
+                Self.blackAndWhite(threshold: .blue),
+            ]))
+        let list = Self.pixels(image, x: region.x, y: region.y)
+        let white = Self.share(list, Self.isWhite), red = Self.share(list, { $0 == Scene.red })
+        #expect(abs(white - 8.0 / 15 * 128 / 255) <= 0.05, "white \(white)")
+        #expect(abs(red - 7.0 / 15 * 128 / 255) <= 0.05, "red \(red)")
+    }
+
+    @Test func aSinkingCellOverASinkingCellShowsTheFullCellUnderBoth() throws {
+        let region = Self.region(left: 1440)
+        let (image, _) = try render(Self.theme(
+            [
+                Self.toneStill("red", Self.block(tone: 128, surface: 0)),
+                Self.toneStill("green", Self.block(tone: 128, surface: 2, coverage: 8)),
+                Self.toneStill("blue", Self.block(tone: 128, surface: 1, coverage: 8)),
+            ], surfaces: [Self.plain(Self.red), Self.plain(Self.blueInk), Self.plain(Self.greenInk)]))
+        let list = Self.pixels(image, x: region.x, y: region.y)
+        #expect(!list.contains(Scene.green))
+        let blue = Self.share(list, { $0 == Self.blue })
+        #expect(abs(blue - 8.0 / 15) <= 0.05, "\(blue)")
+    }
+
+    @Test func aLiftRaisesTheToneOfWhatLiesUnderAndAFullCellLaidOverItTakesNone() throws {
+        let still = Self.toneStill("still", Self.block(tone: 64))
+        let lift = Self.toneStill("lift", Self.block(tone: 64, side: 32, rows: 64), lift: true)
+        let left = Self.region(left: 1440, side: 32), right = Self.region(left: 1440, column: 160, side: 32)
+        func shares(_ stack: [GlyphEntry]) throws -> (left: Double, right: Double) {
+            let (image, _) = try render(Self.theme(stack, surfaces: [Self.blackAndWhite()]))
+            return (
+                Self.share(Self.pixels(image, x: left.x, y: left.y), Self.isWhite),
+                Self.share(Self.pixels(image, x: right.x, y: right.y), Self.isWhite))
+        }
+        let lifted = try shares([still, lift])
+        #expect(abs(lifted.left - 128.0 / 255) <= 1.0 / 32, "\(lifted)")
+        #expect(abs(lifted.right - 64.0 / 255) <= 1.0 / 32, "\(lifted)")
+        let covered = try shares([still, lift, Self.toneStill("again", Self.block(tone: 64))])
+        #expect(abs(covered.left - 64.0 / 255) <= 1.0 / 32, "\(covered)")
+        #expect(abs(covered.right - 64.0 / 255) <= 1.0 / 32, "\(covered)")
+    }
+
+    @Test func aLoopInToneShowsTheFrameOfItsTick() throws {
+        let first = Self.block(tone: 255, row: 128, side: 16), second = Self.block(tone: 255, row: 200, side: 16)
+        let scene = GlyphScene(
+            theme: Self.theme(
+                [Self.toneLayer("loop", kind: .loop, frames: [first, second])], surfaces: [Self.plain(Self.red)]),
+            world: { WorldInputs() })
+        let a = Self.region(left: 1440, row: 128, side: 16), b = Self.region(left: 1440, row: 200, side: 16)
+        func lit(_ image: RGBAImage, _ region: (x: Range<Int>, y: Range<Int>)) -> Double {
+            Self.share(Self.pixels(image, x: region.x, y: region.y), { $0 == Scene.red })
+        }
+        let zero = try render(scene, tick: 0)
+        #expect(lit(zero.image, a) == 1 && lit(zero.image, b) == 0)
+        #expect(zero.stats.toneCells == first.count)
+        let one = try render(scene, tick: 1)
+        #expect(lit(one.image, a) == 0 && lit(one.image, b) == 1)
+        #expect(one.stats.toneCells == second.count)
+    }
+
+    @Test func everyPartOfATonePartsLayerIsLaidFromItsOwnPlate() throws {
+        let first = Self.block(tone: 255, row: 128, side: 16), second = Self.block(tone: 255, row: 200, side: 16)
+        let (image, stats) = try render(Self.theme(
+            [Self.toneLayer("parts", kind: .parts, frames: [first, second])], surfaces: [Self.plain(Self.red)]))
+        for row in [128, 200] {
+            let region = Self.region(left: 1440, row: row, side: 16)
+            #expect(Self.pixels(image, x: region.x, y: region.y).allSatisfy { $0 == Scene.red }, "part at row \(row)")
+        }
+        // Both parts drawn into their plates in the first frame.
+        #expect(stats.toneCells == first.count + second.count)
+    }
+
+    /// The pixel row through the middle of two neighbouring cells of step 4 at layer cell (40, 40) and (41, 40), from
+    /// the first's left edge to the second's right edge: tone cells 160 to 168, pixels 1 760 to 1 776, on pixel row
+    /// 324, the third of the blocks' four tone cells down.
+    static let stepRow = (x: 1760..<1776, y: 324)
+
+    static func greys(_ image: RGBAImage) -> [Int] {
+        stepRow.x.map { Int(Scene.pixel(image, $0, stepRow.y).r) }
+    }
+
+    /// Whether `list` never falls.
+    static func rises(_ list: [Int]) -> Bool { zip(list, list.dropFirst()).allSatisfy { $0 <= $1 } }
+
+    @Test func aLayerOfStepFourIsSoftBetweenItsCellsAndHardAgainstAnotherSurface() throws {
+        let smooth = Self.blackAndWhite(dither: 0)
+        func pair(second surface: Int) -> GlyphEntry {
+            Self.toneStill(
+                "coarse",
+                [
+                    GlyphToneCell(column: 40, row: 40, tone: 0, surface: 0),
+                    GlyphToneCell(column: 41, row: 40, tone: 255, surface: surface),
+                ], step: 4)
+        }
+        // From the first's centre (pixel 1 764) to the second's (1 772).
+        let (soft, _) = try render(Self.theme([pair(second: 0)], surfaces: [smooth, smooth]))
+        let between = Array(Self.greys(soft)[4...12])
+        #expect(Self.rises(between), "\(between)")
+        #expect(Set(between).count >= 6, "\(between)")
+
+        let (hard, _) = try render(Self.theme([pair(second: 1)], surfaces: [smooth, smooth]))
+        let row = Self.greys(hard)
+        #expect(row[..<8].allSatisfy { $0 == 0 } && row[8...].allSatisfy { $0 == 255 }, "\(row)")
+
+        // A stem of step 1 at the middle of the second cell: the first cell's pixels are as they were.
+        let stem = Self.toneStill("stem", [GlyphToneCell(column: 166, row: 162, tone: 128, surface: 0)])
+        let (stemmed, _) = try render(Self.theme([pair(second: 0), stem], surfaces: [smooth, smooth]))
+        #expect(Self.greys(stemmed)[..<8] == Self.greys(soft)[..<8], "\(Self.greys(stemmed))")
+    }
+
+    @Test func aLiftOfStepFourIsSoft() throws {
+        let still = Self.toneStill("still", Self.block(tone: 64, column: 152, row: 152, side: 24))
+        let lift = Self.toneStill(
+            "lift",
+            [
+                GlyphToneCell(column: 40, row: 40, tone: 0, surface: 0),
+                GlyphToneCell(column: 41, row: 40, tone: 128, surface: 0),
+            ], step: 4, lift: true)
+        let (image, _) = try render(Self.theme([still, lift], surfaces: [Self.blackAndWhite(dither: 0)]))
+        let between = Array(Self.greys(image)[4...12])
+        #expect(Self.rises(between), "\(between)")
+        #expect(Set(between).count >= 4, "\(between)")
+    }
+
+    @Test func aHandMadeTonedThemeThatDoesNotFitIsDrawnWithoutItsFaults() throws {
+        // Under everything a red block; over it a blue block that fits, and beside it blocks that do not.
+        let under = Self.toneStill("under", Self.block(tone: 255, surface: 0, column: 0, row: 0, side: 240, rows: 400))
+        let spots = [(column: 16, row: 16), (column: 64, row: 16), (column: 112, row: 16), (column: 160, row: 16),
+            (column: 16, row: 64)]
+        func at(_ k: Int, surface: Int) -> [GlyphToneCell] {
+            Self.block(tone: 255, surface: surface, column: spots[k].column, row: spots[k].row, side: 16)
+        }
+        let surfaces = [
+            Self.plain(Self.red), Self.plain(Self.blueInk), GlyphSurface(ramp: []), GlyphSurface(ramp: [99, 99]),
+        ]
+        var theme = Self.theme(
+            [
+                under,
+                // A cell that fits, then cells of a surface the theme lacks, of an empty ramp and of an ink it lacks.
+                Self.toneStill("over", at(0, surface: 1) + at(1, surface: 9) + at(2, surface: 2) + at(3, surface: 3)),
+                // A layer of a step there is not.
+                Self.toneStill("three", at(4, surface: 1), step: 3),
+                // A cell far right of the grid: 1 250 cells of step 4 are 5 000 tone cells.
+                Self.toneStill("far", [GlyphToneCell(column: 1250, row: 4, tone: 255, surface: 1)], step: 4),
+            ], surfaces: surfaces)
+        let (image, stats) = try render(theme)
+        func colours(_ k: Int) -> Set<RGB> {
+            let region = Self.region(left: 1440, column: spots[k].column, row: spots[k].row, side: 16)
+            return Set(Self.pixels(image, x: region.x, y: region.y))
+        }
+        #expect(colours(0) == [Self.blue])
+        for k in 1..<spots.count { #expect(colours(k) == [Scene.red], "spot \(k): \(colours(k))") }
+        #expect(stats.tonePasses == 1)
+
+        theme.canvas.tone = nil
+        let (plain, plainStats) = try render(theme)
+        let region = Self.region(left: 1440, column: 16, row: 16, side: 16)
+        #expect(!Self.pixels(plain, x: region.x, y: region.y).contains { $0 == Scene.red || $0 == Self.blue })
+        #expect(plainStats.tonePasses == 0)
     }
 }

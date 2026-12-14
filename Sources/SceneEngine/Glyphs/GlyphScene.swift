@@ -30,7 +30,8 @@ public struct GlyphFrameStats: Equatable, Sendable {
     public var gathers: Int
     /// The tone grid's passes the frame encoded, 0 or 1: one in a toned theme's frame where a tone entry shows (R7).
     public var tonePasses: Int
-    /// The tone cells the frame drew as points: into a still's plate in the first frame at a size.
+    /// The tone cells the frame drew as points: into the plates of the tone stills and parts in the first frame at a
+    /// size, and every frame the cells of each showing tone loop's and clip's frame, laid into the tone grid.
     public var toneCells: Int
     /// Whether the view holds the tone grid's textures after the frame: only a toned theme's view does.
     public var toneTextures: Bool
@@ -253,7 +254,8 @@ public final class GlyphScene: SceneSelfDrawing {
         var light: GlyphLight.Textures?
         /// The gather's textures, made with the others only for a scene that gathers.
         let gather: GlyphGather.Textures?
-        /// The tone grid and the tone stills' plates, made with the others only for a theme drawn in tone.
+        /// The tone grid and the plates of the tone stills and parts, made with the others only for a theme drawn in
+        /// tone.
         let tone: GlyphTones.Textures?
 
         init(
@@ -896,9 +898,9 @@ public final class GlyphScene: SceneSelfDrawing {
             }
         }
 
-        // The tone grid's pass (R7): the tone stills' plates in the first frame at this size, then every showing tone
-        // entry laid into the tone grid, in a frame where one shows; the toned image is drawn from it in the marks'
-        // pass.
+        // The tone grid's pass (R7): the plates of the tone stills and parts in the first frame at this size, then
+        // every showing tone entry laid into the tone grid, in a frame where one shows; the toned image is drawn from it
+        // in the marks' pass.
         var toned = GlyphTones.Encoded()
         if let tones, let toneTextures = textures.tone, let toneLayers = drawing.tones {
             toned = tones.encodeGrid(
