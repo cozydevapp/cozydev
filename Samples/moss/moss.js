@@ -25,8 +25,9 @@
 // pixels.
 
 const TAU = Math.PI * 2;
-const CW = 2, COLS = 128, ROWS = 300;                    // density 1's cell and canvas
+const CW = 2, COLS = 128, ROWS = 360;                    // density 1's cell and canvas
 const OFFX = COLS * CW - 240;                            // the canvas's points left of the strip
+const OFFY = ROWS * CW - 600;                            // and over the core's top
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -87,10 +88,10 @@ const RAMPS = {
 };
 // The plants' own colours, [night, day]: glowing at night, pale and dull by day. At twilight a part is dim.
 const PART = {
-  core: [[230, 252, 210], [206, 194, 160]], body: [[150, 220, 140], [176, 158, 120]], edge: [[86, 172, 104], [146, 128, 96]],
-  gill: [[190, 240, 170], [150, 132, 100]], stem: [[44, 112, 66], [120, 108, 84]],
-  bcap: [[150, 214, 250], [150, 170, 170]], bstem: [[40, 96, 140], [100, 110, 104]],
-  leaf: [[34, 92, 58], [56, 92, 44]], vein: [[90, 180, 120], [92, 128, 60]], bud: [[170, 236, 190], [150, 130, 120]],
+  core: [[230, 252, 210], [206, 194, 160]], body: [[96, 178, 110], [176, 158, 120]], edge: [[70, 150, 92], [146, 128, 96]],
+  gill: [[34, 88, 58], [108, 92, 70]], stem: [[44, 112, 66], [120, 108, 84]],
+  bcap: [[150, 214, 250], [62, 96, 44]], bstem: [[40, 96, 140], [52, 82, 38]],
+  leaf: [[34, 92, 58], [56, 92, 44]], shade: [[16, 52, 36], [36, 62, 30]], vein: [[110, 206, 140], [96, 136, 62]], bud: [[170, 236, 190], [150, 130, 120]],
   petal: [[200, 250, 220], [236, 228, 206]], tip: [[120, 220, 190], [214, 200, 180]], heart: [[255, 255, 236], [250, 226, 150]],
 };
 // How brightly each part feeds the glow's near halo when it breathes.
@@ -119,8 +120,13 @@ const BEARDS = (() => {
   return out;
 })();
 // Vines hanging from the dark above, wandering, with a few leaves near their ends.
-const VINES = [{ x: 58, end: 268, amp: 3, wave: 37, drift: 0.02 }, { x: 88, end: 164, amp: 2.2, wave: 29, drift: -0.015 }];
-const vineX = (v, y) => v.x + v.amp * Math.sin(y / v.wave + v.x) + v.drift * y;
+const VINES = [{ x: 58, end: 268, amp: 4, wave: 37, drift: 0.02 }, { x: 88, end: 164, amp: 3.2, wave: 29, drift: -0.015 }];
+const vineX = (v, y) => v.x + v.amp * Math.sin(y / v.wave + v.x) + 1.4 * Math.sin(y / 11 + v.x * 0.3) + v.drift * y;
+for (const v of VINES) {
+  const r = mulberry(v.x);
+  v.stubs = [];
+  for (let at = v.end - 2; at > -60; at -= 9 + 22 * r() + (v.end - at) * 0.12) v.stubs.push(at);
+}
 // Far trunks behind, slender, their middle and half width.
 const FAR = [{ x: 34, w: 6, lean: 0.02 }, { x: 112, w: 3.5, lean: -0.03 }, { x: 232, w: 11, lean: 0.01 }];
 
@@ -202,14 +208,17 @@ function behind(x, y) {
     if (y > v.end + 4) continue;
     const vx = vineX(v, y);
     if (Math.abs(x - vx) <= 0.9) return "vine";
-    // A few leaves, almonds off the vine near its end.
-    for (const at of [v.end - 30, v.end - 16, v.end - 4]) {
-      const side = at % 2 ? 1 : -1, lx = vineX(v, at) + side * 3, ly = at + 2;
-      if (((x - lx) / 3.4) ** 2 + ((y - ly) / 1.6) ** 2 <= 1) return "vine";
+    // A few short leaf stubs angled down and out of the vine, more toward its end.
+    for (const at of v.stubs) {
+      const side = Math.round(at) % 2 ? 1 : -1, ax = vineX(v, at), dx = (x - ax) * side, dy = y - at;
+      const along = dx * 0.8 + dy * 0.6, across = -dx * 0.6 + dy * 0.8;
+      if (along > 0 && along < 4.5 && Math.abs(across) <= 0.7 + 0.25 * Math.sin(Math.PI * along / 4.5)) return "vine";
     }
   }
   for (const f of FAR) {
-    const mid = f.x + f.lean * (y - 300) + 1.5 * sn(y / 60, f.x), w = f.w + 0.6 * sn(y / 20, f.x + 2) + 4 * smooth(520, 600, y);
+    // Tapering upward, its bark's edge rough, a little crooked.
+    const mid = f.x + f.lean * (y - 300) + 2.5 * sn(y / 60, f.x) + 0.8 * sn(y / 17, f.x + 5);
+    const w = f.w * (0.72 + 0.28 * smooth(-OFFY, 600, y)) + 0.5 * sn(y / 9, f.x + 2) + 0.35 * sn(y / 3.1, f.x + 7) + 4 * smooth(520, 600, y);
     if (Math.abs(x - mid) <= w) return "far";
   }
   return null;
@@ -221,11 +230,11 @@ function behind(x, y) {
 // the trunk, each [x, y]. The plant that grows from the trunk's flank: its leaves from one foot, and its stalk to the
 // bud, where the question's flower opens.
 const SHELVES = [
-  [[186, 76, 7, 2.4], [180, 83, 9.5, 3.2], [188, 91, 6, 2.2]],
-  [[160, 132, 11, 3.6], [152, 141, 14, 4.4], [161, 151, 9.5, 3.4]],
-  [[196, 214, 6.5, 2.2], [200, 221, 5, 1.8]],
-  [[150, 292, 14, 4.4], [143, 302, 17, 5.2], [154, 313, 12, 4], [146, 322, 8, 3]],
-  [[164, 420, 10, 3.6], [171, 429, 7.5, 2.8]],
+  [[188, 76, 5.5, 4.4], [184, 87, 7.5, 5.4]],
+  [[164, 131, 8, 5.4], [158, 145, 10, 6.6], [165, 159, 7, 5]],
+  [[195, 214, 5, 3.8], [198, 224, 4, 3]],
+  [[154, 291, 10, 6.4], [149, 306, 12.5, 7.4], [157, 321, 9, 5.8]],
+  [[166, 420, 7.5, 5.2], [171, 431, 5.5, 4]],
 ];
 const CAPS_ON = [[62, 0, 9, 3.6, -0.15], [68, 0, 13, 4.8, 0.05], [74, 0, 7, 3, 0.2], [80, 0, 5, 2.2, 0.12], [92, 0, 8, 3.2, -0.05],
   [98, 0, 4, 2, 0.15], [120, 518, 7, 3, -0.2], [125, 516, 10, 4.2, 0.02], [131, 520, 5, 2.2, 0.2], [206, 566, 6, 2.6, 0.1], [212, 568, 4, 1.8, -0.1]]
@@ -245,20 +254,25 @@ const BLUES = (() => {
   }
   return out;
 })();
-const PLANT_FOOT = [142, 240], BUD = [112, 198];
+const PLANT_FOOT = [144, 240], BUD = [126, 194];
 // Its strap leaves: the angle each leaves the flank at, its length and its width; each droops as it goes.
 const LEAVES = [[-2.15, 28, 8, -7], [-2.85, 33, 9, 0], [2.6, 27, 8, 6], [-1.7, 18, 6, -12]];
-const STALK = [PLANT_FOOT, [126, 212], BUD];
+const STALK = [PLANT_FOOT, [136, 214], BUD];
 
 // The plants' parts at a point, the front one, or null: shelves, caps, pinheads, the plant's leaves, stalk and bud.
 function plantAt(x, y) {
   for (const tier of SHELVES) for (const [bx, by, w, h] of tier.slice().reverse()) {
-    // Seen a little from above: its upper side a flattened half, its lip a bright band, the gills under it.
-    const dx = (x - bx) / w, dy = (y - by) / h, e = dx * dx + (dy < 0 ? (dy / 0.75) ** 2 : dy * dy);
-    if (e > 1) continue;
-    if (dy < 0) return e > 0.62 ? "core" : "body";
-    if (dy < 0.42) return "core";
-    return Math.round((x - bx) / 1.7) % 2 ? "gill" : "edge";
+    // Seen a little from above, a lens that tapers to its ends: its upper side, the lit rim along its lip, and a
+    // darker row of gills under the lip.
+    // Thickest where it grows from the bark, on the side toward the trunk's middle, thinning a little to a round tip.
+    const toward = bx < trunkMid(by) ? 1 : -1, t = (bx + toward * w - x) * toward / (2 * w);
+    if (t < 0 || t > 1) continue;
+    const s = Math.sqrt(Math.max(0, 1 - t ** 4)) * (0.6 + 0.4 * (1 - t)), top = by - h * 0.95 * s, lip = by + h * 0.3 * s;
+    const under = lip + Math.max(1.2, h * 0.45 * s);
+    if (y < top || y > under) continue;
+    if (y > lip) return "gill";
+    // The rim along its upper edge and round its tip catches the glow; the cap under it is dimmer toward the bark.
+    return y - top < 1.1 ? (t > 0.2 ? "core" : "body") : t > 0.5 ? "body" : "edge";
   }
   for (const c of CAPS_ON) {
     const top = c.y - c.up, cx = c.x + c.lean * c.up;
@@ -277,15 +291,17 @@ function plantAt(x, y) {
     const [px, py] = quad(STALK[0], STALK[1], STALK[2], k / 30);
     if (Math.hypot(x - px, y - py) <= 0.9) return "stem";
   }
+  // Each an almond, widest a third of the way out: its upper edge catches the light, its lower half is in shade.
   for (const [angle, length, width, foot] of LEAVES) {
     const ca = Math.cos(angle), sa = Math.sin(angle);
+    let best = 2, above = false;
     for (let d = 0; d <= length; d += 0.5) {
       const px = PLANT_FOOT[0] + ca * d, py = PLANT_FOOT[1] + foot + sa * d + 0.012 * d * d;
-      // An almond, widest a third of the way out, its midrib lit.
       const u = d / length, half = width * 0.5 * Math.sqrt(u) * Math.pow(1 - u, 0.8) / 0.53 + 0.3;
-      const dist = Math.hypot(x - px, y - py);
-      if (dist <= half) return dist < 1 && u > 0.08 && u < 0.85 ? "vein" : "leaf";
+      const r = Math.hypot(x - px, y - py) / half;
+      if (r < best) { best = r; above = y < py; }
     }
+    if (best <= 1) return above ? (best > 0.55 ? "vein" : "leaf") : (best > 0.3 ? "shade" : "leaf");
   }
   return null;
 }
@@ -373,12 +389,15 @@ function generate() {
   // The urgency's flush, from a dim rose to a bright amber-rose, for its petals and its heart; its warm light.
   const flush = [];
   for (let k = 0; k < 6; k++) flush.push(g.ink(hex([255, 26 + 16 * k, 34 + 5 * k].map((v) => v * (0.62 + 0.076 * k)))));
-  const warm = g.ink("#ff8a5a"), halo = g.ink("#c8ffd0");
+  const warm = g.ink("#ff3a26"), halo = g.ink("#c8ffd0");
+  // The flushed flower's heart, an ember lit from within.
+  const ember = [];
+  for (let k = 0; k < 6; k++) ember.push(g.ink(hex([255, 150 + 16 * k, 70 + 14 * k])));
 
   // ---- the grid ----
   const COLUMNS = g.columns, ROWS_D = g.rows, cell = g.cell.width;
-  const SX = (i) => g.x(i) - OFFX, SY = (j) => g.y(j);
-  const colOf = (x) => g.column(x + OFFX), rowOf = (y) => g.row(y);
+  const SX = (i) => g.x(i) - OFFX, SY = (j) => g.y(j) - OFFY;
+  const colOf = (x) => g.column(x + OFFX), rowOf = (y) => g.row(y + OFFY);
   // A value 0…1 chosen into one of n steps, dithered at the cell by an ordered threshold loosened by the cell's own
   // hash, so neither a step's edge nor the dither is ruled.
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -396,13 +415,14 @@ function generate() {
   }
   // How far toward the canvas's edges the scene still stands: the air's shine and the things behind go into the
   // dark near the left and the top, so a window that shows past the canvas finds the dark it ends in.
-  const keepEdge = (x, y) => smooth(-16, 26, x) * smooth(0, 90, y);
+  const keepEdge = (x, y) => smooth(-16, 26, x) * smooth(-OFFY, -OFFY + 90, y);
   // What a cell is, the plants left out: its ink, with `extra` lights added (the open flower's).
   function worldInk(i, j, extra) {
     const x = SX(i), y = SY(j), keep = keepEdge(x, y);
-    // Toward the top and the canvas's left edge the things dissolve into the air, pixel by pixel, so a window that
-    // shows past the canvas finds no seam where the litter or the trunk ends.
-    const s = h2(i * 0.71 + 3.1, j * 1.13) < smooth(6, 86, y) * smooth(-14, 18, x) ? solid(x, y) : null;
+    // Toward the canvas's left edge the litter and the log dissolve into the air, pixel by pixel, so a window that
+    // shows past the canvas finds no seam where they end; the trunks run solid up through the canvas's top, which
+    // stands over the top of a full screen.
+    const s = h2(i * 0.71 + 3.1, j * 1.13) < smooth(-14, 18, x) ? solid(x, y) : null;
     const lights = extra ? LIGHTS.concat(extra) : LIGHTS;
     if (s !== null) {
       const n = normalAt(x, y, s.z), fleck = 0.88 + 0.24 * vnoise(x / 1.6, y / 1.6 + 9);
@@ -431,7 +451,7 @@ function generate() {
       return tone("bark", step(body * cut, RAMPS.bark.n.length, i, j), step(sun * cut, RAMPS.bark.d.length, i, j));
     }
     const shine = airOn(x, y, lights) * keep;
-    const back = h2(i * 0.53 + 1.7, j * 0.91) < smooth(6, 86, y) ? behind(x, y) : null;
+    const back = behind(x, y);
     if (back === "vine") return tone("far", step(0.7 * (1 - Math.exp(-1.8 * shine)), RAMPS.far.n.length, i, j), 1);
     if (back === "far") return tone("far", step(0.45 * (1 - Math.exp(-1.8 * shine)), RAMPS.far.n.length, i, j), 0);
     // The air: its shine round the lights, and a faint mist low down where the log's caps light it.
@@ -479,15 +499,18 @@ function generate() {
 
   // ---- the spores, rising off the shelves and the caps, and two pale lights drifting through the air: free grains,
   // which move between the cells ----
-  const area = (x, y, w, h) => ({ column: Math.floor((x + OFFX) / CW), row: Math.floor(y / CW), columns: Math.ceil(w / CW), rows: Math.ceil(h / CW) });
+  const area = (x, y, w, h) => ({ column: Math.floor((x + OFFX) / CW), row: Math.floor((y + OFFY) / CW), columns: Math.ceil(w / CW), rows: Math.ceil(h / CW) });
   const sporeInk = g.ink("#c4ffb4"), wispInk = g.ink("#9ff0c8");
   [[136, 120, 40, 40], [130, 285, 40, 45], [56, 520, 52, 24], [160, 400, 28, 36], [170, 64, 26, 30]].forEach(([x, y, w, h], n) => {
     g.particles({ name: "spores-" + n, count: 3 + (n % 2), area: area(x, y, w, h), velocity: [0.1, -1.1], spread: 0.35, life: 13 + 2 * n,
       fade: [0.2, 0.5], sway: { amount: 1.6, period: 6 + n }, mark: "dot", ink: sporeInk,
       free: { size: 1.1, sizeSpread: 0.4, add: true, weight: 5, glow: { strength: 0.9, reach: "near" } } }).when("dark");
   });
-  g.particles({ name: "wisps", count: 2, area: area(40, 180, 150, 300), velocity: [0.18, -0.08], spread: 0.25, life: 26,
-    fade: [0.35, 0.45], sway: { amount: 3, period: 11 }, mark: "dot", ink: wispInk,
+  // A field's grains wrap round its area, so the wisps rise straight up, all alike, through an area as tall as the
+  // canvas: one that reaches its top goes round over the top of the window, out of sight, and comes up again from under
+  // the window's foot; one that dies fades over thirteen seconds.
+  g.particles({ name: "wisps", count: 4, area: area(30, -OFFY, 210, 600 + OFFY), velocity: [0, -0.26], spread: 0, life: 26,
+    fade: [0.35, 0.5], mark: "dot", ink: wispInk,
     free: { size: 3.2, sizeSpread: 0.2, add: true, weight: 7, glow: { strength: 1.6, reach: "wide" } } }).when("dark");
 
   // ---- the question: the bud opens into a star of a flower, and its light falls on what stands round it ----
@@ -504,7 +527,7 @@ function generate() {
     for (const [i, j] of REGION_CELLS) {
       const place = j * COLUMNS + i, x = SX(i), y = SY(j), part = flowerAt(x, y, o);
       if (part !== null) {
-        const ink = pulse === undefined ? partInk[part] : flush[clamp(pulse + (part === "heart" ? 1 : part === "tip" ? -1 : 0), 0, 5)];
+        const ink = pulse === undefined ? partInk[part] : part === "heart" ? ember[clamp(pulse, 0, 5)] : flush[clamp(pulse - (part === "tip" ? 1 : 0), 0, 5)];
         pix(f, i, j, ink, true);
         continue;
       }
@@ -542,7 +565,7 @@ function generate() {
     const level = 2 + Math.round(3 * beat);
     bloom(f, 1, level);
     for (const [i, j, d] of RING) {
-      const strength = (0.24 + 0.2 * beat) * Math.exp(-(((d - 22) / 18) ** 2));
+      const strength = (0.3 + 0.24 * beat) * Math.exp(-((d / 24) ** 2));
       if (strength > 0.02) f.light(i, j, { ink: warm, strength });
     }
   }).when("urgent").emits({ strength: 0.5, reach: "wide" });
