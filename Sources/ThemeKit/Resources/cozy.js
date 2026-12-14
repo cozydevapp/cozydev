@@ -2816,6 +2816,9 @@
   const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
   const GLYPH_CLOUD_LIGHT_REACH = 1000, GLYPH_CLOUD_LIGHT_LENGTH = 0.001;
   const GLYPH_CLOUD_FOG_START = [0, 1024], GLYPH_CLOUD_FOG_LENGTH = [0.01, 1024], GLYPH_CLOUD_SIZE_AT = [0.01, 1024];
+  // A cloud in characters: what its points' light is multiplied by (GlyphCaps.cloudCharGain), and its gain and dim
+  // when the theme does not say.
+  const GLYPH_CLOUD_CHAR_GAIN = [0.01, 64], GLYPH_CLOUD_GAIN = 1, GLYPH_CLOUD_DIM = 0.4;
   const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
   // What a theme's clouds may cover in square points at the points' own size, a shining point nine times its area
   // for its halo (GlyphCaps.cloudArea).
@@ -3167,6 +3170,8 @@
     // The cameras g.camera made, which a cloud takes, and the points the theme's clouds hold so far.
     const cameras = new Set();
     let cloudTotal = 0, cloudCover = 0;
+    // The first cloud in characters and its {among, gain, dim}: the theme's clouds in characters are one picture.
+    let cloudPicture = null;
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3477,7 +3482,7 @@
     }
 
     // What a cloud may give, and what a cloud's point.
-    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit"];
+    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars"];
     const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit"];
 
     // Seconds kept to the nearest tick, and held to the ticks `bounds` (the calm's), the message in seconds.
@@ -3518,6 +3523,33 @@
       const ambient = options.ambient === undefined ? 0 : within(options.ambient, 0, 1, at, "ambient");
       const back = options.back === undefined ? 1 : within(options.back, 0, 1, at, "back");
       const lit = options.lit === undefined ? 0 : within(options.lit, 0, 1, at, "lit");
+      // The characters it is drawn in (R8): `among` a string of the theme's characters, the darkest first; `gain` what
+      // a point's light is multiplied by before it picks one; `dim` the ink a dark point keeps.
+      let ramp;
+      if (options.chars !== undefined) {
+        if (chars === undefined) {
+          fail(at, "a cloud in characters draws the theme's; give the theme's characters as chars in cozy.glyphs");
+        }
+        const given = fields(options.chars, ["among", "gain", "dim"], at, "a cloud's chars");
+        if (typeof given.among !== "string") {
+          throw new TypeError(at + ": chars.among is a string of the theme's characters, the darkest first, not " + show(given.among));
+        }
+        const among = Array.from(given.among).map((ch) => chars.index(ch, at + ", chars.among"));
+        if (among.length < 2) fail(at, "chars.among has " + among.length + " character" + (among.length === 1 ? "" : "s") + "; a cloud's ramp has at least two");
+        among.forEach((i, k) => {
+          if (among.indexOf(i) !== k) fail(at, "chars.among: " + show(Array.from(given.among)[k]) + " is there twice");
+        });
+        ramp = {
+          among,
+          gain: given.gain === undefined ? GLYPH_CLOUD_GAIN : within(given.gain, GLYPH_CLOUD_CHAR_GAIN[0], GLYPH_CLOUD_CHAR_GAIN[1], at, "chars.gain"),
+          dim: given.dim === undefined ? GLYPH_CLOUD_DIM : within(given.dim, 0, 1, at, "chars.dim"),
+        };
+        if (cloudPicture === null) {
+          cloudPicture = {name: layerName, ramp};
+        } else if (JSON.stringify(cloudPicture.ramp) !== JSON.stringify(ramp)) {
+          fail(at, "its chars differ from " + show(cloudPicture.name) + "'s; the theme's clouds in characters are one picture");
+        }
+      }
 
       const owner = "cloud " + show(layerName);
       const shining = cloudBytes(), plain = cloudBytes();
@@ -3593,6 +3625,7 @@
         ambient, back, lit, emitters,
       };
       if (light !== undefined) head.light = light;
+      if (ramp !== undefined) head.chars = {among: ramp.among.slice(), gain: ramp.gain, dim: ramp.dim};
       if (camera.motion !== undefined) {
         head.motion = Object.assign({}, camera.motion);
         for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
@@ -4143,7 +4176,9 @@
       // with the distance past start; [0, 1024]), `sizeAt` the distance at which a point has its own size (given),
       // `light` the direction toward the light (none), `ambient` what a point facing away from it keeps (0), `back`
       // what a point facing away from the eye keeps (1), `lit` how much of the glow a point that does not shine
-      // takes (0). The handle has when and emits.
+      // takes (0), `chars` {among, gain, dim} the theme's characters it is drawn in, `among` a string of them the
+      // darkest first, `gain` 0.01...64 (1) and `dim` 0...1 (0.4) (none: it is drawn as dots). The handle has when
+      // and emits.
       cloud(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.cloud(" + show(layerName) + ")";

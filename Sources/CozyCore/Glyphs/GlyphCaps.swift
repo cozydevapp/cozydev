@@ -76,6 +76,8 @@ public enum GlyphCaps {
     public static let cloudFogStart: ClosedRange<Double> = 0...1024
     public static let cloudFogLength: ClosedRange<Double> = 0.01...1024
     public static let cloudSizeAt: ClosedRange<Double> = 0.01...1024
+    /// What a cloud in characters multiplies its points' light by before it picks a character of its ramp.
+    public static let cloudCharGain: ClosedRange<Double> = 0.01...64
     /// The glow's bounds: a near reach and a wide one in points, a reach's gain, the haze, and a layer's emit strength.
     public static let nearReach: ClosedRange<Double> = 3...16
     public static let wideReach: ClosedRange<Double> = 16...64

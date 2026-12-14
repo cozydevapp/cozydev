@@ -423,6 +423,8 @@ public enum GlyphFile {
         var grains = 0
         var cloudPoints = 0
         var cloudCover = 0.0
+        // The first cloud in characters and its characters: the theme's clouds in characters are one picture (R8).
+        var picture: (name: String, chars: GlyphCloudChars)?
         for entry in theme.stack {
             let at = "\(entry.name)"
             for atom in entry.when { try signal(atom.hasPrefix("!") ? String(atom.dropFirst()) : atom, "\(at): when") }
@@ -439,9 +441,18 @@ public enum GlyphFile {
                     throw GlyphFileError("\(at): a clip of \(ticks) ticks, over 30 s")
                 }
                 if let cloud = layer.cloud {
-                    let held = try judgeCloud(layer, cloud, at: at, canvas: canvas, ink: ink, glows: glows)
+                    let held = try judgeCloud(
+                        layer, cloud, at: at, canvas: canvas, chars: theme.chars, ink: ink, glows: glows)
                     cloudPoints += held.points
                     cloudCover += held.cover
+                    if let chars = cloud.chars {
+                        if let picture, picture.chars != chars {
+                            throw GlyphFileError(
+                                "\(at): its chars differ from \(picture.name)'s; the theme's clouds in characters are one "
+                                    + "picture")
+                        }
+                        if picture == nil { picture = (layer.name, chars) }
+                    }
                     continue
                 }
                 for (word, target) in [("enter", layer.enter), ("exit", layer.exit)] {
@@ -710,8 +721,8 @@ public enum GlyphFile {
     /// look within the calm's bounds, and points of an ink the theme has, a size over 0 and no bit that is not the
     /// model's. Gives the cloud's points and what they cover at their own size, in square points.
     private static func judgeCloud(
-        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, canvas: GlyphCanvas, ink: (Int, String) throws -> Void,
-        glows: (GlyphReach, String) throws -> Void
+        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, canvas: GlyphCanvas, chars: GlyphChars?,
+        ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
     ) throws -> (points: Int, cover: Double) {
         guard !layer.free else { throw GlyphFileError("\(at): a cloud is not a free layer") }
         guard layer.kind == .still, layer.frames.count == 1, layer.frames[0].first == 0, layer.frames[0].shades == 0 else {
@@ -799,6 +810,24 @@ public enum GlyphFile {
             guard cloud.emitters > 0 else { throw GlyphFileError("\(at): a cloud has emit but no shining points") }
         } else if cloud.emitters > 0 {
             throw GlyphFileError("\(at): a cloud has shining points but no emit")
+        }
+        if let ramp = cloud.chars {
+            guard let chars else { throw GlyphFileError("\(at): a cloud in characters, and the theme has no chars") }
+            guard ramp.among.count >= 2 else {
+                throw GlyphFileError(
+                    "\(at): a cloud's chars.among has \(ramp.among.count) characters; its ramp has at least two")
+            }
+            var seen = Set<Int>()
+            for index in ramp.among {
+                guard (0..<chars.count).contains(index) else {
+                    throw GlyphFileError("\(at): a cloud's chars.among names character \(index), the theme has \(chars.count)")
+                }
+                guard seen.insert(index).inserted else {
+                    throw GlyphFileError("\(at): a cloud's chars.among names character \(index) twice")
+                }
+            }
+            try within(ramp.gain, GlyphCaps.cloudCharGain, "\(at): a cloud's chars gain")
+            try within(ramp.dim, 0...1, "\(at): a cloud's chars dim")
         }
 
         var cover = 0.0
@@ -1015,6 +1044,10 @@ public enum GlyphFile {
                         "back": cloud.back, "lit": cloud.lit, "emitters": cloud.emitters,
                     ]
                     if let light = cloud.light { head["light"] = light }
+                    // A cloud drawn as dots is written without `chars`.
+                    if let chars = cloud.chars {
+                        head["chars"] = ["among": chars.among, "gain": chars.gain, "dim": chars.dim] as [String: Any]
+                    }
                     switch cloud.camera.motion {
                     case nil: break
                     case .turn(let ticks, let pivot, let reverse)?:
@@ -1323,6 +1356,11 @@ private struct GlyphShape {
 
     /// A layer's `cloud` object, as the model holds it; the judge holds its numbers to their bounds.
     static func cloud(_ c: GlyphHead) throws -> GlyphCloud {
+        var chars: GlyphCloudChars?
+        if c.has("chars") {
+            let r = try c.object("chars", keys: ["among", "gain", "dim"])
+            chars = GlyphCloudChars(among: try r.ints("among"), gain: try r.double("gain"), dim: try r.double("dim"))
+        }
         var motion: GlyphCloudMotion?
         if c.has("motion") {
             let m = try c.object("motion", keys: ["kind", "ticks", "pivot", "reverse", "degrees", "along"])
@@ -1348,7 +1386,7 @@ private struct GlyphShape {
                 centre: try c.doubles("centre"), motion: motion),
             unit: try c.double("unit"), fog: try c.doubles("fog"), sizeAt: try c.double("sizeAt"),
             light: c.has("light") ? try c.doubles("light") : nil, ambient: try c.double("ambient"),
-            back: try c.double("back"), lit: try c.double("lit"), emitters: try c.int("emitters"))
+            back: try c.double("back"), lit: try c.double("lit"), emitters: try c.int("emitters"), chars: chars)
     }
 
     /// A file's head (`run` false), which lists every density and names none, or a run's, which may name the one
@@ -1437,7 +1475,7 @@ private struct GlyphShape {
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
-                    "emitters",
+                    "emitters", "chars",
                 ])) : nil
                 let free = entry.has("free") ? try entry.bool("free") : false
                 let recordBytes = cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes : GlyphCell.bytes

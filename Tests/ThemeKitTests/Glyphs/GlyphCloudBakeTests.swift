@@ -220,4 +220,52 @@ import Testing
         let clipped = try GlyphShot.rect("layer:grove", theme: theme, options: options, tick: 0, scale: 2)
         #expect(clipped.y + clipped.h <= 80 && clipped.h < canvas.h)
     }
+
+    // MARK: A cloud in characters
+
+    /// A theme of `chars` (JavaScript, or none) whose one cloud is given `given` as its `chars`.
+    static func lettered(chars: String?, given: String) throws -> ThemeFolder {
+        try GlyphCharBakeTests.folder(chars: chars, body: """
+            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});
+            g.cloud("tree", {camera, sizeAt: 10, chars: \(given)}, (c) => c.point(0, 0, 0, {ink: white, size: 1}));
+            """)
+    }
+
+    @Test func aCloudSaysItsCharactersInTheSource() throws {
+        let set = #"" .|_#A'""#
+        for (among, indices) in [(" .#", [0, 1, 4]), ("#. ", [4, 1, 0]), ("A'", [5, 6])] {
+            let folder = try Self.lettered(chars: set, given: #"{among: "\#(among)", gain: 2.5, dim: 0.25}"#)
+            let theme = try GlyphBake.theme(folder: folder.url, draw: GlyphCharBakeTests.full)
+            let cloud = try #require(try Self.layer("tree", in: theme).cloud)
+            #expect(cloud.chars == GlyphCloudChars(among: indices, gain: 2.5, dim: 0.25), "\(among)")
+        }
+        let over = GlyphCaps.cloudCharGain.upperBound + 1
+        for (chars, given, says) in [
+            (set, ##"{among: " Z#"}"##, "is not one of the theme's characters"),
+            (set, ##"{among: "#"}"##, "at least two"),
+            (set, ##"{among: "# #"}"##, "twice"),
+            (set, ##"{among: " #", gain: \##(over)}"##, "gain"),
+            (nil, ##"{among: " #"}"##, "give the theme's characters as chars in cozy.glyphs"),
+        ] as [(String?, String, String)] {
+            let folder = try Self.lettered(chars: chars, given: given)
+            do {
+                _ = try GlyphBake.theme(folder: folder.url, draw: GlyphCharBakeTests.full)
+                Issue.record("\(given) was baked")
+            } catch BakeError.script(.exception(let line)) {
+                #expect(line.contains("tree") && line.contains(says), "\(line)")
+            }
+        }
+        // A second cloud whose ramp is the first's reversed: the theme's clouds in characters are one picture.
+        let two = try GlyphCharBakeTests.folder(chars: set, body: """
+            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [80, 300]});
+            g.cloud("tree", {camera, sizeAt: 10, chars: {among: " .#"}}, (c) => c.point(0, 0, 0, {ink: white, size: 1}));
+            g.cloud("bush", {camera, sizeAt: 10, chars: {among: "#. "}}, (c) => c.point(1, 0, 0, {ink: white, size: 1}));
+            """)
+        do {
+            _ = try GlyphBake.theme(folder: two.url, draw: GlyphCharBakeTests.full)
+            Issue.record("two clouds of different characters were baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains("bush") && line.contains("one picture"), "\(line)")
+        }
+    }
 }

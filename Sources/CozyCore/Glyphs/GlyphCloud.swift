@@ -37,7 +37,8 @@ public struct GlyphCamera: Equatable, Sendable {
 /// distance `d` from the eye); `sizeAt` the distance at which a point has its own size; `light` the direction toward
 /// the light, nil for a cloud its normals' direction does not light; `ambient` what a point facing away from the light
 /// keeps; `back` what a point facing away from the eye keeps (1 is all of it); `lit` how much of the glow a point that
-/// does not shine takes; `emitters` how many of the first points shine.
+/// does not shine takes; `emitters` how many of the first points shine; `chars` the characters it is drawn in, nil for
+/// a cloud drawn as dots.
 public struct GlyphCloud: Equatable, Sendable {
     public var camera: GlyphCamera
     public var unit: Double
@@ -46,10 +47,11 @@ public struct GlyphCloud: Equatable, Sendable {
     public var light: [Double]?
     public var ambient: Double, back: Double, lit: Double
     public var emitters: Int
+    public var chars: GlyphCloudChars?
 
     public init(
         camera: GlyphCamera, unit: Double, fog: [Double], sizeAt: Double, light: [Double]? = nil, ambient: Double,
-        back: Double, lit: Double, emitters: Int
+        back: Double, lit: Double, emitters: Int, chars: GlyphCloudChars? = nil
     ) {
         self.camera = camera
         self.unit = unit
@@ -60,6 +62,23 @@ public struct GlyphCloud: Equatable, Sendable {
         self.back = back
         self.lit = lit
         self.emitters = emitters
+        self.chars = chars
+    }
+}
+
+/// The characters a cloud is drawn in (R8): each cell takes the point nearest the eye of those landing in it, and the
+/// character of `among`, the cloud's ramp of the theme's characters by index, the character of the least light first,
+/// that the point's light times `gain` (held to 0…1) falls on; its ink is lit by `dim + (1 − dim) × light`. The theme's
+/// clouds in characters are one picture: they all have the same.
+public struct GlyphCloudChars: Equatable, Sendable {
+    public var among: [Int]
+    public var gain: Double
+    public var dim: Double
+
+    public init(among: [Int], gain: Double, dim: Double) {
+        self.among = among
+        self.gain = gain
+        self.dim = dim
     }
 }
 

@@ -24,10 +24,13 @@ public struct GlyphTraits: Equatable, Sendable {
     /// The entries that are clouds of points, by stack index. A cloud's bytes are points, read by nothing that reads
     /// cells: it sets none of `rich`, `lights`, `anyLight` or `free`, and a cloud with shining points is in `emitters`.
     public var clouds: Set<Int>
+    /// The clouds drawn in characters (`GlyphCloud.chars`), by stack index: they stay in `clouds` and, with shining
+    /// points, in `emitters`.
+    public var charClouds: Set<Int>
 
     public init(
         rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
-        grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = []
+        grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = [], charClouds: Set<Int> = []
     ) {
         self.rich = rich
         self.lights = lights
@@ -37,6 +40,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.grains = grains
         self.animatedParticles = animatedParticles
         self.clouds = clouds
+        self.charClouds = charClouds
     }
 
     /// The rich marks a mark number is: a lens, a square or a ring. A character is not one: it is drawn from the
@@ -45,12 +49,13 @@ public struct GlyphTraits: Equatable, Sendable {
 
     public init(of theme: GlyphTheme) {
         var rich = Set<Int>(), lights = Set<Int>(), anyLight = false, emitters = Set<Int>(), free = false
-        var animatedParticles = false, grains = Set<Int>(), clouds = Set<Int>()
+        var animatedParticles = false, grains = Set<Int>(), clouds = Set<Int>(), charClouds = Set<Int>()
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .layer(let layer) where layer.cloud != nil:
                 // Its records are points: nothing of the cells' passes is read from them.
                 clouds.insert(i)
+                if layer.cloud?.chars != nil { charClouds.insert(i) }
                 if (layer.cloud?.emitters ?? 0) > 0 { emitters.insert(i) }
             case .layer(let layer) where layer.free:
                 // Its records are no cells: nothing of the cells' passes is read from them.
@@ -83,6 +88,7 @@ public struct GlyphTraits: Equatable, Sendable {
         self.grains = grains
         self.animatedParticles = animatedParticles
         self.clouds = clouds
+        self.charClouds = charClouds
     }
 
     /// Whether any cell in a layer's cells is a light, whether any is one that lays, and whether any feeds the glow:

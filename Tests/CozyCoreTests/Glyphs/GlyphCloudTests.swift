@@ -379,4 +379,114 @@ import Testing
         traits = GlyphTraits(of: plain)
         #expect(traits.emitters == [index] && traits.clouds == [index])
     }
+
+    // MARK: A cloud in characters
+
+    /// The theme's characters for the clouds in characters: three, their images blank, of the theme's cell.
+    static func letters(_ theme: GlyphTheme) -> GlyphChars {
+        GlyphChars(set: " .#", images: Data(count: GlyphChars.bytes(count: 3, cell: theme.canvas.cell)))
+    }
+
+    /// A ramp of the three characters within every bound.
+    static let ramp = GlyphCloudChars(among: [0, 1, 2], gain: 1, dim: 0.4)
+
+    /// The theme of `cloud` with the three characters, or without them.
+    private static func lettered(_ cloud: GlyphCloud, chars: Bool = true) -> GlyphTheme {
+        var theme = Self.theme(cloud, points: [Self.point(), Self.point(1), Self.point(2)])
+        if chars { theme.chars = letters(theme) }
+        return theme
+    }
+
+    struct CharBound: Sendable, CustomTestStringConvertible {
+        var name: String, says: String, ramp: GlyphCloudChars, chars = true
+        var testDescription: String { name }
+    }
+
+    static let charBounds: [CharBound] = {
+        let gain = GlyphCaps.cloudCharGain, step = 0.01
+        func with(_ change: (inout GlyphCloudChars) -> Void) -> GlyphCloudChars {
+            var ramp = GlyphCloudTests.ramp
+            change(&ramp)
+            return ramp
+        }
+        return [
+            CharBound(name: "in a theme without characters", says: "no chars", ramp: ramp, chars: false),
+            CharBound(name: "among of none", says: "at least two", ramp: with { $0.among = [] }),
+            CharBound(name: "among of one", says: "at least two", ramp: with { $0.among = [2] }),
+            CharBound(name: "among with a repeat", says: "twice", ramp: with { $0.among = [0, 2, 0] }),
+            CharBound(name: "among past the set", says: "character 3", ramp: with { $0.among = [0, 3] }),
+            CharBound(name: "among below the set", says: "character -1", ramp: with { $0.among = [-1, 0] }),
+            CharBound(name: "gain below", says: "gain", ramp: with { $0.gain = gain.lowerBound * 0.99 }),
+            CharBound(name: "gain above", says: "gain", ramp: with { $0.gain = gain.upperBound + step }),
+            CharBound(name: "dim below", says: "dim", ramp: with { $0.dim = -step }),
+            CharBound(name: "dim above", says: "dim", ramp: with { $0.dim = 1 + step }),
+        ]
+    }()
+
+    @Test(arguments: charBounds)
+    func aCloudOfCharactersOutsideItsBoundsIsRefused(bound: CharBound) throws {
+        // The ramp at its bounds is read.
+        for good in [
+            Self.ramp, GlyphCloudChars(among: [2, 0], gain: GlyphCaps.cloudCharGain.lowerBound, dim: 0),
+            GlyphCloudChars(among: [0, 1, 2], gain: GlyphCaps.cloudCharGain.upperBound, dim: 1),
+        ] {
+            var cloud = Self.plain
+            cloud.chars = good
+            let theme = Self.lettered(cloud)
+            #expect(try read(theme) == theme)
+        }
+        var cloud = Self.plain
+        cloud.chars = bound.ramp
+        let line = try refusal(Self.lettered(cloud, chars: bound.chars))
+        #expect(line?.contains("stars") == true && line?.contains(bound.says) == true, "\(line ?? "")")
+    }
+
+    @Test func cloudsOfCharactersThatDifferAreRefused() throws {
+        var first = Self.plain, second = Self.plain
+        first.chars = Self.ramp
+        second.chars = GlyphCloudChars(among: Self.ramp.among.reversed(), gain: Self.ramp.gain, dim: Self.ramp.dim)
+        let points = [Self.point(), Self.point(1)]
+        func theme(_ other: GlyphCloud) -> GlyphTheme {
+            var theme = Self.base(layers: [
+                .layer(Self.cloudLayer(first, points: points)), .layer(Self.cloudLayer(other, points: points, name: "moon")),
+            ])
+            theme.chars = Self.letters(theme)
+            return theme
+        }
+        // Two clouds of one ramp are one picture, and a cloud of dots beside them is no part of it.
+        #expect(try read(theme(first)) == theme(first))
+        #expect(try read(theme(Self.plain)) == theme(Self.plain))
+        let line = try refusal(theme(second))
+        #expect(line?.contains("moon") == true && line?.contains("one picture") == true, "\(line ?? "")")
+    }
+
+    @Test func aCloudsCharactersAreKeptThroughTheFile() throws {
+        // Two densities, the pair's cloud in characters: each density reads back as written, and the cloud is one of
+        // the clouds in characters.
+        let themes = GlyphDensityFileTests.pair().map { theme in
+            var theme = theme
+            theme.chars = Self.letters(theme)
+            let i = theme.stack.count - 1
+            if case .layer(var layer) = theme.stack[i] {
+                layer.cloud?.chars = GlyphCloudChars(among: [0, 2, 1], gain: 2.5, dim: 0.25)
+                theme.stack[i] = .layer(layer)
+            }
+            return theme
+        }
+        let file = try GlyphDensityFileTests.write(themes)
+        for theme in themes {
+            let back = try GlyphFile.read(file, density: theme.density)
+            #expect(back == theme, "at \(theme.density)")
+            let traits = GlyphTraits(of: back)
+            #expect(traits.charClouds == [back.stack.count - 1] && traits.clouds == traits.charClouds)
+        }
+        // A theme whose cloud has none writes what it wrote before, and its cloud's head says nothing of characters.
+        let plain = GlyphDensityFileTests.pair(densities: [1])[0]
+        let before = try Data(contentsOf: Bundle.module.resourceURL!.appendingPathComponent("one-density.scene.bin"))
+        let written = try GlyphFile.write(plain)
+        #expect(written == before)
+        let cloud = GlyphDensityFileTests.Parts(written).head["stack"].flatMap { ($0 as? [[String: Any]])?.last?["cloud"] }
+        #expect((cloud as? [String: Any])?["chars"] == nil && cloud != nil)
+        #expect(GlyphTraits(of: plain).charClouds.isEmpty)
+    }
 }
