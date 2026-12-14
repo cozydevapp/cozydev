@@ -69,7 +69,7 @@ public enum Usage {
             """),
         (name: "probe", lines: """
                    cozydev-theme probe <name> --out <folder> [--film <from>:<to> [--every <ticks>]] [the shot's flags]
-                          the engine probe's theme made by hand (block, block-plain), as the app shows it with COZYDEV_DEV=1
+                          an engine probe's theme made by hand (a name, or its twin <name>-plain), as the app shows it with COZYDEV_DEV=1
                           and COZYDEV_GLYPH_PROBE=<name>: one PNG a tick, tick-<n>.png, from one run; --film in the scene's
                           ticks (24 a second), the tick of --time without it; the shot's flags as a glyph theme's shot takes them
             """),
