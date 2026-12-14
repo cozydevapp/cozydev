@@ -2,12 +2,12 @@
 // 4 × 6 pt, a sample scene of a cloud in characters. Each cell shows the character its nearest point's light has on a
 // ramp from a space to "@", so the tree's lit side, to the upper left, is written in full letters and its shaded side
 // in sparse ones, and a cell whose nearest point lies in the dark is empty yet hides what is behind it. Its boughs hang
-// in tiers with snow on their upper sides, warm lights hang at their tips, shining into the near glow, which lies on
-// the letters about them, and its foot stands in snow written in strokes picked by the shape of the snow's light: the
-// crests of its drifts catch the light as low strokes, its hollows are dark, and the tree's shadow lies over it to the
-// right. When the agent asks, a star of strokes comes out at the tree's top, on the axis it turns about, so it stands
-// still while the tree turns under it, and breathes; when the question is urgent the star burns red and beats once a
-// second with its rays reaching out, and a warm ring of light beats on the snow round the foot.
+// in seven deep tiers drooping at their tips, with snow on their upper sides; warm lights lie on the boughs, shining
+// into the near glow, which lies on the letters about them; and its foot stands in a mound of snow between two
+// drifts, their crests written in low strokes picked by the shape of the light they catch and their bodies a faint
+// pale ground with specks, the tree's shadow over them to the right. When the agent asks, a star of strokes comes out
+// at the tree's top, on the axis it turns about, so it stands still while the tree turns under it, and breathes; when
+// the question is urgent the star burns red and beats once a second with its rays reaching out.
 //
 // Drawn anew as a scene of letters, not the step-2 tree with a switch: a cell takes one point, so the points are laid
 // on the boughs' outer shell for one to three a cell on the near side (a cloud is the same in every density), and
@@ -37,7 +37,8 @@ const unit = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] 
 // The theme's characters: the cloud's ramp, from a space to the fullest, then the snow's low strokes and the star's
 // rays. No letter and no digit, which would read as words beside the terminal's text.
 const RAMP = " .:-=+*#%@";
-const SNOW_AMONG = " .,_-'`~";
+// The snow's crest is written in low strokes, its body in specks.
+const SNOW_EDGE = " ._,-~'`", SNOW_BODY = " .,:'`";
 const CHARS = RAMP + "_,'`~|/\\";
 
 // ---- the light of the day ------------------------------------------------------------------------------------------
@@ -61,13 +62,16 @@ const NEEDLES = [
 ];
 const SNOW = byStop([226, 236, 255], [255, 230, 204], [244, 248, 250]);
 const WOOD = byStop([170, 120, 84], [204, 136, 86], [176, 130, 96]);
-// The lights in the boughs, full at night, paler by day.
-const LAMPS = [byStop([255, 196, 110], [255, 208, 140], [230, 210, 160]), byStop([255, 150, 84], [255, 170, 110], [226, 180, 140])];
-// The snow on the ground, by how much light it catches: its letters' inks, from a dim one to the brightest.
-const GROUND_SNOW = (l) => byStop(
-  [mix(40, 200, l), mix(48, 214, l), mix(70, 240, l)], [mix(60, 250, l), mix(46, 214, l), mix(48, 186, l)],
-  [mix(56, 230, l), mix(70, 236, l), mix(84, 240, l)]);
-const SNOW_STEPS = 10;
+// The lights in the boughs, full at night, dimmer by day.
+const LAMPS = [byStop([255, 196, 110], [255, 208, 140], [178, 160, 124]), byStop([255, 150, 84], [255, 170, 110], [176, 140, 112])];
+// The snow on the ground: one hue a stop. Its body is a faint ground of 5 to 10 % of the hue, lighter than the dark
+// beside it at every hour; a speck in the body is seven times its body's ground, so its own ground (a seventh of its
+// ink) is the body's exactly; the crest's strokes are 75 to 100 % of the hue on a ground a little over the body's.
+const SNOW_HUE = byStop([214, 226, 255], [255, 228, 200], [236, 242, 250]);
+const scaled = (c, v) => ({ night: c.night.map((x) => x * v), dawn: c.dawn.map((x) => x * v), dusk: c.dusk.map((x) => x * v),
+  gold: c.gold.map((x) => x * v), day: c.day.map((x) => x * v) });
+const SNOW_STEPS = 6, BODY_STEPS = 8;
+const bodyShare = (k) => 0.05 + 0.05 * k / (BODY_STEPS - 1);
 // The star: gold, its heart nearly white; urgent, red and its heart orange.
 const STAR = byStop([255, 214, 120], [255, 214, 130], [255, 222, 150]);
 const STAR_HEART = byStop([255, 246, 214], [255, 244, 214], [255, 246, 222]);
@@ -75,7 +79,6 @@ const STAR_DIM = byStop([170, 132, 70], [170, 134, 76], [180, 148, 96]);
 const URGENT_DIM = byStop([170, 50, 36], [170, 54, 40], [176, 62, 48]);
 const URGENT = byStop([255, 70, 46], [255, 76, 50], [255, 84, 60]);
 const URGENT_HEART = byStop([255, 170, 90], [255, 176, 100], [255, 184, 110]);
-const WARM = byStop([255, 120, 60], [255, 130, 70], [255, 140, 80]);
 
 // ---- the camera ----------------------------------------------------------------------------------------------------
 // The eye 10 m before the tree, a little under its middle, looking a little up; the tree's foot lands at the core's
@@ -98,25 +101,16 @@ function project(p) {
   return [CENTRE[0] + (v[0] * RIGHT[0] + v[1] * RIGHT[1] + v[2] * RIGHT[2]) / depth * FOCAL,
     CENTRE[1] - (v[0] * UP[0] + v[1] * UP[1] + v[2] * UP[2]) / depth * FOCAL];
 }
-// Where the eye's ray through a point of the canvas meets the ground, [x, z], or null over the horizon.
-function onGround(cx, cy) {
-  const a = (cx - CENTRE[0]) / FOCAL, b = -(cy - CENTRE[1]) / FOCAL;
-  const d = [FORWARD[0] + a * RIGHT[0] + b * UP[0], FORWARD[1] + a * RIGHT[1] + b * UP[1], FORWARD[2] + a * RIGHT[2] + b * UP[2]];
-  if (d[1] > -1e-4) return null;
-  const t = -EYE[1] / d[1];
-  return [EYE[0] + t * d[0], EYE[2] + t * d[2]];
-}
-
 // ---- the tree's body -----------------------------------------------------------------------------------------------
-// Eleven tiers of boughs up a trunk, each a whorl whose upper side sags from the trunk out to a drooping skirt, the
+// Seven deep tiers of boughs up a trunk, each a whorl whose upper side sags from the trunk out to a drooping skirt, the
 // next one's skirt hanging over its inner part, as a spruce's whorls do; a short spire over the last. A tier's boughs
 // stand out as lobes round it, the notches between them deep enough that the tier under shows through. A tier is
 // {f, edge, radius, rise, boughs, phase}: its skirt's height, how far it reaches, how much higher it meets the trunk.
-const TOP = 4.3, TIERS = 11, TOTAL = 9000;
+const TOP = 4.3, TIERS = 7, TOTAL = 9000;
 const tier = (k) => {
   const f = k / (TIERS - 1);
-  return { f, edge: 0.45 + 3.4 * Math.pow(f, 0.97), radius: 0.15 + 0.83 * Math.pow(1 - f, 1.0),
-    rise: 0.64 - 0.26 * f, boughs: Math.round(7 + 5 * (1 - f)), phase: h2(k, 3.1) * TAU };
+  return { f, edge: 0.45 + 3.2 * Math.pow(f, 0.95), radius: 0.18 + 0.82 * Math.pow(1 - f, 1.0),
+    rise: 0.95 - 0.35 * f, boughs: Math.round(8 + 5 * (1 - f)), phase: h2(k, 3.1) * TAU };
 };
 const TIER = Array.from({ length: TIERS }, (_, k) => tier(k));
 // How far a tier reaches out at angle a, as a share of its radius: its boughs' lobes, a little noise between them.
@@ -124,7 +118,7 @@ const lobe = (t, a) => Math.pow(0.5 + 0.5 * Math.cos(t.boughs * (a - t.phase)), 
 const reach = (t, a, k) => 0.8 + 0.28 * lobe(t, a) + 0.12 * (vnoise(a * 2.3 + k * 7.1, k * 1.7) - 0.5);
 // The height of a tier's upper side at q, the share of the way from the trunk (0) out to its tip (1).
 const upper = (t, q, a) => t.edge + t.rise * Math.pow(1 - q, 1.3)
-  - (a === undefined ? 0 : q * q * (0.1 * lobe(t, a) + 0.07 * (h2(Math.round(t.boughs * (a - t.phase) / TAU), t.edge) - 0.5)));
+  - (a === undefined ? 0 : q * q * (0.17 * lobe(t, a) + 0.08 * (h2(Math.round(t.boughs * (a - t.phase) / TAU), t.edge) - 0.5)));
 // The tree's outline at a height, for the shadow it casts on the snow.
 const envelope = (y) => y < 0.4 || y > TOP ? 0.06 : 0.08 + 0.9 * Math.pow(clamp(1 - (y - 0.4) / (TOP - 0.4), 0, 1), 1.05);
 
@@ -176,24 +170,25 @@ function treePoints() {
   }
   // The trunk, seen under the lowest tier.
   for (let i = 0; i < 360; i++) {
-    const y = r() * 0.8, a = r() * TAU, rad = 0.1 - 0.02 * y;
+    const y = 0.12 + r() * 0.68, a = r() * TAU, rad = 0.1 - 0.02 * y;
     points.push({ x: Math.cos(a) * rad, y, z: Math.sin(a) * rad, normal: [Math.cos(a), 0, Math.sin(a)], kind: 4,
       light: 0.5 + 0.4 * smooth(0, 0.3, 0.45 - y) });
   }
   return points;
 }
 
-// The warm lights, at the tips of boughs all round and up the tree, a little outside the needles so each wins its
-// cell on the near side: {x, y, z, normal, kind 5 or 6}.
+// The warm lights, on the upper side of boughs all round and up the tree, a little in from the tips, so none stands
+// outside the outline at the flanks, and lying a little over the needles, so each wins its cell where it faces the
+// eye: {x, y, z, normal, kind 5 or 6}.
 const LIGHTS = (() => {
   const out = [];
   for (let k = 0; k < TIERS - 1; k++) {
-    const t = TIER[k], count = k < 7 ? 3 : 2;
+    const t = TIER[k], count = k < 3 ? 4 : k < 5 ? 3 : 2;
     for (let i = 0; i < count; i++) {
       const b = Math.floor(h2(k, i + 5) * t.boughs) + i * Math.floor(t.boughs / count);
-      const a = t.phase + TAU * b / t.boughs, q = 0.9;
-      const rad = t.radius * reach(t, a, k) * q * 1.03;
-      out.push({ x: Math.cos(a) * rad, y: upper(t, q, a) - 0.02, z: Math.sin(a) * rad, normal: [Math.cos(a), 0.25, Math.sin(a)],
+      const a = t.phase + TAU * b / t.boughs, q = 0.8;
+      const rad = t.radius * reach(t, a, k) * q;
+      out.push({ x: Math.cos(a) * rad, y: upper(t, q, a) + 0.035, z: Math.sin(a) * rad, normal: [Math.cos(a), 0.2, Math.sin(a)],
         kind: (k + i) % 3 === 2 ? 6 : 5 });
     }
   }
@@ -201,36 +196,32 @@ const LIGHTS = (() => {
 })();
 
 // ---- the snow on the ground ----------------------------------------------------------------------------------------
-// Its crests: the ridges of a noise stretched across the view, which meander and break, so the light they catch is
-// strokes that lie low and go astray, never rows.
-function crest(x, z) {
-  const ridge = 1 - Math.abs(2 * vnoise(x * 3.1 + 0.8 * vnoise(z * 2, x * 2), z * 2.2 + 11) - 1);
-  return smooth(0.7, 0.96, ridge);
-}
-// How much of the tree's shadow lies at a point of the ground: the share of a few rays toward the light, each spread a
-// little, that pass through the tree's outline.
-function shadowAt(x, z) {
-  let hits = 0;
-  const spread = [[0, 0], [0.06, 0], [-0.06, 0], [0, 0.06], [0, -0.06]];
-  for (const [ox, oz] of spread) {
-    for (let t = 0.1; t < 8; t += 0.1) {
-      const px = x + ox + t * L[0], py = t * L[1], pz = z + oz + t * L[2];
-      if (py > TOP) break;
-      if (Math.hypot(px, pz) < envelope(py) * 0.92) { hits++; break; }
-    }
-  }
-  return hits / spread.length;
-}
-// The light the snow catches at a point of the canvas, 0...1: none off the snow, which ends in a ragged rim round the
-// foot, and is gone before the strip's left edge; its crests catch the light, between them it is a faint dark.
-function snowLight(cx, cy) {
-  const hit = onGround(cx, cy);
-  if (hit === null) return 0;
-  const [x, z] = hit;
-  const rim = Math.hypot(x / 1.05, z / 1.2) + 0.5 * (vnoise(x * 1.4 + 3, z * 1.4) - 0.5);
-  const kept = (1 - smooth(0.9, 1.75, rim)) * smooth(-10, 40, cx - OFFX);
-  if (kept <= 0) return 0;
-  return kept * (0.06 + 0.94 * crest(x, z)) * (1 - 0.75 * shadowAt(x, z));
+// The snow is drawn on the canvas, in strip points: a mound under the trunk that the tree stands in, drifts either
+// side of it, and the ground before it down to the window's foot, its top ragged and its ends ragged short of the
+// strip's edges. The tree's foot, where its axis meets the ground, in strip points.
+const FOOT = (() => { const [x, y] = project([0, 0, 0]); return [x - OFFX, y - OFFY]; })();
+// How high the snow stands over the foot's row at x: the mound, a drift each side, and a small unevenness.
+const mound = (x) => 15 * Math.exp(-(((x - FOOT[0]) / 34) ** 2)) + 7 * Math.exp(-(((x - FOOT[0] + 58) / 26) ** 2))
+  + 5 * Math.exp(-(((x - FOOT[0] - 52) / 22) ** 2)) + 4 * (vnoise(x / 11, 2.5) - 0.5);
+const snowTop = (x) => FOOT[1] - mound(x);
+// How far the snow reaches each side of the axis at a depth under its top: wider toward the window's foot, ragged,
+// and never nearer than 26 pt to the strip's edges.
+const snowHalf = (y, side) => Math.min(side < 0 ? FOOT[0] - 26 : 214 - FOOT[0],
+  50 + 2.4 * Math.max(0, y - FOOT[1] + 14)) - 12 * vnoise(y / 6.5, side * 3.1 + 7);
+// The light the snow catches at a point of the strip, 0...1, or -1 off the snow: its crest catches the light where the
+// mound turns to it (the left), less in the tree's shadow to the right; its body is a faint dark with specks of light
+// that grow sparser toward its ends and the window's foot.
+function snowAt(x, y) {
+  const top = snowTop(x), d = x - FOOT[0];
+  if (y < top || Math.abs(d) > snowHalf(y, Math.sign(d) || 1)) return -1;
+  const slope = (mound(x + 2) - mound(x - 2)) / 4;
+  const shade = 1 - 0.45 * smooth(4, 30, d) * (1 - smooth(60, 100, d));
+  const crestLight = (0.62 + 0.5 * clamp(slope, -0.6, 0.6)) * shade;
+  const under = y - top;
+  if (under < 3) return clamp(crestLight * (0.55 + 0.45 * vnoise(x / 3.5, 9.1)), 0.2, 1) + 2;
+  // A speck: one small patch in about fourteen, a point and a half across and high, fewer away from the mound.
+  const fewer = (1 - smooth(0.6, 1, Math.abs(d) / snowHalf(y, Math.sign(d) || 1))) * (1 - 0.5 * smooth(0, 50, under));
+  return h2(Math.floor(x / 1.4) + 0.5, Math.floor(y / 1.6) + 0.5) > 1 - 0.07 * fewer ? 1 : 0;
 }
 
 function generate() {
@@ -248,26 +239,44 @@ function generate() {
   const ink = (colour) => g.ink(STOPS.map((s) => hex(colour[s.name])));
   ink(DARK);  // ink 0: the dark the tree stands in
   const needle = NEEDLES.map(ink), snow = ink(SNOW), wood = ink(WOOD), lamp = LAMPS.map(ink);
-  const ground = Array.from({ length: SNOW_STEPS }, (_, k) => ink(GROUND_SNOW((k + 1) / SNOW_STEPS)));
-  const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM), urgentDim = ink(URGENT_DIM), urgent = ink(URGENT), urgentHeart = ink(URGENT_HEART), warm = ink(WARM);
+  const snowInk = Array.from({ length: SNOW_STEPS }, (_, k) => ink(scaled(SNOW_HUE, 0.75 + 0.25 * k / (SNOW_STEPS - 1))));
+  const bodyInk = Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(SNOW_HUE, bodyShare(k))));
+  const speckInk = Array.from({ length: BODY_STEPS }, (_, k) => ink(scaled(SNOW_HUE, 7 * bodyShare(k))));
+  const star = ink(STAR), starHeart = ink(STAR_HEART), starDim = ink(STAR_DIM), urgentDim = ink(URGENT_DIM), urgent = ink(URGENT), urgentHeart = ink(URGENT_HEART);
   const inkOf = [needle[0], needle[1], needle[2], snow, wood, lamp[0], lamp[1]];
 
   // The grid of this density: a cell's sides in points.
   const cw = g.cell.width, ch = g.cell.height;
 
-  // ---- the snow on the ground: a still under the tree, each cell the stroke nearest the shape of its light ----
+  // ---- the snow on the ground: a still under the tree. Every cell of it is a put: its body a space on its faint
+  // ground, its crest and specks the stroke nearest the shape of their light; no row holds one stroke for more than
+  // five cells, the sixth taking the next nearest ----
   g.still("snow", (f) => {
-    for (let j = 0; j < g.rows; j++) for (let i = 0; i < g.columns; i++) {
-      const x0 = i * cw, y0 = j * ch;
-      if (onGround(x0 + cw / 2, y0 + ch) === null) continue;
-      const samples = [];
-      for (let b = 0; b < 6; b++) samples.push(snowLight(x0 + (b % 2 + 0.5) * cw / 2, y0 + (Math.floor(b / 2) + 0.5) * ch / 3));
-      const most = Math.max(...samples);
-      if (most < 0.08) continue;
-      const char = g.chars.nearest(samples, { among: SNOW_AMONG });
-      if (char === " ") continue;
-      const step = clamp(Math.round(most * SNOW_STEPS) - 1, 0, SNOW_STEPS - 1);
-      f.put(i, j, { mark: "char", char, ink: ground[step] });
+    for (let j = 0; j < g.rows; j++) {
+      let last = null, run = 0;
+      for (let i = 0; i < g.columns; i++) {
+        const x0 = i * cw - OFFX, y0 = j * ch - OFFY;
+        const middle = snowAt(x0 + cw / 2, y0 + ch / 2);
+        const samples = [];
+        for (let b = 0; b < 6; b++) samples.push(snowAt(x0 + (b % 2 + 0.5) * cw / 2, y0 + (Math.floor(b / 2) + 0.5) * ch / 3));
+        if (middle < 0 && Math.max(...samples) < 0) { last = null; run = 0; continue; }
+        // A crest's samples come back over 2: the cell is written in the crest's strokes.
+        const edge = samples.some((v) => v < 0 || v > 1.5);
+        const light = samples.map((v) => clamp(v > 1.5 ? v - 2 : v, 0, 1)), most = Math.max(...light);
+        const among = edge ? SNOW_EDGE : SNOW_BODY;
+        let char = most < 0.1 ? " " : g.chars.nearest(light, { among });
+        if (char !== " " && char === last && run >= 5) {
+          char = g.chars.nearest(light, { among: Array.from(among).filter((c) => c !== last).join("") });
+        }
+        run = char === last ? run + 1 : 1;
+        last = char;
+        const away = Math.abs(x0 + cw / 2 - FOOT[0]) / 110 + Math.max(0, y0 - FOOT[1]) / 90;
+        const level = clamp(Math.round((1 - away) * (BODY_STEPS - 1)), 0, BODY_STEPS - 1);
+        if (char === " ") { f.put(i, j, { mark: "char", char, ink: bodyInk[level], ground: 1 }); continue; }
+        if (!edge) { f.put(i, j, { mark: "char", char, ink: speckInk[level], ground: 1 / 7 }); continue; }
+        const step = clamp(Math.round(most * SNOW_STEPS) - 1, 0, SNOW_STEPS - 1);
+        f.put(i, j, { mark: "char", char, ink: snowInk[step], ground: 1 / 7 });
+      }
     }
   });
 
@@ -350,21 +359,9 @@ function generate() {
   }).when("asking", "!urgent");
 
   // ---- the urgency: the star burns red and beats once a second, its rays reaching out, never under a floor that
-  // already shows; a warm ring of light beats on the snow round the foot ----
-  const RING = [];
-  for (let j = 0; j < g.rows; j++) for (let i = 0; i < g.columns; i++) {
-    const hit = onGround((i + 0.5) * cw, (j + 0.5) * ch);
-    if (hit === null) continue;
-    const d = Math.hypot(hit[0], hit[1]);
-    const fall = Math.exp(-(((d - 1.05) / 0.38) ** 2));
-    if (fall > 0.05) RING.push([i, j, fall]);
-  }
+  // already shows ----
   g.loop("star-urgent", { seconds: 1, every: 2 }, (f, k, t) => {
     const beat = 0.5 - 0.5 * Math.cos(TAU * t);
-    for (const [i, j, fall] of RING) {
-      const strength = Math.round((0.22 + 0.26 * beat) * fall * 40) / 40;
-      if (strength >= 0.03) f.light(i, j, { ink: warm, strength });
-    }
     drawStar(f, 0.85 + 0.15 * beat, 1, 0.42 + 0.18 * beat);
   }).when("urgent").emits({ strength: 1.2, reach: "wide" });
 
