@@ -323,10 +323,11 @@ final class GlyphTones {
     /// order, a still and a part from its plate and a loop's and a clip's frame as points, each by its coverage or as a
     /// lift (R3), and `gathered`, the clouds in tone gathered this frame, at the stack place of the first of them that
     /// shows, as full cells of step 1 (R10). `grid` is the frame's grid and `tone` the canvas's tone cells a cell's
-    /// side.
+    /// side. With `timing` the tone grid's pass, not the plates', is sampled under `LayerTimer.tone` (R13).
     func encodeGrid(
         _ draws: [GlyphDraw], layers: Layers, textures: Textures, grid: GlyphGrid, tone: Int,
-        gathered: (first: Int, texture: MTLTexture)? = nil, into buffer: MTLCommandBuffer
+        gathered: (first: Int, texture: MTLTexture)? = nil, timing: LayerTimer.Frame? = nil,
+        into buffer: MTLCommandBuffer
     ) -> Encoded {
         var encoded = Encoded()
         var place = Place(
@@ -366,6 +367,7 @@ final class GlyphTones {
             pass.colorAttachments[i].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
             pass.colorAttachments[i].storeAction = .store
         }
+        timing?.sample(pass, layer: LayerTimer.tone)
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return encoded }
         encoded.passes += 1
         encoded.laid = true

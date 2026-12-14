@@ -12,6 +12,12 @@ public struct HUDMeter: Equatable {
         public var timed = 0
         public var ms = 0.0
 
+        public init(redraws: Int = 0, timed: Int = 0, ms: Double = 0) {
+            self.redraws = redraws
+            self.timed = timed
+            self.ms = ms
+        }
+
         /// The mean GPU ms of a timed pass, or nil when none was timed.
         public var msPerDraw: Double? { timed > 0 ? ms / Double(timed) : nil }
     }
@@ -19,12 +25,18 @@ public struct HUDMeter: Equatable {
     private var open: [Layer]
     private var openCompose = Layer()
     private var openGather = Layer()
+    private var openTone = Layer()
+    private var openToneGather = Layer()
     /// The last second closed; zeros before the first.
     public private(set) var layers: [Layer]
     public private(set) var compose = Layer()
     /// The gather's passes (`LayerTimer.gather`), counted apart from the compositor and the layers: each one timed is
     /// a redraw, since the gather runs only in a frame that draws it.
     public private(set) var gather = Layer()
+    /// The tone grid's passes (`LayerTimer.tone`) and the gathers to tone (`LayerTimer.toneGather`), each counted as
+    /// the gather's is (R13).
+    public private(set) var tone = Layer()
+    public private(set) var toneGather = Layer()
 
     public init(count: Int) {
         open = Array(repeating: Layer(), count: count)
@@ -37,15 +49,25 @@ public struct HUDMeter: Equatable {
         openCompose.redraws += 1
     }
 
-    /// A frame's passes as `LayerTimer.finish` gives them; `LayerTimer.gather` is the gather's, and every other layer
-    /// under 0 the compositor's.
+    /// The passes counted apart from the compositor, each on a line of its own.
+    private static let ownLines: Set<Int> = [LayerTimer.gather, LayerTimer.tone, LayerTimer.toneGather]
+
+    /// A frame's passes as `LayerTimer.finish` gives them; `LayerTimer.gather`, `.tone` and `.toneGather` are each
+    /// counted by themselves, and every other layer under 0 is the compositor's.
     public mutating func timed(_ passes: [(layer: Int, ms: Double?)]) {
+        func count(_ ms: Double, into layer: inout Layer) {
+            layer.redraws += 1
+            layer.timed += 1
+            layer.ms += ms
+        }
         for pass in passes {
             guard let ms = pass.ms else { continue }
             if pass.layer == LayerTimer.gather {
-                openGather.redraws += 1
-                openGather.timed += 1
-                openGather.ms += ms
+                count(ms, into: &openGather)
+            } else if pass.layer == LayerTimer.tone {
+                count(ms, into: &openTone)
+            } else if pass.layer == LayerTimer.toneGather {
+                count(ms, into: &openToneGather)
             } else if pass.layer < 0 {
                 openCompose.ms += ms
             } else if open.indices.contains(pass.layer) {
@@ -53,20 +75,25 @@ public struct HUDMeter: Equatable {
                 open[pass.layer].ms += ms
             }
         }
-        // The gather's pass is not the compositor's.
-        if passes.contains(where: { $0.layer < 0 && $0.layer != LayerTimer.gather && $0.ms != nil }) {
+        // The gather's pass, the tone grid's and the gather to tone's are not the compositor's.
+        if passes.contains(where: { $0.layer < 0 && !Self.ownLines.contains($0.layer) && $0.ms != nil }) {
             openCompose.timed += 1
         }
     }
 
-    /// Ends the second: what it counted becomes `layers`, `compose` and `gather`, and the next starts at zero.
+    /// Ends the second: what it counted becomes `layers`, `compose`, `gather`, `tone` and `toneGather`, and the next
+    /// starts at zero.
     public mutating func close() {
         layers = open
         compose = openCompose
         gather = openGather
+        tone = openTone
+        toneGather = openToneGather
         open = Array(repeating: Layer(), count: open.count)
         openCompose = Layer()
         openGather = Layer()
+        openTone = Layer()
+        openToneGather = Layer()
     }
 }
 
@@ -147,9 +174,10 @@ public enum SceneHUD {
     }
 
     /// The view's text, one line a layer under the guard's, the compositor's and, in a second that timed one, the
-    /// gather's.
+    /// gather's, the tone grid's and the gather to tone's.
     public static func lines(
-        rows: [HUDRow], compose: HUDMeter.Layer, gather: HUDMeter.Layer, guardLine: GuardLine
+        rows: [HUDRow], compose: HUDMeter.Layer, gather: HUDMeter.Layer, tone: HUDMeter.Layer = HUDMeter.Layer(),
+        toneGather: HUDMeter.Layer = HUDMeter.Layer(), guardLine: GuardLine
     ) -> [String] {
         var lines: [String] = []
         let level = SceneOverrides.name(guardLine.level)
@@ -165,6 +193,15 @@ public enum SceneHUD {
         // start to its fragment stage's end, so on a tile-based GPU the span can hold neighbouring work.
         if let gatherMs = gather.msPerDraw {
             lines.append(String(format: "gather %d/s %.3f ms", gather.redraws, gatherMs))
+        }
+        // The tone grid's pass and the gather to tone, each on its own line (R13), read with the same span's caveat. The
+        // toned image is drawn in the target's pass and so lies in the compositor's line: it is read as that line less
+        // the same line of the theme's plain twin.
+        if let toneMs = tone.msPerDraw {
+            lines.append(String(format: "tone %d/s %.3f ms", tone.redraws, toneMs))
+        }
+        if let toneGatherMs = toneGather.msPerDraw {
+            lines.append(String(format: "gather-tone %d/s %.3f ms", toneGather.redraws, toneGatherMs))
         }
         for row in rows {
             let cadence: String

@@ -287,10 +287,11 @@ final class GlyphToneGather {
     /// The gather to tone into `textures`: cleared to no point and the farthest depth, then each of `clouds`' drawn
     /// points into its tone cell, the nearest winning. `frame` is the tone grid as `GlyphScene.toneFrame` holds it;
     /// `surfaces`, `count` and `drawn` are the tone's surfaces' records, how many there are and a bit for each that can
-    /// be drawn: a point of any other surface is not gathered. Whether a pass was encoded.
+    /// be drawn: a point of any other surface is not gathered. With `timing` the pass is sampled under
+    /// `LayerTimer.toneGather`, its own row (R13). Whether a pass was encoded.
     func encode(
         _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, surfaces: MTLBuffer, count: Int,
-        drawn: UInt32, textures: Textures, into commands: MTLCommandBuffer
+        drawn: UInt32, textures: Textures, timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
     ) -> Bool {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = textures.written
@@ -301,6 +302,7 @@ final class GlyphToneGather {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
+        timing?.sample(pass, layer: LayerTimer.toneGather)
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return false }
         encoder.label = "glyph tone gather"
         encoder.setRenderPipelineState(points)
@@ -312,6 +314,8 @@ final class GlyphToneGather {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
             Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
         }
+        // A pass with no point to draw has no time to give (`LayerTimer`).
+        if !clouds.contains(where: { $0.drawn > 0 }) { timing?.drewNothing(LayerTimer.toneGather) }
         for cloud in clouds where cloud.drawn > 0 {
             var view = cloud.view
             let drawnPoints = UInt32(clamping: cloud.drawn)

@@ -120,4 +120,26 @@ import Testing
         #expect(line.contains("\"present_max_ms\":100.000"))
         #expect(!line.contains(":-"))
     }
+
+    @Test func aSecondWithTimedPassesWritesEachOnesMeanAndCountAndOneWithoutWritesNone() throws {
+        var stats = SceneStats(window: 1)
+        for _ in 0..<24 { stats.frame(gpuMs: 0.5) }
+        stats.timed([
+            SceneStats.Pass(key: "compose", ms: 0.4, count: 24), SceneStats.Pass(key: "tone", ms: 0.125, count: 24),
+            SceneStats.Pass(key: "tone_gather", ms: 0.25, count: 12), SceneStats.Pass(key: "gather", ms: nil, count: 0),
+        ])
+        let timed = try fields(stats.close(at: 1, motion: "moving", level: "full"))
+        #expect((timed["compose_ms"] as? NSNumber)?.doubleValue == 0.4)
+        #expect((timed["tone_ms"] as? NSNumber)?.doubleValue == 0.125)
+        #expect(timed["tone_n"] as? Int == 24)
+        #expect((timed["tone_gather_ms"] as? NSNumber)?.doubleValue == 0.25)
+        #expect(timed["tone_gather_n"] as? Int == 12)
+        // A pass that did not run is absent.
+        #expect(timed["gather_ms"] == nil)
+
+        // The next second, with no passes timed, carries none of them.
+        for _ in 0..<24 { stats.frame(gpuMs: 0.5) }
+        let plain = try fields(stats.close(at: 2, motion: "moving", level: "full"))
+        #expect(!plain.keys.contains { $0.hasSuffix("_ms") && !$0.hasPrefix("gpu") && !$0.hasPrefix("present") }, "\(plain)")
+    }
 }

@@ -149,4 +149,37 @@ import CozyCore
         let none = SceneHUD.lines(rows: [row], compose: meter.compose, gather: meter.gather, guardLine: guardLine)
         #expect(!none.contains { $0.hasPrefix("gather") }, "\(none)")
     }
+
+    @Test func theTonePassAndTheGatherToToneHaveLinesOfTheirOwn() {
+        var meter = HUDMeter(count: 1)
+        meter.drew([0])
+        meter.timed([
+            (layer: LayerTimer.tone, ms: 0.3), (layer: LayerTimer.toneGather, ms: 0.2), (layer: LayerTimer.gather, ms: 0.4),
+            (layer: -1, ms: 1.0), (layer: 0, ms: 2.0),
+        ])
+        meter.close()
+
+        let guardLine = SceneHUD.GuardLine(level: .full, guardsOwn: nil, judged: nil, motion: .moving(light: false))
+        let row = HUDRow(
+            index: 0, name: "glyphs", cadence: .everyTicks(1), coarse: false, box: nil, state: .stacked, redraws: 1,
+            msPerDraw: 2)
+        let toned = SceneHUD.lines(
+            rows: [row], compose: meter.compose, gather: meter.gather, tone: meter.tone, toneGather: meter.toneGather,
+            guardLine: guardLine)
+        #expect(toned.contains("tone 1/s 0.300 ms"), "\(toned)")
+        #expect(toned.contains("gather-tone 1/s 0.200 ms"), "\(toned)")
+        // Neither is the compositor's nor the gather's.
+        #expect(toned.contains("compose 1/s 1.000 ms"), "\(toned)")
+        #expect(toned.contains("gather 1/s 0.400 ms"), "\(toned)")
+
+        // A second without them shows neither line.
+        meter.drew([0])
+        meter.timed([(layer: -1, ms: 1.0), (layer: 0, ms: 2.0)])
+        meter.close()
+        let plain = SceneHUD.lines(
+            rows: [row], compose: meter.compose, gather: meter.gather, tone: meter.tone, toneGather: meter.toneGather,
+            guardLine: guardLine)
+        #expect(!plain.contains { $0.hasPrefix("tone") || $0.hasPrefix("gather-tone") }, "\(plain)")
+        #expect(plain.contains("compose 1/s 1.000 ms"), "\(plain)")
+    }
 }

@@ -18,10 +18,30 @@ public struct SceneStats {
     private var presents: [TimeInterval] = []
     /// The last present of the second before, if it had one.
     private var carried: TimeInterval?
+    /// The second's timed passes, given by `timed`.
+    private var passes: [Pass] = []
 
     public init(window: Int) {
         self.window = window
     }
+
+    /// A pass timed apart over the second (the developer view's lines): its key in the line, the mean GPU ms of a
+    /// timed one, nil when none ran, and how many were timed.
+    public struct Pass: Equatable, Sendable {
+        public var key: String
+        public var ms: Double?
+        public var count: Int
+
+        public init(key: String, ms: Double?, count: Int) {
+            self.key = key
+            self.ms = ms
+            self.count = count
+        }
+    }
+
+    /// The second's timed passes, written into its line by `close` after the others' keys, each that ran as
+    /// `<key>_ms` (its mean) and `<key>_n` (how many were timed); a pass that did not run is left out.
+    public mutating func timed(_ passes: [Pass]) { self.passes = passes }
 
     /// One finished command buffer and its GPU time.
     public mutating func frame(gpuMs: Double) {
@@ -57,7 +77,10 @@ public struct SceneStats {
             ("present_max_ms", Self.number(intervals.last)),
             ("motion", Self.string(motion)),
             ("level", Self.string(level)),
-        ]
+        ] + passes.flatMap { pass -> [(String, String)] in
+            guard let ms = pass.ms, ms.isFinite else { return [] }
+            return [("\(pass.key)_ms", Self.number(ms)), ("\(pass.key)_n", String(max(pass.count, 0)))]
+        }
 
         carried = presents.max()
         frames = 0
@@ -65,6 +88,7 @@ public struct SceneStats {
         gpuMaxMs = 0
         dropped = 0
         presents = []
+        passes = []
         return "{" + fields.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ",") + "}"
     }
 

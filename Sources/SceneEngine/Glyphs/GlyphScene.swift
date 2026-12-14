@@ -110,10 +110,12 @@ public final class GlyphScene: SceneSelfDrawing {
     /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
     public var pixelsPerPoint: Double { 2 }
     /// The glow's passes, timed as the scene's layer beside the cells' pass: room for them only in a theme that has a
-    /// glow and something to feed it; and the gather's pass, timed by itself (R10), in a theme with a cloud in
-    /// characters.
+    /// glow and something to feed it; the gather's pass, timed by itself (R10), in a theme with a cloud in
+    /// characters; and in a toned theme the tone grid's pass and, with a cloud in tone, the gather to tone, each timed
+    /// by itself (R13).
     public var timedPasses: Int {
         (Self.feedsGlow(traits, theme.glow) ? GlyphLight.mostPasses : 0) + (traits.charClouds.isEmpty ? 0 : 1)
+            + (traits.tone ? 1 : 0) + (traits.toneClouds.isEmpty ? 0 : 1)
     }
 
     private let world: () -> WorldInputs
@@ -1033,7 +1035,7 @@ public final class GlyphScene: SceneSelfDrawing {
             if let first, toneGather.encode(
                 showing, points: clouds.buffer, frame: Self.toneFrame(grid, tone: theme.canvas.drawnTone),
                 surfaces: tones.surfaces, count: tones.surfaceCount, drawn: tones.drawnSurfaces,
-                textures: gatherTextures, into: buffer)
+                textures: gatherTextures, timing: timing, into: buffer)
             {
                 passes += 1
                 toneGathered = (first, gatherTextures.written)
@@ -1047,7 +1049,7 @@ public final class GlyphScene: SceneSelfDrawing {
         if let tones, let toneTextures = textures.tone, let toneLayers = drawing.tones {
             toned = tones.encodeGrid(
                 draws, layers: toneLayers, textures: toneTextures, grid: grid, tone: theme.canvas.drawnTone,
-                gathered: toneGathered, into: buffer)
+                gathered: toneGathered, timing: timing, into: buffer)
             passes += toned.passes
         }
 

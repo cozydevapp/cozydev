@@ -41,6 +41,30 @@ public enum GlyphShot {
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
+    /// The engine probe's names and themes (`GlyphProbe`), for the tool, which reaches the engine through this kit.
+    public static var probeNames: [String] { GlyphProbe.names }
+    public static func probeTheme(named name: String) -> GlyphTheme? { GlyphProbe.theme(named: name) }
+
+    /// The frames of a theme made by hand, with no folder to bake (the engine probe's, `GlyphProbe`): one PNG a tick
+    /// of `film`, from one run, in the window as the app draws it (`window`), with the prose test over each when the
+    /// options ask for text; and what it says of how the window is drawn (`said`). The theme is drawn in its own
+    /// density.
+    public static func film(theme: GlyphTheme, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm) throws
+        -> (frames: [(tick: Int, png: Data)], said: String)
+    {
+        let (options, _) = window(options)
+        let ticks = film.shown
+        let frames = try Shot.withRenderer { renderer -> [(tick: Int, png: Data)] in
+            let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
+            return try ticks.map { tick in
+                let image = try run.draw(tick: tick, still: false, renderer: renderer)
+                let rim = options.text ? run.scene.textRim(at: options.at) : nil
+                return (tick, try Shot.encode(try picture(image, text: rim, options: options)))
+            }
+        }
+        return (frames, said(theme: theme, options: options))
+    }
+
     /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells; a cloud's is the canvas).
     public static func region(_ name: String, of image: RGBAImage, folder: URL, options: ShotOptions) throws -> RGBAImage {
         let (options, wanted) = window(options)
@@ -324,5 +348,55 @@ final class GlyphShotRun {
         next = tick + 1
         return try OffscreenRender.render(
             glyphs: scene, frame: shown, scale: GlyphShot.pixels(options), renderer: renderer)
+    }
+}
+
+/// A film's ticks: `--film <from>:<to>` in the scene's ticks (24 a second), both whole numbers from 0 with `to` not
+/// before `from`, and `--every <ticks>` between two frames shown, 1 when not given.
+public struct GlyphFilm: Equatable, Sendable {
+    /// The most frames a film shows, an hour at 24 frames a second.
+    public static let longest = 24 * 3600
+
+    public var ticks: ClosedRange<Int>
+    public var every: Int
+
+    public init(ticks: ClosedRange<Int>, every: Int = 1) {
+        self.ticks = ticks
+        self.every = max(every, 1)
+    }
+
+    /// The ticks shown, rising: the first, then every `every` up to the last.
+    public var shown: [Int] { Array(stride(from: ticks.lowerBound, through: ticks.upperBound, by: every)) }
+
+    /// Takes `--film` and `--every` and their values out of `arguments`, leaving the rest; nil when there is no
+    /// `--film`. Throws, naming the flag, for a value it cannot read or for `--every` without `--film`.
+    public static func take(from arguments: inout [String]) throws -> GlyphFilm? {
+        func value(_ flag: String) throws -> String? {
+            guard let at = arguments.firstIndex(of: flag) else { return nil }
+            guard at + 1 < arguments.count else { throw ShotOptionsError("\(flag) needs a value") }
+            let value = arguments[at + 1]
+            arguments.removeSubrange(at...(at + 1))
+            return value
+        }
+        let range = try value("--film"), stepText = try value("--every")
+        guard let range else {
+            if stepText != nil { throw ShotOptionsError("--every needs --film") }
+            return nil
+        }
+        let parts = range.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 2, let from = parts[0], let to = parts[1], from >= 0, to >= from else {
+            throw ShotOptionsError("--film: \(range) is not ticks <from>:<to> like 0:72")
+        }
+        var every = 1
+        if let stepText {
+            guard let step = Int(stepText), step >= 1 else { throw ShotOptionsError("--every: \(stepText) is not ticks from 1") }
+            every = step
+        }
+        let film = GlyphFilm(ticks: from...to, every: every)
+        // Counted before the ticks are listed, so a film of a vast span is refused without being laid out.
+        guard (to - from) / every + 1 <= longest else {
+            throw ShotOptionsError("--film: \(range) shows over \(longest) frames")
+        }
+        return film
     }
 }

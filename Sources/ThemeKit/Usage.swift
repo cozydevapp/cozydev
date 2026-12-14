@@ -67,6 +67,12 @@ public enum Usage {
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
                           and with --pixels 1 as a screen of one pixel a point shows it (2 when not given)
             """),
+        (name: "probe", lines: """
+                   cozydev-theme probe <name> --out <folder> [--film <from>:<to> [--every <ticks>]] [the shot's flags]
+                          the engine probe's theme made by hand (block, block-plain), as the app shows it with COZYDEV_DEV=1
+                          and COZYDEV_GLYPH_PROBE=<name>: one PNG a tick, tick-<n>.png, from one run; --film in the scene's
+                          ticks (24 a second), the tick of --time without it; the shot's flags as a glyph theme's shot takes them
+            """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
             """),

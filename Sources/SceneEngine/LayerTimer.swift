@@ -19,10 +19,17 @@ public final class LayerTimer {
     /// The gather's pass, which gathers a glyph theme's clouds in characters into their cells (R10): timed by itself,
     /// apart from the scene's layer and from the compositor.
     public static let gather = -3
+    /// The tone grid's pass, which lays a toned theme's showing tone entries into the tone grid (R7, R13): timed by
+    /// itself, apart from the compositor. The toned image is drawn in the target's pass and counted with the
+    /// compositor.
+    public static let tone = -4
+    /// The gather to tone, which gathers a toned theme's clouds in tone to the tone grid (R10, R13): timed by itself.
+    public static let toneGather = -5
 
     /// One pass's times in a frame.
     public struct PassTime: Equatable, Sendable {
-        /// The layer the pass drew; -1 is the compositor's own passes, `figures` the figures', `gather` the gather's.
+        /// The layer the pass drew; -1 is the compositor's own passes, `figures` the figures', `gather` the gather's,
+        /// `tone` the tone grid's and `toneGather` the gather to tone's.
         public var layer: Int
         /// The pass's two stages' own times added; nil without `stages` or for a pass that drew nothing.
         public var stagesMs: Double?

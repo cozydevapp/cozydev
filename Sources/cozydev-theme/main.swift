@@ -234,6 +234,42 @@ case "shot", "sheet":
     } catch {
         fail("\(command): \(error)", code: 1)
     }
+case "probe":
+    // The engine probe's themes, made by hand (`GlyphProbe`, through `GlyphShot`): its frames into a folder, from one run.
+    var rest = Array(arguments.dropFirst())
+    guard let name = rest.first, !name.hasPrefix("--") else { failMissing() }
+    rest.removeFirst()
+    guard let theme = GlyphShot.probeTheme(named: name) else {
+        fail("probe: no theme called \(Printable.name(name)); the probe knows \(GlyphShot.probeNames.joined(separator: ", "))", code: 2)
+    }
+    guard let at = rest.firstIndex(of: "--out"), at + 1 < rest.count else { fail("probe: --out is missing", code: 2) }
+    let out = URL(fileURLWithPath: rest[at + 1], isDirectory: true)
+    rest.removeSubrange(at...(at + 1))
+    do {
+        var signalsAt = 0.0
+        if let at = rest.firstIndex(of: "--signals-at") {
+            guard at + 1 < rest.count, let value = Double(rest[at + 1]), value.isFinite, value >= 0 else {
+                fail("probe: --signals-at takes seconds from 0", code: 2)
+            }
+            signalsAt = value
+            rest.removeSubrange(at...(at + 1))
+        }
+        let film = try GlyphFilm.take(from: &rest)
+        let options = try ShotOptions.parse(rest)
+        // Without a film, the one tick of --time.
+        let tick = Int((options.seconds * 24 + 1e-9).rounded(.down))
+        let (frames, said) = try GlyphShot.film(
+            theme: theme, options: options, signalsAt: signalsAt, film: film ?? GlyphFilm(ticks: tick...tick))
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        for frame in frames {
+            try frame.png.write(to: out.appendingPathComponent("tick-\(frame.tick).png"), options: .atomic)
+        }
+        print("probe: wrote \(frames.count) frame\(frames.count == 1 ? "" : "s") of \(name) in \(out.path) (\(said))")
+    } catch let error as ShotOptionsError {
+        fail("probe: \(error.message)", code: 2)
+    } catch {
+        fail("probe: \(error)", code: 1)
+    }
 case "check":
     // The origin's line (whose engine checked, and what the bake did), one line a finding, then "clean" when none is
     // a fail or a warn: the notes are told either way. With --out, the same lines are written to the file too.
