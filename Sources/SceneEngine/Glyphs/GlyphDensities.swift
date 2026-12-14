@@ -84,8 +84,10 @@ final class GlyphDensities {
             let traits = GlyphTraits(of: theme)
             let laid = GlyphScene.cellLayers(of: theme, density: density)
             let cells = try GlyphScene.buffer(laid.cells, device: device, label: "glyph cells \(density)")
+            // The scene's ground, as its own density's pipelines were made with.
             let pipelines = try GlyphScene.pipelines(
-                traits: traits, glow: shape.glow, freeLayers: freeLayers, device: device, library: library)
+                traits: traits, glow: shape.glow, ground: shape.canvas.ground, freeLayers: freeLayers, device: device,
+                library: library)
             let glows = shape.glow != nil && !traits.emitters.isEmpty
             var light = self.light
             if light == nil, glows, let glow = shape.glow {

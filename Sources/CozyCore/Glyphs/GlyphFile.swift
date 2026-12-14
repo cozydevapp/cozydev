@@ -1045,6 +1045,8 @@ public enum GlyphFile {
         if theme.canvas.cell != .standard { canvas["cell"] = [theme.canvas.cell.width, theme.canvas.cell.height] }
         // The densities the file is given; `[1]`, the one a file without them has, is written without them.
         if !denser.isEmpty { canvas["densities"] = [1.0] + denser.map(\.density) }
+        // A soft ground, the one a file without `ground` has, is written without it.
+        if theme.canvas.ground != .soft { canvas["ground"] = theme.canvas.ground.rawValue }
         var head: [String: Any] = [
             "format": format, "name": theme.name, "title": theme.title, "author": theme.author,
             "license": theme.license, "version": theme.version,
@@ -1311,7 +1313,7 @@ private struct GlyphShape {
             }
             glow = GlyphGlow(near: try spread("near"), wide: try spread("wide"), haze: g.has("haze") ? try g.double("haze") : 0)
         }
-        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell", "densities"])
+        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell", "densities", "ground"])
         let columns = try canvas.int("columns"), rows = try canvas.int("rows")
         try GlyphFile.checkCanvas(columns: columns, rows: rows)
         let densities = canvas.has("densities") ? try canvas.doubles("densities") : [1]
@@ -1556,7 +1558,8 @@ private struct GlyphShape {
             license: try head.string("license"), version: try head.string("version"),
             canvas: GlyphCanvas(
                 columns: columns, rows: rows, anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self), cell: cell,
-                densities: densities),
+                densities: densities,
+                ground: canvas.has("ground") ? try canvas.choice("ground", GlyphCanvas.Ground.self) : .soft),
             rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow, density: held[0])
     }
 }

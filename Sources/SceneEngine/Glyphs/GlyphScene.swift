@@ -394,7 +394,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let glows = theme.glow != nil && !traits.emitters.isEmpty
         let (near, wide) = Self.reaches(theme.glow)
         let pipelines = try Self.pipelines(
-            traits: traits, glow: theme.glow, freeLayers: !firstFree.isEmpty, device: device, library: library)
+            traits: traits, glow: theme.glow, ground: theme.canvas.ground, freeLayers: !firstFree.isEmpty,
+            device: device, library: library)
         let laid = pending ?? ([:], Data())
         let cells = try Self.buffer(laid.cells, device: device, label: "glyph cells")
         pending = nil
@@ -427,16 +428,19 @@ public final class GlyphScene: SceneSelfDrawing {
             cloudsUnlit: clouds != nil && !glows))
     }
 
-    /// The pipelines a density's cells use (`traits`), with the theme's glow and free layers: those the theme does
-    /// not use are not made.
+    /// The pipelines a density's cells use (`traits`), with the theme's glow, ground and free layers: those the theme
+    /// does not use are not made.
     static func pipelines(
-        traits: GlyphTraits, glow: GlyphGlow?, freeLayers: Bool, device: MTLDevice, library: MTLLibrary
+        traits: GlyphTraits, glow: GlyphGlow?, ground: GlyphCanvas.Ground, freeLayers: Bool, device: MTLDevice,
+        library: MTLLibrary
     ) throws -> Pipelines {
         enum Blend { case none, through, multiply, add, over, masked }
-        // The shade fragments' one function constant, `glyphLights`: whether the theme holds a light at all.
+        // The fragments' function constants: the shades' `glyphLights`, whether the theme holds a light at all, and
+        // the marks' `glyphHardGround`, whether each cell's ground is its own from edge to edge.
         let constants = MTLFunctionConstantValues()
-        var anyLight = traits.anyLight
+        var anyLight = traits.anyLight, hard = ground == .hard
         constants.setConstantValue(&anyLight, type: .bool, index: 0)
+        constants.setConstantValue(&hard, type: .bool, index: 7)
         func make(
             _ vertex: String, _ fragment: String, _ formats: [(MTLPixelFormat, Blend)], constant: Bool = false
         ) throws -> MTLRenderPipelineState {
@@ -517,12 +521,13 @@ public final class GlyphScene: SceneSelfDrawing {
             platePut: try make("glyph_full_vertex", "glyph_plate_put_fragment", put),
             plateShade: try make("glyph_full_vertex", "glyph_plate_shade_fragment", shade, constant: true),
             fade: try make("glyph_full_vertex", "glyph_fade_fragment", [(cell, .over), (cell, .over), (cell, .over)]),
-            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)]),
+            marks: try make("glyph_full_vertex", "glyph_marks_fragment", [(.bgra8Unorm, .none)], constant: true),
             waves: try make("glyph_full_vertex", "glyph_waves_fragment", whole),
             tone: try make("glyph_full_vertex", "glyph_tone_fragment", markOnly),
             particles: try make("glyph_particle_vertex", "glyph_particle_fragment", markOnly),
             marksRich: traits.rich.isEmpty
-                ? nil : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)]),
+                ? nil
+                : try make("glyph_full_vertex", "glyph_marks_rich_fragment", [(.bgra8Unorm, .none)], constant: true),
             light: lights ? try make("glyph_point_vertex", "glyph_light_fragment", light) : nil,
             plateLight: lights ? try make("glyph_full_vertex", "glyph_plate_light_fragment", light) : nil,
             free: freeLayers ? try free("glyph_free_vertex", near: false, wide: false) : nil,

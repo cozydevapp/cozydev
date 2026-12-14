@@ -7,21 +7,28 @@ import Foundation
 /// The canvas in cells, and which edge of the window's height it keeps to.
 public struct GlyphCanvas: Equatable, Sendable, Codable {
     public enum Anchor: String, Codable, Sendable { case top, middle, bottom }
+    /// How a cell's ground meets its neighbours': soft flows from cell to cell, hard keeps each cell's own colour from
+    /// edge to edge.
+    public enum Ground: String, Codable, Sendable { case soft, hard }
     /// Columns and rows in density 1's cells.
     public var columns: Int, rows: Int, anchor: Anchor
     /// Density 1's cell in the theme's points, each side within `GlyphCaps.cellSide`.
     public var cell: GlyphCellSize
     /// The densities the theme is drawn in, rising from 1; a density *d*'s cell is the cell's sides over *d*.
     public var densities: [Double]
+    /// How the cells' grounds meet; the same in every density.
+    public var ground: Ground
 
     public init(
-        columns: Int, rows: Int, anchor: Anchor, cell: GlyphCellSize = .standard, densities: [Double] = [1]
+        columns: Int, rows: Int, anchor: Anchor, cell: GlyphCellSize = .standard, densities: [Double] = [1],
+        ground: Ground = .soft
     ) {
         self.columns = columns
         self.rows = rows
         self.anchor = anchor
         self.cell = cell
         self.densities = densities
+        self.ground = ground
     }
 
     /// The canvas's columns in a density's cells: density 1's count times the density, rounded.

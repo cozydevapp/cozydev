@@ -333,4 +333,29 @@ import Testing
         #expect(columns == [19])
         #expect(fish.frames[22].cells == 0)
     }
+
+    /// tiny with its canvas given `ground`.
+    static func tiny(ground: String) throws -> ThemeFolder {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let canvas = #"canvas: {columns: 20, rows: 20, anchor: "top"}"#
+        #expect(source.contains(canvas))
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": source.replacingOccurrences(
+                of: canvas, with: #"canvas: {columns: 20, rows: 20, anchor: "top", ground: "# + ground + "}")])
+    }
+
+    @Test func aCanvasSaysItsGroundInTheSource() throws {
+        let folder = try Self.tiny(ground: #""hard""#)
+        #expect(try GlyphBake.theme(folder: folder.url).canvas.ground == .hard)
+
+        let firm = try Self.tiny(ground: #""firm""#)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        do {
+            _ = try GlyphBake.bake(folder: firm.url, out: out.url.appendingPathComponent("tiny.scene.bin"))
+            Issue.record("a ground of firm was baked")
+        } catch BakeError.script(.exception(let line)) {
+            #expect(line.contains("cozy.glyphs") && line.contains("soft") && line.contains("hard"), "\(line)")
+        }
+    }
 }

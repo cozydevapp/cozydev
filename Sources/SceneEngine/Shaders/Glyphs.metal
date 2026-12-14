@@ -457,20 +457,26 @@ static inline float glyphRoundedBox(float2 p, float2 h, float r) {
 // each axis, in the theme's points: a sixth of a 3 pt cell, and as wide in every cell.
 constant float GLYPH_TILE_JOINT = 0.55, GLYPH_TILE_INSET = 0.5;
 
-// A target pixel: its cell's ground, smooth between cells, and over it the cell's mark by how much of the pixel the
-// mark covers. A mark stands in the middle of its cell and counts its lengths in the cell's shorter side, so a cell
-// that is not square draws the mark a square one of its shorter side draws; the ground fills the whole cell. With
-// `rich` the lens, the square, the ring and the tile are drawn too: a tile is its own ground, unfiltered, inside a
-// rounded box inset half a theme point on each axis, and darker in the joint around it. Without it a cell of a rich
-// mark shows its ground.
+// Whether the theme's ground is hard (GlyphCanvas.Ground), set when the marks' pipelines are made: with it a pixel's
+// ground is its own cell's texel, read and not sampled, so a cell's ground is its own from edge to edge; without it the
+// ground is sampled smooth between cells, and a soft theme's fragment is what it was.
+constant bool glyphHardGround [[function_constant(7)]];
+
+// A target pixel: its cell's ground, smooth between cells (its own from edge to edge where the ground is hard), and
+// over it the cell's mark by how much of the pixel the mark covers. A mark stands in the middle of its cell and counts
+// its lengths in the cell's shorter side, so a cell that is not square draws the mark a square one of its shorter side
+// draws; the ground fills the whole cell. With `rich` the lens, the square, the ring and the tile are drawn too: a tile
+// is its own ground, unfiltered, inside a rounded box inset half a theme point on each axis, and darker in the joint
+// around it. Without it a cell of a rich mark shows its ground.
 static inline float4 glyphMarksAt(float2 position, constant GlyphMarks &m, texture2d<float, access::read> inkCells,
                                   texture2d<float> groundCells, texture2d<float, access::read> markCells,
                                   const bool rich) {
     constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 side = m.place.zw;
     float2 g = (position - m.place.xy) / side;
-    float3 colour = groundCells.sample(smooth, g / m.grid.xy).rgb;
     float2 cell = clamp(floor(g), float2(0.0), m.grid.xy - 1.0);
+    float3 colour = glyphHardGround
+        ? groundCells.read(uint2(cell)).rgb : groundCells.sample(smooth, g / m.grid.xy).rgb;
     float4 mark = markCells.read(uint2(cell));
     uint kind = uint(mark.r * 255.0 + 0.5);
     // The cell's shorter side, which a mark counts its lengths in; `p` the pixel from the cell's centre.

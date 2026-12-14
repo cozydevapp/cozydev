@@ -301,6 +301,35 @@ import Testing
         #expect(line?.contains("canvas") == true, "\(line ?? "read")")
     }
 
+    enum UnknownGround: CaseIterable {
+        case word, number
+    }
+
+    @Test(arguments: UnknownGround.allCases) func aGroundTheReaderDoesNotKnowIsRefused(_ ground: UnknownGround) throws {
+        let file = try patched {
+            var canvas = $0["canvas"] as! [String: Any]
+            canvas["ground"] = ground == .word ? "firm" as Any : 7 as Any
+            $0["canvas"] = canvas
+        }
+        let line = refusal(file)
+        #expect(line?.contains("canvas: ground") == true, "\(line ?? "read")")
+    }
+
+    @Test func aHardGroundIsKeptThroughTheFileAndByEveryDensity() throws {
+        var themes = GlyphDensityFileTests.pair()
+        for i in themes.indices { themes[i].canvas.ground = .hard }
+        let file = try GlyphDensityFileTests.write(themes)
+        for theme in themes {
+            let read = try GlyphFile.read(file, density: theme.density)
+            #expect(read.canvas.ground == .hard, "at \(theme.density)")
+            #expect(read == theme, "at \(theme.density)")
+        }
+        // Two themes that differ in their ground are not densities of one theme.
+        themes[1].canvas.ground = .soft
+        let error = #expect(throws: GlyphFileError.self) { _ = try GlyphDensityFileTests.write(themes) }
+        #expect(error?.description.contains("the canvas") == true, "\(error?.description ?? "written")")
+    }
+
     // MARK: The theme
 
     @Test func aCellOutsideTheCanvasIsRefused() throws {

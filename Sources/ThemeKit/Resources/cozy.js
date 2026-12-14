@@ -2783,6 +2783,7 @@
   const GLYPH_MARKS = {dot: 1, dash: 2, bar: 3, long: 4, slash: 5, backslash: 6, lens: 7, square: 8, ring: 9};
   const GLYPH_SIDES = ["both", "rising", "setting"];
   const GLYPH_ANCHORS = ["top", "middle", "bottom"];
+  const GLYPH_GROUNDS = ["soft", "hard"];
   // The ticks a second, one clock for every layer, and the most ticks a frame may be held.
   const GLYPH_TICKS = 24, GLYPH_EVERY = 4;
   // The canvas's caps (GlyphCaps.columns, .rows), which a cell's 7 and 9 bits hold.
@@ -2968,7 +2969,7 @@
   function glyphs(options) {
     const where = "cozy.glyphs";
     fields(options, ["name", "title", "author", "version", "license", "canvas"], where, "a glyph theme");
-    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities"], where, "the canvas");
+    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground"], where, "the canvas");
     const head = {
       format: 2,
       name: glyphName(options.name, where, "the name"),
@@ -2982,6 +2983,10 @@
         anchor: oneOf(options.canvas.anchor, GLYPH_ANCHORS, where, "the canvas's anchor"),
       },
     };
+    // How the cells' grounds meet: soft flows from cell to cell, hard keeps each its own; soft is written as nothing.
+    if (options.canvas.ground !== undefined) {
+      if (oneOf(options.canvas.ground, GLYPH_GROUNDS, where, "the canvas's ground") === "hard") head.canvas.ground = "hard";
+    }
     // Density 1's canvas, in its cells; the cell in the theme's points.
     const columns = head.canvas.columns, rowCount = head.canvas.rows;
     let cellWidth = 3, cellHeight = 3;
