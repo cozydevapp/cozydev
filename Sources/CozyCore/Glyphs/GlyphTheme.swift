@@ -277,11 +277,15 @@ public struct GlyphLayer: Equatable, Sendable {
     /// each, and whose frames count them as a free layer's count its marks (`GlyphFrame(first:, shades: 0, puts: n)`).
     /// Its records are never read as cells.
     public var tone: GlyphToneLayer?
+    /// The group of layers that exclude each other this one belongs to, by the group's name (R16): of a group, which
+    /// stands together in the stack, only the first member whose `when` holds shows, and a member without `when`, the
+    /// group's last, always holds. Nil for a layer of no group.
+    public var either: String?
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
         enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
-        free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil
+        free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil, either: String? = nil
     ) {
         self.name = name
         self.kind = kind
@@ -297,6 +301,7 @@ public struct GlyphLayer: Equatable, Sendable {
         self.free = free
         self.cloud = cloud
         self.tone = tone
+        self.either = either
     }
 
     /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes. A layer that says it is both
@@ -571,6 +576,11 @@ public enum GlyphEntry: Equatable, Sendable {
         case .layer(let layer): layer.when
         }
     }
+
+    /// The group of layers that exclude each other the entry belongs to; a field belongs to none (R16).
+    public var either: String? {
+        if case .layer(let layer) = self { layer.either } else { nil }
+    }
 }
 
 /// The inks, by the sun: at each stop every ink's colour, the same count at every stop.
@@ -643,5 +653,23 @@ public struct GlyphTheme: Equatable, Sendable {
     /// The theme's layers, in stack order.
     public var layers: [GlyphLayer] {
         stack.compactMap { if case .layer(let layer) = $0 { layer } else { nil } }
+    }
+
+    /// The stack's places, each the range of its entries (R16): an entry of no group takes one place, and the members
+    /// of a group that stand next to each other take one together. A group whose members stand apart takes a place
+    /// for each run of them, which the reader refuses.
+    public var places: [Range<Int>] { Self.places(of: stack.map(\.either)) }
+
+    /// The places of a stack whose entries belong to the groups `eithers` names, nil for none.
+    public static func places(of eithers: [String?]) -> [Range<Int>] {
+        var places: [Range<Int>] = []
+        for (i, either) in eithers.enumerated() {
+            if let either, let last = places.last, last.upperBound == i, eithers[i - 1] == either {
+                places[places.count - 1] = last.lowerBound..<i + 1
+            } else {
+                places.append(i..<i + 1)
+            }
+        }
+        return places
     }
 }

@@ -474,6 +474,30 @@ import CozyCore
         #expect(Self.shows(image, over: bare, 40, 50).character == 4)
     }
 
+    @Test func eachMemberOfAGroupGathersWholeWhenItShows() throws {
+        // Two clouds in characters of one `either` group (R16), together past the cap on points gathered: the group
+        // counts its largest member, so the later one, whose last point lies in a cell of its own, is not cut short.
+        let half = GlyphCaps.charCloudPoints / 2
+        func member(_ name: String, last: GlyphCloudPoint, when: [String]) -> GlyphEntry {
+            var records = Self.records(Self.point(10, 20), count: half)
+            last.append(to: &records)
+            guard case .layer(var layer) = Self.cloud(records: records, name: name) else { return Self.cloud([]) }
+            layer.either = "sky"
+            layer.when = when
+            return .layer(layer)
+        }
+        let theme = Self.theme([
+            member("night", last: Self.point(40, 50), when: ["asking"]), member("day", last: Self.point(30, 40), when: []),
+        ])
+        let bare = try render(Self.theme([])).image
+        let calm = try render(theme).image
+        #expect(Self.shows(calm, over: bare, 30, 40).character == 4)
+        #expect(Self.shows(calm, over: bare, 40, 50).character == 0)
+        let asking = try render(theme, signals: Scene.asking).image
+        #expect(Self.shows(asking, over: bare, 40, 50).character == 4)
+        #expect(Self.shows(asking, over: bare, 30, 40).character == 0)
+    }
+
     @Test func aCloudThatBeginsPastTheDotsCapKnowsItsShiningPoint() throws {
         let first = Self.cloud(records: Self.records(Self.point(10, 20), count: GlyphCaps.cloudPointsATheme + 1), name: "first")
         // Its normal faces the eye and the cloud's light comes from behind it: with no ambient, a point that does not

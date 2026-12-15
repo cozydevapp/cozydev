@@ -26,6 +26,8 @@ public struct GlyphPlayer: Sendable {
     private let clipIndex: [String: Int]
     /// The clips named by some layer's `enter` or `exit`: they show only as that.
     private let named: Set<Int>
+    /// The places of the `either` groups, each the range of its members' stack indices (R16).
+    private let groups: [Range<Int>]
 
     private var states: [Int: State] = [:]
     /// The clips playing, by stack index, and the tick each began.
@@ -47,6 +49,7 @@ public struct GlyphPlayer: Sendable {
         }
         clipIndex = clips
         named = Set(theme.layers.flatMap { [$0.enter, $0.exit].compactMap { $0.flatMap { clips[$0] } } })
+        groups = theme.places.filter { theme.stack[$0.lowerBound].either != nil }
     }
 
     /// What shows on this tick, in stack order. `still`: clips are skipped and states change at once.
@@ -61,9 +64,11 @@ public struct GlyphPlayer: Sendable {
         let first = lastTick == nil
         if still { plays = [:] }
 
+        let held = holding(conditions)
         for (i, entry) in theme.stack.enumerated() {
-            guard case .layer(let layer) = entry, layer.kind != .clip, !layer.when.isEmpty else { continue }
-            let holds = conditions.holds(layer.when)
+            guard case .layer(let layer) = entry, layer.kind != .clip, !layer.when.isEmpty || layer.either != nil
+            else { continue }
+            let holds = held[i]
             let enter = layer.enter.flatMap { clipIndex[$0] }
             switch states[i] ?? .hidden {
             case .hidden:
@@ -123,9 +128,9 @@ public struct GlyphPlayer: Sendable {
                     playingNow.insert(i)
                     continue
                 }
-                if !layer.when.isEmpty {
+                if !layer.when.isEmpty || layer.either != nil {
                     // A clip of its own, named by no one and on no event, shows by its `when` as a loop does.
-                    let visible = layer.kind == .clip ? conditions.holds(layer.when) : states[i] == .shown
+                    let visible = layer.kind == .clip ? held[i] : states[i] == .shown
                     guard visible else { continue }
                 }
                 guard !layer.frames.isEmpty else { continue }
@@ -176,6 +181,20 @@ public struct GlyphPlayer: Sendable {
         guard !layer.frames.isEmpty else { return 0 }
         let n = layer.frames.count
         return ((tick / max(layer.every, 1)) % n + n) % n
+    }
+
+    /// Whether each entry's `when` holds, by stack index (R16): a member of an `either` group holds only when its own
+    /// `when` does and no earlier member's of its group does, and one without `when` always holds. An entry of no group
+    /// holds by its `when` alone.
+    private func holding(_ conditions: GlyphConditions) -> [Bool] {
+        var held = theme.stack.map { conditions.holds($0.when) }
+        for place in groups {
+            var taken = false
+            for i in place {
+                if taken { held[i] = false } else if held[i] { taken = true }
+            }
+        }
+        return held
     }
 
     /// Whether the clip at `index`, begun at `began`, still has a frame to show on `tick`.

@@ -148,8 +148,10 @@ public enum GlyphFile {
             return Int(bytes[at]) | Int(bytes[at + 1]) << 8 | Int(bytes[at + 2]) << 16 | Int(bytes[at + 3]) << 24
         }
 
+        // The head is read before the block table, so that the blocks' cap can give each group's members theirs (R16).
+        let shape = try GlyphShape(json(headBytes), run: false)
         let blockCount = try u32("the block count")
-        let mostBlocks = GlyphCaps.blocks(for: densities)
+        let mostBlocks = GlyphCaps.blocks(for: densities, members: GlyphCaps.members(of: shape.theme))
         guard blockCount <= mostBlocks else {
             throw GlyphFileError(densities.count == 1
                 ? "the file has \(blockCount) blocks, over the \(mostBlocks) a stack and its characters may hold"
@@ -171,7 +173,6 @@ public enum GlyphFile {
         }
         guard at == bytes.count else { throw GlyphFileError("\(bytes.count - at) bytes follow the last block") }
 
-        let shape = try GlyphShape(json(headBytes), run: false)
         if let chars = shape.theme.chars, blockCount == shape.blocks - 1 {
             throw GlyphFileError(
                 "head: chars names \(chars.count) characters, and the file has no block for their images after the layers'")
@@ -406,9 +407,11 @@ public enum GlyphFile {
                     "inks.stops[\(held[first.index])].elevation, for the \(side.rawValue) sun: \(first.problem)")
             }
         }
-        guard theme.stack.count <= GlyphCaps.stack else {
-            throw GlyphFileError("stack: \(theme.stack.count) entries, over \(GlyphCaps.stack)")
+        let places = theme.places
+        guard places.count <= GlyphCaps.stack else {
+            throw GlyphFileError("stack: \(places.count) places, over \(GlyphCaps.stack)")
         }
+        try judgeGroups(theme, places: places)
         if let glow = theme.glow {
             guard glow.near != nil || glow.wide != nil else {
                 throw GlyphFileError("glow: it has neither a near reach nor a wide one")
@@ -445,15 +448,13 @@ public enum GlyphFile {
             guard knows(word) else { throw GlyphFileError("\(at): the engine does not know \"\(word)\"") }
         }
 
-        var cellsAFrame = 0
-        var freeArea = 0.0
+        // What each entry draws a frame, by stack index; a group's largest member counts for it (R16).
+        var drawn: [Drawn] = []
         var grains = 0
-        var cloudPoints = 0
-        var gatheredPoints = 0
-        var cloudCover = 0.0
-        var toneCellsAFrame = 0
         for entry in theme.stack {
             let at = "\(entry.name)"
+            var here = Drawn()
+            defer { drawn.append(here) }
             for atom in entry.when { try signal(atom.hasPrefix("!") ? String(atom.dropFirst()) : atom, "\(at): when") }
             switch entry {
             case .layer(let layer):
@@ -475,8 +476,8 @@ public enum GlyphFile {
                         layer, cloud, at: at, canvas: canvas, chars: theme.chars, materials: theme.materials.count,
                         surfaces: theme.surfaces.count, ink: ink, glows: glows)
                     // Gathered points, in characters or in tone, count together (R15, F2).
-                    if cloud.chars || cloud.tone { gatheredPoints += held.points } else { cloudPoints += held.points }
-                    cloudCover += held.cover
+                    if cloud.chars || cloud.tone { here.gathered += held.points } else { here.cloudPoints += held.points }
+                    here.cloudCover += held.cover
                     continue
                 }
                 for (word, target) in [("enter", layer.enter), ("exit", layer.exit)] {
@@ -485,7 +486,7 @@ public enum GlyphFile {
                     }
                 }
                 if let tone = layer.tone {
-                    toneCellsAFrame += try judgeTone(layer, tone, at: at, theme: theme)
+                    here.toneCells += try judgeTone(layer, tone, at: at, theme: theme)
                     if let on = layer.on { try signal(on, "\(at): on") }
                     if let count = layer.count { try signal(count, "\(at): count") }
                     continue
@@ -497,10 +498,10 @@ public enum GlyphFile {
                 if let on = layer.on { try signal(on, "\(at): on") }
                 if let count = layer.count { try signal(count, "\(at): count") }
                 if layer.free || layer.kind == .loop || layer.kind == .clip {
-                    cellsAFrame += layer.frames.map(\.cells).max() ?? 0
+                    here.cells += layer.frames.map(\.cells).max() ?? 0
                 }
                 if layer.free {
-                    freeArea += try judgeFree(layer, at: at, canvas: canvas, ink: ink)
+                    here.freeArea += try judgeFree(layer, at: at, canvas: canvas, ink: ink)
                     continue
                 }
                 for (f, frame) in layer.frames.enumerated() {
@@ -621,7 +622,7 @@ public enum GlyphFile {
                             try glows(glow.reach, "\(at): glow")
                         }
                         grains += GlyphCaps.grains(particles, follows: follows)
-                        freeArea += GlyphCaps.grainArea(particles, follows: follows)
+                        here.freeArea += GlyphCaps.grainArea(particles, follows: follows)
                     } else {
                         try within(Double(particles.count), 0...Double(GlyphCaps.particles), "\(at): count")
                     }
@@ -680,6 +681,11 @@ public enum GlyphFile {
                 }
             }
         }
+        func largest<T: Comparable & AdditiveArithmetic>(_ value: (Drawn) -> T) -> T {
+            GlyphCaps.largest(places) { value(drawn[$0]) }
+        }
+        let cellsAFrame = largest(\.cells), freeArea = largest(\.freeArea), cloudPoints = largest(\.cloudPoints)
+        let gatheredPoints = largest(\.gathered), cloudCover = largest(\.cloudCover), toneCellsAFrame = largest(\.toneCells)
         guard cellsAFrame <= GlyphCaps.cellsAFrame(at: theme.density) else {
             throw cellsAFrameError(cellsAFrame, at: theme.density)
         }
@@ -729,6 +735,39 @@ public enum GlyphFile {
 
     /// A free layer's frames and marks: no shades, and each mark one of the free marks, of one of the theme's inks,
     /// of a size over 0, its centre inside the canvas. The largest summed area of a frame, in square points.
+    /// What one stack entry draws a frame, toward the caps on what a frame draws.
+    private struct Drawn {
+        var cells = 0, toneCells = 0, cloudPoints = 0, gathered = 0
+        var freeArea = 0.0, cloudCover = 0.0
+    }
+
+    /// A theme's `either` groups (R16): each a name, its members layers that stand next to each other in the stack, no
+    /// clip among them, and a member without `when` only as the group's last, since it always holds and would hide
+    /// those after it.
+    private static func judgeGroups(_ theme: GlyphTheme, places: [Range<Int>]) throws {
+        var seen = Set<String>()
+        for place in places {
+            guard let group = theme.stack[place.lowerBound].either else { continue }
+            try checkName(group, at: "stack: either group")
+            guard seen.insert(group).inserted else {
+                throw GlyphFileError(
+                    "stack: the members of either group \(group) stand apart; a group's members stand next to each other")
+            }
+            for i in place {
+                guard case .layer(let layer) = theme.stack[i] else { continue }
+                guard layer.kind != .clip else {
+                    throw GlyphFileError(
+                        "\(layer.name): a clip is not a member of either group \(group); a clip plays by its own event")
+                }
+                if layer.when.isEmpty, i != place.upperBound - 1 {
+                    throw GlyphFileError(
+                        "\(layer.name): a member of either group \(group) without when stands before the group's last; it "
+                            + "always holds, so those after it would never show")
+                }
+            }
+        }
+    }
+
     private static func judgeFree(
         _ layer: GlyphLayer, at: String, canvas: GlyphCanvas, ink: (Int, String) throws -> Void
     ) throws -> Double {
@@ -1253,7 +1292,10 @@ public enum GlyphFile {
                     }
                     block += denser.count
                 }
-                for (key, value) in [("enter", layer.enter), ("exit", layer.exit), ("on", layer.on), ("count", layer.count)] {
+                for (key, value) in [
+                    ("enter", layer.enter), ("exit", layer.exit), ("on", layer.on), ("count", layer.count),
+                    ("either", layer.either),
+                ] {
                     if let value { object[key] = value }
                 }
                 if let emit = layer.emit {
@@ -1565,25 +1607,26 @@ private struct GlyphShape {
         return theme
     }
 
-    /// What the loops, clips and free layers draw a frame in density `j`: each one's largest frame. A tone layer's
-    /// records are tone cells and count toward `toneCellsAFrame`.
+    /// What the loops, clips and free layers draw a frame in density `j`: each one's largest frame, an `either`
+    /// group's largest member's alone (R16). A tone layer's records are tone cells and count toward `toneCellsAFrame`.
     func cellsAFrame(_ j: Int) -> Int {
-        layers.reduce(0) { sum, place in
-            guard case .layer(let layer) = theme.stack[place.entry],
-                  layer.cloud == nil, layer.tone == nil, layer.free || layer.kind == .loop || layer.kind == .clip
-            else { return sum }
-            return sum + (place.frames(j).map(\.cells).max() ?? 0)
-        }
+        drawn(j) { $0.cloud == nil && $0.tone == nil && ($0.free || $0.kind == .loop || $0.kind == .clip) }
     }
 
-    /// What the loops and clips in tone draw a frame in density `j` as points: each one's largest frame.
+    /// What the loops and clips in tone draw a frame in density `j` as points: each one's largest frame, an `either`
+    /// group's largest member's alone (R16).
     func toneCellsAFrame(_ j: Int) -> Int {
-        layers.reduce(0) { sum, place in
-            guard case .layer(let layer) = theme.stack[place.entry],
-                  layer.cloud == nil, layer.tone != nil, layer.kind == .loop || layer.kind == .clip
-            else { return sum }
-            return sum + (place.frames(j).map(\.cells).max() ?? 0)
+        drawn(j) { $0.cloud == nil && $0.tone != nil && ($0.kind == .loop || $0.kind == .clip) }
+    }
+
+    /// The largest frame in density `j` of each layer `counts` takes, summed over the stack's places.
+    private func drawn(_ j: Int, _ counts: (GlyphLayer) -> Bool) -> Int {
+        var largest: [Int: Int] = [:]
+        for place in layers {
+            guard case .layer(let layer) = theme.stack[place.entry], counts(layer) else { continue }
+            largest[place.entry] = place.frames(j).map(\.cells).max() ?? 0
         }
+        return GlyphCaps.largest(theme.places) { largest[$0] ?? 0 }
     }
 
     /// One frame's counts at a density of `tiles` tiles: `[shades, puts]` a tile, in order.
@@ -1745,8 +1788,10 @@ private struct GlyphShape {
                 })
         }
         let entries = try head.list("stack")
-        guard entries.count <= GlyphCaps.stack else {
-            throw GlyphFileError("stack: \(entries.count) entries, over \(GlyphCaps.stack)")
+        // A group's members take one place together (R16); an `either` that is not a name is refused with its entry.
+        let places = GlyphTheme.places(of: entries.map { ($0 as? [String: Any])?["either"] as? String }).count
+        guard places <= GlyphCaps.stack else {
+            throw GlyphFileError("stack: \(places) places, over \(GlyphCaps.stack)")
         }
         var stack: [GlyphEntry] = []
         var layers: [Place] = []
@@ -1757,7 +1802,7 @@ private struct GlyphShape {
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
                     "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free", "cloud",
-                    "dense", "tone",
+                    "dense", "tone", "either",
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
@@ -1836,7 +1881,7 @@ private struct GlyphShape {
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
                     on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free, cloud: cloud,
-                    tone: tone)))
+                    tone: tone, either: try entry.optionalString("either"))))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")

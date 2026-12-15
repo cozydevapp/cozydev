@@ -127,8 +127,21 @@ public enum GlyphCaps {
         densities.prefix(Self.densities).reduce(0) { $0 + bounded($1) * bounded($1) }
     }
 
-    /// The blocks a file may hold: the stack's cap a density, and one more for the characters' images.
-    public static func blocks(for densities: [Double]) -> Int { stack * min(max(densities.count, 1), Self.densities) + 1 }
+    /// The blocks a file may hold: the stack's cap a density, one more a density for each member of an `either` group
+    /// past its first (`members`, which a group's place does not count, R16), and one more for the characters' images.
+    /// The members are held only by the file's and the decoded bytes' caps.
+    public static func blocks(for densities: [Double], members: Int = 0) -> Int {
+        (stack + max(members, 0)) * min(max(densities.count, 1), Self.densities) + 1
+    }
+
+    /// The members of `theme`'s `either` groups past each group's first: the entries its places do not count.
+    public static func members(of theme: GlyphTheme) -> Int { theme.stack.count - theme.places.count }
+
+    /// A cap on what a frame draws, summed over `places` (R16): an entry of no group its own `value`, a group the
+    /// largest of its members', since only one of them shows a frame.
+    public static func largest<T: Comparable & AdditiveArithmetic>(_ places: [Range<Int>], _ value: (Int) -> T) -> T {
+        places.reduce(.zero) { sum, place in sum + (place.map(value).max() ?? .zero) }
+    }
 
     /// Cells and free marks drawn a frame in density `density`: `cellsAFrame` × d², rounded down.
     public static func cellsAFrame(at density: Double) -> Int {
@@ -204,33 +217,39 @@ public enum GlyphCaps {
     }
 
     /// What a theme's free marks and grains may cover a frame, in square points: each free layer's largest summed area
-    /// of a frame and each free field's `grainArea`, added up. A frame reaching past its layer's records counts only
-    /// those it holds.
+    /// of a frame and each free field's `grainArea`, added up, a group's largest member's alone (R16). A frame reaching
+    /// past its layer's records counts only those it holds.
     public static func freeArea(of theme: GlyphTheme) -> Double {
-        theme.stack.reduce(0) { sum, entry in
-            guard case .field(_, .particles(let particles), _, let follows) = entry else { return sum }
-            return sum + grainArea(particles, follows: follows)
-        } + theme.layers.filter(\.free).reduce(0) { sum, layer in
+        largest(theme.places) { i in freeArea(of: theme.stack[i]) }
+    }
+
+    /// What one entry's free marks or grains may cover a frame; nothing for an entry that draws neither.
+    static func freeArea(of entry: GlyphEntry) -> Double {
+        switch entry {
+        case .field(_, .particles(let particles), _, let follows): return grainArea(particles, follows: follows)
+        case .field: return 0
+        case .layer(let layer):
+            guard layer.free else { return 0 }
             let held = layer.cells.count / GlyphFreeMark.bytes
-            return sum + (layer.frames.map { frame in
+            return layer.frames.map { frame in
                 let first = max(0, min(frame.first, held))
                 return (first..<max(first, min(frame.first + frame.cells, held))).reduce(0) {
                     $0 + GlyphFreeMark.at($1, in: layer.cells).area
                 }
-            }.max() ?? 0)
+            }.max() ?? 0
         }
     }
 
     /// What a theme's clouds cover, in square points at the points' own size: each point of a cloud of dots
     /// `(size / 8)²`, a shining one (the first `emitters` of its cloud, in any kind) nine times that; a point of a
     /// cloud in characters or in tone that does not shine is gathered and covers nothing (R9, F2). Points past the
-    /// records the layer holds count for nothing.
+    /// records the layer holds count for nothing. A group counts its largest member's cover (R16).
     public static func cloudCover(of theme: GlyphTheme) -> Double {
-        theme.layers.reduce(0) { sum, layer in
-            guard let cloud = layer.cloud else { return sum }
+        largest(theme.places) { i in
+            guard case .layer(let layer) = theme.stack[i], let cloud = layer.cloud else { return 0 }
             let held = layer.cells.count / GlyphCloudPoint.bytes
             let counted = cloud.chars || cloud.tone ? min(max(cloud.emitters, 0), held) : held
-            return sum + (0..<counted).reduce(0) { total, i in
+            return (0..<counted).reduce(0) { total, i in
                 total + GlyphCloudPoint.at(i, in: layer.cells).area * (i < cloud.emitters ? 9 : 1)
             }
         }
@@ -253,28 +272,36 @@ public enum GlyphCaps {
             return CapUse(name: name, used: seen.used, cap: cap, holder: seen.holder)
         }
 
-        let layers = theme.layers
-        // Clouds of dots and gathered clouds, in characters or in tone, are counted apart (R9, R15).
-        var cloudTotal = 0, gatheredTotal = 0
-        for layer in layers {
-            guard let cloud = layer.cloud else { continue }
-            let points = layer.cells.count / GlyphCloudPoint.bytes
-            if cloud.chars || cloud.tone {
-                gatheredTotal += points
-            } else {
-                see("points in a cloud", points, layer.name)
-                cloudTotal += points
-            }
+        let layers = theme.layers, places = theme.places
+        /// The layer at stack index `i`, nil for a field.
+        func layer(_ i: Int) -> GlyphLayer? { if case .layer(let layer) = theme.stack[i] { layer } else { nil } }
+        // Clouds of dots and gathered clouds, in characters or in tone, are counted apart (R9, R15); a group counts its
+        // largest member of each kind (R16).
+        func points(_ i: Int, gathered: Bool) -> Int {
+            guard let layer = layer(i), let cloud = layer.cloud, (cloud.chars || cloud.tone) == gathered else { return 0 }
+            return layer.cells.count / GlyphCloudPoint.bytes
         }
-        // A tone layer's records are tone cells, not cells: none of them counts among the cells a frame.
-        let drawn = layers.filter { $0.tone == nil && ($0.free || $0.kind == .loop || $0.kind == .clip) }
+        for layer in layers {
+            guard let cloud = layer.cloud, !cloud.chars, !cloud.tone else { continue }
+            see("points in a cloud", layer.cells.count / GlyphCloudPoint.bytes, layer.name)
+        }
+        let cloudTotal = largest(places) { points($0, gathered: false) }
+        let gatheredTotal = largest(places) { points($0, gathered: true) }
+        // A tone layer's records are tone cells, not cells: none of them counts among the cells a frame. A frame's
+        // count is each drawn layer's largest frame, a group's largest member's alone (R16).
+        func cells(_ i: Int, tone: Bool) -> Int {
+            guard let layer = layer(i), layer.cloud == nil, (layer.tone != nil) == tone,
+                  tone ? !layer.free && (layer.kind == .loop || layer.kind == .clip)
+                      : layer.free || layer.kind == .loop || layer.kind == .clip
+            else { return 0 }
+            return layer.frames.map(\.cells).max() ?? 0
+        }
         for layer in layers {
             let ticks = layer.frames.count * layer.every
             if layer.kind == .loop { see("ticks a loop plays", ticks, layer.name) }
             if layer.kind == .clip { see(layer.tone == nil ? "ticks a clip plays" : "ticks a clip in tone plays", ticks, layer.name) }
         }
         // A tone loop's and clip's records are drawn as points a frame; a still's and a part's from their plates.
-        let toneDrawn = layers.filter { $0.tone != nil && $0.cloud == nil && !$0.free && ($0.kind == .loop || $0.kind == .clip) }
         var freeGrains = 0
         for entry in theme.stack {
             guard case .field(let name, let field, _, let follows) = entry else { continue }
@@ -294,10 +321,8 @@ public enum GlyphCaps {
             whole(
                 dense("decoded bytes"), layers.reduce(theme.chars?.images.count ?? 0) { $0 + $1.cells.count },
                 decodedBytes(at: d)),
-            whole(dense("cells a frame"), drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame(at: d)),
-            whole(
-                dense("tone cells a frame"), toneDrawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) },
-                toneCellsAFrame(at: d)),
+            whole(dense("cells a frame"), largest(places) { cells($0, tone: false) }, cellsAFrame(at: d)),
+            whole(dense("tone cells a frame"), largest(places) { cells($0, tone: true) }, toneCellsAFrame(at: d)),
             whole(dense("tone plate bytes"), tonePlates(of: theme), tonePlateBytes(at: d)),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
@@ -306,7 +331,7 @@ public enum GlyphCaps {
             whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
             whole(dense("canvas columns"), theme.columns, Int(Double(columns) * d)),
             whole(dense("canvas rows"), theme.rows, Int(Double(rows) * d)),
-            whole("stack entries", theme.stack.count, stack),
+            whole("stack entries", places.count, stack),
             whole("inks", theme.inks.count, inks),
             whole("ink stops", theme.inks.stops.count, inkStops),
             whole("characters", theme.chars?.count ?? 0, chars),

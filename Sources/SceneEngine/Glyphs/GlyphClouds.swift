@@ -46,7 +46,10 @@ final class GlyphClouds {
     /// `points` are each cloud's records by stack entry. A cloud holds as many points as its frame claims, held to the
     /// whole records its bytes hold and to its kind's caps (R9): a cloud of dots to `GlyphCaps.cloudPoints` and to what
     /// is left of `GlyphCaps.cloudPointsATheme`, a cloud in characters or in tone to what is left of
-    /// `GlyphCaps.charCloudPoints`, which the gathered clouds of both kinds share (R15);
+    /// `GlyphCaps.charCloudPoints`, which the gathered clouds of both kinds share (R15). The members of an `either`
+    /// group show one at a time, so a group takes of each kind's room only what its largest member holds, and each
+    /// member is given the room left before the group (R16); the buffer holds every member, all of it held to the cap on
+    /// decoded bytes at the theme's density, which no read theme passes;
     /// nil when no cloud holds one (Metal makes no buffer of no length). `lit` names the reaches of the theme's glow,
     /// nil for a theme without one.
     init?(
@@ -56,18 +59,27 @@ final class GlyphClouds {
         var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
         // The points each kind holds so far: dots, and the gathered clouds, in characters and in tone together.
         var dots = 0, chars = 0
-        for (i, entry) in theme.stack.enumerated() {
-            guard case .layer(let layer) = entry, let cloud = layer.cloud, let records = points[i] else { continue }
-            let claimed = max(0, layer.frames.first?.puts ?? 0)
-            let gathered = cloud.chars || cloud.tone
-            let room = gathered
-                ? GlyphCaps.charCloudPoints - chars : min(GlyphCaps.cloudPoints, GlyphCaps.cloudPointsATheme - dots)
-            let n = min(claimed, records.count / GlyphCloudPoint.bytes, room)
-            guard n > 0 else { continue }
-            first[i] = all.count / GlyphCloudPoint.bytes
-            count[i] = n
-            if gathered { chars += n } else { dots += n }
-            all.append(records.prefix(n * GlyphCloudPoint.bytes))
+        let memory = GlyphCaps.decodedBytes(at: theme.density) / GlyphCloudPoint.bytes
+        for place in theme.places {
+            // The most a member of this place holds of each kind.
+            var placeDots = 0, placeChars = 0
+            for i in place {
+                guard case .layer(let layer) = theme.stack[i], let cloud = layer.cloud, let records = points[i] else {
+                    continue
+                }
+                let claimed = max(0, layer.frames.first?.puts ?? 0)
+                let gathered = cloud.chars || cloud.tone
+                let room = gathered
+                    ? GlyphCaps.charCloudPoints - chars : min(GlyphCaps.cloudPoints, GlyphCaps.cloudPointsATheme - dots)
+                let n = min(claimed, records.count / GlyphCloudPoint.bytes, room, memory - all.count / GlyphCloudPoint.bytes)
+                guard n > 0 else { continue }
+                first[i] = all.count / GlyphCloudPoint.bytes
+                count[i] = n
+                if gathered { placeChars = max(placeChars, n) } else { placeDots = max(placeDots, n) }
+                all.append(records.prefix(n * GlyphCloudPoint.bytes))
+            }
+            chars += placeChars
+            dots += placeDots
         }
         guard !all.isEmpty else { return nil }
         let made = all.withUnsafeBytes {
@@ -231,7 +243,8 @@ final class GlyphClouds {
         ]
         let sizeAt = bounded(cloud.sizeAt, GlyphCaps.cloudSizeAt)
         let unit = bounded(cloud.unit, GlyphCaps.cloudUnit)
-        let start = Double(min(max(first, 0), GlyphCaps.cloudPointsATheme + GlyphCaps.charCloudPoints))
+        // A cloud begins within the buffer, which holds at most the densest decoded bytes' worth of points (R16).
+        let start = Double(min(max(first, 0), GlyphCaps.decodedBytes(at: GlyphCaps.densest) / GlyphCloudPoint.bytes))
         let fog = vector(cloud.fog, 1, GlyphCaps.cloudFogStart) + [
             bounded(cloud.fog.count > 1 ? cloud.fog[1] : .nan, GlyphCaps.cloudFogLength)
         ]
