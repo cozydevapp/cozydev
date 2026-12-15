@@ -4917,8 +4917,8 @@
               case "count": has = cloud === undefined && head.kind === "parts"; span = [0, frames]; break;
               case "pick": has = cloud === undefined && head.kind === "parts"; span = [0, Math.max(frames - 1, 0)]; break;
               case "points": has = cloud !== undefined && cloud.chars !== true; break;
-              case "column": has = toneLayer && head.tone.step === 1; span = [-denseColumns, denseColumns]; break;
-              case "row": has = toneLayer && head.tone.step === 1; span = [-denseRows, denseRows]; break;
+              case "column": has = toneLayer && head.tone.step === 1; span = [-columns, columns]; break;
+              case "row": has = toneLayer && head.tone.step === 1; span = [-rowCount, rowCount]; break;
             }
             if (!has) fail(at, "follows " + what + ", and " + kind + " has none of it");
             follow.line.forEach((point, k) => {

@@ -158,6 +158,7 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     after.waitedSince = now
     after.activityAt = now
     after.tabsWorking = true
+    after.worked = 1_800
     after.workedSince = now
     #expect(after != before)
     #expect(after.differsOnlyInNumbers(from: before))

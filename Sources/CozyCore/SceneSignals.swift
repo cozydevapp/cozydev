@@ -111,13 +111,15 @@ public struct SceneSignals: Equatable, Sendable {
     public init() {}
 
     /// Whether these signals are `other` but for the stamps a glyph theme's numbers alone are worked out from, which
-    /// move on every hook event: the wait's, the activity's, whether a tab works and since when the work day counts.
-    /// A window whose scene reads no number need not ask it again for such a change.
+    /// move on every hook event: the wait's, the activity's, whether a tab works, and the work day's sum and since when
+    /// it counts, both folded again at every event while work runs. A window whose scene reads no number need not ask
+    /// it again for such a change.
     public func differsOnlyInNumbers(from other: SceneSignals) -> Bool {
         var same = self
         same.waitedSince = other.waitedSince
         same.activityAt = other.activityAt
         same.tabsWorking = other.tabsWorking
+        same.worked = other.worked
         same.workedSince = other.workedSince
         return same == other
     }

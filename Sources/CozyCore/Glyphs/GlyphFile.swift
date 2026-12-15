@@ -871,10 +871,10 @@ public enum GlyphFile {
             case .points: has = cloud != nil && cloud?.chars != true
             case .column:
                 has = toneLayer && layer.tone?.step == 1
-                span = -Double(theme.columns)...Double(theme.columns)
+                span = -Double(theme.canvas.columns)...Double(theme.canvas.columns)
             case .row:
                 has = toneLayer && layer.tone?.step == 1
-                span = -Double(theme.rows)...Double(theme.rows)
+                span = -Double(theme.canvas.rows)...Double(theme.canvas.rows)
             }
             guard has else { throw GlyphFileError("\(place), and \(kind(of: layer)) has none of it") }
             try judgeFollow(follow.follow, span: span, at: place, events: events)

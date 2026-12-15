@@ -84,6 +84,11 @@ import Testing
 
     private func refusal(_ theme: GlyphTheme) throws -> String? { refusal(try GlyphFile.write(theme)) }
 
+    /// What reading `data` refuses, or nil when it reads; for a theme that is meant to read.
+    private func said(_ data: Data, density: Double = 1) -> String? {
+        do { _ = try GlyphFile.read(data, density: density); return nil } catch { return "\(error)" }
+    }
+
     // MARK: The container
 
     @Test func aThemeComesBackAsItWasWritten() throws { #expect(try GlyphFile.read(GlyphFile.write(tiny())) == tiny()) }
@@ -939,6 +944,27 @@ import Testing
         for what in [GlyphFollowTarget.points, .light] {
             says(try refusal(GlyphToneFileTests.changing(lettered, cloud) { $0.follows = [follows(what, [(0, 0), (1, 1)])] }),
                  "none of")
+        }
+    }
+
+    /// A move is counted in the canvas's own cells whatever density is read, as the engine holds it: a column follow
+    /// past the canvas's 60 columns is refused at density 2 too, where the denser grid has 120, and one at the edge
+    /// reads at both (a bug the review found: density 2 took what density 1 refused, and the engine cut it).
+    @Test func aMovesSpanIsTheCanvasOwnCellsInEveryDensity() throws {
+        func written(_ most: Double) throws -> Data {
+            let themes = [1.0, 2.0].map { density -> GlyphTheme in
+                var theme = GlyphToneFileTests.base(density: density, densities: [1, 2])
+                theme.stack.append(GlyphToneFileTests.toneLayer("stone", kind: .still, frames: [[
+                    GlyphToneCell(column: 1, row: 1, tone: 90, surface: 0),
+                ]]))
+                return GlyphToneFileTests.changing(theme, "stone") { $0.follows = [follows(.column, [(0, 0), (1, most)])] }
+            }
+            return try GlyphFile.write(themes[0], denser: [themes[1]])
+        }
+        let edge = try written(60), past = try written(61)
+        for density in [1.0, 2.0] {
+            #expect(said(edge, density: density) == nil, "density \(density): \(said(edge, density: density) ?? "")")
+            #expect(said(past, density: density) != nil, "density \(density)")
         }
     }
 }
