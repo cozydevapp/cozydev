@@ -2,7 +2,7 @@
   "moments": [
     {
       "name": "night",
-      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the core breathing on the stone's shoulder.",
       "at": "2026-10-26T23:30",
       "watch": {
         "from": 0,
@@ -25,7 +25,7 @@
     },
     {
       "name": "asking-night",
-      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the core flames and its light climbs the stems.",
+      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the core flames on the stone's shoulder and its light climbs the stems beside it.",
       "at": "2026-10-26T23:30",
       "steps": [
         {
@@ -92,7 +92,7 @@
     },
     {
       "name": "dawn",
-      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing on the stone's shoulder.",
       "at": "2026-10-26T06:42",
       "watch": {
         "from": 0,
@@ -115,7 +115,7 @@
     },
     {
       "name": "asking-dawn",
-      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the core flames and its light climbs the stems.",
+      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the core flames on the stone's shoulder and its light climbs the stems beside it.",
       "at": "2026-10-26T06:42",
       "steps": [
         {
@@ -182,7 +182,7 @@
     },
     {
       "name": "day",
-      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the core breathing on the stone's shoulder.",
       "at": "2026-10-26T12:30",
       "watch": {
         "from": 0,
@@ -205,7 +205,7 @@
     },
     {
       "name": "asking-day",
-      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the core flames and its light climbs the stems.",
+      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the core flames on the stone's shoulder and its light climbs the stems beside it.",
       "at": "2026-10-26T12:30",
       "steps": [
         {
@@ -272,7 +272,7 @@
     },
     {
       "name": "dusk",
-      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing on the stone's shoulder.",
       "at": "2026-10-26T16:20",
       "watch": {
         "from": 0,
@@ -295,7 +295,7 @@
     },
     {
       "name": "asking-dusk",
-      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the core flames and its light climbs the stems.",
+      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the core flames on the stone's shoulder and its light climbs the stems beside it.",
       "at": "2026-10-26T16:20",
       "steps": [
         {
@@ -447,7 +447,7 @@
     },
     {
       "name": "grown-5",
-      "about": "Monday on an autumn night, three minutes worked: the druse at 5 % of its points, stubby crystals at the root with their tips, the core breathing under them.",
+      "about": "Monday on an autumn night, three minutes worked: the druse at 5 % of its points, stubby crystals at the root with their tips, the core breathing beside them.",
       "at": "2026-10-26T23:30",
       "steps": [
         {
@@ -465,7 +465,7 @@
       },
       "expect": [
         {
-          "at": 20,
+          "at": 20.05,
           "holds": [
             "shows:crystal-1",
             "in:worked:0.035:0.065"
@@ -493,7 +493,7 @@
       },
       "expect": [
         {
-          "at": 20,
+          "at": 20.05,
           "holds": [
             "shows:crystal-1",
             "in:worked:0.44:0.56"
@@ -521,7 +521,7 @@
       },
       "expect": [
         {
-          "at": 20,
+          "at": 20.05,
           "holds": [
             "shows:crystal-1",
             "in:worked:1.7:2.1"
@@ -531,7 +531,7 @@
     },
     {
       "name": "grown-100",
-      "about": "Monday on an autumn night, six hours worked: the druse grown whole, swaying slowly under the gap's light.",
+      "about": "Monday on an autumn night, six hours worked: the druse grown whole, turning slowly under the gap's light.",
       "at": "2026-10-26T23:30",
       "steps": [
         {
@@ -549,7 +549,7 @@
       },
       "expect": [
         {
-          "at": 20,
+          "at": 20.05,
           "holds": [
             "shows:crystal-1",
             "in:worked:5.39:6.61"

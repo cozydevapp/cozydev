@@ -76,9 +76,9 @@ import Testing
     }
 
     /// The druse grows with the day's work: with more hours worked, more of the crystal's box differs from the seed's
-    /// frame at the same tick (read 20 s in, five inertias after the pin).
+    /// frame at the same tick (read five inertias after the pin, which lands on the first tick).
     @Test func theCrystalIsLargerAfterMoreWork() throws {
-        let tick = 20 * 24
+        let tick = 20 * 24 + 1
         let seed = try Self.frames(["worked": 0, "activity": 0], at: [tick])[0]
         var grown: [Int] = []
         for worked in [1.0, 3, 6] {
@@ -119,6 +119,42 @@ import Testing
         #expect(busy > silent && silent > 0, "busy \(busy), silent \(silent)")
         let still = quiet.dropFirst().map { Self.differing(quiet[0], $0, in: Self.airOver) }
         #expect(still.allSatisfy { $0 == 0 }, "the air over the crystal moves while all is quiet: \(still)")
+    }
+
+    // MARK: The fire beside the crystal
+
+    /// Where he stands by the stone (`PLACE.manStands` in wood.js, his feet's middle) and his box, 23 × 22 pt (visit.js,
+    /// `BOX`), in points of the canvas.
+    static let manBox = (x0: 206.0 - 11.5, x1: 206.0 + 11.5, u0: 12.0, u1: 34.0)
+
+    /// The fire stands beside the crystal on the stone's shoulder, near enough to where he stands that its light lies on
+    /// him: during a visit, read while he stands by the stone, his own pixels (those the visit draws in his box) differ
+    /// between a night on which the agent asks and one on which it does not, at the same tick.
+    @Test func theFiresLightReachesTheManWhereHeStands() throws {
+        let tick = 15 * 24
+        func frame(visit: Bool, asking: Bool) throws -> RGBAImage {
+            var steps: [Moment.Step] = []
+            if visit { steps.append(Moment.Step(at: 1, do: "fire visit")) }
+            if asking { steps.append(Moment.Step(at: 12, do: "signal asking")) }
+            let run = try GlyphMomentRun(moment: Moment(name: "by the stone", at: "2026-10-26T23:30", steps: steps),
+                                         theme: Self.baked)
+            return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        }
+        let empty = try frame(visit: false, asking: false)
+        let calm = try frame(visit: true, asking: false), asked = try frame(visit: true, asking: true)
+        let scale = Double(GlyphShot.scale), left = Double(calm.width) / scale - 256, floor = Double(calm.height) / scale
+        var his = 0, lit = 0
+        for y in Int((floor - Self.manBox.u1) * scale)..<Int((floor - Self.manBox.u0) * scale) {
+            for x in Int((left + Self.manBox.x0) * scale)..<Int((left + Self.manBox.x1) * scale) {
+                let i = (y * calm.width + x) * 4
+                let differs = { (a: RGBAImage, b: RGBAImage) in (0..<3).contains { a.pixels[i + $0] != b.pixels[i + $0] } }
+                guard differs(empty, calm) else { continue }
+                his += 1
+                if differs(calm, asked) { lit += 1 }
+            }
+        }
+        #expect(his > 0, "he is not by the stone at tick \(tick)")
+        #expect(lit > 0, "the question changes \(lit) of his \(his) pixels where he stands")
     }
 
     /// Every tone cell the question and the urgency lay, in every frame, lies in the canvas's right 240 pt and its

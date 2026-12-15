@@ -1,14 +1,14 @@
 // The crystal: a night wood with a mossy stone low in the strip, stems rising out of the frame and crowns closing high
-// up, drawn in tone. A warm core sits at the crystal's root on the stone, breathing slowly; its light lies on the
-// stone's top, the moss and the nearest stems. Over the core a quartz druse grows with the day's work, swaying slowly
-// and sparking at its growing tip while the agents work. By day sunbeams fall slant through the crowns. When the agent
-// asks the core flames and its light climbs the stems; when the question is urgent the flame burns red and beats once a
-// second.
+// up, drawn in tone. A warm core sits on a shelf of the stone's right shoulder, beside the crystal and toward where the
+// man stands, breathing slowly; its light lies on the stone's top, the moss, the nearest stems and the druse's side.
+// Over the stone's crown a quartz druse grows with the day's work, turning slowly and sparking at its growing tip while
+// the agents work. By day sunbeams fall slant through the crowns. When the agent asks the core flames and its light
+// climbs the stems beside it; when the question is urgent the flame burns red and beats once a second.
 
 function generate() {
   const g = cozy.glyphs({
     name: "crystal", title: "Crystal", author: "cozydev", version: "0.1.0", license: "MIT",
-    canvas: { columns: COLS, rows: ROWS, anchor: "bottom", cell: [CW, CW], densities: [1, 2], tone: TONE },
+    canvas: { columns: COLS, rows: ROWS, anchor: "bottom", cell: [CW, CW], densities: [1], tone: TONE },
   });
   g.rim([[-10, 0.6], [0, 0.75], [15, 0.9]]);
 

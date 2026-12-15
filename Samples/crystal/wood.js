@@ -1,5 +1,5 @@
 // The wood: the air and its mist, the crowns high up, the far stems in the mist, the stems, the near stem he comes in
-// behind, the floor, the mossy stone, the sunbeams by day, the core at the crystal's root and the question's flame; and
+// behind, the floor, the mossy stone, the sunbeams by day, the core on the stone's shoulder and the question's flame; and
 // the places the other sources stand on.
 //
 // Things come out of the dark through dots: the air is a weave of two inks far apart; the far stems and the crowns are
@@ -11,6 +11,8 @@
 // ---- the stone -----------------------------------------------------------------------------------------------------
 // A rounded granite boulder low in the strip, its foot in the floor, its crown a little flattened.
 const STONE = { x: 126, foot: 14, rx: 58, h: 60, lean: -0.12, seed: 4 };
+// The shelf on its right shoulder, a lower step of the same rock, where the fire sits: its middle, half width and top.
+const SHELF = { x: 178, rx: 14, top: 44 };
 // How far (x, u) lies inside the stone, the outline ragged; under 1 is inside. Under the foot it goes on a little
 // into the floor, drawing in.
 function stoneIn(x, u) {
@@ -19,7 +21,11 @@ function stoneIn(x, u) {
   if (u >= b.foot) {
     const du = (u - b.foot) / b.h;
     const dx = (x - b.x - b.lean * b.rx * du) / b.rx;
-    return (Math.pow(Math.abs(dx), 2.1) + Math.pow(du, 2.3)) * rag;
+    const dome = Math.pow(Math.abs(dx), 2.1) + Math.pow(du, 2.3);
+    // The shelf: nearly flat on top, rounding over at its outer edge into the dome's flank.
+    const sx = (x - SHELF.x) / SHELF.rx, su = (u - b.foot) / (SHELF.top - b.foot);
+    const shelf = Math.pow(Math.abs(sx), 2.6) + Math.pow(su, 4);
+    return Math.min(dome, shelf) * rag;
   }
   const dx = (x - b.x) / b.rx, du = (b.foot - u) / 10;
   return (Math.pow(Math.abs(dx) * (1 + 0.4 * du), 2.4) + du * du) * rag;
@@ -33,10 +39,14 @@ function stoneTopAt(x) {
 
 // ---- the places ----------------------------------------------------------------------------------------------------
 const ROOT_X = 122;
+// The fire (the core and the flame) on the stone's right shoulder, beside the crystal and toward where he stands, so its
+// light reaches him and the grown form, at every angle of its turn, stands clear of it.
+const FIRE_X = SHELF.x;
 const PLACE = {
   root: { x: ROOT_X, u: stoneTopAt(ROOT_X) },
+  fire: { x: FIRE_X, u: stoneTopAt(FIRE_X) },
   stoneTop: (x) => stoneTopAt(x),
-  stoneBox: { x0: STONE.x - STONE.rx - 2, x1: STONE.x + STONE.rx + 2, u0: STONE.foot - 10, u1: STONE.foot + STONE.h + 4 },
+  stoneBox: { x0: STONE.x - STONE.rx - 2, x1: SHELF.x + SHELF.rx + 4, u0: STONE.foot - 10, u1: STONE.foot + STONE.h + 4 },
   // The gap in the crowns, facing the moon's highest stand; everything bright in it lies in the strip's right 150 pt
   // (C4). Task 7 cuts it.
   gap: { x0: 150, x1: 236, u0: 548, u1: 646 },
@@ -240,7 +250,7 @@ function drawAir(g, S) {
 // standing in the air as dots by the share of their block they cover.
 function mistTone(x, u) {
   const drift = 0.07 * fbm(x / 70 + 3, u / 16) + 0.03 * fbm(x / 22, u / 7 + 5);
-  const core = 0.06 * Math.exp(-Math.hypot((x - ROOT_X) / 1.4, u - PLACE.root.u - 30) / 70);
+  const core = 0.06 * Math.exp(-Math.hypot((x - FIRE_X) / 1.4, u - PLACE.fire.u - 30) / 70);
   return Math.max(0, airTone(u) + drift + core);
 }
 function drawCanopy(g, S) {
@@ -337,10 +347,11 @@ function stoneTone(x, u) {
   return clamp(0.08 + 0.42 * Math.pow(up, 1.4) + mottle, 0.02, 0.7);
 }
 // How much moss lies at (x, u) of the stone: on its faces that turn up and down its flanks in cushions, never on the
-// bare top round the root, where the core warms it.
+// bare top round the root, where the crystal stands, nor round the fire on the shoulder, which warms it.
 function mossOn(x, u) {
   const d = Math.hypot((x - ROOT_X) / 1.4, u - PLACE.root.u);
-  const bare = smooth(5, 16, d);
+  const f = Math.hypot((x - FIRE_X) / 1.4, u - PLACE.fire.u);
+  const bare = smooth(5, 16, d) * smooth(6, 18, f);
   const patch = fbm(x / 7 + 3, u / 4) * 0.55 + 0.2 * fbm(x / 2.5, u / 2) + 0.45 * smooth(STONE.foot + STONE.h * 0.6, STONE.foot, u);
   return clamp((patch + 0.3) * bare, 0, 1);
 }
@@ -395,11 +406,22 @@ function drawSunbeams(g, S) {
   }).when("day").follows({ what: "lift", of: "cover", line: [[0, 1], [1, 0.12]], inertia: 2 });
 }
 
-// 16: the core, an ember at the crystal's root breathing slowly: a smooth hot heart and a halo of warm dots round it,
-// never below its floor. Its light reaches the stone, the moss and the nearest stems through their `takes` and `lit`.
+// The stone's top under x, read from a table every half point over the fire's reach; null off the stone.
+const TOPS = (() => {
+  const out = [];
+  for (let q = 0; q <= 240; q++) out.push(stoneTopAt(FIRE_X - 60 + q / 2));
+  return out;
+})();
+function topUnder(x) {
+  const q = Math.round((x - FIRE_X + 60) * 2);
+  return q < 0 || q >= TOPS.length ? null : TOPS[q];
+}
+
+// 16: the core, an ember on the stone's shoulder beside the crystal, breathing slowly: a smooth hot heart and a halo of
+// warm dots round it, never below its floor. Its light reaches the stone, the moss and the nearest stems through their `takes` and `lit`.
 const CORE_FRAMES = 48;
 function drawCore(g, S) {
-  const r = PLACE.root;
+  const r = PLACE.fire;
   g.toneLoop("core", { seconds: 8, every: 4 }, (f, k) => {
     const breath = 0.5 + 0.5 * Math.cos(k / CORE_FRAMES * TAU);
     eachCellIn(f, r.x - 18, r.x + 18, r.u - 6, r.u + 16, (i, j, x, u) => {
@@ -419,14 +441,14 @@ function drawCore(g, S) {
 }
 
 // 19: the flame, one at a time. While the agent asks, the core flames: a fire of five tongues of uneven height rising
-// from the root, each flickering and leaning at its own phase, white-yellow at its heart, orange and red only at the
+// from the shelf, each flickering and leaning at its own phase, white-yellow at its heart, orange and red only at the
 // tips, its edge breaking into dots; its light climbs the nearest stems. When the question is urgent it is the same fire
 // taller, redder at the tips and beating once a second, never below a floor, sparks rising from it.
 const FLAME_FRAMES = 24, BEATS = 12;
 const TONGUES = [{ dx: -0.75, h: 0.5, ph: 1.3 }, { dx: -0.38, h: 0.8, ph: 3.7 }, { dx: 0, h: 1, ph: 0 },
   { dx: 0.36, h: 0.72, ph: 5.1 }, { dx: 0.72, h: 0.45, ph: 2.4 }];
 function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
-  const r = PLACE.root;
+  const r = PLACE.fire;
   const turn = k / frames * TAU;
   // Each tongue's height and lean on this frame, looping with the frames.
   const now = TONGUES.map((tg) => ({
@@ -439,7 +461,7 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
     (i, j, x, u) => {
       let body = -1, along = 0;
       for (const tg of now) {
-        const t = (u - r.u) / tg.h;                    // 0 at the root, 1 at the tip
+        const t = (u - r.u) / tg.h;                    // 0 at its foot, 1 at the tip
         if (t < -0.12 || t > 1.1) continue;
         // A teardrop: round at its foot, drawn out to a curling point, its waist wavering as it climbs.
         const tt = clamp(t, 0, 1);
@@ -455,13 +477,15 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
           - 0.6 * (1 - lick) * smooth(0.45, 1, Math.abs(dx));
         if (b > body) { body = b; along = t; }
       }
-      // The bed of embers in the stone's hollow round the root: a lumpy heap, higher in the middle, its top uneven and
+      // The bed of embers on the shelf: a lumpy heap, higher in the middle, its top uneven and
       // its foot sinking into the stone, glowing in spots that brighten and dim on their own.
+      // It lies on the stone's top under it, and nowhere past the stone's edge.
       const across = (x - r.x) / (width * 1.6);
-      const heap = 1 - across * across;
-      const top = r.u + 0.5 + heap * (2 + 4 * vnoise(x / 2.6 + 11, 3.1));
-      const foot = r.u - 1.5 - heap * (1.5 + 2 * vnoise(x / 3.3 + 4, 7.7));
-      if (heap > 0 && u <= top && u >= foot && (u < r.u + 0.5 + 2.5 * vnoise(x / 1.8, 5.5) || body < 0.55)) {
+      const ground = topUnder(x);
+      const heap = ground === null ? 0 : 1 - across * across;
+      const top = ground + 0.5 + heap * (2 + 4 * vnoise(x / 2.6 + 11, 3.1));
+      const foot = ground - 1.5 - heap * (1.5 + 2 * vnoise(x / 3.3 + 4, 7.7));
+      if (heap > 0 && u <= top && u >= foot && (u < ground + 0.5 + 2.5 * vnoise(x / 1.8, 5.5) || body < 0.55)) {
         const glow = vnoise3(x / 1.7 + Math.cos(turn), u / 1.7 + Math.sin(turn), 2);
         const into = Math.min(top - u, u - foot) / 1.5;
         const cover = smooth(0, 1, into) * smooth(0, 0.35, heap) * smooth(foot - 0.5, foot + 2.5, u + 2 * glow);
@@ -486,19 +510,20 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
       if (cover > 0.13) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
     });
 }
-// The fire's light climbing the stems: on the face of each stem turned to the root, warm dots from its foot up, dense
+// The fire's light climbing the stems: on the face of each stem turned to the fire, warm dots from its foot up, dense
 // low and on the nearest stems, thinning with the height and with each stem's distance to a few dots and to none,
 // never a hard top.
 function climbStems(f, surface, strength, reach) {
-  const r = PLACE.root;
+  const r = PLACE.fire;
   for (const s of STEMS) {
     const away = Math.abs(s.x - r.x);
-    const near = Math.exp(-Math.pow(away / 55, 1.6));
+    // The two stems beside the fire take it; the ones across the crystal none, so no dot of it lies over the druse.
+    const near = Math.exp(-Math.pow(away / 45, 2));
     if (strength * near < 0.12) continue;
     eachCellIn(f, s.x - s.w * 1.4, s.x + s.w * 1.4, s.foot, r.u + reach, (i, j, x, u) => {
       const at = stemAt(s, x, u);
       if (!at) return;
-      // The face turned to the root: across −1…1 toward it.
+      // The face turned to the fire: across −1…1 toward it.
       const toward = at.across * Math.sign(r.x - s.x);
       if (toward < -0.3) return;
       const high = Math.max(0, u - r.u);
@@ -515,7 +540,7 @@ const SPARKS = (() => {
   return out;
 })();
 function drawFlame(g, S) {
-  const r = PLACE.root;
+  const r = PLACE.fire;
   g.toneLoop("flame-urgent", { seconds: 1, every: 2 }, (f, k) => {
     const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
     climbStems(f, S.climb, 1.9 * beat, 230);

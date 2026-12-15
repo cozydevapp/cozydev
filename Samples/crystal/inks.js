@@ -54,7 +54,7 @@ const INK = {
   facetMid: ["#3a3462", "#5a4672", "#62406a", "#6a6a96"],
   facetPale: ["#9a92cc", "#d2a8d0", "#dca4c0", "#c8c8ec"],
   facetBright: ["#e8e4ff", "#fff0f6", "#ffe8e8", "#f4f4ff"],
-  // The core: an ember at the crystal's root.
+  // The core: an ember on the stone's shoulder, beside the crystal.
   coreDark: ["#2a0c04", "#2a0c04", "#2a0c04", "#2a0e04"],
   coreDeep: ["#a03a0c", "#a03a0c", "#a03a0c", "#a8400e"],
   coreHot: ["#ffb050", "#ffb050", "#ffb050", "#ffb458"],
@@ -126,10 +126,10 @@ function makeSurfaces(g, ink) {
   // The moss in dots, gold-green where the core lights it.
   S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 0.6,
     lit: [ink.litLow, ink.mossLitMid, ink.mossLitPale] });
-  // The druse's facets, smooth so a face is one even tone, glinting; they take the core's light and the question's
-  // fire through `takes`, little enough that a face under the fire keeps its edges (at 1.5 the fire washed the druse's
-  // foot white). No `lit`: on a smooth surface it lays warm dots beside cold.
-  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 0.6,
+  // The druse's facets, smooth so a face is one even tone, glinting; they take the fire's light from the side through
+  // `takes`, enough that the side toward the fire reads lit under the question, and the urgency pales it without
+  // washing it white. No `lit`: on a smooth surface it lays warm dots beside cold.
+  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 1.8,
     gloss: { strength: 1, tightness: 16 } });
   // The druse's heart, the milky foot of its thick shafts, warm from the core under it: smooth like the facets, a
   // dark amber in shade up to the core's hot gold where it faces the light.
@@ -157,9 +157,9 @@ function makeSurfaces(g, ink) {
 
 // The man's surfaces: his three inks a part blended smooth, so a tone of 0, 0.5 or 1 lays shadow, base or highlight
 // flat, as his sheet draws him; a lift over him (the moonlight, the sunbeams) lifts each up its own ramp. His stars,
-// eyes and mug are the brightest of his. The core's warmth on his side toward it is drawn, not lit (visit.js, `rimDot`):
-// the glow's widest reach does not come down from the stone to where he stands. `manLight` is `warm`, that rim, or
-// `shade`, none, the stone shading him.
+// eyes and mug are the brightest of his. The fire's glow reaches where he stands and its haze lies over him, but his
+// surfaces take none of it yet: the warmth on his side toward the fire is drawn (visit.js, `rimDot`). `manLight` is
+// `warm`, that rim, or `shade`, none.
 const MAN_LIGHT = cozy.value("manLight", "warm");
 if (MAN_LIGHT !== "warm" && MAN_LIGHT !== "shade") throw new Error("manLight is warm or shade, not " + MAN_LIGHT);
 function manSurfaces(g, ink) {

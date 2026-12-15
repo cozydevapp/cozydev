@@ -28,9 +28,9 @@ const DRUSE_SCALE = HEIGHT / 2 / Math.tan(DRUSE_FOV / 2 * Math.PI / 180) / DRUSE
 const DRUSE_EYE = [0, DRUSE_DISTANCE * Math.sin(DRUSE_PITCH), -DRUSE_DISTANCE * Math.cos(DRUSE_PITCH)];
 // The light from the gap's side, up and to the right and a little toward the eye; it does not move with the motion.
 const DRUSE_LIGHT = [0.7, 0.6, -0.4];
-// `motion`: `sway`, 5° to each side over 36 s, the facets the sway never shows left out; or `turn`, once in 60 s about
-// the root, every facet laid.
-const DRUSE_MOTION = cozy.value("motion", "sway");
+// `motion`: `turn`, once in 60 s about the root, every facet laid; or `sway`, 5° to each side over 36 s, the facets the
+// sway never shows left out.
+const DRUSE_MOTION = cozy.value("motion", "turn");
 if (DRUSE_MOTION !== "sway" && DRUSE_MOTION !== "turn") throw new Error("motion is sway or turn, not " + DRUSE_MOTION);
 const SWAY_DEGREES = 5, SWAY_SECONDS = 36, TURN_SECONDS = 60;
 // Three quarters of the densest tone cell (C6): density 1's is a point.
@@ -196,7 +196,7 @@ function druse(seed, spacing) {
   return out;
 }
 
-// 17: the crystal, the day's druse, growing with the day's work (C8), swaying under a light that stays (C7).
+// 17: the crystal, the day's druse, growing with the day's work (C8), turning under a light that stays (C7).
 const FORMS = [{ name: "crystal-1", seed: 12 }];
 function drawCrystals(g, S) {
   const r = PLACE.root;
