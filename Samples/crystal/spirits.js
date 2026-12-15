@@ -36,7 +36,7 @@ const SPIRIT_KINDS = {
     climbStep: (tau) => { const hop = 0.85, n = Math.floor(tau / hop); const into = tau - n * hop;
       return 3 * n + clamp(Math.floor((into - 0.45) * 12), 0, 3); },
     climbRate: 3 / 0.85,
-    climbHeight: 20,                                    // how far up the stem it goes, in points
+    climbHeight: 16,                                    // how far up the stem it goes, in points
     tilt: 3,                                            // the rows from the top a tilt moves
   },
   lichen: {
@@ -68,7 +68,7 @@ const SPIRIT_KINDS = {
     climbStep: (tau) => { const n = Math.floor(tau / 0.75); const into = tau - n * 0.75;
       return 2 * n + clamp(Math.floor(into / 0.25), 0, 2); },
     climbRate: 2 / 0.75,
-    climbHeight: 14,
+    climbHeight: 10,
     tilt: 3,
   },
 };
@@ -146,18 +146,35 @@ function spiritPlan(size, start, build) {
   return { size, steps, end: at.t };
 }
 
+// The first x right of a stem where a figure of that size standing at u lies wholly clear of it in every walking pose,
+// so it can pass from behind the stem to before it (or back) without a cell of it changing.
+function clearOfStem(s, size, u) {
+  const widest = Math.max(...["stand", "walk", "tilt"].map((pose) => spiritRows(size, pose)[0].length));
+  const tallest = Math.max(...["stand", "walk", "tilt"].map((pose) => spiritRows(size, pose).length));
+  for (let x = s.x; ; x++) {
+    const left = x - Math.floor(widest / 2) - 1;
+    let clear = true;
+    for (let dx = 0; dx <= widest + 1 && clear; dx++) {
+      for (let du = 0; du < tallest && clear; du++) if (stemAt(s, left + dx + 0.5, u + du + 0.5)) clear = false;
+    }
+    if (clear) return x;
+  }
+}
+
 const SPIRIT_PLANS = (() => {
   const stem = SPIRIT_STEM, foot = stem.foot;
   const stand = foot, up = foot + SPIRIT_KIND.climbHeight;
+  const out = clearOfStem(stem, 0, stand);
   const plans = [];
-  // The climber, the largest: out from behind the leftmost stem, a look toward the crystal, up the stem a way, a peek
-  // round it toward the stone, down, and back behind it.
-  plans.push(spiritPlan(0, 0.5, (p) => p.from(stem.x + 2, stand, true, "stem")
-    .walk(stem.x + 12).behind(null).hold(0.6).hold(1.4, "tilt").hold(0.5)
+  // The climber, the largest: out from behind the leftmost stem until it stands clear of the stem's flared foot, a look
+  // toward the crystal, up the stem a way, a peek round it toward the stone, down, out clear of the stem again, and back
+  // behind it.
+  plans.push(spiritPlan(0, 0.2, (p) => p.from(stem.x + 2, stand, true, "stem")
+    .walk(out).behind(null).hold(0.4).hold(1.4, "tilt").hold(0.3)
     .walk(stemMid(stem, stand)).hold(0.4, "climb")
     .climb(up, stem).hold(0.6, "climb").hold(1.6, "tiltClimb").hold(0.4, "climb")
     .climb(stand, stem, 1.3).hold(0.3, "climb")
-    .walk(stem.x + 9).behind("stem").walk(stem.x - 2)));
+    .walk(out).behind("stem").walk(stem.x - 2)));
   // The walker: out from behind the stone's left flank on the floor, a stop, a turn and a long look up at the crystal,
   // and back behind the stone.
   plans.push(spiritPlan(1, 6, (p) => p.from(78, 28, false, "stone")
@@ -246,6 +263,49 @@ function spiritHidden(behind, x, u) {
   if (behind === "stem") return stemAt(SPIRIT_STEM, x, u) !== null;
   return false;
 }
+
+// The cells of a spirit's figure at a state, as the window shows them: [x, u, letter] at each cell's centre in points
+// (a point a cell in density 1), and whether what it is behind covers it.
+function spiritCells(plan, state) {
+  const rows = spiritRows(plan.size, state.pose), H = rows.length, W = rows[0].length;
+  const left = state.x - Math.floor(W / 2), out = [];
+  rows.forEach((r, by) => r.split("").forEach((c, bx) => {
+    if (c === ".") return;
+    const px = state.right ? bx : W - 1 - bx;
+    const x = left + px + 0.5, u = state.u + (H - 1 - by) + 0.5;
+    out.push({ x, u, c, hidden: spiritHidden(state.behind, x, u) });
+  }));
+  return out;
+}
+
+// Held at the bake, for every proposal and every frame of the clip: no cell of a spirit lies right of
+// `SPIRITS_KEEP_LEFT`, the stone's crown, so the man by the stone's right never meets one; and when a spirit comes out
+// from behind the stem or the stone, or goes back, no cell of it changes between shown and hidden on that frame, so it
+// never pops in or out over the bark.
+(() => {
+  for (const plan of SPIRIT_PLANS) {
+    let last = null;
+    for (let k = 0; k * SPIRIT_EVERY / 24 < SPIRITS_SECONDS; k++) {
+      const t = k * SPIRIT_EVERY / 24, state = spiritAt(plan, t);
+      if (state) {
+        const cells = spiritCells(plan, state);
+        const right = Math.max(...cells.map((c) => c.x + 0.5));
+        if (right > SPIRITS_KEEP_LEFT) {
+          throw new Error("spirits: the " + ["largest", "middle", "smallest"][plan.size] + " stands at x " + right
+            + " at " + t.toFixed(2) + " s, right of the stone's crown at " + SPIRITS_KEEP_LEFT);
+        }
+        if (last && last.behind !== state.behind) {
+          const was = spiritCells(plan, Object.assign({}, state, { behind: last.behind }));
+          if (was.some((c, n) => c.hidden !== cells[n].hidden)) {
+            throw new Error("spirits: the " + ["largest", "middle", "smallest"][plan.size] + " pops out from "
+              + (last.behind || state.behind) + " at " + t.toFixed(2) + " s: it passes from behind it while it overlaps it");
+          }
+        }
+      }
+      last = state;
+    }
+  }
+})();
 
 // Laid after the stone, so they can stand on it and climb over the stem; where a spirit is behind the stone or the
 // stem, the cells those cover are left out, so it comes out from behind them and goes back as the man does.

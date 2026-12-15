@@ -176,36 +176,40 @@ import Testing
 
     // MARK: The spirits
 
-    /// The stone's crown, where the crystal stands (`PLACE.root.x` in wood.js), in points of the canvas: the spirits keep
-    /// to its left, the man to its right.
-    static let stoneCrownX = 122.0
+    /// Where the crystal stands on the stone's crown, in points of the canvas: `PLACE.root` in wood.js (`ROOT_X` and the
+    /// stone's top there). The spirits keep to its left, the man to its right.
+    static let root = (x: 122.0, u: 74.0)
 
-    /// While the spirits and the visit play at once, they never cross: at a tick when all three spirits are out and he
-    /// stands by the stone, the frame with both differs from the frame with the visit alone only left of the stone's
-    /// crown, and somewhere there.
+    /// While the spirits and the visit play at once, they never cross: at every other second from the spirits' start to
+    /// their end, the frame with both differs from the frame with the visit alone only left of the stone's crown, and
+    /// somewhere there while they are out.
     @Test func whileBothPlayTheSpiritsKeepLeftOfTheStone() throws {
-        let tick = 19 * 24
-        func frame(spirits: Bool) throws -> RGBAImage {
+        let fired = 5, ticks = Array(stride(from: (fired + 1) * 24, through: (fired + 30) * 24, by: 48))
+        func frames(spirits: Bool) throws -> [RGBAImage] {
             var steps = [Moment.Step(at: 1, do: "fire visit")]
-            if spirits { steps.append(Moment.Step(at: 5, do: "fire spirits")) }
+            if spirits { steps.append(Moment.Step(at: Double(fired), do: "fire spirits")) }
             let run = try GlyphMomentRun(moment: Moment(name: "both", at: "2026-10-26T23:30", steps: steps),
                                          theme: Self.baked)
-            return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+            return try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
         }
-        let visit = try frame(spirits: false), both = try frame(spirits: true)
-        let scale = Double(GlyphShot.scale), left = Double(visit.width) / scale - 256
-        let line = Int((left + Self.stoneCrownX) * scale)
-        var leftOf = 0, rightOf = 0
-        for y in 0..<visit.height {
-            for x in 0..<visit.width {
-                let i = (y * visit.width + x) * 4
-                guard visit.pixels[i] != both.pixels[i] || visit.pixels[i + 1] != both.pixels[i + 1]
-                    || visit.pixels[i + 2] != both.pixels[i + 2] else { continue }
-                if x < line { leftOf += 1 } else { rightOf += 1 }
+        let visit = try frames(spirits: false), both = try frames(spirits: true)
+        let scale = Double(GlyphShot.scale), left = Double(visit[0].width) / scale - 256
+        let line = Int((left + Self.root.x) * scale)
+        var leftOf = 0
+        var rightOf: [Int: Int] = [:]
+        for (n, tick) in ticks.enumerated() {
+            let a = visit[n], b = both[n]
+            for y in 0..<a.height {
+                for x in 0..<a.width {
+                    let i = (y * a.width + x) * 4
+                    guard a.pixels[i] != b.pixels[i] || a.pixels[i + 1] != b.pixels[i + 1]
+                        || a.pixels[i + 2] != b.pixels[i + 2] else { continue }
+                    if x < line { leftOf += 1 } else { rightOf[tick, default: 0] += 1 }
+                }
             }
         }
-        #expect(leftOf > 0, "no spirit is out at tick \(tick)")
-        #expect(rightOf == 0, "\(rightOf) pixels of the spirits lie right of the stone's crown")
+        #expect(leftOf > 0, "no spirit is out at any of the ticks \(ticks)")
+        #expect(rightOf.isEmpty, "pixels of the spirits right of the stone's crown, by tick: \(rightOf.sorted { $0.key < $1.key })")
     }
 
     /// Every tone cell the question and the urgency lay, in every frame, lies in the canvas's right 240 pt and its
