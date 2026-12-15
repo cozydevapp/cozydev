@@ -494,16 +494,17 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// What of `theme` feeds its glow, so `GlyphLight` makes the draws for it: a free field's grains; a cloud's
-    /// points, its shining ones or a front of a cloud in tone that emits; and the reaches its surfaces emit to from the
-    /// tone grid, its fronts' left out, since a front feeds the glow as a cloud's points do.
+    /// shining points; a front of a cloud in tone that emits, drawn as shining points are in its surfaces' inks (F3);
+    /// and the reaches its surfaces emit to from the tone grid, its fronts' left out, since a front feeds the glow as a
+    /// cloud's points do.
     static func glowFeeds(_ theme: GlyphTheme, _ traits: GlyphTraits)
-        -> (grains: Bool, clouds: Bool, tone: (near: Bool, wide: Bool))
+        -> (grains: Bool, clouds: Bool, fronts: Bool, tone: (near: Bool, wide: Bool))
     {
         let grains = traits.grains.contains { traits.emitters.contains($0) }
         let shining = traits.clouds.contains { traits.emitters.contains($0) }
         let fronts = traits.toneClouds.contains { frontEmit(theme, $0) != nil }
         let reaches = traits.tone ? theme.surfaces.compactMap(\.emits?.reach) : []
-        return (grains, shining || fronts, (reaches.contains(.near), reaches.contains(.wide)))
+        return (grains, shining, fronts, (reaches.contains(.near), reaches.contains(.wide)))
     }
 
     /// The emit of the front of the cloud at stack entry `entry`, nil when it is not a cloud with a front that has one.
@@ -556,8 +557,8 @@ public final class GlyphScene: SceneSelfDrawing {
         if glows, let glow = theme.glow {
             let feeds = Self.glowFeeds(theme, traits)
             light = try GlyphLight(
-                glow: glow, grains: feeds.grains, clouds: feeds.clouds, tone: feeds.tone, device: device,
-                library: library)
+                glow: glow, grains: feeds.grains, clouds: feeds.clouds, fronts: feeds.fronts, tone: feeds.tone,
+                device: device, library: library)
         }
         if traits.tone {
             tones = try GlyphTones(theme: theme, traits: traits, light: light, device: device, library: library)
@@ -1010,7 +1011,7 @@ public final class GlyphScene: SceneSelfDrawing {
         // R10); the first of them is laid in the tone grid's pass at its place in the stack. Each holds its own drawn
         // share and front's strength in this view.
         var toneGathered: (first: Int, texture: MTLTexture)?
-        var fronts: [(entry: Int, first: Int, count: Int, strength: Double)] = []
+        var fronts: [(entry: Int, first: Int, count: Int, strength: Double, cloud: GlyphToneGather.Cloud)] = []
         if let toneGather, let tones, let clouds, let gatherTextures = textures.toneGather {
             var showing: [GlyphToneGather.Cloud] = [], first: Int?
             for draw in draws where self.traits.toneClouds.contains(draw.entry) {
@@ -1025,11 +1026,12 @@ public final class GlyphScene: SceneSelfDrawing {
                 let strength = shown.front.isFinite ? min(max(shown.front, 0), 1) : 0
                 let view = GlyphClouds.view(
                     of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still)
-                showing.append(GlyphToneGather.Cloud(
+                let gathered = GlyphToneGather.Cloud(
                     view: view, first: start, drawn: drawn, front: front,
-                    lift: (cloud.front?.lift ?? 0) * strength, light: shown.light, gloss: shown.gloss))
+                    lift: (cloud.front?.lift ?? 0) * strength, light: shown.light, gloss: shown.gloss)
+                showing.append(gathered)
                 if front > 0, cloud.front?.emit != nil {
-                    fronts.append((draw.entry, start + drawn - front, front, strength))
+                    fronts.append((draw.entry, start + drawn - front, front, strength, gathered))
                 }
             }
             if let first, toneGather.encode(
@@ -1236,18 +1238,18 @@ public final class GlyphScene: SceneSelfDrawing {
                     draws, grains: grains, textures: textures, place: place, using: drawing, grid: grid, frame: frame,
                     tick: cloudTick, into: emitter)
                 // The fronts of the clouds in tone, each fed as a cloud's shining points are, at its emit times the
-                // front's strength (R10).
-                if let clouds {
+                // front's strength, in its surfaces' ramp inks at the tone the gather gave its points (R10, F3).
+                if let clouds, let tones {
                     for front in fronts {
-                        guard case .layer(let layer) = theme.stack[front.entry], let cloud = layer.cloud,
-                            let first = clouds.first[front.entry], let emit = cloud.front?.emit
+                        guard case .layer(let layer) = theme.stack[front.entry], let emit = layer.cloud?.front?.emit
                         else { continue }
-                        let view = GlyphClouds.view(
-                            of: cloud, canvas: theme.canvas, first: first, tick: cloudTick, still: frame.still)
                         let fed = GlyphEmit(strength: emit.strength * front.strength, reach: emit.reach)
-                        emitter.cloud(
-                            view, frame: Self.gridFrame(grid), points: clouds.buffer, first: front.first,
-                            count: front.count, emit: fed)
+                        emitter.front(
+                            front.cloud.view, frame: Self.gridFrame(grid), points: clouds.buffer, first: front.first,
+                            count: front.count, emit: fed,
+                            draw: GlyphToneGather.draw(
+                                front.cloud, count: tones.surfaceCount, drawn: tones.drawnSurfaces),
+                            surfaces: tones.surfaces)
                     }
                 }
                 // The tone grid a surface feeds the glow from, after the cells' emitters (R9).

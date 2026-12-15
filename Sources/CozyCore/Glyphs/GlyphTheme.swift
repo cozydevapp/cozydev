@@ -299,10 +299,11 @@ public struct GlyphLayer: Equatable, Sendable {
         self.tone = tone
     }
 
-    /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes.
+    /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes. A layer that says it is both
+    /// free and in tone holds tone cells, which the reader refuses by name.
     public var recordBytes: Int {
-        cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes
-            : tone != nil ? GlyphToneCell.recordBytes : GlyphCell.bytes
+        cloud != nil ? GlyphCloudPoint.bytes : tone != nil ? GlyphToneCell.recordBytes
+            : free ? GlyphFreeMark.bytes : GlyphCell.bytes
     }
 }
 

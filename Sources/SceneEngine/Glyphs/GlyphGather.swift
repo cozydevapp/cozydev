@@ -278,6 +278,21 @@ final class GlyphToneGather {
             depth: texture(.depth32Float, "glyph tone gather depth"))
     }
 
+    /// The draw `cloud` is gathered by, and its front fed to the glow by (F3): `count` the tone's surfaces and `drawn` a
+    /// bit for each that can be drawn; every number bounded.
+    static func draw(_ cloud: Cloud, count: Int, drawn: UInt32) -> Draw {
+        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
+            Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
+        }
+        let drawnPoints = UInt32(clamping: max(cloud.drawn, 0))
+        let front = UInt32(clamping: min(max(cloud.front, 0), max(cloud.drawn, 0)))
+        return Draw(
+            gather: SIMD4(
+                Float(min(max(count, 0), GlyphCaps.surfaces)), Float(GlyphGather.far), bounded(cloud.lift, 0...1), 0),
+            points: SIMD4(drawnPoints, drawnPoints - front, drawn, 0),
+            look: SIMD4(bounded(cloud.light, 0...4), bounded(cloud.gloss, 0...4), 0, 0))
+    }
+
     /// Whole points from a count and a share, the share held to 0…1 (one that is not a number is 0).
     static func share(_ count: Int, _ share: Double) -> Int {
         let held = share.isNaN ? 0 : min(max(share, 0), 1)
@@ -311,20 +326,11 @@ final class GlyphToneGather {
         var frame = frame
         encoder.setVertexBytes(&frame, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
         encoder.setVertexBuffer(surfaces, offset: 0, index: 4)
-        func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
-            Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
-        }
         // A pass with no point to draw has no time to give (`LayerTimer`).
         if !clouds.contains(where: { $0.drawn > 0 }) { timing?.drewNothing(LayerTimer.toneGather) }
         for cloud in clouds where cloud.drawn > 0 {
             var view = cloud.view
-            let drawnPoints = UInt32(clamping: cloud.drawn)
-            let front = UInt32(clamping: min(max(cloud.front, 0), cloud.drawn))
-            var draw = Draw(
-                gather: SIMD4(
-                    Float(min(count, GlyphTones.surfaceBits)), Float(GlyphGather.far), bounded(cloud.lift, 0...1), 0),
-                points: SIMD4(drawnPoints, drawnPoints - front, drawn, 0),
-                look: SIMD4(bounded(cloud.light, 0...4), bounded(cloud.gloss, 0...4), 0, 0))
+            var draw = Self.draw(cloud, count: count, drawn: drawn)
             encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
             encoder.setVertexBytes(&draw, length: MemoryLayout<Draw>.stride, index: 3)
             encoder.drawPrimitives(type: .point, vertexStart: cloud.first, vertexCount: cloud.drawn)

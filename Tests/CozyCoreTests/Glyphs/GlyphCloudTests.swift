@@ -273,7 +273,7 @@ import Testing
         func used(_ name: String) -> Int? { use.first { $0.name == name }?.used }
         #expect(used("cloud points") == GlyphCaps.cloudPointsATheme)
         #expect(used("points in a cloud") == GlyphCaps.cloudPoints)
-        #expect(used("points in clouds in characters") == GlyphCaps.cloudPoints + 1)
+        #expect(used("points gathered") == GlyphCaps.cloudPoints + 1)
     }
 
     @Test func aGatheredPointThatDoesNotShineCountsNothingTowardTheArea() throws {

@@ -20,6 +20,9 @@ final class GlyphLight {
     private let emitGrains: MTLRenderPipelineState?
     /// The shining points of a cloud, a tent of two cells a side each: made only for a theme with a cloud that shines.
     let emitClouds: MTLRenderPipelineState?
+    /// The front of a cloud in tone, as shining points are drawn but in its surfaces' ramp inks at its tone (F3): made
+    /// only for a theme with a cloud in tone whose front feeds the glow.
+    let emitFronts: MTLRenderPipelineState?
     /// The tone grid's draw, one a reach a surface feeds (R9): made only for a theme whose surfaces emit to a reach the
     /// glow has (`GlyphTraits.toneEmits`).
     private let emitTone: MTLRenderPipelineState?
@@ -136,6 +139,30 @@ final class GlyphLight {
                 type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
         }
 
+        /// The front of a cloud in tone, its points `first..<first + count` of `points`, seen through `view` as the
+        /// gather to tone sees them by `draw` (`GlyphToneGather.draw`): each its tone times the emit's strength in its
+        /// surface's ramp ink at that tone (F3, as R9 for a surface), to the emit's reach, shared between the cells
+        /// around it as a shining point's is. `surfaces` are the tone's surfaces' records. The same buffers as `cloud`,
+        /// and the draw at vertex buffer 6 and the surfaces at 7.
+        func front(
+            _ view: GlyphCloudView, frame: GlyphFreeFrame, points: MTLBuffer, first: Int, count: Int, emit: GlyphEmit?,
+            draw gather: GlyphToneGather.Draw, surfaces: MTLBuffer
+        ) {
+            guard let pipeline = light.emitFronts, count > 0 else { return }
+            var draw = light.draw(emit)
+            draw.put.w = pointWeight
+            var view = view, frame = frame, gather = gather
+            encoder.setRenderPipelineState(pipeline)
+            encoder.setVertexBuffer(points, offset: 0, index: 3)
+            encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 4)
+            encoder.setVertexBytes(&frame, length: MemoryLayout<GlyphFreeFrame>.stride, index: 5)
+            encoder.setVertexBytes(&gather, length: MemoryLayout<GlyphToneGather.Draw>.stride, index: 6)
+            encoder.setVertexBuffer(surfaces, offset: 0, index: 7)
+            encoder.setFragmentBytes(&draw, length: MemoryLayout<EmitDraw>.stride, index: 0)
+            encoder.drawPrimitives(
+                type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: count, baseInstance: first)
+        }
+
         /// The tone grid's cells whose surface emits, a draw a reach it feeds, each emit texel the mean of the light of
         /// the tone cells it covers, `tone` a cell's side (R9): `surfaces` and `count` are the tone's surfaces. How many
         /// draws it made.
@@ -164,10 +191,12 @@ final class GlyphLight {
     }
 
     /// `grains`: whether a free field of the theme feeds the glow, so its grains' emit pipeline is made; `clouds`:
-    /// whether a cloud of the theme has shining points, so their emit pipeline is made; `tone`: the reaches the
-    /// theme's surfaces feed from tone, so the tone grid's emit pipeline is made for those of them the glow has.
+    /// whether a cloud of the theme has shining points, so their emit pipeline is made; `fronts`: whether a cloud in
+    /// tone's front feeds it, so the fronts' emit pipeline is made; `tone`: the reaches the theme's surfaces feed from
+    /// tone, so the tone grid's emit pipeline is made for those of them the glow has.
     init(
-        glow given: GlyphGlow, grains: Bool = false, clouds: Bool = false, tone: (near: Bool, wide: Bool) = (false, false),
+        glow given: GlyphGlow, grains: Bool = false, clouds: Bool = false, fronts: Bool = false,
+        tone: (near: Bool, wide: Bool) = (false, false),
         device: MTLDevice, library: MTLLibrary
     ) throws {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
@@ -221,6 +250,11 @@ final class GlyphLight {
         emitClouds = clouds
             ? try make(
                 "glyph_cloud_emit_vertex", pair ? "glyph_cloud_emit_pair_fragment" : "glyph_cloud_emit_fragment", emits)
+            : nil
+        emitFronts = fronts
+            ? try make(
+                "glyph_cloud_tone_emit_vertex",
+                pair ? "glyph_cloud_tone_emit_pair_fragment" : "glyph_cloud_tone_emit_fragment", emits)
             : nil
         toneReaches = [
             tone.near && glow.near != nil ? GlyphReach.near : nil, tone.wide && glow.wide != nil ? .wide : nil,

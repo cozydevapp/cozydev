@@ -303,3 +303,40 @@ struct GlyphToneSurface {
     uint4 lit[2];   // its `lit` ramp's inks, as many as the ramp's
     float4 gloss;   // x: its gloss's strength 0...4, 0 for none; y: its tightness 1...64
 };
+
+// A cloud in tone's draw, the gather's (GlyphToneGather.Draw) and its front's glow's alike: `gather` x the surfaces the
+// buffer holds; y the reach a point's depth is counted over; z the front's lift times its strength. `points` x how many
+// of the cloud's points are drawn; y the first of its front; z a bit for each surface that can be drawn. `look` x what
+// the points' light is multiplied by; y what their surfaces' gloss is.
+struct GlyphToneGatherDraw {
+    float4 gather;
+    uint4 points;
+    float4 look;
+};
+
+// A point's surface, bits 13–17 of its third word.
+static inline uint glyphTonePointSurface(GlyphCloudPoint point) { return (point.w2 >> 13u) & 31u; }
+
+// Whether point `number` of a cloud in tone is drawn, in a surface the theme has and can draw.
+static inline bool glyphTonePointHeld(uint surface, uint number, constant GlyphToneGatherDraw &g) {
+    return number < g.points.x && surface < uint(g.gather.x) && ((g.points.z >> surface) & 1u) != 0u;
+}
+
+// A seen point's tone (R10): its light times the draw's `light`, plus its surface's gloss times the draw's `gloss`,
+// `strength × max(dot(n, h), 0)^tightness` with h the half vector of the cloud's light and the direction to the eye
+// (only for a point with a normal, in a cloud with a light; its normal turned as `glyphCloudSee` turns it), plus the
+// front's lift for a point of the front, held to 0...1.
+static inline float glyphTonePointTone(GlyphCloudPoint point, uint surface, uint number, thread const GlyphCloudSeen &s,
+                                       constant GlyphCloudView &c, constant GlyphToneGatherDraw &g,
+                                       constant GlyphToneSurface *surfaces) {
+    float tone = s.light * g.look.x;
+    float strength = surfaces[surface].gloss.x * g.look.y;
+    if (strength > 0.0 && ((point.w2 >> 12u) & 1u) == 0u && c.light.w > 0.5) {
+        float3 n = glyphCloudNormal(point.w2 >> 18u);
+        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
+        float3 h = normalize(c.light.xyz - normalize(s.v));
+        tone += strength * pow(max(dot(n, h), 0.0), surfaces[surface].gloss.y);
+    }
+    if (number >= g.points.y) tone += g.gather.z;
+    return clamp(tone, 0.0, 1.0);
+}

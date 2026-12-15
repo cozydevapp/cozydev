@@ -153,7 +153,7 @@ import Testing
         let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
         let over = uses.filter { $0.used > $0.cap }
         #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
-        let use = try #require(uses.first { $0.name == "points in clouds in characters" })
+        let use = try #require(uses.first { $0.name == "points gathered" })
         #expect(Double(use.used) >= 0.95 * Double(use.cap), "\(use.used)/\(use.cap)")
         let fails = try GlyphCheck.run(folder: Self.capsChars, densities: [1]).filter { $0.severity == .fail }
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")

@@ -181,3 +181,75 @@ fragment GlyphEmitPair glyph_cloud_emit_pair_fragment(GlyphCloudEmitOut in [[sta
                                                       texture2d<float, access::read> inks [[texture(0)]]) {
     return glyphEmittedPair(glyphCloudEmitted(in, d, inks));
 }
+
+// The front of a cloud in tone in the glow's emit pass (GlyphLight.swift's `Emitter.toneCloud`, R10, F3): as a shining
+// point's, but its light is its tone (`glyphTonePointTone`, as the gather to tone gives it) and its colour its surface's
+// ramp ink at that tone, the two inks around it mixed in linear light, as a surface that emits feeds the glow from the
+// tone grid (R9); the point's own ink is not read. A point the gather would not take feeds nothing. Buffers 3 to 5 as
+// the shining points'; the draw of the cloud's gather at 6 and the surfaces at 7.
+struct GlyphCloudToneEmitOut {
+    float4 position [[position]];
+    // Cells from the point's centre.
+    float2 local;
+    float light [[flat]];
+    // The ramp's two inks around the tone, and how far toward the second it lies.
+    uint2 inks [[flat]];
+    float toward [[flat]];
+};
+
+vertex GlyphCloudToneEmitOut glyph_cloud_tone_emit_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                                                          const device GlyphCloudPoint *points [[buffer(3)]],
+                                                          constant GlyphCloudView &c [[buffer(4)]],
+                                                          constant GlyphFreeDraw &d [[buffer(5)]],
+                                                          constant GlyphToneGatherDraw &g [[buffer(6)]],
+                                                          constant GlyphToneSurface *surfaces [[buffer(7)]]) {
+    GlyphCloudToneEmitOut out;
+    out.position = float4(-2.0, -2.0, 0.0, 1.0);
+    out.local = float2(0.0);
+    out.light = 0.0;
+    out.inks = uint2(0u);
+    out.toward = 0.0;
+    GlyphCloudSeen s;
+    uint number = iid - uint(c.canvas.w);
+    GlyphCloudPoint point = points[iid];
+    uint surface = glyphTonePointSurface(point);
+    if (!glyphTonePointHeld(surface, number, g) || !glyphCloudSee(point, number, c, d, s)) return out;
+    float tone = glyphTonePointTone(point, surface, number, s, c, g, surfaces);
+    constant GlyphToneSurface &ramp = surfaces[surface];
+    uint n = ramp.head.x;
+    if (!(tone > 0.0) || n < 2u) return out;
+    float p = tone * float(n - 1u), i = min(floor(p), float(n - 2u));
+    uint k = uint(i);
+    float2 corner = float2(float(vid & 1u), float(vid >> 1u)) * 2.0 - 1.0;
+    float2 cell = (s.at - d.target.zw) / float2(d.look.w, d.place.w) + corner;
+    out.position = float4(cell.x / d.target.x * 2.0 - 1.0, 1.0 - cell.y / d.target.y * 2.0, 0.0, 1.0);
+    out.local = corner;
+    out.light = tone;
+    out.inks = uint2(ramp.ramp[k >> 2u][k & 3u], ramp.ramp[(k + 1u) >> 2u][(k + 1u) & 3u]);
+    out.toward = p - i;
+    return out;
+}
+
+static inline GlyphEmitted glyphCloudToneEmitted(GlyphCloudToneEmitOut in, constant GlyphEmitDraw &d,
+                                                 texture2d<float, access::read> inks) {
+    float2 tent = max(1.0 - abs(in.local), 0.0);
+    uint last = inks.get_width() - 1u;
+    float3 a = pow(inks.read(uint2(min(in.inks.x, last), 0u)).rgb, 2.2);
+    float3 b = pow(inks.read(uint2(min(in.inks.y, last), 0u)).rgb, 2.2);
+    float3 light = mix(a, b, in.toward) * in.light * d.put.x * tent.x * tent.y * d.put.w;
+    GlyphEmitted out = {float3(0.0), float3(0.0)};
+    if (d.put.y > 0.5) out.wide = light; else out.near = light;
+    return out;
+}
+
+fragment float4 glyph_cloud_tone_emit_fragment(GlyphCloudToneEmitOut in [[stage_in]],
+                                               constant GlyphEmitDraw &d [[buffer(0)]],
+                                               texture2d<float, access::read> inks [[texture(0)]]) {
+    return glyphEmittedOne(glyphCloudToneEmitted(in, d, inks), d);
+}
+
+fragment GlyphEmitPair glyph_cloud_tone_emit_pair_fragment(GlyphCloudToneEmitOut in [[stage_in]],
+                                                           constant GlyphEmitDraw &d [[buffer(0)]],
+                                                           texture2d<float, access::read> inks [[texture(0)]]) {
+    return glyphEmittedPair(glyphCloudToneEmitted(in, d, inks));
+}

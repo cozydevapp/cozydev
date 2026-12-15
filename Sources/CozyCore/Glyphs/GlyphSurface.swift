@@ -61,6 +61,8 @@ public struct GlyphToneCell: Equatable, Sendable {
     public static let full = 15
 
     public var column: Int, row: Int, tone: Int, surface: Int, coverage: Int
+    /// Whether bits 41–47 were set: set only by `at`, for the reader to refuse.
+    public private(set) var hasSpareBits = false
 
     public init(column: Int, row: Int, tone: Int, surface: Int, coverage: Int = full) {
         precondition((0...2047).contains(column) && (0...8191).contains(row), "a tone cell's column or row out of range")
@@ -79,6 +81,7 @@ public struct GlyphToneCell: Equatable, Sendable {
         tone = Int(raw >> 24 & 0xff)
         surface = Int(raw >> 32 & 0x1f)
         coverage = Int(raw >> 37 & 0xf)
+        hasSpareBits = raw >> 41 != 0
     }
 
     /// The cell's 48 bits, each field held to its own.

@@ -9,9 +9,6 @@ import CozyCore
 /// glow's light a surface takes; the glow's emit pass draws the tone grid a surface feeds it from through
 /// `GlyphLight.Emitter.tone`. `GlyphTone.metal` holds its shaders. A theme without tone makes none of it.
 final class GlyphTones {
-    /// The surfaces a tone cell's five bits can name.
-    static let surfaceBits = 32
-
     /// A plate, a point a tone cell; tone cells laid into the tone grid from a plate and as points, and a lift's the
     /// same two ways; the toned image.
     private let platePoints, layPlate, layPoints, liftPlate, liftPoints, image: MTLRenderPipelineState
@@ -76,7 +73,7 @@ final class GlyphTones {
 
     /// `light` is the theme's glow, made before its tone: its reaches are what the toned image reads.
     init(theme: GlyphTheme, traits: GlyphTraits, light: GlyphLight?, device: MTLDevice, library: MTLLibrary) throws {
-        let held = theme.surfaces.prefix(Self.surfaceBits)
+        let held = theme.surfaces.prefix(GlyphCaps.surfaces)
         var records = [UInt32](), drawn: UInt32 = 0, takes = false
         for (k, surface) in held.enumerated() {
             let record = Self.record(surface, inks: theme.inks.count)

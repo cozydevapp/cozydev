@@ -196,6 +196,28 @@ import CozyCore
         #expect(stats.glowPasses > 0)
     }
 
+    /// F3: the front feeds the glow in its surface's ramp ink at its points' tone, as a surface that emits does (R9),
+    /// not in the points' own ink. Its points are white and its surface runs from black to red; the glow, laid by the
+    /// haze over a black block beside it, is red.
+    @Test func aFrontsGlowTakesItsSurfacesColour() throws {
+        let sheet = Self.patch(columns: 32..<224, rows: 100..<132, light: 64)
+        #expect(sheet.allSatisfy { $0.ink == Tone.whiteInk })
+        let front = Self.cloud(
+            sheet, front: GlyphFront(points: sheet.count / 4, lift: 0.5, emit: GlyphEmit(strength: 1, reach: .near)))
+        let ground = Tone.toneStill("ground", Tone.block(tone: 0, surface: 1, column: 176, row: 140, side: 32))
+        let (image, stats) = try render(Self.theme(
+            [front, ground], surfaces: [GlyphSurface(ramp: [Tone.black, Tone.red]), Tone.plain(Tone.black)],
+            glow: GlyphGlow(near: .init(reach: 16, gain: 4), haze: 1)))
+        #expect(stats.glowPasses > 0)
+        let pixels = Self.pixels(image, columns: 176..<208, rows: 140..<172)
+        func mean(_ channel: (RGB) -> UInt8) -> Double {
+            Double(pixels.reduce(0) { $0 + Int(channel($1)) }) / Double(max(pixels.count, 1))
+        }
+        let (red, green, blue) = (mean(\.r), mean(\.g), mean(\.b))
+        #expect(red > 8, "the glow beside the front: \(red), \(green), \(blue)")
+        #expect(red > 4 * max(green, blue), "the glow beside the front: \(red), \(green), \(blue)")
+    }
+
     @Test func aSceneWhereNoCloudInToneShowsGathersNothing() throws {
         let cloud = Self.cloud(Self.patch(columns: 100..<110, rows: 100..<110), when: ["asking"])
         let scene = GlyphScene(

@@ -20,6 +20,11 @@ public struct GlyphFileError: Error, Equatable, CustomStringConvertible {
 /// images (`GlyphChars`) as the last block, after every layer's, once for all densities; a file without `chars` has no
 /// such block, and is byte for byte what it was before characters.
 ///
+/// A toned theme (R2) has the canvas's `tone` and the head's `surfaces`, each surface written without the keys it
+/// leaves at their defaults; a tone layer has `tone` (`step`, and `lift` for a lift) and one block a density of
+/// `GlyphToneCell` records, as a cell layer's, its frames without tiles; a cloud in tone has `tone` and perhaps `front`.
+/// A file without them is byte for byte what it was before tone.
+///
 /// `write` does not judge the theme; `read` does, and refuses whatever it cannot trust before it is used.
 public enum GlyphFile {
     public static let magic: [UInt8] = Array("CZG2".utf8)
@@ -206,6 +211,8 @@ public enum GlyphFile {
             }
             let drawn = shape.cellsAFrame(j)
             guard drawn <= GlyphCaps.cellsAFrame(at: d) else { throw cellsAFrameError(drawn, at: d) }
+            let toned = shape.toneCellsAFrame(j)
+            guard toned <= GlyphCaps.toneCellsAFrame(at: d) else { throw toneCellsAFrameError(toned, at: d) }
         }
 
         if let n = shape.charsBlock, let chars = shape.theme.chars,
@@ -295,6 +302,13 @@ public enum GlyphFile {
                 + "over the \(GlyphCaps.cellsAFrame(at: density)) of the cap on cells a frame")
     }
 
+    static func toneCellsAFrameError(_ drawn: Int, at density: Double) -> GlyphFileError {
+        GlyphFileError(
+            "stack: loops and clips in tone draw \(drawn) tone cells a frame"
+                + "\(density == 1 ? "" : " in density \(word(density))"), over the "
+                + "\(GlyphCaps.toneCellsAFrame(at: density)) of the cap on tone cells a frame")
+    }
+
     /// Exactly `count` bytes from the block, or a refusal: one more byte of room shows a block that holds more.
     private static func unpack(_ bytes: [UInt8], from start: Int, packed: Int, to count: Int, what: String) throws
         -> Data
@@ -336,6 +350,16 @@ public enum GlyphFile {
             throw GlyphFileError(
                 "canvas: a cell of \(cell.width) × \(cell.height) pt, each side must be \(GlyphCaps.cellSide.lowerBound) "
                     + "to \(GlyphCaps.cellSide.upperBound) pt")
+        }
+        if let tone = canvas.tone {
+            guard GlyphCaps.tones.contains(tone) else {
+                throw GlyphFileError("canvas: tone \(tone), it must be 1, 2 or 4 tone cells a cell's side")
+            }
+            guard cell.width % tone == 0, cell.height % tone == 0 else {
+                throw GlyphFileError(
+                    "canvas: a tone of \(tone) does not divide its cell of \(cell.width) × \(cell.height) pt; a tone "
+                        + "cell's sides are whole points")
+            }
         }
         try checkName(theme.name, at: "head: name")
         if let chars = theme.chars {
@@ -403,6 +427,11 @@ public enum GlyphFile {
             }
         }
 
+        func ink(_ value: Int, _ at: String) throws {
+            guard (0..<inks).contains(value) else { throw GlyphFileError("\(at): ink \(value), the inks are 0 to \(inks - 1)") }
+        }
+        try judgeSurfaces(theme, ink: ink, glows: glows)
+
         var names = Set<String>()
         for entry in theme.stack {
             try checkName(entry.name, at: "stack: an entry's name")
@@ -411,9 +440,6 @@ public enum GlyphFile {
             }
         }
         let clips = Set(theme.layers.filter { $0.kind == .clip }.map(\.name))
-        func ink(_ value: Int, _ at: String) throws {
-            guard (0..<inks).contains(value) else { throw GlyphFileError("\(at): ink \(value), the inks are 0 to \(inks - 1)") }
-        }
         try judgeMaterials(theme, ink: ink)
         func signal(_ word: String, _ at: String) throws {
             guard knows(word) else { throw GlyphFileError("\(at): the engine does not know \"\(word)\"") }
@@ -423,8 +449,9 @@ public enum GlyphFile {
         var freeArea = 0.0
         var grains = 0
         var cloudPoints = 0
-        var charCloudPoints = 0
+        var gatheredPoints = 0
         var cloudCover = 0.0
+        var toneCellsAFrame = 0
         for entry in theme.stack {
             let at = "\(entry.name)"
             for atom in entry.when { try signal(atom.hasPrefix("!") ? String(atom.dropFirst()) : atom, "\(at): when") }
@@ -437,14 +464,18 @@ public enum GlyphFile {
                 if layer.kind == .loop, ticks > GlyphCaps.loopTicks {
                     throw GlyphFileError("\(at): a loop of \(ticks) ticks, over 120 s")
                 }
-                if layer.kind == .clip, ticks > GlyphCaps.clipTicks {
-                    throw GlyphFileError("\(at): a clip of \(ticks) ticks, over 30 s")
+                let clipTicks = GlyphCaps.clipTicks(tone: layer.tone != nil && layer.cloud == nil)
+                if layer.kind == .clip, ticks > clipTicks {
+                    throw GlyphFileError(
+                        "\(at): a \(layer.tone == nil ? "clip" : "clip in tone") of \(ticks) ticks, over "
+                            + "\(clipTicks / GlyphCaps.ticksASecond) s")
                 }
                 if let cloud = layer.cloud {
                     let held = try judgeCloud(
                         layer, cloud, at: at, canvas: canvas, chars: theme.chars, materials: theme.materials.count,
-                        ink: ink, glows: glows)
-                    if cloud.chars { charCloudPoints += held.points } else { cloudPoints += held.points }
+                        surfaces: theme.surfaces.count, ink: ink, glows: glows)
+                    // Gathered points, in characters or in tone, count together (R15, F2).
+                    if cloud.chars || cloud.tone { gatheredPoints += held.points } else { cloudPoints += held.points }
                     cloudCover += held.cover
                     continue
                 }
@@ -452,6 +483,12 @@ public enum GlyphFile {
                     if let target, !clips.contains(target) {
                         throw GlyphFileError("\(at): \(word) names \(target), which is not a clip of the stack")
                     }
+                }
+                if let tone = layer.tone {
+                    toneCellsAFrame += try judgeTone(layer, tone, at: at, theme: theme)
+                    if let on = layer.on { try signal(on, "\(at): on") }
+                    if let count = layer.count { try signal(count, "\(at): count") }
+                    continue
                 }
                 if let emit = layer.emit {
                     try within(emit.strength, GlyphCaps.emitStrength, "\(at): emit strength")
@@ -661,10 +698,21 @@ public enum GlyphFile {
                 "stack: the clouds of dots hold \(cloudPoints) points, over the \(GlyphCaps.cloudPointsATheme) of the cap on "
                     + "cloud points")
         }
-        guard charCloudPoints <= GlyphCaps.charCloudPoints else {
+        guard gatheredPoints <= GlyphCaps.charCloudPoints else {
             throw GlyphFileError(
-                "stack: the clouds in characters hold \(charCloudPoints) points, over the \(GlyphCaps.charCloudPoints) of the "
-                    + "cap on points in clouds in characters")
+                "stack: the clouds in characters and in tone hold \(gatheredPoints) points, over the "
+                    + "\(GlyphCaps.charCloudPoints) of the cap on points gathered")
+        }
+        guard toneCellsAFrame <= GlyphCaps.toneCellsAFrame(at: theme.density) else {
+            throw toneCellsAFrameError(toneCellsAFrame, at: theme.density)
+        }
+        let plates = GlyphCaps.tonePlates(of: theme)
+        guard plates <= GlyphCaps.tonePlateBytes(at: theme.density) else {
+            throw GlyphFileError(
+                "stack: the plates of the tone stills and parts take \(plates) bytes"
+                    + "\(theme.density == 1 ? "" : " in density \(word(theme.density))"), over the "
+                    + "\(GlyphCaps.tonePlateBytes(at: theme.density)) of the cap on tone plate bytes; a part's every "
+                    + "frame is a plate of the whole canvas")
         }
         guard cloudCover <= GlyphCaps.cloudArea else {
             throw GlyphFileError(
@@ -747,15 +795,125 @@ public enum GlyphFile {
         }
     }
 
+    /// A theme's surfaces: none, or at most `GlyphCaps.surfaces` in a theme whose canvas has a tone cell, each a ramp
+    /// of 2 to 8 of the theme's inks, a `lit` ramp as long, its dither, grain, takes and gloss within their bounds, and
+    /// an `emits` of a strength over 0 to a reach the glow has (R2, F10).
+    private static func judgeSurfaces(
+        _ theme: GlyphTheme, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
+    ) throws {
+        let surfaces = theme.surfaces
+        guard !surfaces.isEmpty else { return }
+        guard surfaces.count <= GlyphCaps.surfaces else {
+            throw GlyphFileError("surfaces: \(surfaces.count), over the \(GlyphCaps.surfaces) a theme may have")
+        }
+        guard theme.canvas.toneCell != nil else {
+            throw GlyphFileError(
+                "surfaces: the theme has \(surfaces.count), and its canvas no tone cell to draw them in (its tone)")
+        }
+        for (k, surface) in surfaces.enumerated() {
+            let at = "surfaces[\(k)]"
+            guard GlyphCaps.toneRamp.contains(surface.ramp.count) else {
+                throw GlyphFileError(
+                    "\(at): a ramp of \(surface.ramp.count) inks, it must be \(GlyphCaps.toneRamp.lowerBound) to "
+                        + "\(GlyphCaps.toneRamp.upperBound)")
+            }
+            for value in surface.ramp { try ink(value, "\(at): ramp") }
+            if let lit = surface.lit {
+                guard lit.count == surface.ramp.count else {
+                    throw GlyphFileError("\(at): lit has \(lit.count) inks, its ramp \(surface.ramp.count)")
+                }
+                for value in lit { try ink(value, "\(at): lit") }
+            }
+            try within(surface.dither, GlyphCaps.toneDither, "\(at): dither")
+            guard GlyphCaps.toneGrains.contains(surface.grain) else {
+                throw GlyphFileError(
+                    "\(at): grain \(surface.grain) pt, it must be one of "
+                        + GlyphCaps.toneGrains.map { word($0) }.joined(separator: ", "))
+            }
+            try within(surface.takes, GlyphCaps.toneTakes, "\(at): takes")
+            if let gloss = surface.gloss {
+                try within(gloss.strength, GlyphCaps.glossStrength, "\(at): gloss strength")
+                try within(gloss.tightness, GlyphCaps.glossTightness, "\(at): gloss tightness")
+            }
+            if let emits = surface.emits {
+                // A strength of 0 would run the glow for nothing.
+                guard emits.strength > 0, emits.strength <= GlyphCaps.emitStrength.upperBound else {
+                    throw GlyphFileError(
+                        "\(at): emits strength \(emits.strength), it must be over 0 to "
+                            + "\(GlyphCaps.emitStrength.upperBound)")
+                }
+                try glows(emits.reach, "\(at): emits")
+            }
+        }
+    }
+
+    /// A tone layer in a theme whose canvas has a tone cell: neither free nor a cloud, without `emit` (its surfaces
+    /// feed the glow), of a step of 1, 2 or 4, its frames holding only tone cells, each without spare bits, inside the
+    /// canvas of its density in its steps and naming one of the theme's surfaces; a lift's cells are surface 0 and
+    /// coverage 15 (F11). Gives the tone cells it draws a frame as points: a loop's or a clip's largest frame, 0 for a
+    /// still and parts, which are laid from their plates.
+    private static func judgeTone(_ layer: GlyphLayer, _ tone: GlyphToneLayer, at: String, theme: GlyphTheme) throws
+        -> Int
+    {
+        guard let canvasTone = theme.canvas.tone, theme.canvas.toneCell != nil else {
+            throw GlyphFileError("\(at): a tone layer, and the canvas has no tone cell (its tone)")
+        }
+        guard !layer.free else { throw GlyphFileError("\(at): a tone layer is not free") }
+        guard layer.emit == nil else {
+            throw GlyphFileError("\(at): a tone layer has emit; its surfaces' emits feed the glow")
+        }
+        guard GlyphCaps.toneSteps.contains(tone.step) else {
+            throw GlyphFileError("\(at): a tone layer of step \(tone.step), it must be 1, 2 or 4")
+        }
+        // The canvas in the layer's steps, in its density: a block that begins inside it lies inside.
+        let width = theme.columns * canvasTone, height = theme.rows * canvasTone
+        let across = (width + tone.step - 1) / tone.step, down = (height + tone.step - 1) / tone.step
+        let held = layer.cells.count / GlyphToneCell.recordBytes
+        for (f, frame) in layer.frames.enumerated() {
+            guard frame.shades == 0, frame.first >= 0, frame.puts >= 0, frame.first + frame.puts <= held else {
+                throw GlyphFileError("\(at): frame \(f) holds shades; a tone layer's frames hold only tone cells")
+            }
+            for i in frame.first..<(frame.first + frame.puts) {
+                let cell = GlyphToneCell.at(i, in: layer.cells)
+                let place = "\(at): frame \(f), tone cell \(i - frame.first)"
+                guard !cell.hasSpareBits else { throw GlyphFileError("\(place) has spare bits set") }
+                guard cell.column < across, cell.row < down else {
+                    throw GlyphFileError(
+                        "\(place) at column \(cell.column), row \(cell.row) lies outside the canvas of \(across) × "
+                            + "\(down) in its steps of \(tone.step)")
+                }
+                if tone.lift {
+                    guard cell.surface == 0, cell.coverage == GlyphToneCell.full else {
+                        throw GlyphFileError(
+                            "\(place) is a lift's with surface \(cell.surface) and coverage \(cell.coverage); a lift's "
+                                + "cell is surface 0 and coverage \(GlyphToneCell.full)")
+                    }
+                } else if cell.surface >= theme.surfaces.count {
+                    throw GlyphFileError("\(place) names surface \(cell.surface), the theme has \(theme.surfaces.count)")
+                }
+            }
+        }
+        guard layer.kind == .loop || layer.kind == .clip else { return 0 }
+        return layer.frames.map(\.cells).max() ?? 0
+    }
+
     /// A cloud layer: a still of one frame of points and nothing else a layer has but `when` and `emit`, a camera and a
     /// look within the calm's bounds, and points of an ink the theme has, a size over 0 and no bit that is not the
     /// model's; a cloud in characters in a theme with characters and materials, each of its points naming one of the
-    /// `materials` the theme has, and a cloud of dots with points that name none. Gives the cloud's points and what
-    /// they cover at their own size, in square points.
+    /// `materials` the theme has; a cloud in tone in a theme with a tone cell, each of its points naming one of the
+    /// `surfaces` it has, and its front within its points, its lift within 0…1 and its emit within its bounds to a reach
+    /// the glow has; and a cloud of dots with points that name none. Gives the cloud's points and what they cover at
+    /// their own size, in square points.
     private static func judgeCloud(
         _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, canvas: GlyphCanvas, chars: GlyphChars?, materials: Int,
-        ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
+        surfaces: Int, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
     ) throws -> (points: Int, cover: Double) {
+        guard !(cloud.chars && cloud.tone) else {
+            throw GlyphFileError("\(at): a cloud both in characters and in tone; it is gathered to one of them")
+        }
+        guard layer.tone == nil else {
+            throw GlyphFileError("\(at): a cloud is not a tone layer; a cloud in tone says so in its cloud")
+        }
         guard !layer.free else { throw GlyphFileError("\(at): a cloud is not a free layer") }
         guard layer.kind == .still, layer.frames.count == 1, layer.frames[0].first == 0, layer.frames[0].shades == 0 else {
             throw GlyphFileError("\(at): a cloud is a still of one frame of points, with no shades")
@@ -766,11 +924,11 @@ public enum GlyphFile {
         }
         let count = layer.frames[0].puts
         guard count > 0 else { throw GlyphFileError("\(at): a cloud of no points") }
-        if cloud.chars {
+        if cloud.chars || cloud.tone {
             guard count <= GlyphCaps.charCloudPoints else {
                 throw GlyphFileError(
-                    "\(at): a cloud in characters of \(count) points, over the \(GlyphCaps.charCloudPoints) of the cap on "
-                        + "points in clouds in characters")
+                    "\(at): a cloud in \(cloud.chars ? "characters" : "tone") of \(count) points, over the "
+                        + "\(GlyphCaps.charCloudPoints) of the cap on points gathered")
             }
         } else {
             guard count <= GlyphCaps.cloudPoints else {
@@ -864,6 +1022,22 @@ public enum GlyphFile {
                 throw GlyphFileError("\(at): a cloud in characters, and the theme has no material to draw it in")
             }
         }
+        if cloud.tone {
+            guard canvas.toneCell != nil else {
+                throw GlyphFileError("\(at): a cloud in tone, and the canvas has no tone cell (its tone)")
+            }
+        }
+        if let front = cloud.front {
+            guard cloud.tone else { throw GlyphFileError("\(at): a cloud has a front, which only a cloud in tone has") }
+            guard (0...count).contains(front.points) else {
+                throw GlyphFileError("\(at): a cloud's front of \(front.points) points, it has \(count)")
+            }
+            try within(front.lift, 0...1, "\(at): a cloud's front's lift")
+            if let emit = front.emit {
+                try within(emit.strength, GlyphCaps.emitStrength, "\(at): a cloud's front's emit strength")
+                try glows(emit.reach, "\(at): a cloud's front")
+            }
+        }
 
         var cover = 0.0
         for i in 0..<count {
@@ -875,12 +1049,16 @@ public enum GlyphFile {
                 guard point.material < materials else {
                     throw GlyphFileError("\(place) names material \(point.material), the theme has \(materials)")
                 }
+            } else if cloud.tone {
+                guard point.material < surfaces else {
+                    throw GlyphFileError("\(place) names surface \(point.material), the theme has \(surfaces)")
+                }
             } else if point.material != 0 {
                 throw GlyphFileError("\(place) names material \(point.material); a point of a cloud of dots has none")
             }
             guard !point.flatHasNormal else { throw GlyphFileError("\(place) is flat and has a normal's bits set") }
             // A point gathered into the cells covers nothing unless it shines (R9).
-            if i < cloud.emitters { cover += point.area * 9 } else if !cloud.chars { cover += point.area }
+            if i < cloud.emitters { cover += point.area * 9 } else if !cloud.chars && !cloud.tone { cover += point.area }
         }
         return (count, cover)
     }
@@ -973,6 +1151,7 @@ public enum GlyphFile {
         if theme.canvas != same.canvas { return "the canvas" }
         if theme.chars != same.chars { return "the characters" }
         if theme.materials != same.materials { return "the materials" }
+        if theme.surfaces != same.surfaces { return "the surfaces" }
         if theme.rim != same.rim { return "the rim" }
         if theme.inks != same.inks { return "the inks" }
         if theme.glow != same.glow { return "the glow" }
@@ -1005,8 +1184,9 @@ public enum GlyphFile {
                 if x.emit != y.emit { return "\(name)'s emit" }
                 if x.free != y.free { return "whether \(name) is free" }
                 if x.cloud != y.cloud { return "\(name)'s cloud" }
+                if x.tone != y.tone { return "\(name)'s tone" }
                 if x.frames != y.frames { return "\(name)'s frames" }
-                return x.cloud != nil ? "the points of \(name)" : "the marks of \(name)"
+                return x.cloud != nil ? "the points of \(name)" : x.tone != nil ? "the tone cells of \(name)" : "the marks of \(name)"
             default:
                 return "\(name), a field in one and a layer in the other"
             }
@@ -1080,6 +1260,12 @@ public enum GlyphFile {
                     object["emit"] = ["strength": emit.strength, "reach": emit.reach.rawValue] as [String: Any]
                 }
                 if layer.free { object["free"] = true }
+                // A tone layer's step, and `lift` only for a lift (R2).
+                if let tone = layer.tone {
+                    var head: [String: Any] = ["step": tone.step]
+                    if tone.lift { head["lift"] = true }
+                    object["tone"] = head
+                }
                 if let cloud = layer.cloud {
                     var head: [String: Any] = [
                         "unit": cloud.unit, "eye": cloud.camera.eye, "look": cloud.camera.look, "fov": cloud.camera.fov,
@@ -1089,6 +1275,15 @@ public enum GlyphFile {
                     if let light = cloud.light { head["light"] = light }
                     // A cloud drawn as dots is written without `chars`; which characters is its points' (R1).
                     if cloud.chars { head["chars"] = true }
+                    // A cloud in tone, and its front, are written only when it has them (R2).
+                    if cloud.tone { head["tone"] = true }
+                    if let front = cloud.front {
+                        var object: [String: Any] = ["points": front.points, "lift": front.lift]
+                        if let emit = front.emit {
+                            object["emit"] = ["strength": emit.strength, "reach": emit.reach.rawValue] as [String: Any]
+                        }
+                        head["front"] = object
+                    }
                     switch cloud.camera.motion {
                     case nil: break
                     case .turn(let ticks, let pivot, let reverse)?:
@@ -1173,6 +1368,8 @@ public enum GlyphFile {
         if !denser.isEmpty { canvas["densities"] = [1.0] + denser.map(\.density) }
         // A soft ground, the one a file without `ground` has, is written without it.
         if theme.canvas.ground != .soft { canvas["ground"] = theme.canvas.ground.rawValue }
+        // A canvas without tone is written without `tone`.
+        if let tone = theme.canvas.tone { canvas["tone"] = tone }
         var head: [String: Any] = [
             "format": format, "name": theme.name, "title": theme.title, "author": theme.author,
             "license": theme.license, "version": theme.version,
@@ -1190,6 +1387,23 @@ public enum GlyphFile {
             head["materials"] = theme.materials.map { material in
                 var object: [String: Any] = ["among": material.among, "gain": material.gain, "dim": material.dim]
                 if let ground = material.ground { object["ground"] = ground }
+                return object
+            }
+        }
+        // A theme without surfaces is written without `surfaces`, and each surface without the keys it leaves at their
+        // defaults: a dither of 1, a grain of 1, Bayer's threshold and no takes (R2).
+        if !theme.surfaces.isEmpty {
+            head["surfaces"] = theme.surfaces.map { surface in
+                var object: [String: Any] = ["ramp": surface.ramp]
+                if surface.dither != 1 { object["dither"] = surface.dither }
+                if surface.grain != 1 { object["grain"] = surface.grain }
+                if surface.threshold != .bayer { object["threshold"] = surface.threshold.rawValue }
+                if surface.takes != 0 { object["takes"] = surface.takes }
+                if let lit = surface.lit { object["lit"] = lit }
+                if let gloss = surface.gloss { object["gloss"] = ["strength": gloss.strength, "tightness": gloss.tightness] }
+                if let emits = surface.emits {
+                    object["emits"] = ["strength": emits.strength, "reach": emits.reach.rawValue] as [String: Any]
+                }
                 return object
             }
         }
@@ -1351,11 +1565,22 @@ private struct GlyphShape {
         return theme
     }
 
-    /// What the loops, clips and free layers draw a frame in density `j`: each one's largest frame.
+    /// What the loops, clips and free layers draw a frame in density `j`: each one's largest frame. A tone layer's
+    /// records are tone cells and count toward `toneCellsAFrame`.
     func cellsAFrame(_ j: Int) -> Int {
         layers.reduce(0) { sum, place in
             guard case .layer(let layer) = theme.stack[place.entry],
-                  layer.cloud == nil, layer.free || layer.kind == .loop || layer.kind == .clip
+                  layer.cloud == nil, layer.tone == nil, layer.free || layer.kind == .loop || layer.kind == .clip
+            else { return sum }
+            return sum + (place.frames(j).map(\.cells).max() ?? 0)
+        }
+    }
+
+    /// What the loops and clips in tone draw a frame in density `j` as points: each one's largest frame.
+    func toneCellsAFrame(_ j: Int) -> Int {
+        layers.reduce(0) { sum, place in
+            guard case .layer(let layer) = theme.stack[place.entry],
+                  layer.cloud == nil, layer.tone != nil, layer.kind == .loop || layer.kind == .clip
             else { return sum }
             return sum + (place.frames(j).map(\.cells).max() ?? 0)
         }
@@ -1437,7 +1662,17 @@ private struct GlyphShape {
                 centre: try c.doubles("centre"), motion: motion),
             unit: try c.double("unit"), fog: try c.doubles("fog"), sizeAt: try c.double("sizeAt"),
             light: c.has("light") ? try c.doubles("light") : nil, ambient: try c.double("ambient"),
-            back: try c.double("back"), lit: try c.double("lit"), emitters: try c.int("emitters"), chars: chars)
+            back: try c.double("back"), lit: try c.double("lit"), emitters: try c.int("emitters"), chars: chars,
+            tone: c.has("tone") ? try c.bool("tone") : false,
+            front: c.has("front") ? try {
+                let f = try c.object("front", keys: ["points", "lift", "emit"])
+                return GlyphFront(
+                    points: try f.int("points"), lift: try f.double("lift"),
+                    emit: f.has("emit") ? try {
+                        let e = try f.object("emit", keys: ["strength", "reach"])
+                        return GlyphEmit(strength: try e.double("strength"), reach: try e.choice("reach", GlyphReach.self))
+                    }() : nil)
+            }() : nil)
     }
 
     /// A file's head (`run` false), which lists every density and names none, or a run's, which may name the one
@@ -1445,7 +1680,7 @@ private struct GlyphShape {
     init(_ json: [String: Any], run: Bool) throws {
         let head = try GlyphHead(json, at: "head", keys: [
             "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow", "density",
-            "chars", "materials",
+            "chars", "materials", "surfaces",
         ])
         var glow: GlyphGlow?
         if head.has("glow") {
@@ -1457,7 +1692,7 @@ private struct GlyphShape {
             }
             glow = GlyphGlow(near: try spread("near"), wide: try spread("wide"), haze: g.has("haze") ? try g.double("haze") : 0)
         }
-        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell", "densities", "ground"])
+        let canvas = try head.object("canvas", keys: ["columns", "rows", "anchor", "cell", "densities", "ground", "tone"])
         let columns = try canvas.int("columns"), rows = try canvas.int("rows")
         try GlyphFile.checkCanvas(columns: columns, rows: rows)
         let densities = canvas.has("densities") ? try canvas.doubles("densities") : [1]
@@ -1522,14 +1757,26 @@ private struct GlyphShape {
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
                     "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free", "cloud",
-                    "dense",
+                    "dense", "tone",
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
-                    "emitters", "chars",
+                    "emitters", "chars", "tone", "front",
                 ])) : nil
                 let free = entry.has("free") ? try entry.bool("free") : false
-                let recordBytes = cloud != nil ? GlyphCloudPoint.bytes : free ? GlyphFreeMark.bytes : GlyphCell.bytes
+                var tone: GlyphToneLayer?
+                if entry.has("tone") {
+                    let t = try entry.object("tone", keys: ["step", "lift"])
+                    tone = GlyphToneLayer(step: try t.int("step"), lift: t.has("lift") ? try t.bool("lift") : false)
+                    // A tone layer's records are tone cells: one that says it is a cloud or free is refused here, before
+                    // its block is measured in another kind's records.
+                    guard cloud == nil else {
+                        throw GlyphFileError("\(at): a tone layer is not a cloud; a cloud in tone says so in its cloud")
+                    }
+                    guard !free else { throw GlyphFileError("\(at): a tone layer is not free") }
+                }
+                let recordBytes = cloud != nil ? GlyphCloudPoint.bytes : tone != nil ? GlyphToneCell.recordBytes
+                    : free ? GlyphFreeMark.bytes : GlyphCell.bytes
                 var emit: GlyphEmit?
                 if entry.has("emit") {
                     let e = try entry.object("emit", keys: ["strength", "reach"])
@@ -1542,10 +1789,12 @@ private struct GlyphShape {
                         "\(named): block \(try entry.int("block")), the layers' blocks go in stack order from 0, a cell "
                             + "layer's one a density")
                 }
-                // A free layer and a cloud are the same in every density; a cell layer's cells are a density's.
+                // A free layer and a cloud are the same in every density; a cell layer's cells and a tone layer's are a
+                // density's. A tone layer has no tiles (R1).
                 let shared = free || cloud != nil
+                let tiled = !shared && tone == nil
                 let frames = try Self.frames(
-                    entry.list("frames"), density: held[0], tiles: shared ? 1 : tiles[0], recordBytes: recordBytes,
+                    entry.list("frames"), density: held[0], tiles: tiled ? tiles[0] : 1, recordBytes: recordBytes,
                     at: named)
                 var all = [frames]
                 if shared {
@@ -1577,7 +1826,7 @@ private struct GlyphShape {
                                     + "its frames are \(frames.count)")
                         }
                         all.append(try Self.frames(
-                            table, density: d, tiles: tiles[j + 1], recordBytes: recordBytes, at: named))
+                            table, density: d, tiles: tiled ? tiles[j + 1] : 1, recordBytes: recordBytes, at: named))
                     }
                 }
                 layers.append(Place(entry: stack.count, shared: shared, frames: all, first: blocks))
@@ -1586,7 +1835,8 @@ private struct GlyphShape {
                     name: name, kind: try entry.choice("kind", GlyphLayer.Kind.self), every: try entry.int("every"),
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
-                    on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free, cloud: cloud)))
+                    on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free, cloud: cloud,
+                    tone: tone)))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")
@@ -1708,6 +1958,24 @@ private struct GlyphShape {
                     among: try $0.ints("among"), gain: try $0.double("gain"), dim: try $0.double("dim"),
                     ground: $0.has("ground") ? try $0.int("ground") : nil)
             } : []
+        let surfaces = head.has("surfaces")
+            ? try head.objects("surfaces", keys: [
+                "ramp", "dither", "grain", "threshold", "takes", "lit", "gloss", "emits",
+            ]).map { s in
+                GlyphSurface(
+                    ramp: try s.ints("ramp"), dither: s.has("dither") ? try s.double("dither") : 1,
+                    grain: s.has("grain") ? try s.double("grain") : 1,
+                    threshold: s.has("threshold") ? try s.choice("threshold", GlyphSurface.Threshold.self) : .bayer,
+                    takes: s.has("takes") ? try s.double("takes") : 0, lit: s.has("lit") ? try s.ints("lit") : nil,
+                    gloss: s.has("gloss") ? try {
+                        let g = try s.object("gloss", keys: ["strength", "tightness"])
+                        return GlyphSurface.Gloss(strength: try g.double("strength"), tightness: try g.double("tightness"))
+                    }() : nil,
+                    emits: s.has("emits") ? try {
+                        let e = try s.object("emits", keys: ["strength", "reach"])
+                        return GlyphEmit(strength: try e.double("strength"), reach: try e.choice("reach", GlyphReach.self))
+                    }() : nil)
+            } : []
         self.layers = layers
         self.blocks = blocks
         self.densities = densities
@@ -1717,9 +1985,10 @@ private struct GlyphShape {
             canvas: GlyphCanvas(
                 columns: columns, rows: rows, anchor: try canvas.choice("anchor", GlyphCanvas.Anchor.self), cell: cell,
                 densities: densities,
-                ground: canvas.has("ground") ? try canvas.choice("ground", GlyphCanvas.Ground.self) : .soft),
+                ground: canvas.has("ground") ? try canvas.choice("ground", GlyphCanvas.Ground.self) : .soft,
+                tone: canvas.has("tone") ? try canvas.int("tone") : nil),
             rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow, density: held[0], chars: chars,
-            materials: materials)
+            materials: materials, surfaces: surfaces)
     }
 
     /// The index of the characters' block, if the head has characters.

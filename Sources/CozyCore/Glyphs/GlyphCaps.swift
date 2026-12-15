@@ -51,7 +51,7 @@ public enum GlyphCaps {
     /// The largest a free mark may be, in points across.
     public static let freeMarkPoints: Double = 32
     /// Point clouds: the points of one cloud of dots and of a theme's clouds of dots together, the points of a theme's
-    /// clouds in characters together (one of them may hold them all), the area they cover at their own size (each
+    /// gathered clouds, in characters and in tone, together (one of them may hold them all; R15), the area they cover at their own size (each
     /// point of a cloud of dots and each shining point `(size / 8)²` pt², a shining one nine times that for its halo;
     /// a point gathered into the cells that does not shine covers nothing), and the most a drawn point may be
     /// magnified by its nearness. A cloud's shining points, in either kind, are at most `cloudPoints`.
@@ -100,6 +100,19 @@ public enum GlyphCaps {
     public static let toneTakes: ClosedRange<Double> = 0...4
     public static let glossStrength: ClosedRange<Double> = 0...4
     public static let glossTightness: ClosedRange<Double> = 1...64
+    /// A theme's surfaces, which the five bits of a tone cell and of a cloud point in tone name (R15).
+    public static let surfaces = 32
+    /// Tone cells drawn a frame as points: the sum of each tone loop's and clip's largest frame, in density 1 (R15).
+    /// A tone still and a tone part are laid from their plates and do not count.
+    public static let toneCellsAFrame = 32_000
+    /// The ticks a clip in tone plays (R15): longer than a clip of cells, whose cells are drawn every frame.
+    public static let toneClipTicks = 60 * ticksASecond
+    /// The tone layers a theme may move by a follow of `column` or `row` (R6, R24): the pixel shader holds their offsets.
+    public static let movedToneLayers = 15
+    /// What the plates of a theme's tone stills and parts may take, in bytes in density 1: each frame of such a layer is
+    /// a plate of eight bytes a tone cell of the canvas, made for every view. 64 MiB is eight plates of the largest
+    /// canvas in tone 4.
+    public static let tonePlateBytes = 64 << 20
 
     /// A theme's densities: at most four, the first 1, rising, none over `densest`.
     public static let densities = 4
@@ -120,6 +133,34 @@ public enum GlyphCaps {
     /// Cells and free marks drawn a frame in density `density`: `cellsAFrame` × d², rounded down.
     public static func cellsAFrame(at density: Double) -> Int {
         Int(Double(cellsAFrame) * bounded(density) * bounded(density))
+    }
+
+    /// Tone cells drawn a frame as points in density `density`: `toneCellsAFrame` × d², rounded down.
+    public static func toneCellsAFrame(at density: Double) -> Int {
+        Int(Double(toneCellsAFrame) * bounded(density) * bounded(density))
+    }
+
+    /// What the plates of the tone stills and parts may take in density `density`: `tonePlateBytes` × d², rounded down.
+    public static func tonePlateBytes(at density: Double) -> Int {
+        Int(Double(tonePlateBytes) * bounded(density) * bounded(density))
+    }
+
+    /// The ticks a clip may play: a clip in tone `toneClipTicks`, a clip of cells `clipTicks`.
+    public static func clipTicks(tone: Bool) -> Int { tone ? toneClipTicks : clipTicks }
+
+    /// What the plates of `theme`'s tone stills and parts take, in bytes: each such layer's frames (a still one plate)
+    /// times eight bytes a tone cell of its canvas at its density in its tone. A theme without a tone cell has none.
+    public static func tonePlates(of theme: GlyphTheme) -> Int {
+        guard let tone = theme.canvas.tone, theme.canvas.toneCell != nil else { return 0 }
+        let texels = theme.columns * tone * theme.rows * tone
+        return theme.layers.reduce(0) { sum, layer in
+            guard layer.tone != nil, layer.cloud == nil, !layer.free else { return sum }
+            switch layer.kind {
+            case .still: return sum + 8 * texels
+            case .parts: return sum + 8 * texels * min(layer.frames.count, 1 << 20)
+            case .loop, .clip: return sum
+            }
+        }
     }
 
     /// What density `density`'s blocks and the shared ones may unpack to: `decodedBytes` × d², rounded down.
@@ -181,14 +222,14 @@ public enum GlyphCaps {
     }
 
     /// What a theme's clouds cover, in square points at the points' own size: each point of a cloud of dots
-    /// `(size / 8)²`, a shining one (the first `emitters` of its cloud, in either kind) nine times that; a point of a
-    /// cloud in characters that does not shine is gathered into the cells and covers nothing (R9). Points past the
+    /// `(size / 8)²`, a shining one (the first `emitters` of its cloud, in any kind) nine times that; a point of a
+    /// cloud in characters or in tone that does not shine is gathered and covers nothing (R9, F2). Points past the
     /// records the layer holds count for nothing.
     public static func cloudCover(of theme: GlyphTheme) -> Double {
         theme.layers.reduce(0) { sum, layer in
             guard let cloud = layer.cloud else { return sum }
             let held = layer.cells.count / GlyphCloudPoint.bytes
-            let counted = cloud.chars ? min(max(cloud.emitters, 0), held) : held
+            let counted = cloud.chars || cloud.tone ? min(max(cloud.emitters, 0), held) : held
             return sum + (0..<counted).reduce(0) { total, i in
                 total + GlyphCloudPoint.at(i, in: layer.cells).area * (i < cloud.emitters ? 9 : 1)
             }
@@ -213,13 +254,13 @@ public enum GlyphCaps {
         }
 
         let layers = theme.layers
-        // Clouds of dots and clouds in characters are counted apart (R9).
-        var cloudTotal = 0, charCloudTotal = 0
+        // Clouds of dots and gathered clouds, in characters or in tone, are counted apart (R9, R15).
+        var cloudTotal = 0, gatheredTotal = 0
         for layer in layers {
             guard let cloud = layer.cloud else { continue }
             let points = layer.cells.count / GlyphCloudPoint.bytes
-            if cloud.chars {
-                charCloudTotal += points
+            if cloud.chars || cloud.tone {
+                gatheredTotal += points
             } else {
                 see("points in a cloud", points, layer.name)
                 cloudTotal += points
@@ -230,8 +271,10 @@ public enum GlyphCaps {
         for layer in layers {
             let ticks = layer.frames.count * layer.every
             if layer.kind == .loop { see("ticks a loop plays", ticks, layer.name) }
-            if layer.kind == .clip { see("ticks a clip plays", ticks, layer.name) }
+            if layer.kind == .clip { see(layer.tone == nil ? "ticks a clip plays" : "ticks a clip in tone plays", ticks, layer.name) }
         }
+        // A tone loop's and clip's records are drawn as points a frame; a still's and a part's from their plates.
+        let toneDrawn = layers.filter { $0.tone != nil && $0.cloud == nil && !$0.free && ($0.kind == .loop || $0.kind == .clip) }
         var freeGrains = 0
         for entry in theme.stack {
             guard case .field(let name, let field, _, let follows) = entry else { continue }
@@ -252,10 +295,14 @@ public enum GlyphCaps {
                 dense("decoded bytes"), layers.reduce(theme.chars?.images.count ?? 0) { $0 + $1.cells.count },
                 decodedBytes(at: d)),
             whole(dense("cells a frame"), drawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) }, cellsAFrame(at: d)),
+            whole(
+                dense("tone cells a frame"), toneDrawn.reduce(0) { $0 + ($1.frames.map(\.cells).max() ?? 0) },
+                toneCellsAFrame(at: d)),
+            whole(dense("tone plate bytes"), tonePlates(of: theme), tonePlateBytes(at: d)),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
             whole("free grains", freeGrains, grainsATheme),
             whole("cloud points", cloudTotal, cloudPointsATheme),
-            whole("points in clouds in characters", charCloudTotal, charCloudPoints),
+            whole("points gathered", gatheredTotal, charCloudPoints),
             whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
             whole(dense("canvas columns"), theme.columns, Int(Double(columns) * d)),
             whole(dense("canvas rows"), theme.rows, Int(Double(rows) * d)),
@@ -264,8 +311,10 @@ public enum GlyphCaps {
             whole("ink stops", theme.inks.stops.count, inkStops),
             whole("characters", theme.chars?.count ?? 0, chars),
             whole("materials", theme.materials.count, materials),
+            whole("surfaces", theme.surfaces.count, surfaces),
             held("ticks a loop plays", loopTicks),
             held("ticks a clip plays", clipTicks),
+            held("ticks a clip in tone plays", toneClipTicks),
             held("waves in a field", waves),
             held("steps in a ramp", rampSteps),
             held("particles in a field", particles),
