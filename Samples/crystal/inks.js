@@ -73,7 +73,9 @@ const INK = {
 
 // The man's inks as his engine gives them (ManPalette): night at -12, the twilight of dawn or dusk at -2, day at 10.
 // The cap, the face and the body each a ramp shadow, base, highlight, as his sheet's three tones; the cap's stars, the
-// brightest of them, and the eyes (and his mug, which his sheet draws in the eyes' ink).
+// brightest of them, and the eyes (and his mug, which his sheet draws in the eyes' ink). By day his engine's sky-blue
+// cap would be the cleanest, lightest patch in the strip, so his day inks are taken a share toward the wood's own day
+// light, the bark's olive, as everything under the crowns is (`MAN_DAY`).
 const MAN_INK = {
   line: ["#0f1430", "#192047", "#192047", "#1d2550"],
   cap: [["#18214e", "#23306e", "#34438c"], ["#bfa2cd", "#e9a8c8", "#dab6d7"], ["#9c98de", "#b79ae0", "#b7ade8"],
@@ -86,16 +88,44 @@ const MAN_INK = {
   bright: ["#fff6b0", "#fff0f6", "#ffd6ec", "#ffffff"],
   eye: ["#ffe866", "#ffffff", "#ffffff", "#ffffff"],
 };
+// By day his cap, body and line go this share toward the bark's mid olive, and his stars and eyes this share toward
+// its pale gold: still blue and still him, but in the light the stems stand in.
+const MAN_DAY = { toward: "#4a4a34", share: 0.38, spots: "#d4c08a", spotShare: 0.25 };
+
+// Two inks mixed in sRGB, a share of the way from a to b.
+function mixHex(a, b, t) {
+  const c = (h, k) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
+  let out = "#";
+  for (let k = 0; k < 3; k++) out += Math.round(mix(c(a, k), c(b, k), t)).toString(16).padStart(2, "0");
+  return out;
+}
+// An ink of his as the fire's light takes it, step k of his four-ink ramp (0 his line, 1 shadow, 2 base, 3 highlight):
+// a share of the way to the fire's own amber of that step, so his lit side is his colour warmed and never a lamp.
+const MAN_WARM = [["#2a1206", 0.5], ["#5a3420", 0.6], ["#a0501a", 0.65], ["#ffc274", 0.7]];
+function manLit(lights, k) {
+  return lights.map((h) => mixHex(h, MAN_WARM[k][0], MAN_WARM[k][1]));
+}
+// His inks in the four lights, the day's taken toward the wood's (MAN_DAY).
+function manInk(lights, spot) {
+  const day = 3;                                        // [night, dawn, dusk, day]
+  return lights.map((h, k) => k !== day ? h
+    : mixHex(h, spot ? MAN_DAY.spots : MAN_DAY.toward, spot ? MAN_DAY.spotShare : MAN_DAY.share));
+}
 
 function makeInks(g) {
   g.stops(STOPS.map((s) => ({ elevation: s.elevation, side: s.side, light: "#ffffff" })));
   const ink = {};
   ink.under = g.ink(INK.under);                        // ink 0: what lies under everything, and under the text
   for (const key of Object.keys(INK)) if (key !== "under") ink[key] = g.ink(INK[key]);
-  ink.man = { line: g.ink(MAN_INK.line), spot: g.ink(MAN_INK.spot), bright: g.ink(MAN_INK.bright),
-    eye: g.ink(MAN_INK.eye) };
+  // His inks, and each as the fire's light takes it (`manLit`): warmed toward the fire's amber.
+  const line = manInk(MAN_INK.line);
+  ink.man = { line: g.ink(line), spot: g.ink(manInk(MAN_INK.spot, true)), bright: g.ink(manInk(MAN_INK.bright, true)),
+    eye: g.ink(manInk(MAN_INK.eye, true)), lit: {} };
+  ink.man.lit.line = g.ink(manLit(line, 0));
   for (const part of ["cap", "face", "body"]) {
-    ink.man[part] = [0, 1, 2].map((k) => g.ink(MAN_INK[part].map((stop) => stop[k])));
+    const inks = [0, 1, 2].map((k) => manInk(MAN_INK[part].map((stop) => stop[k])));
+    ink.man[part] = inks.map((lights) => g.ink(lights));
+    ink.man.lit[part] = inks.map((lights, k) => g.ink(manLit(lights, k + 1)));
   }
   return ink;
 }
@@ -155,16 +185,23 @@ function makeSurfaces(g, ink) {
   return S;
 }
 
-// The man's surfaces: his three inks a part blended smooth, so a tone of 0, 0.5 or 1 lays shadow, base or highlight
-// flat, as his sheet draws him; a lift over him (the moonlight, the sunbeams) lifts each up its own ramp. His stars,
-// eyes and mug are the brightest of his. The fire's glow reaches where he stands and its haze lies over him, but his
-// surfaces take none of it yet: the warmth on his side toward the fire is drawn (visit.js, `rimDot`). `manLight` is
-// `warm`, that rim, or `shade`, none.
-const MAN_LIGHT = cozy.value("manLight", "warm");
-if (MAN_LIGHT !== "warm" && MAN_LIGHT !== "shade") throw new Error("manLight is warm or shade, not " + MAN_LIGHT);
+// The man's surfaces, of the scene's kind: each part (cap, face, body) a ramp of four inks, his line under his three,
+// stepped in fine blue dots as the bark and the stone are, so his side turned from the light sinks through dots of his
+// shadow into his line, and where he faces it a tone lands on one ink and lies smooth (visit.js shades him). Each part
+// has two: his side toward the fire takes its glow strongly and, where the tone is mostly the glow's, is drawn from his
+// inks warmed (`lit`), as the stone's top is, more under the question; his other side takes a little of it, cold, as
+// light coming round him. His stars, eyes and mug are the brightest of his and smooth, and take no light: they are his
+// own marks, read the same in every light.
+const MAN_TAKES = { fire: 1.8, shade: 0.25 };
 function manSurfaces(g, ink) {
   const m = ink.man;
-  const part = (inks) => g.surface({ ramp: inks, dither: 0 });
-  return { line: g.surface({ ramp: [m.line, m.line], dither: 0 }), cap: part(m.cap), face: part(m.face),
-    body: part(m.body), spot: part([m.spot, m.bright, m.eye]) };
+  const surface = (ramp, lit) => g.surface(Object.assign({ ramp, dither: 1, grain: 0.5, threshold: "blue" },
+    lit ? { takes: MAN_TAKES.fire, lit } : { takes: MAN_TAKES.shade }));
+  const S = { line: surface([m.line, m.line]), lineFire: surface([m.line, m.line], [m.lit.line, m.lit.line]),
+    spot: g.surface({ ramp: [m.spot, m.bright, m.eye], dither: 0 }) };
+  for (const part of ["cap", "face", "body"]) {
+    S[part] = surface([m.line].concat(m[part]));
+    S[part + "Fire"] = surface([m.line].concat(m[part]), [m.lit.line].concat(m.lit[part]));
+  }
+  return S;
 }

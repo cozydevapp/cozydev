@@ -123,13 +123,23 @@ import Testing
 
     // MARK: The fire beside the crystal
 
-    /// Where he stands by the stone (`PLACE.manStands` in wood.js, his feet's middle) and his box, 23 × 22 pt (visit.js,
-    /// `BOX`), in points of the canvas.
-    static let manBox = (x0: 206.0 - 11.5, x1: 206.0 + 11.5, u0: 12.0, u1: 34.0)
+    /// Where he stands by the stone (`PLACE.manStands` in wood.js, his feet's middle) and his frame, 23 × 22 pt (visit.js,
+    /// `BOX`), in points of the canvas; his box is read from these two.
+    static let manStands = (x: 206.0, u: 12.0)
+    static let manFrame = (width: 23.0, height: 22.0)
+    static var manBox: (x0: Double, x1: Double, u0: Double, u1: Double) {
+        (manStands.x - manFrame.width / 2, manStands.x + manFrame.width / 2, manStands.u, manStands.u + manFrame.height)
+    }
+    /// Two pixels are of one ink while each channel lies within this of the other (the plan's rule for "of an ink").
+    static let sameInk = 12
 
     /// The fire stands beside the crystal on the stone's shoulder, near enough to where he stands that its light lies on
-    /// him: during a visit, read while he stands by the stone, his own pixels (those the visit draws in his box) differ
-    /// between a night on which the agent asks and one on which it does not, at the same tick.
+    /// him and his own surfaces take it. During a visit, read while he stands by the stone at the same tick on a night
+    /// on which the agent asks and one on which it does not: of his own pixels (those the visit draws in his box), pairs
+    /// side by side that are of one colour without the question come apart by more than an ink under it, for at least
+    /// one pixel of his in twenty. The glow's haze, laid over the toned picture, moves two such pixels alike and parts
+    /// none of them (his surfaces given no `takes`: 0 pairs); only a surface that takes the light sends one of the two
+    /// to the next ink of its weave and leaves the other.
     @Test func theFiresLightReachesTheManWhereHeStands() throws {
         let tick = 15 * 24
         func frame(visit: Bool, asking: Bool) throws -> RGBAImage {
@@ -143,18 +153,25 @@ import Testing
         let empty = try frame(visit: false, asking: false)
         let calm = try frame(visit: true, asking: false), asked = try frame(visit: true, asking: true)
         let scale = Double(GlyphShot.scale), left = Double(calm.width) / scale - 256, floor = Double(calm.height) / scale
-        var his = 0, lit = 0
-        for y in Int((floor - Self.manBox.u1) * scale)..<Int((floor - Self.manBox.u0) * scale) {
-            for x in Int((left + Self.manBox.x0) * scale)..<Int((left + Self.manBox.x1) * scale) {
-                let i = (y * calm.width + x) * 4
-                let differs = { (a: RGBAImage, b: RGBAImage) in (0..<3).contains { a.pixels[i + $0] != b.pixels[i + $0] } }
-                guard differs(empty, calm) else { continue }
+        let box = Self.manBox
+        let x0 = Int((left + box.x0) * scale), x1 = Int((left + box.x1) * scale)
+        func rgb(_ image: RGBAImage, _ x: Int, _ y: Int) -> [Int] {
+            let i = (y * image.width + x) * 4
+            return (0..<3).map { Int(image.pixels[i + $0]) }
+        }
+        let apart = { (a: [Int], b: [Int]) in zip(a, b).map { abs($0 - $1) }.max() ?? 0 }
+        var his = 0, split = 0
+        for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in x0..<x1 {
+                guard apart(rgb(empty, x, y), rgb(calm, x, y)) > 0 else { continue }
                 his += 1
-                if differs(calm, asked) { lit += 1 }
+                guard x + 1 < x1, apart(rgb(empty, x + 1, y), rgb(calm, x + 1, y)) > 0,
+                      rgb(calm, x, y) == rgb(calm, x + 1, y) else { continue }
+                if apart(rgb(asked, x, y), rgb(asked, x + 1, y)) > Self.sameInk { split += 1 }
             }
         }
         #expect(his > 0, "he is not by the stone at tick \(tick)")
-        #expect(lit > 0, "the question changes \(lit) of his \(his) pixels where he stands")
+        #expect(split * 20 >= his, "under the question \(split) pairs of his \(his) pixels come apart by an ink where he stands")
     }
 
     /// Every tone cell the question and the urgency lay, in every frame, lies in the canvas's right 240 pt and its
