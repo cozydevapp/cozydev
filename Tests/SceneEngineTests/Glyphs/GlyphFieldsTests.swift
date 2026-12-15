@@ -344,6 +344,24 @@ import CozyCore
         }
     }
 
+    @Test func aFieldsNumberFollowsAnySource() {
+        let activity = GlyphFollows(
+            param: "count",
+            follow: GlyphFollow(
+                of: .number(.activity),
+                line: [GlyphFollowPoint(at: 0, value: 10), GlyphFollowPoint(at: 1, value: 50)]))
+        let wind = GlyphFollows(of: .wind, param: "velocity", from: 1, to: 2, low: 0, high: 10)
+        let numbers = GlyphFields.followed([activity, wind]) { source in
+            switch source {
+            case .number(.activity): 0.25
+            case .number(.wind): 5
+            default: .nan
+            }
+        }
+        #expect(numbers["count"] == 20)
+        #expect(numbers["velocity"] == 1.5)
+    }
+
     // MARK: Tone
 
     @Test func aToneRunsFromItsFirstInkToItsLast() throws {

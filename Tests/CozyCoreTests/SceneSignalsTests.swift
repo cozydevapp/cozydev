@@ -148,3 +148,22 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     // Only the studio's eight numbers are pinned by name: any other is refused as any unknown word is.
     #expect(throws: SceneSignalsError(word: "wind=3")) { try SceneSignals.parse("wind=3", now: now) }
 }
+
+/// Every hook event moves the wait's, the activity's and the work day's stamps; a window whose scene reads no number
+/// is not asked again for those alone, and is for anything else that changes with them.
+@Test func aChangeOfTheNumbersStampsAloneIsToldApart() {
+    var before = SceneSignals()
+    before.agents = 1
+    var after = before
+    after.waitedSince = now
+    after.activityAt = now
+    after.tabsWorking = true
+    after.workedSince = now
+    #expect(after != before)
+    #expect(after.differsOnlyInNumbers(from: before))
+    after.tool = .edit
+    #expect(!after.differsOnlyInNumbers(from: before))
+    var day = before
+    day.newDayAt = now
+    #expect(!day.differsOnlyInNumbers(from: before))
+}

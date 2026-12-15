@@ -14,7 +14,7 @@ import CozyCore
 /// 6. `fog`: its start, its length, `ambient`, `back`.
 /// 7. `light`: the unit direction toward the light, x y z, then 1 when the cloud has a light and 0 when not.
 /// 8. `turn`: the turn's cosine and sine, the pivot's x and z.
-/// 9. `look`: `lit`, `emitters`, 0, 0.
+/// 9. `look`: `lit`, `emitters`, what the draw multiplies a point's light by (set by `GlyphClouds.encode`), 0.
 struct GlyphCloudView: Equatable {
     var right: SIMD4<Float> = .zero
     var up: SIMD4<Float> = .zero
@@ -130,14 +130,19 @@ final class GlyphClouds {
     /// a point from its first. The caller has bound the frame (`GlyphFreeFrame`) at index 1, the inks at vertex texture
     /// 0 and, in a lit frame, the glow's textures at 1 and 2; this sets its own pipeline. Nothing for an entry that
     /// holds no points. `litPipeline` is the lit draw a density made when the clouds' own was made without the glow.
+    /// `share` is the share of its points drawn, its first so many, and `light` what their light is multiplied by, each
+    /// 1 until a number follows it (R24) and held to 0…1 and 0…4.
     func encode(
         entry: Int, view: GlyphCloudView, lit: Bool, litPipeline: MTLRenderPipelineState? = nil, salt: UInt32,
-        into encoder: MTLRenderCommandEncoder
+        share: Double = 1, light: Double = 1, into encoder: MTLRenderCommandEncoder
     ) {
-        guard let first = first[entry], let count = count[entry], count > 0 else { return }
+        guard let first = first[entry], let held = count[entry] else { return }
+        let count = GlyphToneGather.share(held, share)
+        guard count > 0 else { return }
         encoder.setRenderPipelineState(lit ? self.lit ?? litPipeline ?? plain : plain)
         encoder.setVertexBuffer(buffer, offset: 0, index: 0)
         var view = view, salt = salt
+        view.look.z = Float(light.isFinite ? min(max(light, 0), 4) : 0)
         encoder.setVertexBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
         encoder.setFragmentBytes(&view, length: MemoryLayout<GlyphCloudView>.stride, index: 2)
         encoder.setVertexBytes(&salt, length: MemoryLayout<UInt32>.stride, index: 3)

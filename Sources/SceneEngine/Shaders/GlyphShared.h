@@ -214,7 +214,7 @@ struct GlyphCloudView {
     float4 fog;     // x: its start; y: its length; z: `ambient`; w: `back`
     float4 light;   // xyz: the unit direction toward the light; w: 1 when the cloud has a light
     float4 turn;    // x, y: the turn's cosine and sine; z, w: the pivot's x and z
-    float4 look;    // x: `lit`; y: `emitters`
+    float4 look;    // x: `lit`; y: `emitters`; z: what a drawn point's light is multiplied by (R24), set by the draw
 };
 
 // A point's 12 bytes as GlyphCloudPoint (CozyCore) packs them: word 0 x | y << 16, word 1 z | light << 16 | size << 24

@@ -105,6 +105,14 @@ public final class SceneView: NSView {
         return (inner as? SceneSelfDrawing)?.scalesWithWindow ?? false
     }
 
+    /// Whether the content reads the numbers the agent layer's stamps give (`SceneSelfDrawing.readsNumbers`): a glyph
+    /// scene that follows one or whose conditions ask one, also under `LoadedScene`.
+    public var contentReadsNumbers: Bool {
+        let content = engine.content
+        let inner = (content as? LoadedScene)?.content ?? content
+        return (inner as? SceneSelfDrawing)?.readsNumbers ?? false
+    }
+
     /// Called on the main thread when the engine shows another content, so the window can lay its text out again.
     public var onContentChange: (() -> Void)?
 

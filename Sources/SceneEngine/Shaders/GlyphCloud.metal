@@ -65,7 +65,7 @@ vertex GlyphCloudOut glyph_cloud_vertex(uint vid [[vertex_id]], uint iid [[insta
     // The fade's weight at its centre, and the point kept or dropped by its number as the fade keeps a free mark.
     float w = glyphFadeWeight(at.x, d.span.y, d.span.z);
     if (w <= 0.0 || glyphRand(number ^ salt) > w * 1.15) return glyphCloudNone();
-    float light = s.light * w;
+    float light = s.light * w * c.look.z;
 
     // What the glow gives a point that does not shine, at its centre in cells of the grid as the free marks read it.
     float3 glow = float3(0.0);

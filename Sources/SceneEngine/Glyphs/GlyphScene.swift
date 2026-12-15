@@ -49,14 +49,18 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// Whether the view holds the gather to tone's textures after the frame: only a view of a toned theme with a
     /// cloud in tone that holds a point does.
     public var toneGatherTextures: Bool
+    /// The follows the frame asked the view's `GlyphFollowing` (R24): one a follow of each entry that showed, a parts
+    /// layer's `count` and `pick` left to its player and today's pairs to the moment (F13).
+    public var follows: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
         characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
         toneEmits: Int = 0, marksAfter: Int = 0, afterTexture: Bool = false, toneGathers: Int = 0,
-        toneGatherTextures: Bool = false
+        toneGatherTextures: Bool = false, follows: Int = 0
     ) {
+        self.follows = follows
         self.passes = passes
         self.richMarks = richMarks
         self.glowPasses = glowPasses
@@ -168,6 +172,9 @@ public final class GlyphScene: SceneSelfDrawing {
     /// Each waves field's own seconds, by stack index: its seconds times its liveliness, summed tick by tick, and the
     /// tick they were summed to. Summed so that a wind that changes `live` changes the water's pace, not its place.
     private var flows: [Int: (tick: Int, flow: Double)] = [:]
+    /// The inertia of a waves field's `live` that follows a number of the world in the new form (F7): kept with the
+    /// flows, since the water's pace is the scene's, not a view's. Empty for a theme with no such follow.
+    private var worldFollowing = GlyphFollowing()
     /// A waves field's uniforms, written in place for each draw (`setFragmentBytes` copies them).
     private var wavesUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
     /// A tone's uniforms, and a particles field's cells, the same way.
@@ -262,14 +269,25 @@ public final class GlyphScene: SceneSelfDrawing {
         var stats: GlyphFrameStats?
         /// The target's pixels a point in the view's last frame: what a still frame's revision counts its fit with.
         var pixels: Double?
-        /// How each cloud in tone is drawn in this view, by stack index; a cloud not here is drawn whole.
+        /// How each cloud is drawn in this view, by stack index; a cloud not here is drawn whole.
         var drawn: [Int: CloudDrawn] = [:]
+        /// The inertia of the view's follows (R24): made the first frame a theme that follows a number asks it, and
+        /// never for a theme that follows none.
+        var following: GlyphFollowing?
+        /// What each showing layer's follows give this frame, by stack index, each held to its target's values.
+        var values: [Int: [GlyphFollowTarget: Double]] = [:]
+        /// Each showing field's numbers that follow in the new form this frame, by stack index (F7), rounded as a
+        /// field's followed numbers are.
+        var fieldNumbers: [Int: [String: Double]] = [:]
+        /// How many follows the frame asked.
+        var followsAsked = 0
 
         init(player: GlyphPlayer) { self.player = player }
     }
 
-    /// How a cloud in tone is drawn in a view: the share of its points drawn, its front's strength, and what its
-    /// points' light and its surfaces' gloss are multiplied by. Each is 1 until a number follows it (R24).
+    /// How a cloud is drawn in a view: the share of its points drawn, its front's strength, and what its points' light
+    /// and its surfaces' gloss are multiplied by. Each is 1 until a number follows it (R24); a cloud not in tone has
+    /// only the share and the light.
     struct CloudDrawn: Equatable {
         var share = 1.0
         var front = 1.0
@@ -733,7 +751,8 @@ public final class GlyphScene: SceneSelfDrawing {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
         let read = conditions(moment, frame)
-        _ = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
+        let draws = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
+        follow(state, draws: draws, conditions: read, tick: moment.tick)
         state.asked = Asked(frame.signals)
         state.conditions = read
         // A density read since the last frame is taken here, at the top of the frame, as `encodeFrame` takes it.
@@ -749,7 +768,112 @@ public final class GlyphScene: SceneSelfDrawing {
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
         hasher.combine(moment.followed)
+        if traits.follows { Self.combine(followed: state, into: &hasher) }
         return hasher.finalize()
+    }
+
+    /// A view's followed values into a still frame's revision, each in its steps (R25): a 255th for a strength, a whole
+    /// one for a place, a 256th of the cloud for its points, and a field's number as the moment's are.
+    private static func combine(followed state: ViewState, into hasher: inout Hasher) {
+        for (entry, held) in state.values.sorted(by: { $0.key < $1.key }) {
+            hasher.combine(entry)
+            for what in GlyphFollowTarget.allCases {
+                guard let value = held[what] else { continue }
+                hasher.combine(what)
+                hasher.combine(step(value, of: what))
+            }
+        }
+        for (entry, numbers) in state.fieldNumbers.sorted(by: { $0.key < $1.key }) {
+            hasher.combine(entry)
+            for (param, value) in numbers.sorted(by: { $0.key < $1.key }) {
+                hasher.combine(param)
+                hasher.combine(value)
+            }
+        }
+    }
+
+    /// The step a followed value stands at (R25).
+    static func step(_ value: Double, of what: GlyphFollowTarget) -> Int {
+        guard value.isFinite else { return 0 }
+        switch what {
+        case .count, .pick, .column, .row: return Int(value.rounded())
+        case .points: return Int((value * 256).rounded(.down))
+        case .cover, .lift, .emit, .light, .gloss, .front: return Int((value * 255).rounded(.down))
+        }
+    }
+
+    /// The key of a field's follow, the `index`th of its follows, apart from every layer follow's (which are 0 or more).
+    static func fieldKey(entry: Int, _ index: Int) -> Int { -1 - (entry << 8 | min(max(index, 0), 255)) }
+
+    /// A layer follow's value held to its target's values (R24): a share 0…1 for `cover`, `lift`, `front` and `points`,
+    /// a strength 0…4 for `emit`, `light` and `gloss`, and for `column` and `row` a whole number of the theme's cells
+    /// within its columns or rows; a value that is not finite is its lowest.
+    static func held(_ value: Double, _ what: GlyphFollowTarget, canvas: GlyphCanvas) -> Double {
+        func bounded(_ range: ClosedRange<Double>) -> Double {
+            value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
+        }
+        switch what {
+        case .cover, .lift, .front, .points: return bounded(0...1)
+        case .emit, .light, .gloss: return bounded(0...4)
+        case .count, .pick: return bounded(0...Double(GlyphCaps.columns * GlyphCaps.rows)).rounded()
+        case .column:
+            let most = Double(min(max(canvas.columns, 0), GlyphCaps.columns))
+            return value.isFinite ? min(max(value, -most), most).rounded() : 0
+        case .row:
+            let most = Double(min(max(canvas.rows, 0), GlyphCaps.rows))
+            return value.isFinite ? min(max(value, -most), most).rounded() : 0
+        }
+    }
+
+    /// The follows of the entries `draws` shows, each asked once of the view's `GlyphFollowing` at the tick's seconds
+    /// (R24), kept in the view for the frame's draws and its revision: a layer's values but a parts layer's `count`
+    /// and `pick`, which its player asks; how its cloud is drawn; and a field's numbers that follow in the new form, but
+    /// a waves field's `live`, which the moment works out with the flow (F7). A theme that follows no number asks none
+    /// and keeps nothing.
+    private func follow(_ state: ViewState, draws: [GlyphDraw], conditions: GlyphConditions, tick: Int) {
+        guard traits.follows else { return }
+        var following = state.following ?? GlyphFollowing()
+        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        var values: [Int: [GlyphFollowTarget: Double]] = [:], numbers: [Int: [String: Double]] = [:]
+        var drawn: [Int: CloudDrawn] = [:], asked = 0
+        for draw in draws where theme.stack.indices.contains(draw.entry) {
+            switch theme.stack[draw.entry] {
+            case .layer(let layer):
+                var held: [GlyphFollowTarget: Double] = [:]
+                for follow in layer.follows where follow.what != .count && follow.what != .pick {
+                    // A target twice, which the reader refuses, is asked once: its first follow.
+                    guard held[follow.what] == nil else { continue }
+                    let value = following.value(
+                        follow.follow, key: GlyphFollowing.key(entry: draw.entry, follow.what), conditions: conditions,
+                        seconds: seconds)
+                    held[follow.what] = Self.held(value, follow.what, canvas: theme.canvas)
+                    asked += 1
+                }
+                guard !held.isEmpty else { continue }
+                values[draw.entry] = held
+                if layer.cloud != nil {
+                    drawn[draw.entry] = CloudDrawn(
+                        share: held[.points] ?? 1, front: held[.front] ?? 1, light: held[.light] ?? 1,
+                        gloss: held[.gloss] ?? 1)
+                }
+            case .field(_, let field, _, let follows):
+                var out: [String: Double] = [:]
+                for (k, follow) in follows.enumerated() where follow.pair == nil && out[follow.param] == nil {
+                    if case .waves = field, follow.param == "live" { continue }
+                    let value = following.value(
+                        follow.effective, key: Self.fieldKey(entry: draw.entry, k), conditions: conditions,
+                        seconds: seconds)
+                    out[follow.param] = GlyphFields.rounded(value)
+                    asked += 1
+                }
+                if !out.isEmpty { numbers[draw.entry] = out }
+            }
+        }
+        state.following = following
+        state.values = values
+        state.fieldNumbers = numbers
+        state.drawn = drawn
+        state.followsAsked = asked
     }
 
     /// While the question in the view's last frame is younger than `Director.sweep`, the time a wait keeps a man's
@@ -777,6 +901,12 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// A glyph scene grows with its window, so the text leaves it room by the window's height.
     public var scalesWithWindow: Bool { true }
+
+    /// Whether the theme reads a number the agent layer's stamps move: it follows one in the new form, or one of its
+    /// conditions asks one (`in:<number>:<from>:<to>`).
+    public var readsNumbers: Bool {
+        traits.follows || theme.stack.contains { $0.when.contains { $0.hasPrefix("in:") } }
+    }
 
     /// `redraw` is called on the main thread when a density some view wants has landed, so a still window draws it
     /// at once.
@@ -882,7 +1012,19 @@ public final class GlyphScene: SceneSelfDrawing {
         var followed: [Int: [String: Double]] = [:], flowsNow: [Int: Double] = [:]
         for (i, entry) in theme.stack.enumerated() {
             guard case .field(_, let field, _, let follows) = entry else { continue }
-            let numbers = GlyphFields.followed(follows, wind: snapshot.wind, cover: snapshot.cover)
+            // Today's pairs, the world's alone, are the moment's; any other follow is a view's, but a waves field's
+            // `live`, which follows only the world's numbers (F7) and moves the flow the scene sums.
+            var numbers = GlyphFields.followed(
+                follows.filter { $0.pair != nil }, wind: snapshot.wind, cover: snapshot.cover)
+            if case .waves = field,
+                let k = follows.firstIndex(where: { $0.pair == nil && $0.param == "live" })
+            {
+                let read = GlyphConditions(
+                    world: snapshot, signals: frame.signals, at: date, events: theme.events, sky: theme.sky)
+                numbers["live"] = GlyphFields.rounded(worldFollowing.value(
+                    follows[k].effective, key: Self.fieldKey(entry: i, k), conditions: read,
+                    seconds: Double(tick) / Double(GlyphCaps.ticksASecond)))
+            }
             if !numbers.isEmpty { followed[i] = numbers }
             guard case .waves(let waves) = field else { continue }
             let live = numbers["live"] ?? waves.live
@@ -947,8 +1089,12 @@ public final class GlyphScene: SceneSelfDrawing {
         let state = viewState(frame.view)
         let read = conditions(moment, frame)
         let draws = state.player.step(tick: moment.tick, conditions: read, still: frame.still)
+        follow(state, draws: draws, conditions: read, tick: moment.tick)
         state.asked = Asked(frame.signals)
         state.conditions = read
+        // Each field's followed numbers this frame: the moment's, and the view's in the new form over them.
+        let followed = state.fieldNumbers.isEmpty
+            ? moment.followed : moment.followed.merging(state.fieldNumbers) { $0.merging($1) { _, view in view } }
         let ink0 = moment.colours.first ?? RGB(r: 0, g: 0, b: 0)
         let clear = MTLClearColor(
             red: Double(ink0.r) / 255, green: Double(ink0.g) / 255, blue: Double(ink0.b) / 255, alpha: 1)
@@ -1054,10 +1200,12 @@ public final class GlyphScene: SceneSelfDrawing {
         // every showing tone entry laid into the tone grid, in a frame where one shows; the toned image is drawn from it
         // in the marks' pass.
         var toned = GlyphTones.Encoded()
+        // The tone layers' followed cover, lift and place (R24), and each mover's move in tone cells (R6).
+        let laid = toneFollows(state, grid: grid)
         if let tones, let toneTextures = textures.tone, let toneLayers = drawing.tones {
             toned = tones.encodeGrid(
                 draws, layers: toneLayers, textures: toneTextures, grid: grid, tone: theme.canvas.drawnTone,
-                gathered: toneGathered, timing: timing, into: buffer)
+                gathered: toneGathered, follows: laid.follows, timing: timing, into: buffer)
             passes += toned.passes
         }
 
@@ -1139,8 +1287,8 @@ public final class GlyphScene: SceneSelfDrawing {
                             over.append(draw.entry)
                         } else {
                             encodeParticles(
-                                particles, entry: draw.entry, moment: moment, grid: grid, pipelines: pipelines,
-                                buffer: buffer, into: encoder)
+                                particles, entry: draw.entry, moment: moment, followed: followed[draw.entry] ?? [:],
+                                grid: grid, pipelines: pipelines, buffer: buffer, into: encoder)
                         }
                     }
                     continue
@@ -1194,8 +1342,8 @@ public final class GlyphScene: SceneSelfDrawing {
                 guard case .field(_, .particles(let particles), _, _) = theme.stack[entry] else { continue }
                 stand(entry)
                 encodeParticles(
-                    particles, entry: entry, moment: moment, grid: grid, pipelines: pipelines, buffer: buffer,
-                    into: encoder)
+                    particles, entry: entry, moment: moment, followed: followed[entry] ?? [:], grid: grid,
+                    pipelines: pipelines, buffer: buffer, into: encoder)
             }
             // The fade, over the columns that start left of the scene's area.
             let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / grid.cellWidth).rounded(.up))))
@@ -1215,7 +1363,7 @@ public final class GlyphScene: SceneSelfDrawing {
         var grains: [Int: GlyphFields.GrainUniforms] = [:]
         for draw in draws where traits.grains.contains(draw.entry) {
             guard case .field(_, .particles(let field), _, _) = theme.stack[draw.entry] else { continue }
-            let followed = moment.followed[draw.entry] ?? [:]
+            let followed = followed[draw.entry] ?? [:]
             // Bounded before it is made a whole number.
             let count = followed["count"].flatMap {
                 $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.grains)).rounded()) : nil
@@ -1244,14 +1392,14 @@ public final class GlyphScene: SceneSelfDrawing {
             ) { emitter in
                 encodeEmitters(
                     draws, grains: grains, textures: textures, place: place, using: drawing, grid: grid, frame: frame,
-                    tick: cloudTick, into: emitter)
+                    tick: cloudTick, state: state, into: emitter)
                 // The fronts of the clouds in tone, each fed as a cloud's shining points are, at its emit times the
                 // front's strength, in its surfaces' ramp inks at the tone the gather gave its points (R10, F3).
                 if let clouds, let tones {
                     for front in fronts {
                         guard case .layer(let layer) = theme.stack[front.entry], let emit = layer.cloud?.front?.emit
                         else { continue }
-                        let fed = GlyphEmit(strength: emit.strength * front.strength, reach: emit.reach)
+                        let fed = Self.emit(emit, times: front.strength * (state.values[front.entry]?[.emit] ?? 1))
                         emitter.front(
                             front.cloud.view, frame: Self.gridFrame(grid), points: clouds.buffer, first: front.first,
                             count: front.count, emit: fed,
@@ -1263,7 +1411,9 @@ public final class GlyphScene: SceneSelfDrawing {
                 // The tone grid a surface feeds the glow from, after the cells' emitters (R9).
                 if fromTone, let tones, let toneTextures = textures.tone {
                     toneEmits = emitter.tone(
-                        toneTextures, surfaces: tones.surfaces, count: tones.surfaceCount, tone: theme.canvas.drawnTone)
+                        toneTextures, surfaces: tones.surfaces,
+                        scaled: scaledSurfaces(state, draws: draws, tones: tones, layers: drawing.tones),
+                        count: tones.surfaceCount, tone: theme.canvas.drawnTone)
                 }
             }
             lit = Lit(light: light, textures: lightTextures)
@@ -1278,6 +1428,7 @@ public final class GlyphScene: SceneSelfDrawing {
         let marked = encodeMarks(
             textures, using: drawing, lit: lit, rich: rich, draws: draws, grains: grains,
             written: gathered.map { ($0.first, $0.textures.body) }, toned: image, cellsAfter: cellsAfter,
+            movers: GlyphTones.movers(laid.moves, grid: grid, tone: theme.canvas.drawnTone), drawn: state.drawn,
             frame: frame, tick: cloudTick, clear: clear, inks: inks, target: target, timing: timing, into: buffer)
         state.stats = GlyphFrameStats(
             passes: passes + glowPasses + 1, richMarks: rich, glowPasses: glowPasses,
@@ -1286,8 +1437,71 @@ public final class GlyphScene: SceneSelfDrawing {
             characters: marked.characters, gathers: gathered == nil ? 0 : 1, tonePasses: toned.laid ? 1 : 0,
             toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits,
             marksAfter: marked.after ? 1 : 0, afterTexture: textures.after != nil,
-            toneGathers: toneGathered == nil ? 0 : 1, toneGatherTextures: textures.toneGather != nil)
+            toneGathers: toneGathered == nil ? 0 : 1, toneGatherTextures: textures.toneGather != nil,
+            follows: state.followsAsked)
         return buffer
+    }
+
+    /// `emit` with its strength times `times`, held to `GlyphCaps.emitStrength` (R24); nil stays nil.
+    static func emit(_ emit: GlyphEmit?, times: Double) -> GlyphEmit? {
+        guard let emit else { return nil }
+        guard times != 1 else { return emit }
+        let range = GlyphCaps.emitStrength
+        let strength = emit.strength * (times.isFinite ? max(times, 0) : 0)
+        return GlyphEmit(
+            strength: strength.isFinite ? min(max(strength, 0), range.upperBound) : 0, reach: emit.reach)
+    }
+
+    /// How the view's tone layers are laid this frame by the numbers they follow (R24), by stack index, and each
+    /// mover's move in tone cells, mover k + 1 at k (R6): a move of so many of the theme's cells is that many times the
+    /// density drawn's cells a theme cell and the canvas's tone, rounded to a whole tone cell. Empty for a theme that
+    /// follows nothing.
+    private func toneFollows(_ state: ViewState, grid: GlyphGrid)
+        -> (follows: [Int: GlyphTones.Follow], moves: [SIMD2<Int32>])
+    {
+        guard traits.tone, !state.values.isEmpty else { return ([:], []) }
+        var follows: [Int: GlyphTones.Follow] = [:]
+        var moves = [SIMD2<Int32>](repeating: .zero, count: traits.movedToneLayers.count)
+        let cells = (grid.fit.density.isFinite ? grid.fit.density : 1) * Double(theme.canvas.drawnTone)
+        func toneCells(_ value: Double?) -> Int32 {
+            let n = (value ?? 0) * cells
+            return n.isFinite ? Int32(min(max(n, -1e6), 1e6).rounded()) : 0
+        }
+        for (entry, held) in state.values {
+            var follow = GlyphTones.Follow()
+            if let cover = held[.cover] { follow.cover = cover }
+            if let lift = held[.lift] { follow.lift = lift }
+            if let k = traits.movedToneLayers.firstIndex(of: entry) {
+                follow.move = SIMD2(toneCells(held[.column]), toneCells(held[.row]))
+                follow.mover = UInt32(k + 1)
+                moves[k] = follow.move
+            }
+            if follow != GlyphTones.Follow() { follows[entry] = follow }
+        }
+        return (follows, moves)
+    }
+
+    /// The tone's surfaces' records with each strength an `emit` follow of a showing tone layer scales (F4): every
+    /// surface that layer's cells name, its strength times the follow's value, held to `GlyphCaps.emitStrength`; nil
+    /// when no showing tone layer's emit follows a number, so the surfaces' buffer is read as it stands.
+    private func scaledSurfaces(
+        _ state: ViewState, draws: [GlyphDraw], tones: GlyphTones, layers: GlyphTones.Layers?
+    ) -> [UInt32]? {
+        guard !state.values.isEmpty, let layers else { return nil }
+        var records: [UInt32]?
+        for draw in draws {
+            guard let times = state.values[draw.entry]?[.emit], let layer = layers.layers[draw.entry] else { continue }
+            var words = records ?? tones.records
+            for k in 0..<min(tones.surfaceCount, GlyphCaps.surfaces) where layer.surfaces >> UInt32(k) & 1 == 1 {
+                let at = k * GlyphTones.recordWords + 7
+                guard at < words.count else { continue }
+                let strength = Double(Float(bitPattern: words[at])) * times
+                let held = strength.isFinite ? min(max(strength, 0), GlyphCaps.emitStrength.upperBound) : 0
+                words[at] = Float(held).bitPattern
+            }
+            records = words
+        }
+        return records
     }
 
     /// Whether an entry writes cells when it shows: a layer of cells, a field of marks in the grid, a cloud in
@@ -1333,7 +1547,7 @@ public final class GlyphScene: SceneSelfDrawing {
     private func encodeEmitters(
         _ draws: [GlyphDraw], grains: [Int: GlyphFields.GrainUniforms], textures: CellTextures,
         place: LayerPlace, using drawing: GlyphDensity, grid: GlyphGrid, frame: SceneFrame, tick: Int,
-        into emitter: GlyphLight.Emitter
+        state: ViewState, into emitter: GlyphLight.Emitter
     ) {
         let traits = drawing.traits, runs = drawing.runs
         emitter.encoder.setVertexBuffer(drawing.cells, offset: 0, index: 0)
@@ -1341,14 +1555,19 @@ public final class GlyphScene: SceneSelfDrawing {
         emitter.encoder.setVertexBytes(&bound, length: MemoryLayout<LayerPlace>.stride, index: 1)
         var origin = SIMD2<Int32>.zero
         for draw in draws where traits.emitters.contains(draw.entry) {
+            // What a number makes of the entry's emit this frame (R24): 1 until one follows it.
+            let times = state.values[draw.entry]?[.emit] ?? 1
             if let clouds, let first = clouds.first[draw.entry], case .layer(let layer) = theme.stack[draw.entry],
                 let cloud = layer.cloud
             {
                 let held = Self.gridFrame(grid)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
+                // Its shining points among the share of its points drawn.
+                let drawnPoints = GlyphToneGather.share(clouds.count[draw.entry] ?? 0, state.drawn[draw.entry]?.share ?? 1)
                 emitter.cloud(
                     view, frame: held, points: clouds.buffer, first: first,
-                    count: clouds.shining(cloud, entry: draw.entry), emit: layer.emit)
+                    count: min(clouds.shining(cloud, entry: draw.entry), drawnPoints),
+                    emit: Self.emit(layer.emit, times: times))
                 continue
             }
             if case .field(_, .particles(let field), _, _) = theme.stack[draw.entry], let uniforms = grains[draw.entry] {
@@ -1357,7 +1576,7 @@ public final class GlyphScene: SceneSelfDrawing {
             }
             guard case .layer(let layer) = theme.stack[draw.entry] else { continue }
             if layer.kind == .still, let plate = textures.plates[draw.entry] {
-                emitter.plate(plate, emit: layer.emit)
+                emitter.plate(plate, emit: Self.emit(layer.emit, times: times))
                 continue
             }
             guard let frames = runs[draw.entry] else { continue }
@@ -1369,7 +1588,7 @@ public final class GlyphScene: SceneSelfDrawing {
                         var tile = place.tile(origin)
                         emitter.encoder.setVertexBytes(&tile, length: MemoryLayout<LayerPlace>.stride, index: 1)
                     }
-                    emitter.points(first: run.first, count: run.count, emit: layer.emit)
+                    emitter.points(first: run.first, count: run.count, emit: Self.emit(layer.emit, times: times))
                 }
             }
         }
@@ -1379,10 +1598,9 @@ public final class GlyphScene: SceneSelfDrawing {
     /// cell from its number and the tick. Its places go to the shader as bytes up to 4 KiB and past it in a buffer
     /// lent until `buffer` completes.
     private func encodeParticles(
-        _ field: GlyphParticles, entry: Int, moment: Moment, grid: GlyphGrid, pipelines: Pipelines,
-        buffer: MTLCommandBuffer, into encoder: MTLRenderCommandEncoder
+        _ field: GlyphParticles, entry: Int, moment: Moment, followed: [String: Double], grid: GlyphGrid,
+        pipelines: Pipelines, buffer: MTLCommandBuffer, into encoder: MTLRenderCommandEncoder
     ) {
-        let followed = moment.followed[entry] ?? [:]
         // Bounded before it is made a whole number; the walk bounds it again to the density's cap.
         let count = followed["count"].flatMap {
             $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.particles)).rounded()) : nil
@@ -1573,7 +1791,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private func encodeMarks(
         _ textures: CellTextures?, using drawing: GlyphDensity, lit: Lit? = nil, rich: Bool, draws: [GlyphDraw] = [],
         grains: [Int: GlyphFields.GrainUniforms] = [:], written: (first: Int, body: MTLTexture)? = nil,
-        toned: (textures: GlyphTones.Textures, first: Int)? = nil, cellsAfter: Bool = false, frame: SceneFrame,
+        toned: (textures: GlyphTones.Textures, first: Int)? = nil, cellsAfter: Bool = false,
+        movers: [SIMD2<Int32>] = [], drawn: [Int: CloudDrawn] = [:], frame: SceneFrame,
         tick: Int, clear: MTLClearColor, inks: MTLTexture? = nil, target: MTLTexture,
         timing: LayerTimer.Frame?, into buffer: MTLCommandBuffer
     ) -> (free: Int, clouds: Int, characters: Bool, after: Bool) {
@@ -1641,8 +1860,8 @@ public final class GlyphScene: SceneSelfDrawing {
             encoder.setScissorRect(MTLScissorRect(x: xFree, y: 0, width: target.width - xFree, height: target.height))
             return encodeFree(
                 shown, records: freeMarks, grains: grains, lit: lit, written: written, pipelines: pipelines,
-                cloudsLit: drawing.cloudsLit, grid: grid, frame: frame, tick: tick, scale: scale, inks: inks,
-                target: target, into: encoder)
+                cloudsLit: drawing.cloudsLit, drawn: drawn, grid: grid, frame: frame, tick: tick, scale: scale,
+                inks: inks, target: target, into: encoder)
         }
         guard let toned, let tones, let inks else {
             let free = drawFree(draws)
@@ -1653,7 +1872,7 @@ public final class GlyphScene: SceneSelfDrawing {
         encoder.setScissorRect(marksScissor)
         tones.encodeImage(
             textures: toned.textures, grid: grid, tone: theme.canvas.drawnTone, inks: inks,
-            glow: lit.map { ($0.light.glow, $0.textures) }, into: encoder)
+            glow: lit.map { ($0.light.glow, $0.textures) }, movers: movers, into: encoder)
         // The cells that stand after it, drawn whole over it, their ground with them.
         var again = false
         if cellsAfter, let after = textures.after,
@@ -1684,8 +1903,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private func encodeFree(
         _ draws: [GlyphDraw], records: MTLBuffer?, grains: [Int: GlyphFields.GrainUniforms], lit: Lit?,
         written: (first: Int, body: MTLTexture)?, pipelines: Pipelines, cloudsLit: MTLRenderPipelineState?,
-        grid: GlyphGrid, frame: SceneFrame, tick: Int, scale: Double, inks: MTLTexture, target: MTLTexture,
-        into encoder: MTLRenderCommandEncoder
+        drawn: [Int: CloudDrawn], grid: GlyphGrid, frame: SceneFrame, tick: Int, scale: Double, inks: MTLTexture,
+        target: MTLTexture, into encoder: MTLRenderCommandEncoder
     ) -> (free: Int, clouds: Int) {
         // The window's width in the theme's points: the canvas's right edge.
         let width = grid.width
@@ -1740,9 +1959,11 @@ public final class GlyphScene: SceneSelfDrawing {
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
+                let shown = drawn[draw.entry] ?? CloudDrawn()
                 clouds.encode(
                     entry: draw.entry, view: view, lit: lit != nil, litPipeline: cloudsLit,
-                    salt: UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, into: encoder)
+                    salt: UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, share: shown.share,
+                    light: shown.light, into: encoder)
                 current = nil
                 cloudCount += 1
                 continue

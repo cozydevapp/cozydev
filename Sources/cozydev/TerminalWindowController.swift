@@ -702,8 +702,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         next.tabsWorking = tabs.contains { $0.agent.works(at: now) }
         owner.workDay.state.signals(into: &next)
         guard next != sceneSignals else { return }
+        // The stamps a glyph theme's numbers are worked out from move on every hook event: a scene that reads no
+        // number is not asked again for them alone, so a still window is not looked at for nothing.
+        let asks = sceneView.contentReadsNumbers || !next.differsOnlyInNumbers(from: sceneSignals)
         sceneSignals = next
-        sceneView.signalsChanged()
+        if asks { sceneView.signalsChanged() }
     }
 
     // MARK: Lights

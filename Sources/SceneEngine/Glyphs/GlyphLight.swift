@@ -164,12 +164,19 @@ final class GlyphLight {
         }
 
         /// The tone grid's cells whose surface emits, a draw a reach it feeds, each emit texel the mean of the light of
-        /// the tone cells it covers, `tone` a cell's side (R9): `surfaces` and `count` are the tone's surfaces. How many
-        /// draws it made.
-        func tone(_ textures: GlyphTones.Textures, surfaces: MTLBuffer, count: Int, tone: Int) -> Int {
+        /// the tone cells it covers, `tone` a cell's side (R9): `surfaces` and `count` are the tone's surfaces. `scaled`
+        /// is the surfaces' records with the strengths a number scales this frame (F4), handed as bytes of the frame's
+        /// own so a frame still in the air keeps its own; nil reads `surfaces`. How many draws it made.
+        func tone(
+            _ textures: GlyphTones.Textures, surfaces: MTLBuffer, scaled: [UInt32]? = nil, count: Int, tone: Int
+        ) -> Int {
             guard let pipeline = light.emitTone else { return 0 }
             encoder.setRenderPipelineState(pipeline)
-            encoder.setFragmentBuffer(surfaces, offset: 0, index: 1)
+            if let scaled, !scaled.isEmpty {
+                scaled.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
+            } else {
+                encoder.setFragmentBuffer(surfaces, offset: 0, index: 1)
+            }
             encoder.setFragmentTexture(textures.base, index: 1)
             encoder.setFragmentTexture(textures.veil, index: 2)
             for reach in light.toneReaches {

@@ -24,6 +24,9 @@ public protocol SceneSelfDrawing: SceneContent {
     /// Whether the scene grows with its window, so that the window gives its strip room in proportion to the height
     /// (`TextWidth.gapFactor`). False unless the content says.
     var scalesWithWindow: Bool { get }
+    /// Whether what the scene shows reads the numbers the agent layer's stamps give (`GlyphNumber`), so a change of
+    /// those stamps alone must ask it again. False unless the content says.
+    var readsNumbers: Bool { get }
 }
 
 extension SceneSelfDrawing {
@@ -31,4 +34,5 @@ extension SceneSelfDrawing {
     public var timedPasses: Int { 0 }
     public func whenChanged(_ redraw: @escaping () -> Void) {}
     public var scalesWithWindow: Bool { false }
+    public var readsNumbers: Bool { false }
 }

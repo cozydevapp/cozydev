@@ -24,8 +24,10 @@ final class GlyphTones {
     /// The toned image that reads the glow's reaches: made only for a theme with a glow whose surfaces take it or whose
     /// glow has haze. A frame without a glow draws `image`, which reads none of it.
     private let litImage: MTLRenderPipelineState?
-    /// The surfaces as `GlyphToneSurface` records, every number bounded (`record`).
+    /// The surfaces as `GlyphToneSurface` records, every number bounded (`record`), and the same words, which a frame
+    /// whose tone layers' `emit` a number follows scales and hands the glow's emit pass as bytes of its own (F4).
     let surfaces: MTLBuffer
+    let records: [UInt32]
     let surfaceCount: Int
     /// A bit for each of the surfaces whose ramp can be drawn: a cell of any other is not laid.
     let drawnSurfaces: UInt32
@@ -33,6 +35,8 @@ final class GlyphTones {
     /// whose surfaces name it.
     let blue: MTLTexture
     let bayer: MTLTexture?
+    /// Whether the theme has tone layers a number moves, whose movers' offsets the toned image reads (R6, F12).
+    let moved: Bool
 
     /// A density's tone layers: their records end to end in one buffer, and each one's frames, by stack index.
     struct Layers {
@@ -45,6 +49,8 @@ final class GlyphTones {
             let lift: Bool
             /// Each frame's records in the buffer, bounded to those the layer holds.
             let frames: [(first: Int, count: Int)]
+            /// A bit for each surface its cells name: those an `emit` follow on it scales (F4).
+            var surfaces: UInt32 = 0
         }
 
         let records: MTLBuffer
@@ -65,8 +71,19 @@ final class GlyphTones {
                 let first = min(max(frame.first, 0), held)
                 return (base + first, min(max(frame.cells, 0), held - first))
             }
-            layers[i] = Layers.Layer(kind: layer.kind, step: tone.step, lift: tone.lift, frames: frames)
-            all.append(layer.cells.prefix(held * GlyphToneCell.recordBytes))
+            let records = layer.cells.prefix(held * GlyphToneCell.recordBytes)
+            // The surface is bits 32–36 of a record, the low five of its fifth byte.
+            var named: UInt32 = 0
+            records.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+                var at = 4
+                while at < bytes.count {
+                    named |= 1 << UInt32(bytes[at] & 0x1f)
+                    at += GlyphToneCell.recordBytes
+                }
+            }
+            layers[i] = Layers.Layer(
+                kind: layer.kind, step: tone.step, lift: tone.lift, frames: frames, surfaces: named)
+            all.append(records)
         }
         return (all, layers)
     }
@@ -102,6 +119,7 @@ final class GlyphTones {
         }
         self.fields = fields
         if records.isEmpty { records = [UInt32](repeating: 0, count: Self.recordWords) }
+        self.records = records
         guard
             let buffer = records.withUnsafeBytes({
                 device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared)
@@ -114,11 +132,15 @@ final class GlyphTones {
         blue = try Self.texture(.blue, device: device)
         bayer = traits.thresholds.contains(.bayer) ? try Self.texture(.bayer, device: device) : nil
 
+        // Whether the toned image reads the movers (F12): only for a theme with tone layers a number moves.
+        var moved = !traits.movedToneLayers.isEmpty
+        self.moved = moved
         func function(_ name: String, near: Bool = false, wide: Bool = false) throws -> MTLFunction {
             let constants = MTLFunctionConstantValues()
             var near = near, wide = wide
             constants.setConstantValue(&near, type: .bool, index: 11)
             constants.setConstantValue(&wide, type: .bool, index: 12)
+            constants.setConstantValue(&moved, type: .bool, index: 13)
             return try library.makeFunction(name: name, constantValues: constants)
         }
         let plate = MTLRenderPipelineDescriptor()
@@ -337,6 +359,16 @@ final class GlyphTones {
     private struct Lay {
         var layer: SIMD4<UInt32>
         var canvas: SIMD4<Int32>
+        var follow: SIMD4<Float>
+    }
+
+    /// How a tone layer is laid this frame by the numbers it follows (R24): its cells' coverage and a lift's tone
+    /// times `cover` and `lift`, its place moved by `move` tone cells, and its mover, 0 for a layer no number moves.
+    struct Follow: Equatable {
+        var cover = 1.0
+        var lift = 1.0
+        var move = SIMD2<Int32>.zero
+        var mover: UInt32 = 0
     }
 
     /// A step's code in a texel's high two bits of g: 0, 1 and 2 for a step of 1, 2 and 4.
@@ -361,8 +393,8 @@ final class GlyphTones {
     /// side. With `timing` the tone grid's pass, not the plates', is sampled under `LayerTimer.tone` (R13).
     func encodeGrid(
         _ draws: [GlyphDraw], layers: Layers, textures: Textures, grid: GlyphGrid, tone: Int,
-        gathered: (first: Int, texture: MTLTexture)? = nil, timing: LayerTimer.Frame? = nil,
-        into buffer: MTLCommandBuffer
+        gathered: (first: Int, texture: MTLTexture)? = nil, follows: [Int: Follow] = [:],
+        timing: LayerTimer.Frame? = nil, into buffer: MTLCommandBuffer
     ) -> Encoded {
         var encoded = Encoded()
         var place = Place(
@@ -438,8 +470,15 @@ final class GlyphTones {
                 continue
             }
             guard let layer = layers.layers[draw.entry] else { continue }
+            // Each number held again before it reaches the shader; a layer of step over 1 is never moved (R4).
+            let follow = follows[draw.entry] ?? Follow()
+            func held(_ value: Double) -> Float { Float(value.isFinite ? min(max(value, 0), 1) : 0) }
+            let move = layer.step == 1 ? follow.move : .zero
+            let mover = layer.step == 1 && !layer.lift ? min(follow.mover, UInt32(GlyphCaps.movedToneLayers)) : 0
             var lay = Lay(
-                layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, 0), canvas: place.canvas)
+                layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, mover),
+                canvas: SIMD4(place.canvas.x, place.canvas.y, move.x, move.y),
+                follow: SIMD4(held(follow.cover), held(follow.lift), 0, 0))
             encoder.setFragmentBytes(&lay, length: MemoryLayout<Lay>.stride, index: 0)
             if let plates = textures.plates[draw.entry] {
                 encoder.setRenderPipelineState(layer.lift ? liftPlate : layPlate)
@@ -455,6 +494,8 @@ final class GlyphTones {
             guard layer.kind == .loop || layer.kind == .clip else { continue }
             encoder.setRenderPipelineState(layer.lift ? liftPoints : layPoints)
             place.layer = SIMD4(UInt32(layer.step), 0, 0, 0)
+            place.canvas.z = move.x
+            place.canvas.w = move.y
             encoder.setVertexBytes(&place, length: MemoryLayout<Place>.stride, index: 1)
             for index in draw.frames where layer.frames.indices.contains(index) {
                 let frame = layer.frames[index]
@@ -487,7 +528,8 @@ final class GlyphTones {
     /// and its haze laid over the pixel (R5). The marks' pipeline is left set to this one.
     func encodeImage(
         textures: Textures, grid: GlyphGrid, tone: Int, inks: MTLTexture,
-        glow: (glow: GlyphGlow, textures: GlyphLight.Textures)? = nil, into encoder: MTLRenderCommandEncoder
+        glow: (glow: GlyphGlow, textures: GlyphLight.Textures)? = nil, movers: [SIMD2<Int32>] = [],
+        into encoder: MTLRenderCommandEncoder
     ) {
         let fit = grid.fit
         // Target pixels a theme point; the grid's edges and the canvas's lie on whole pixels.
@@ -520,6 +562,22 @@ final class GlyphTones {
         encoder.setFragmentTexture(blue, index: 3)
         encoder.setFragmentTexture(textures.veil, index: 4)
         encoder.setFragmentTexture(textures.lift, index: 5)
+        if moved {
+            // The movers' offsets in target pixels, mover k at k (`GlyphToneMovers`); mover 0 is no move.
+            var offsets = [SIMD2<Int32>](repeating: .zero, count: 16)
+            for (k, offset) in movers.prefix(GlyphCaps.movedToneLayers).enumerated() { offsets[k + 1] = offset }
+            offsets.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 2) }
+        }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    /// The movers' offsets in target pixels (R6), by mover from 1: a mover's move in tone cells times a tone cell's
+    /// pixels, the cell's pixels a `tone`th of a cell's.
+    static func movers(_ moves: [SIMD2<Int32>], grid: GlyphGrid, tone: Int) -> [SIMD2<Int32>] {
+        let cell = grid.fit.cellPixels, tone = max(tone, 1)
+        return moves.map {
+            SIMD2(
+                Int32(clamping: Int($0.x) * cell.width / tone), Int32(clamping: Int($0.y) * cell.height / tone))
+        }
     }
 }

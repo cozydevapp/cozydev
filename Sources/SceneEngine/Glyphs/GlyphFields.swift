@@ -4,17 +4,27 @@ import CozyCore
 /// The fields a glyph theme's stack can name, worked out by the engine at cell resolution: their numbers as the world
 /// moves them, and each field's uniforms for its pass in `Glyphs.metal`.
 public enum GlyphFields {
-    /// Each followed number at the world's wind (m/s) and cover (0...1): `from` at `low` and below, `to` at `high` and
-    /// above, linear between, rounded to two decimals so a wind that fades over seconds moves it in few steps.
-    public static func followed(_ follows: [GlyphFollows], wind: Double, cover: Double) -> [String: Double] {
+    /// Each followed number, of any source (R24): its follow's line (`GlyphFollows.effective`, today's pair a line of
+    /// two points) at what `values` reads its source as, held flat outside the line and linear between, rounded to two
+    /// decimals so a wind that fades over seconds moves it in few steps.
+    public static func followed(_ follows: [GlyphFollows], values: (GlyphSource) -> Double) -> [String: Double] {
         var out: [String: Double] = [:]
         for follow in follows {
-            let x = follow.of == .wind ? wind : cover
-            let t = follow.high > follow.low ? min(max((x - follow.low) / (follow.high - follow.low), 0), 1) : 0
-            let value = follow.from + (follow.to - follow.from) * (t.isFinite ? t : 0)
-            out[follow.param] = (value * 100).rounded() / 100
+            let line = follow.effective
+            out[follow.param] = rounded(line.target(values(line.of)))
         }
         return out
+    }
+
+    /// Each followed number at the world's wind (m/s) and cover (0...1), as `followed(_:values:)` gives it, any other
+    /// source read as 0.
+    public static func followed(_ follows: [GlyphFollows], wind: Double, cover: Double) -> [String: Double] {
+        followed(follows) { $0 == .wind ? wind : $0 == .cover ? cover : 0 }
+    }
+
+    /// A field's followed number as a frame holds it: two decimals, and 0 for one that is not finite.
+    static func rounded(_ value: Double) -> Double {
+        value.isFinite ? (value * 100).rounded() / 100 : 0
     }
 
     // MARK: waves@1
