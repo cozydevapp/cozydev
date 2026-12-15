@@ -2833,6 +2833,17 @@
   // number of columns and rows (within 10⁻⁶ of one); a cell's side in whole points (GlyphCaps.cellSide); and the cells
   // a loop's or a clip's frame may draw in density 1 (GlyphCaps.cellsAFrame), d² times that in density d.
   const GLYPH_DENSITIES = 4, GLYPH_DENSEST = 4, GLYPH_CELL_SIDE = [2, 8], GLYPH_FRAME_CELLS = 8000;
+  // Tone (R1, R2, R15), as GlyphCaps holds it: the tone cells a side of the canvas's cell may hold (GlyphCaps.tones),
+  // a tone layer's steps in tone cells (.toneSteps); a surface's bounds, the inks of its ramp (.toneRamp), its grains in
+  // points (.toneGrains), its takes (.toneTakes), its gloss's strength and tightness (.glossStrength, .glossTightness)
+  // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's five bits name
+  // (.surfaces); the tone cells a tone loop's or clip's frame may draw in density 1 (.toneCellsAFrame), d² times that in
+  // density d; the ticks a clip in tone plays (.toneClipTicks); and the bytes the plates of a theme's tone stills and
+  // parts may take in density 1 (.tonePlateBytes), eight a tone cell of the canvas a plate, d² times that in density d.
+  const GLYPH_TONES = [1, 2, 4], GLYPH_TONE_STEPS = [1, 2, 4], GLYPH_TONE_RAMP = [2, 8], GLYPH_TONE_GRAINS = [0.5, 1, 2];
+  const GLYPH_TONE_TAKES = 4, GLYPH_GLOSS_STRENGTH = 4, GLYPH_GLOSS_TIGHTNESS = [1, 64], GLYPH_THRESHOLDS = ["bayer", "blue"];
+  const GLYPH_SURFACES = 32, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
+  const GLYPH_TONE_PLATE_BYTES = 64 * 1048576;
   // A density's cells lie in tiles of 128 × 512 (GlyphTiles), a cell's column and row its place within its tile.
   const GLYPH_TILE_COLUMNS = 128, GLYPH_TILE_ROWS = 512;
   // The bake gives the scale it wants the theme for as COZY_GLYPH_WANTED, and the theme is built at the densest of its
@@ -3077,7 +3088,7 @@
   function glyphs(options) {
     const where = "cozy.glyphs";
     fields(options, ["name", "title", "author", "version", "license", "canvas", "chars"], where, "a glyph theme");
-    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground"], where, "the canvas");
+    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground", "tone"], where, "the canvas");
     const head = {
       format: 2,
       name: glyphName(options.name, where, "the name"),
@@ -3103,6 +3114,20 @@
       cellWidth = wholeWithin(options.canvas.cell[0], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's width in points");
       cellHeight = wholeWithin(options.canvas.cell[1], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's height in points");
       if (cellWidth !== 3 || cellHeight !== 3) head.canvas.cell = [cellWidth, cellHeight];
+    }
+    // The canvas's tone (R2, R12): 1, 2 or 4 tone cells a side of its cell, dividing both sides into whole points; a
+    // theme draws in tone (g.surface and the tone layers) only with one. None when not given.
+    let tone = null;
+    if (options.canvas.tone !== undefined) {
+      tone = options.canvas.tone;
+      if (!GLYPH_TONES.includes(tone)) {
+        fail(where, "the canvas's tone is 1, 2 or 4 tone cells a side of its cell, not " + show(tone));
+      }
+      if (cellWidth % tone !== 0 || cellHeight % tone !== 0) {
+        fail(where, "the canvas's tone " + tone + " does not divide its cell of " + cellWidth + " × " + cellHeight
+          + " pt into tone cells of whole points");
+      }
+      head.canvas.tone = tone;
     }
     // The theme's characters (R5): asked for at once while the bake has not given them for this ask and this cell,
     // then known by what it gave, the same in every density's run.
@@ -3160,6 +3185,12 @@
       column: (x) => Math.floor(number(x, "g.column", "x") / denseCell.width),
       row: (y) => Math.floor(number(y, "g.row", "y") / denseCell.height),
     });
+    // The tone grid in the density built, with a tone: its columns and rows and its tone cell {width, height} in the
+    // theme's points. A tone layer counts its places on it in its own steps.
+    const toneGrid = tone === null ? null : Object.freeze({
+      columns: denseColumns * tone, rows: denseRows * tone,
+      cell: Object.freeze({width: denseCell.width / tone, height: denseCell.height / tone}),
+    });
     let rim = null, stops = null, glow = null;
     // Each ink's colours, one a stop, and the ink's number by its colours, so equal inks are one.
     const inks = [], inkNumbers = new Map();
@@ -3177,6 +3208,10 @@
     // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
     // index, and each handle by its numbers, so that two calls that say the same give the same handle.
     const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
+    // The theme's surfaces as the file holds them, each handle g.surface gave by its index, and each handle by its
+    // numbers, as the materials are; and the bytes the plates of its tone stills and parts take so far.
+    const surfaces = [], surfaceIndex = new Map(), surfaceByNumbers = new Map();
+    let tonePlates = 0;
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3311,6 +3346,9 @@
             packLight(column % GLYPH_TILE_COLUMNS, row % GLYPH_TILE_ROWS, ink, strength, lays, feeds));
         },
       };
+      // A layer of cells has no tone cells; f.tone says where they go.
+      api.tone = () => fail(owner + ", tone", "a layer of cells lays put, shade and light; f.tone belongs to a tone "
+        + "layer, made with g.toneStill, g.toneLoop, g.toneClip or g.toneParts");
       return {
         api: Object.freeze(api),
         // Packs the frame's cells, shades and lights before puts, each run tile by tile, and gives [shades, puts],
@@ -3375,7 +3413,7 @@
 
     // A layer's entry onto the stack, and its handle: when it shows, the clips it enters and exits by, the event it
     // plays on, how its emitting puts feed the glow, and when `countable` the count that shows its first parts.
-    function layerHandle(entry, layerName, owner, chain, countable, cloud) {
+    function layerHandle(entry, layerName, owner, chain, countable, cloud, toned) {
       stack.push(entry);
       names.add(layerName);
       thingRows.things["layer:" + layerName] = chain;
@@ -3400,11 +3438,13 @@
           return handle;
         },
       };
-      // A free layer has no parts, so nothing to count, and its marks feed no glow.
+      // A free layer has no parts, so nothing to count, and its marks feed no glow; a tone layer's surfaces feed the glow
+      // in its place, and only its parts have a count.
       if (!countable) {
         delete handle.count;
         delete handle.emits;
       }
+      if (toned) delete handle.emits;
       // A cloud has when and emits and nothing else of a layer's, and says so to whoever asks for the rest.
       if (cloud) {
         for (const word of ["enter", "exit", "on", "count"]) {
@@ -3484,6 +3524,180 @@
         feeding: {reaches: new Set(), emits: false},
       };
       return layerHandle(entry, layerName, owner, chain, false);
+    }
+
+    // A surface made of {ramp, dither, grain, threshold, takes, lit, gloss, emits} (R2): see g.surface. One already
+    // made of the same numbers is given again.
+    function surfaceMade(given, at) {
+      if (tone === null) fail(at, "a surface is drawn in tone cells, and the canvas has no tone; give it one in cozy.glyphs");
+      fields(given, ["ramp", "dither", "grain", "threshold", "takes", "lit", "gloss", "emits"], at, "a surface");
+      const inksOf = (value, what) => {
+        if (!Array.isArray(value)) throw new TypeError(at + ": " + what + " is a list of the theme's inks, not " + show(value));
+        if (value.length < GLYPH_TONE_RAMP[0] || value.length > GLYPH_TONE_RAMP[1]) {
+          fail(at, what + " is " + GLYPH_TONE_RAMP[0] + " to " + GLYPH_TONE_RAMP[1] + " of the theme's inks, not "
+            + value.length);
+        }
+        return value.map((ink, k) => inkIn(ink, at + ", " + what + "[" + k + "]"));
+      };
+      const ramp = inksOf(given.ramp, "the ramp");
+      const made = {ramp};
+      // The defaults are left out, as the file leaves them out.
+      const dither = given.dither === undefined ? 1 : within(given.dither, 0, 1, at, "dither");
+      if (dither !== 1) made.dither = dither;
+      const grain = given.grain === undefined ? 1 : oneOf(given.grain, GLYPH_TONE_GRAINS, at, "a grain in points");
+      if (grain !== 1) made.grain = grain;
+      const threshold = given.threshold === undefined ? "bayer" : oneOf(given.threshold, GLYPH_THRESHOLDS, at, "a threshold");
+      if (threshold !== "bayer") made.threshold = threshold;
+      const takes = given.takes === undefined ? 0 : within(given.takes, 0, GLYPH_TONE_TAKES, at, "takes");
+      if (takes !== 0) made.takes = takes;
+      if (given.lit !== undefined) {
+        made.lit = inksOf(given.lit, "lit");
+        if (made.lit.length !== ramp.length) {
+          fail(at, "lit has " + made.lit.length + " inks and the ramp " + ramp.length + "; lit has as many as the ramp");
+        }
+      }
+      if (given.gloss !== undefined) {
+        const here = at + " gloss";
+        fields(given.gloss, ["strength", "tightness"], here, "a gloss");
+        made.gloss = {
+          strength: within(given.gloss.strength, 0, GLYPH_GLOSS_STRENGTH, here, "the strength"),
+          tightness: within(given.gloss.tightness, GLYPH_GLOSS_TIGHTNESS[0], GLYPH_GLOSS_TIGHTNESS[1], here, "the tightness"),
+        };
+      }
+      if (given.emits !== undefined) {
+        const here = at + " emits";
+        fields(given.emits, ["strength", "reach"], here, "an emit");
+        const strength = within(given.emits.strength, 0, GLYPH_EMIT, here, "the strength");
+        // A strength of 0 would run the glow for nothing.
+        if (!(strength > 0)) fail(here, "the strength is over 0 to " + GLYPH_EMIT + ", not " + strength);
+        made.emits = {strength, reach: oneOf(given.emits.reach, GLYPH_REACHES, here, "a reach of the glow")};
+      }
+      const numbers = JSON.stringify([ramp, dither, grain, threshold, takes, made.lit || null, made.gloss || null,
+        made.emits || null]);
+      const known = surfaceByNumbers.get(numbers);
+      if (known !== undefined) return known;
+      if (surfaces.length >= GLYPH_SURFACES) {
+        fail(at, "a theme has at most " + GLYPH_SURFACES + " surfaces, and this would be the " + (surfaces.length + 1) + "th");
+      }
+      const handle = Object.freeze({
+        ramp: Object.freeze(ramp.slice()), dither, grain, threshold, takes,
+        lit: made.lit === undefined ? undefined : Object.freeze(made.lit.slice()),
+        gloss: made.gloss === undefined ? undefined : Object.freeze(Object.assign({}, made.gloss)),
+        emits: made.emits === undefined ? undefined : Object.freeze(Object.assign({}, made.emits)),
+      });
+      surfaceIndex.set(handle, surfaces.length);
+      surfaceByNumbers.set(numbers, handle);
+      surfaces.push(made);
+      return handle;
+    }
+
+    // A tone layer's {step, lift} (and a loop's or a clip's {seconds, every} beside them): `step` 1, 2 or 4 tone cells
+    // a side of each of its cells (1 when not given), `lift` true for a layer whose cells add their tone to what lies
+    // under them (false).
+    function toneOptions(given, at, timing) {
+      fields(given, timing ? ["seconds", "every", "step", "lift"] : ["step", "lift"], at, "a tone layer's options");
+      const made = {
+        step: given.step === undefined ? 1 : oneOf(given.step, GLYPH_TONE_STEPS, at, "a tone layer's step"),
+        lift: given.lift === undefined ? false : flag(given.lift, at, "lift"),
+      };
+      if (timing) Object.assign(made, timed({seconds: given.seconds, every: given.every}, at));
+      return made;
+    }
+
+    // A tone layer of `count` frames each held `every` ticks (R1): draw(f, k) lays frame k's tone cells when `wanted`
+    // takes it with f.tone(column, row, {surface, tone, coverage}), on the tone grid in the layer's own steps.
+    function toneLayer(layerName, kind, every, count, toned, draw, at, chain, wanted) {
+      if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
+      if (tone === null) {
+        fail(at, "a tone layer is drawn in tone cells, and the canvas has no tone; give it one in cozy.glyphs");
+      }
+      const step = toned.step, lift = toned.lift;
+      if (kind === "clip" && count * every > GLYPH_TONE_CLIP_TICKS) {
+        fail(at, "a clip in tone of " + count * every + " ticks, over " + GLYPH_TONE_CLIP_TICKS / GLYPH_TICKS + " s");
+      }
+      // A still's and each part's frame is a plate of the whole canvas in tone, made for every view.
+      if (kind === "still" || kind === "parts") {
+        const capped = Math.floor(GLYPH_TONE_PLATE_BYTES * density * density);
+        tonePlates += 8 * toneGrid.columns * toneGrid.rows * count;
+        if (tonePlates > capped) {
+          fail(at, "the plates of the theme's tone stills and parts would take " + tonePlates + " bytes, over the "
+            + capped + " they may take" + (density === 1 ? "" : " in density " + density)
+            + " (each a frame of " + 8 * toneGrid.columns * toneGrid.rows + ")");
+        }
+      }
+      // The layer's lattice: the tone grid in blocks of `step`, a last partial block lying inside.
+      const across = Math.ceil(toneGrid.columns / step), down = Math.ceil(toneGrid.rows / step);
+      const cell = Object.freeze({width: toneGrid.cell.width * step, height: toneGrid.cell.height * step});
+      const frameCells = Math.floor(GLYPH_TONE_FRAME_CELLS * density * density);
+      const capped = kind === "loop" || kind === "clip";
+      const bytes = cellBytes(), frames = [];
+      const owner = "tone " + kind + " " + show(layerName);
+      drawing = owner;
+      try {
+        for (let k = 0; k < count; k++) {
+          if (!wanted(k)) { frames.push([0, 0]); continue; }
+          const here = owner + " frame " + k;
+          // The frame's tone cells by place, the last write to a place winning.
+          const placed = new Map();
+          let open = true;
+          const refuse = (word) => () => fail(here + ", " + word, "a tone layer lays tone cells with f.tone; put, shade "
+            + "and light belong to a layer of cells");
+          const api = Object.freeze({
+            density, columns: across, rows: down, cell,
+            x: (column) => (number(column, here + ", x", "a column") + 0.5) * cell.width,
+            y: (row) => (number(row, here + ", y", "a row") + 0.5) * cell.height,
+            column: (x) => Math.floor(number(x, here + ", column", "x") / cell.width),
+            row: (y) => Math.floor(number(y, here + ", row", "y") / cell.height),
+            // A tone cell at (column, row) of the layer's lattice: `surface` a handle from g.surface, `tone` 0...1 kept
+            // to 255 steps, `coverage` 0...1 kept to 15 steps (1 when not given: a full cell; less sinks into what lies
+            // under it). A lift's cell is {tone} alone, the tone it adds. A place outside the lattice is refused.
+            tone(column, row, given) {
+              const at = here + ", tone";
+              if (!open) fail(at, "a frame's f works only while its draw runs");
+              whole(column, at, "a column");
+              whole(row, at, "a row");
+              if (lift) fields(given, ["tone"], at, "a lift's tone cell");
+              else fields(given, ["surface", "tone", "coverage"], at, "a tone cell");
+              const value = Math.round(within(given.tone, 0, 1, at, "a tone") * 255);
+              // A lift's cell is surface 0 and coverage 15 (F11).
+              let surface = 0, coverage = 15;
+              if (!lift) {
+                if (!surfaceIndex.has(given.surface)) {
+                  fail(at, "surface is a handle made with g.surface, not " + show(given.surface));
+                }
+                surface = surfaceIndex.get(given.surface);
+                if (given.coverage !== undefined) coverage = Math.round(within(given.coverage, 0, 1, at, "a coverage") * 15);
+              }
+              if (column < 0 || column >= across || row < 0 || row >= down) {
+                fail(at, "column " + column + ", row " + row + " lies outside the " + across + " × " + down
+                  + " tone cells of the layer's steps of " + step);
+              }
+              // R1's 48 bits: column 11, row 13, tone 8, surface 5, coverage 4, the rest clear.
+              const lo = (column | row << 11 | value << 24) >>> 0;
+              placed.set(row * across + column, (surface | coverage << 5) * TWO_32 + lo);
+            },
+            put: refuse("put"), shade: refuse("shade"), light: refuse("light"),
+          });
+          try {
+            draw(api, k);
+          } finally {
+            open = false;
+            for (const record of placed.values()) bytes.push(record);
+            frames.push([0, placed.size]);
+          }
+          if (capped && placed.size > frameCells) {
+            fail(here, "draws " + placed.size + " tone cells, over the " + frameCells + " a frame may draw"
+              + (density === 1 ? "" : " in density " + density));
+          }
+        }
+      } finally {
+        drawing = null;
+      }
+      const entry = {
+        head: {layer: layerName, kind, every, frames, tone: lift ? {step, lift: true} : {step}}, bytes: bytes.buffer(),
+        owner, feeding: {reaches: new Set(), emits: false},
+      };
+      return layerHandle(entry, layerName, owner, chain, kind === "parts", false, true);
     }
 
     // What a cloud may give, and what a cloud's point.
@@ -4146,6 +4360,66 @@
         return freeLayer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
       },
 
+      // The tone grid in the density this run builds, with the canvas's tone: {columns, rows, cell} with the tone cell
+      // {width, height} in the theme's points; null without a tone.
+      toneGrid,
+
+      // A surface the theme's tone cells are drawn in (R2), at most 32 a theme and only with the canvas's tone:
+      // `ramp` 2 to 8 of the theme's inks a tone runs through from 0 to 1; `dither` 0...1 (1), 1 stepping from one ink
+      // to the next where the threshold says and 0 blending them; `grain` the threshold's texel in points, 0.5, 1 or 2
+      // (1); `threshold` "bayer" or "blue" ("bayer"); `takes` 0...4 (0), how much of the glow's light adds to the tone;
+      // `lit` a ramp as long taken where the tone is mostly the glow's (none); `gloss` {strength 0...4, tightness
+      // 1...64}, a shine on a cloud's points in tone (none); `emits` {strength over 0 to 4, reach "near" or "wide"}, the
+      // surface's cells feeding the glow their tone times the strength in the ramp's ink (none). A frozen handle; two
+      // calls that say the same give the same one.
+      surface(given) {
+        if (drawing !== null) fail("g.surface", "called inside " + drawing + "'s draw; make surfaces before the layers");
+        return surfaceMade(given, "g.surface");
+      },
+
+      // A tone layer of one frame (R1): draw(f) lays its tone cells with f.tone(column, row, {surface, tone, coverage})
+      // in the layer's own steps, f's columns, rows, cell, x, y, column and row those of its lattice. {step, lift} as
+      // toneOptions takes them. The handle has when, enter, exit and on.
+      toneStill(layerName, options, draw) {
+        const chain = chainHere();
+        const at = "g.toneStill(" + show(layerName) + ")";
+        fresh(layerName, at);
+        return toneLayer(layerName, "still", 1, 1, toneOptions(options, at, false), (f) => draw(f), at, chain, all);
+      },
+
+      // A tone layer whose frames go round, {seconds, every, step, lift}: draw(f, k, t) as a loop's, f as a tone still's.
+      // Its frames draw at most 32000 tone cells each in density 1.
+      toneLoop(layerName, options, draw) {
+        const chain = chainHere();
+        const at = "g.toneLoop(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const made = toneOptions(options, at, true);
+        return toneLayer(layerName, "loop", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
+          at, chain, shownFrames(made.every, made.count));
+      },
+
+      // A tone layer played as a clip is, {seconds at most 60, every, step, lift}: draw(f, k, t) as a tone loop's.
+      toneClip(layerName, options, draw) {
+        const chain = chainHere();
+        const at = "g.toneClip(" + show(layerName) + ")";
+        fresh(layerName, at);
+        const made = toneOptions(options, at, true);
+        return toneLayer(layerName, "clip", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
+          at, chain, all);
+      },
+
+      // A tone layer of `n` parts, {step, lift}, of which a count shows the first so many: draw(f, i) draws part i. Each
+      // part is a plate of the canvas in tone, and a theme's tone stills and parts take at most 64 MiB of plates in
+      // density 1. The handle has a count beside a tone still's.
+      toneParts(layerName, n, options, draw) {
+        const chain = chainHere();
+        const at = "g.toneParts(" + show(layerName) + ")";
+        fresh(layerName, at);
+        whole(n, at, "the parts");
+        if (n < 1) fail(at, "a layer has one part or more, not " + n);
+        return toneLayer(layerName, "parts", 1, n, toneOptions(options, at, false), (f, i) => draw(f, i), at, chain, all);
+      },
+
       // A camera for one cloud or several: `eye` and `look` in world units (each within ±512, at least 0.25 apart, the
       // view not within 0.02 of straight up or down), `fov` the degrees over the canvas's height 10...100, `centre`
       // [x, y] in points from the canvas's top-left where `look` lands (the canvas's middle when not given), and one
@@ -4263,6 +4537,14 @@
         }
         const bytes = [];
         const has = (reach) => glow !== null && glow[reach] !== undefined;
+        if (surfaces.length > 0) {
+          surfaces.forEach((surface, k) => {
+            if (surface.emits !== undefined && !has(surface.emits.reach)) {
+              fail("g.surface", "surface " + k + " emits to the glow's " + surface.emits.reach + " reach, which g.glow does not give");
+            }
+          });
+          made.surfaces = surfaces.map((surface) => JSON.parse(JSON.stringify(surface)));
+        }
         for (const entry of stack) {
           const grains = entry.head.field === "particles@1" ? entry.head.params.free : undefined;
           if (grains !== undefined && grains.glow !== undefined && !has(grains.glow.reach)) {
