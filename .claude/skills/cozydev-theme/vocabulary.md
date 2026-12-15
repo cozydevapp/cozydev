@@ -941,6 +941,114 @@ pixels a point of the cell, the four levels), written once for all densities and
 bytes: 64 characters in a 4 × 6 cell are 130 560 bytes, in an 8 × 8 one 348 160. The 64 are a cap of their own; the
 images count toward the 16 MiB of a density's decoded bytes.
 
+## A glyph theme's tone
+
+Tone is a finer grid under the cells, drawn as a print is: each tone cell holds a tone 0...1 in a surface, and the
+engine turns the tone into dots of the surface's inks against a threshold fixed to the canvas, so a gradient is a
+weave of dots, not a wash. It is for what wants a painter's surface (water, mist, stone, a sky) where a mark a cell is
+too coarse. A theme without a tone pays nothing for it. Every number below is what the call takes; outside it the bake
+refuses.
+
+**The canvas's tone**, `canvas: {..., tone}` in `cozy.glyphs`: 1, 2 or 4 tone cells a side of the theme's cell, each
+side dividing into whole points (a 2 × 2 pt cell with a tone of 2 has a tone cell of a point). Without it every call
+below is refused. `g.toneGrid` is `{columns, rows, cell}` in the density built, `null` without a tone.
+
+**A surface**, `g.surface({ramp, dither, grain, threshold, takes, lit, gloss, emits})`, made before the layers; two
+calls that say the same give the same handle, and a theme has at most 32:
+- `ramp`: 2 to 8 of the theme's inks, which a tone runs through from 0 to 1. A tone that falls on one ink lays it flat.
+- `dither` 0...1 (1): 1 steps from one ink to the next where the threshold says, 0 blends them.
+- `grain` 0.5, 1 or 2 points (1), the threshold's texel; `threshold` `"bayer"` (an ordered weave) or `"blue"` (an
+  even scatter) (`"bayer"`).
+- `takes` 0...4 (0): how much of the glow's light adds to the tone, so a lantern lights the water it stands by.
+  `lit`, a ramp as long as `ramp` (none), is taken instead where the tone is mostly the glow's: a warm light on a cold
+  surface.
+- `gloss` `{strength 0...4, tightness 1...64}` (none): a shine on a cloud's points in tone.
+- `emits` `{strength over 0 to 4, reach}` (none): the surface's cells feed that reach of the glow their tone times
+  the strength, in the ramp's ink. The reach must be one `g.glow` gives.
+
+**A tone layer**, `g.toneStill(name, options, draw)`, `g.toneLoop(name, {seconds, every, ...}, draw)`,
+`g.toneClip(name, {seconds, every, ...}, draw)` and `g.toneParts(name, n, options, draw)`, timed as a still, a loop, a
+clip and parts are; `options` also take `step` and `lift`. The handle has `when`, `enter`, `exit`, `on`, `either` and
+`follows`, and the parts a `count`; a tone layer has no `.emits` (its surfaces' `emits` feed the glow). Its `f` lays
+cells with `f.tone(column, row, {surface, tone, coverage})` alone (put, shade and light are refused), on the layer's
+own lattice: `f.columns`, `f.rows`, `f.cell`, `f.x`, `f.y`, `f.column` and `f.row` are in its steps.
+- `surface` a handle from `g.surface`; `tone` 0...1, kept to 255 steps; `coverage` 0...1 (1), kept to 15 steps: a
+  cell under 1 sinks into what lies under it in a scatter of dots, as a boulder's foot goes into water.
+- `step` 1, 2 or 4 (1): each of the layer's cells is that many tone cells a side, read soft, so a far shore in steps of
+  4 is calm and a near stone in steps of 1 is sharp.
+- `lift: true` (false): a lift's cells are `{tone}` alone, added to the tone under them: stars, a moon, its path on
+  the water. A lift lays no surface of its own.
+- The last write to a place in a frame wins; a place outside the lattice is refused.
+
+**A tone field**, `g.tone({name, from, length, surface, tones})`: the gradient field, which otherwise lays a `ramp` of
+marks from the top, the left or a point over `length`, writing tone instead: `tones` 2 to 8 pairs `[at, tone]` with `at` rising, held flat
+outside them and linear between. It lays full cells of step 1 over the whole scene, on past the canvas under the text.
+
+**A cloud in tone**, `g.cloud(name, {..., tone: surface, front}, draw)`: the cloud is gathered to the tone grid as a
+cloud in characters is to the cells, the point nearest the eye winning a tone cell, its tone the light it would have
+as a dot plus its surface's gloss. A point is `{light, normal, tone}`, `tone` a surface of its own (the cloud's when
+not given); it takes no ink, size, emit or material. `front: {points, lift, emit}` raises the last `points` it draws by
+`lift` 0...1 and, with `emit: {strength 0...4, reach}`, feeds the glow by them; a cloud in tone has no `.emits` and no
+shining points. A cloud is in characters or in tone, not both.
+
+**How it lies.** The showing tone layers, fields and clouds in tone are laid in stack order into one tone grid and
+drawn as one picture; where no tone cell lies the picture under it shows. The glow's `haze` lies over the toned picture
+too. Toward the text the dots drop out in their own steady order, the dark between them first.
+
+| | cap | | cap |
+|---|---|---|---|
+| tone cells a frame (each tone loop's and clip's largest frame, summed) | 32 000 × density² | surfaces | 32 |
+| a clip in tone | 60 s | tone layers moved by a `column` or `row` follow | 15 |
+| plates of tone stills and parts | 64 MiB × density² | a ramp, `lit` | 2...8 inks |
+
+A tone still and a tone part are laid from a plate made once for the view and do not count among the tone cells a
+frame; each frame of one is a plate of eight bytes a tone cell of the whole canvas. Clouds in tone count with the
+clouds in characters: 262 144 points together.
+
+## A glyph theme's numbers, follows and events
+
+A glyph theme may move with what the engine knows, not only switch with it. Every number below is what the call
+takes; outside it the bake refuses.
+
+**The numbers**, by name, each held to its span: `worked` (the work day's hours, 0...24), `waited` (minutes the
+question has waited, 0...240), `activity` (0...1, the agents' recent work, falling over 30 s and held at 0.15 while a
+tab works), `moonlight` (0...1, the moon's light on the ground: its lit share, its height and the cloud cover),
+`moonPhase` (0...1, new to new), `moonBearing` (−180...180°, 0 where it stands highest), `moonElevation`
+(−90...90°), `weekday` (1...7, Monday 1, the work day's), and those the scene already gives: `wind`, `cover`,
+`commits`, `contextTenths` and `agents`. The moon's numbers, the wind and the cover are the world's, the same in every
+window.
+
+**An atom**, `in:<number>:<from>:<to>` in any `when` (and in a moment's `holds`): the number lies within the span,
+`from` not over `to`; `!` before it negates it. `.when("!day", "in:moonlight:0.02:1")` shows a moon only when it
+lights anything.
+
+**A follow**, `layer.follows({what, of, line, inertia})`, once a `what` a layer:
+- `of`: a number's name; `{pulse: event, seconds}`, 1 at the event and falling in a line to 0 over `seconds`
+  0.1...600; or `{when: [atoms]}`, 1 while they hold and 0 otherwise.
+- `line`: 2 to 8 points `[at, value]`, `at` rising; the value is held flat outside them and linear between.
+- `inertia` 0...600 s (0): the time the value takes to near what the line gives, so a cover follows the weather over
+  20 s instead of jumping.
+- `what`, and the values its line may give: `cover` a tone layer's coverage times 0...1; `lift` a lift's tone times
+  0...1; `emit` a layer's or a cloud's feed to the glow times 0...4 (a tone layer's emitting surfaces, surface-wide, so
+  only one layer follows emit for a surface); `light` a cloud's points' light times 0...4 and `points` the first share
+  0...1 of them (not a cloud in characters); `gloss` 0...4 and `front` 0...1 (a cloud in tone, the latter with a
+  front); `count` the first so many parts and `pick` that one part alone (parts only, not both, not beside `.count`);
+  `column` and `row` a tone layer of step 1 moved by so many of the theme's cells, within ± the canvas's.
+- A field follows the same way with `param` in place of `what`: a waves field's `live` 0...1, only by the world's
+  numbers; a particles field's `count` and `velocity`.
+
+**The events**, which a clip plays on with `.on(event)`: `commit`, `tenth`, `welcome`, `typed`, `meteor` and
+`newDay`, and the theme's own. A meteor comes as the sky gives it: the showers of the date, the night, the moonlight
+and the cover thin or thicken it, and `g.sky(share)` 0...1 (1), once, says how much of the sky the scene shows. `newDay`
+is the work day turning, at the first work after 06:00 of a new day. `g.event(name, {every})` makes an event of the
+theme's own: one moment in each slot of `every` 30...86 400 s, its place in the slot's first half settled by the date
+and the name; its name is none of the engine's words. `.on(event, {finishes: true})` on a clip with a `when` begins
+it only while the when holds and plays it to its end once begun.
+
+**Either groups**, `layer.either(group)`: of a group's members only the first whose `when` holds shows, so a lantern
+lit and a lantern urgent are one picture at a time. They stand next to each other in the stack, one without `when` is
+the last, and a clip is none; a cap on a frame counts the largest member, the file's every member.
+
 ## The man's poses
 
 `stand`, `walk`, `run`, `turn`, `look`, `gaze`, `point`, `wave`, `light`, `lantern`, `fish`, `cast`, `bite`, `land`,

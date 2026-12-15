@@ -33,6 +33,11 @@ margin: the grid grows with the window, and what read at one size can fall outsi
 another. For each density the theme lists, `check --densities all` judges it in its own window; every density passes
 its lines, or the theme does not.
 
+A1–A3 read the window as drawn, in blocks of 3 pt over the core: a block counts when its mean colour moves by more
+than 24 in a channel, and 40 × density² blocks must move. Tone counts as cells do, but a question drawn in fine
+dithered dots or a lift of a few points may not move a block's mean enough: give it a body of whole tone, or a lit
+surface the glow reaches, and see A1 pass in every density.
+
 ## A glyph theme of letters, a hard ground or a flap
 
 What the eye checks besides, by day and by night (`build.md`, "Letters, a hard ground, fine grain and a flap", says

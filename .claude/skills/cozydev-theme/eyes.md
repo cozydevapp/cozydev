@@ -108,6 +108,11 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   a folder under its state folder, a row of numbers and a picture of each, and `frames <folder> --out <dir>` makes
   them whole frames: a ride or a hand-over seen tick by tick in the app, where `clip` is the tool's. It costs about
   0.04 ms of scene GPU a frame and the app's CPU from 12 % to 35 % while it runs.
+- For a glyph theme the tool has its own film: `shot <theme folder> --film <from>:<to> [--every <n>] --out <folder>`
+  bakes once and writes one PNG a tick shown, `tick-<n>.png`, in the scene's ticks (24 a second). It holds every
+  frame in memory until it writes, so give a long span `--every`. A glyph theme's `shot`, `look`, `clip` and `moments`
+  take `--value <name>=<value>`, and its moments may pin a number or fire an event in a step (`number waited 30`,
+  `fire meteor`) and expect `in:<number>:<from>:<to>`.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
   the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
   refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before

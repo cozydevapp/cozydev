@@ -93,7 +93,9 @@ Their choices go into the design, marked with their name, and the design is kept
   second), and put it in the same moments with `cozydev-theme stage Themes/<name> <moment>`, which holds the app to
   the moment's `expect` and with `--compare` says where the app and the tool's run differ. Between stagings, drive it
   by hand with `remote at 16:30`, `remote signal asking`, `remote weather 95 22`, `remote event <kind>`, `remote speed
-  1800`; a picture you find there is kept for the tool with `moment save`. For drawing round after round, the live
+  1800`, and for a glyph theme `remote number <name> <value|off>` (pins one of `waited`, `worked`, `activity`,
+  `weekday` and the moon's four numbers, or gives it back) and `remote fire <event>` (`meteor`, `newDay` or the
+  theme's own), the same words a moment's step takes (`{"at": 0, "do": "number moonlight 1"}`); a picture you find there is kept for the tool with `moment save`. For drawing round after round, the live
   preview is quicker: `cozydev-theme watch Themes/<name>` in one terminal bakes at every save, and the installed app
   started from another with `COZYDEV_DEV=1 COZYDEV_STATE_DIR=$(mktemp -d) COZYDEV_THEME=$PWD/Themes/<name>/<name>.scene.json
   <the app>/Contents/MacOS/cozydev` shows each save within about a second; the state folder of its own keeps it off
