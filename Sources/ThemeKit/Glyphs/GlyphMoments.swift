@@ -309,10 +309,11 @@ public enum GlyphMoments {
     }
 
     /// "at 3.5 s the scene held asking, shows:lotus-lit": the last sample at or before the second, or the first when
-    /// none is, its wind left out.
+    /// none is, its wind and its numbers left out.
     static func shown(at seconds: Double, in samples: [(seconds: Double, state: [String])]) -> String {
         guard let sample = samples.last(where: { $0.seconds <= seconds }) ?? samples.first else { return "the run has no state" }
-        let words = sample.state.filter { !$0.hasPrefix(GlyphScene.windPrefix) }
+        let words = sample.state
+            .filter { !$0.hasPrefix(GlyphScene.windPrefix) && !$0.hasPrefix(GlyphScene.numberPrefix) }
         return "at \(Expectations.plain(sample.seconds)) s the scene held "
             + (words.isEmpty ? "nothing" : words.map(Printable.atom).joined(separator: ", "))
     }

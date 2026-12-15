@@ -95,6 +95,17 @@ import CozyCore
 
     // MARK: Tests
 
+    @Test func theStateGivesEachNumberBesideTheWind() {
+        let scene = GlyphScene(theme: Self.flat(), world: { WorldInputs() })
+        var signals = SceneSignals()
+        signals.numbers["waited"] = 12.3456
+        signals.waitedSince = Self.noon.addingTimeInterval(-3600)
+        let state = scene.state(view: 1, frame: Self.frame(960, 600, textRight: 720, signals: signals))
+        // The pinned wait, to three decimals, and one line for each number the theme may ask.
+        #expect(state.contains("number:waited=12.346"), "\(state)")
+        #expect(state.filter { $0.hasPrefix(GlyphScene.numberPrefix) }.count == GlyphNumber.allCases.count, "\(state)")
+    }
+
     @Test func aMotifIsDrawnInItsCellAtTheRightEdge() throws {
         let scene = GlyphScene(theme: Self.flat(), world: { WorldInputs() })
         let image = try render(scene, Self.frame(960, 600, textRight: 720))

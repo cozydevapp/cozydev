@@ -64,6 +64,8 @@ public struct WorldSnapshot: Equatable, Sendable {
     /// Set by the scene when the theme lets snow fall as rain: the snow is then wet to him, to the routine, to an
     /// item and to the klump, as the rain is.
     public var snowIsRain = false
+    /// Where the snapshot was made, which the moon's bearing and the meteors' radiants are read from.
+    public var place: Place = Astro.stockholm
 
     /// Drizzle, rain or thunder, and snow where it falls as rain: what makes him, and his things, wet.
     public var wet: Bool {
@@ -175,6 +177,6 @@ public struct WorldTracker {
             comet: comet,
             iss: inputs.iss.flatMap { ISSOrbit.pass($0, at: date, place: place) },
             fullMoon: moon.illumination > 0.95 && moon.position.elevation > 0,
-            lateNight: (0..<3).contains(calendar.component(.hour, from: date)))
+            lateNight: (0..<3).contains(calendar.component(.hour, from: date)), place: place)
     }
 }

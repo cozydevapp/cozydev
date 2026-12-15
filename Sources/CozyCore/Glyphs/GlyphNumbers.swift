@@ -1,0 +1,90 @@
+import Foundation
+
+/// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's and the
+/// counts the scene already gives.
+public enum GlyphNumber: String, CaseIterable, Sendable {
+    case worked, waited, activity, moonlight, moonPhase, moonBearing, moonElevation, weekday, wind, cover, commits,
+        contextTenths, agents
+
+    /// The values the number takes; whatever is pinned or worked out is held to it.
+    public var span: ClosedRange<Double> {
+        switch self {
+        case .worked: 0...24
+        case .waited: 0...240
+        case .activity, .moonlight, .moonPhase, .cover: 0...1
+        case .moonBearing: -180...180
+        case .moonElevation: -90...90
+        case .weekday: 1...7
+        case .wind: 0...GlyphNumbers.strongestWind
+        case .commits: 0...Double(GardenState.full)
+        case .contextTenths: 0...10
+        case .agents: 0...Double(TabAgent.agentCap)
+        }
+    }
+}
+
+/// Each number worked out from the window's signals, the world and the moment. The signals hold stamps and sums only,
+/// so a number that moves with the clock (the wait, the work day, the activity) is worked out here at every asking.
+public enum GlyphNumbers {
+    /// What `activity` never falls under while a tab of the window works.
+    public static let activityFloor = 0.15
+    /// The seconds `activity` takes to fall from 1 to nothing after an event, were there no floor.
+    public static let activityFall = 30.0
+    /// The strongest wind `wind` gives, in m/s: past any gust the weather feed reports.
+    public static let strongestWind = 60.0
+
+    /// The number at `date`, before it is held to its span. A stamp after the moment (a clock set back, a stamp kept
+    /// across a restart) counts as the moment itself: the wait is nothing, the activity at its event, and the work day
+    /// its sum without the stretch.
+    public static func value(
+        _ number: GlyphNumber, world: WorldSnapshot, signals: SceneSignals, at date: Date
+    ) -> Double {
+        func age(_ stamp: Date) -> TimeInterval { max(date.timeIntervalSince(stamp), 0) }
+        switch number {
+        case .worked:
+            let seconds = signals.worked + (signals.workedSince.map(age) ?? 0)
+            return min(max(seconds, 0), WorkDay.longest) / 3600
+        case .waited:
+            guard let since = signals.waitedSince else { return 0 }
+            return min(age(since) / 60, number.span.upperBound)
+        case .activity:
+            guard signals.tabsWorking else { return 0 }
+            guard let at = signals.activityAt else { return activityFloor }
+            return max(activityFloor, 1 - age(at) / activityFall)
+        case .moonlight:
+            let moon = world.moon
+            let height = max(sin(moon.position.elevation * .pi / 180), 0)
+            return moon.illumination * height * (1 - 0.85 * world.cover)
+        case .moonPhase:
+            // The lit share is (1 − cos(2π × phase)) / 2, so the phase is read back from it, and the wane is the
+            // second half of the turn.
+            let lit = min(max(world.moon.illumination, 0), 1)
+            let half = acos(1 - 2 * lit) / (2 * .pi)
+            return world.moon.isWaxing ? half : 1 - half
+        case .moonBearing:
+            // North of the equator the moon stands highest in the south (azimuth 180), south of it in the north.
+            let azimuth = world.moon.position.azimuth
+            return wrapped(world.place.latitude >= 0 ? azimuth - 180 : azimuth)
+        case .moonElevation:
+            return world.moon.position.elevation
+        case .weekday:
+            if (1...7).contains(signals.weekday) { return Double(signals.weekday) }
+            // No work day yet: the 06–06 day the moment itself lies in.
+            let calendar = Calendar.autoupdatingCurrent
+            var day = WorkDay()
+            day.day = GardenDay.name(at: date, calendar: calendar)
+            return Double(day.weekday(calendar: calendar))
+        case .wind: return world.wind
+        case .cover: return world.cover
+        case .commits: return Double(signals.commits)
+        case .contextTenths: return Double(signals.contextTenths ?? 0)
+        case .agents: return Double(signals.agents)
+        }
+    }
+
+    /// Degrees wrapped to −180…180.
+    static func wrapped(_ degrees: Double) -> Double {
+        let turned = (degrees + 180).truncatingRemainder(dividingBy: 360)
+        return (turned < 0 ? turned + 360 : turned) - 180
+    }
+}

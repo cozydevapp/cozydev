@@ -68,4 +68,19 @@ import Testing
         #expect(!conditions(signals).holds(["compacting"]))
         #expect(conditions(signals).holds(["!compacting"]))
     }
+
+    @Test func aConditionHoldsWhileItsNumberLiesInItsSpan() {
+        func waited(_ minutes: Double) -> GlyphConditions {
+            var signals = SceneSignals()
+            signals.waitedSince = Self.now.addingTimeInterval(-minutes * 60)
+            return conditions(signals)
+        }
+        for (minutes, inside) in [(4.0, false), (5, true), (30, true), (45, true), (46, false)] {
+            #expect(waited(minutes).holds(["in:waited:5:45"]) == inside, "\(minutes) minutes")
+            #expect(waited(minutes).holds(["!in:waited:5:45"]) == !inside, "\(minutes) minutes")
+        }
+        #expect(GlyphConditions.knows("in:waited:5:45"))
+        #expect(!GlyphConditions.knows("in:hunger:0:1"))
+        #expect(!GlyphConditions.knows("in:waited:9:3"))
+    }
 }

@@ -73,7 +73,8 @@ public enum GlyphStudio {
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
-        let state = run.samples.last?.state.filter { !$0.hasPrefix(GlyphScene.windPrefix) } ?? []
+        let state = run.samples.last?.state
+            .filter { !$0.hasPrefix(GlyphScene.windPrefix) && !$0.hasPrefix(GlyphScene.numberPrefix) } ?? []
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
             + "; " + GlyphShot.said(theme: theme, options: run.options)

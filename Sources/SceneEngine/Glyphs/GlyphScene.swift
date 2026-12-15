@@ -810,9 +810,10 @@ public final class GlyphScene: SceneSelfDrawing {
     public func stats(view: Int) -> GlyphFrameStats? { views[view]?.stats }
 
     /// The view's state for a frame, as a moment's expectations read it: the atoms of the theme's conditions that hold
-    /// for the frame (as `GlyphAtom` names them, with every `tool:<kind>` that holds), the wind as `wind:<m/s>`, then
-    /// `shows:<name>` for each layer and field that showed in the view's last frame and `playing:<name>` for each clip
-    /// that played. Ask it after the frame's `revision`, which steps the view's player for the frame.
+    /// for the frame (as `GlyphAtom` names them, with every `tool:<kind>` that holds), the wind as `wind:<m/s>`, each
+    /// number as `number:<name>=<value>`, then `shows:<name>` for each layer and field that showed in the view's last
+    /// frame and `playing:<name>` for each clip that played. Ask it after the frame's `revision`, which steps the view's
+    /// player for the frame.
     public func state(view: Int, frame: SceneFrame) -> [String] {
         Self.state(conditions(frame: frame), shown: shown(view: view), playing: playing(view: view))
     }
@@ -845,10 +846,13 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// How the state gives the wind, which `windAtLeast:<m/s>` is read against.
     public static let windPrefix = "wind:"
+    /// How the state gives a number, `number:<name>=<value>`, which `in:<number>:<from>:<to>` is read against.
+    public static let numberPrefix = "number:"
 
     static func state(_ conditions: GlyphConditions, shown: [String], playing: [String]) -> [String] {
         let wind = (conditions.world.wind * 100).rounded() / 100
-        return stateAtoms.filter { conditions.holds([$0]) } + [windPrefix + "\(wind)"]
+        let numbers = GlyphNumber.allCases.map { numberPrefix + $0.rawValue + "=" + number(conditions.number($0)) }
+        return stateAtoms.filter { conditions.holds([$0]) } + [windPrefix + "\(wind)"] + numbers
             + shown.map { "shows:" + $0 } + playing.map { "playing:" + $0 }
     }
 

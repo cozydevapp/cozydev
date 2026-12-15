@@ -138,3 +138,13 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     #expect(SceneSignals.tenthSeen(at, selectedSince: nil) == at)
     #expect(SceneSignals.tenthSeen(nil, selectedSince: at) == nil)
 }
+
+@Test func theStudiosWordsPinNumbersAndFireEvents() throws {
+    let s = try SceneSignals.parse("waited=12,worked=3.5,on=meteor", now: now)
+    #expect(s.numbers == ["waited": 12, "worked": 3.5])
+    #expect(s.fired == ["meteor": now])
+    #expect(throws: SceneSignalsError(word: "waited=soon")) { try SceneSignals.parse("waited=soon", now: now) }
+    #expect(throws: SceneSignalsError(word: "on=")) { try SceneSignals.parse("on=", now: now) }
+    // Only the studio's eight numbers are pinned by name: any other is refused as any unknown word is.
+    #expect(throws: SceneSignalsError(word: "wind=3")) { try SceneSignals.parse("wind=3", now: now) }
+}

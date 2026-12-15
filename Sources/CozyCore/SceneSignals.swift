@@ -102,6 +102,11 @@ public struct SceneSignals: Equatable, Sendable {
     public var weekday = 0
     /// When the work day last turned: the first start of work after 06:00.
     public var newDayAt: Date?
+    /// Numbers pinned by name (`GlyphNumber`), for the studio and the remote: a pinned number wins over the one the
+    /// signals and the world give.
+    public var numbers: [String: Double] = [:]
+    /// Events fired by name, at the moment the studio or the remote fired them.
+    public var fired: [String: Date] = [:]
 
     public init() {}
 
@@ -123,6 +128,11 @@ public struct SceneSignals: Equatable, Sendable {
         if let selectedSince, at < selectedSince { return nil }
         return at
     }
+
+    /// The numbers the studio's words pin by name (`waited=12`); any other number is refused as an unknown word is.
+    public static let pinned: Set<String> = Set(
+        [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday]
+            .map(\.rawValue))
 
     /// How long a question waits before it is urgent.
     public static let urgentAfter: TimeInterval = 120
@@ -156,7 +166,8 @@ public struct SceneSignals: Equatable, Sendable {
     /// glow for 3 s, and he packs. Signals that are not walked (`COZYDEV_SCENE_SIGNALS`) read a compaction with
     /// an end as over. "home=6" is the subagents done 6 s after `now`, over 0 and at most 3600, for such a run
     /// too: with "agents=7" the small klumps leave from `now` and come home from then. Signals that are not
-    /// walked keep the count as it is.
+    /// walked keep the count as it is. "waited=12" pins a number a glyph theme asks (`pinned`, any finite value; the
+    /// theme holds it to its span), and "on=meteor" fires the event of that name at `now`.
     public static func parse(_ text: String, now: Date) throws -> SceneSignals {
         var signals = SceneSignals()
         var swarm = false
@@ -221,6 +232,12 @@ public struct SceneSignals: Equatable, Sendable {
                 case "beckon":
                     guard let x = Double(value), x.isFinite else { throw SceneSignalsError(word: word) }
                     signals.beckon = Beckon(x: x, light: .asking, since: now, moving: true, top: Beckon.tabBottom)
+                case "on":
+                    guard !value.isEmpty else { throw SceneSignalsError(word: word) }
+                    signals.fired[value] = now
+                case let name where pinned.contains(name):
+                    guard let number = Double(value), number.isFinite else { throw SceneSignalsError(word: word) }
+                    signals.numbers[name] = number
                 default: throw SceneSignalsError(word: word)
                 }
             }

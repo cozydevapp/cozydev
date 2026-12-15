@@ -4,8 +4,10 @@ import Foundation
 public enum GlyphAtom: Equatable, Sendable {
     case asking, urgent, done, working, compacting, agents, beckon, tool(ToolKind)
     case day, dark, wet, rain, snow, storm, aurora, fullMoon, windAtLeast(Double)
+    /// `in:<number>:<from>:<to>`: the number lies in the span, both ends included.
+    case within(GlyphNumber, from: Double, to: Double)
 
-    /// "asking", "tool:edit", "windAtLeast:8", and "!" before any of them for not.
+    /// "asking", "tool:edit", "windAtLeast:8", "in:waited:5:45", and "!" before any of them for not.
     public static func parse(_ text: String) -> (atom: GlyphAtom, negated: Bool)? {
         var word = Substring(text)
         var negated = false
@@ -37,6 +39,13 @@ public enum GlyphAtom: Equatable, Sendable {
             case "windAtLeast":
                 guard let speed = Double(pair[1]), speed.isFinite else { return nil }
                 atom = .windAtLeast(speed)
+            case "in":
+                // "waited:5:45": a number the engine knows and a span that does not run backwards.
+                let parts = pair[1].split(separator: ":", omittingEmptySubsequences: false)
+                guard parts.count == 3, let number = GlyphNumber(rawValue: String(parts[0])),
+                    let from = Double(parts[1]), let to = Double(parts[2]), from.isFinite, to.isFinite, from <= to
+                else { return nil }
+                atom = .within(number, from: from, to: to)
             default: return nil
             }
         }
@@ -65,6 +74,16 @@ public struct GlyphConditions: Equatable, Sendable {
             guard let (atom, negated) = GlyphAtom.parse(text) else { return false }
             return value(of: atom) != negated
         }
+    }
+
+    /// The number now: the one pinned by name in the signals when there is one, else the one the signals, the world
+    /// and the moment give, held to its span. What is not a number is the span's lower end.
+    public func number(_ number: GlyphNumber) -> Double {
+        let span = number.span
+        let value = signals.numbers[number.rawValue]
+            ?? GlyphNumbers.value(number, world: world, signals: signals, at: date)
+        guard value.isFinite else { return span.lowerBound }
+        return min(max(value, span.lowerBound), span.upperBound)
     }
 
     public func count(_ count: GlyphCount) -> Int {
@@ -108,6 +127,8 @@ public struct GlyphConditions: Equatable, Sendable {
         // `signals.tool` is the tool as the agent holds it (`TabAgent.toolHold`), so it holds as long as that says.
         case .tool(let kind): signals.tool == kind
         case .windAtLeast(let speed): world.wind >= speed
+        // Compared, not made a range: a hand-made atom may run backwards, and then it never holds.
+        case .within(let number, let from, let to): from <= self.number(number) && self.number(number) <= to
         case .day: world.arc?.isDay ?? (world.sun.elevation > 0)
         case .dark: world.nightness > 0.6
         case .storm: world.storm
