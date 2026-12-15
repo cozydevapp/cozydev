@@ -46,8 +46,9 @@ const PLACE = {
   stoneTop: (x) => stoneTopAt(x),
   stoneBox: { x0: STONE.x - STONE.rx - 2, x1: STONE.x + STONE.rx + 4, u0: STONE.foot - 10, u1: STONE.foot + STONE.h + 4 },
   // The gap in the crowns, facing the moon's highest stand: its box (`GAP` and `gapIn` give its ragged shape).
-  // Everything bright in it lies in the strip's right 150 pt (C4), and all but its top 2 pt show in a window of 600.
-  gap: { x0: 154, x1: 233, u0: 534, u1: 602 },
+  // Everything bright in it lies in the strip's right 150 pt (C4), and a band of crowns 20 pt deep lies over it in a
+  // window of 600.
+  gap: { x0: 155, x1: 225, u0: 532, u1: 578 },
   // He comes in from the window's right edge behind the near stem and stands right of the stone (his feet).
   manEnters: { x: 262, u: 10 },
   manStands: { x: 206, u: 12 },
@@ -59,38 +60,55 @@ PLACE.manLight = { fire: norm([-0.13, 0.95, 0.3]), key: norm([-0.2, 0.85, 0.48])
 // Where a grown form can reach: up from the root, leaning outward to each side.
 PLACE.crystalBox = { x0: ROOT_X - 46, x1: ROOT_X + 46, u0: PLACE.root.u - 2, u1: PLACE.root.u + 118 };
 
-// The gap: an opening in the crowns high over the lantern where three crowns fail to meet, a hole of three rounded
-// lobes, the two lower ones where the moon rises into it and sets out of it, its edge ragged by boughs and needles
-// at three scales. How far (x, u) lies inside it, under 1 inside.
-const GAP = { x: 193, u: 566, rx: 34, ru: 40 };
-const GAP_LOBES = [[193, 570, 30, 32], [171, 549, 17, 15], [215, 552, 18, 14]];
+// The gap: an opening in the crowns high over the lantern where three crowns fail to meet, wider than tall, its lower
+// left lobe where the moon rises into it and its lower right where it sets out of it, its rim ragged by boughs and
+// needles at three scales. How far (x, u) lies inside it, under 1 inside. Its top stays well under a window of 600's
+// top edge, so a band of crowns closes it there too.
+const GAP = { x: 190, u: 552, rx: 32, ru: 26 };
+const GAP_LOBES = [[191, 554, 28, 20], [168, 547, 13, 11], [211, 543, 13, 10], [184, 568, 12, 9]];
+// The crowns that push into it: a clump hanging into its top right and one rising into its lower left, so it is the
+// space between crowns and not a hole cut in one.
+const GAP_CROWNS = [[207, 576, 11, 10], [160, 532, 10, 8], [226, 556, 6, 7]];
 function gapIn(x, u) {
   let d = 9;
   for (const [lx, lu, rx, ru] of GAP_LOBES) d = Math.min(d, Math.hypot((x - lx) / rx, (u - lu) / ru));
-  const rag = 1 + 0.2 * fbm(x / 13 + 11, u / 11) + 0.1 * fbm(x / 4.5, u / 4 + 3) + 0.06 * fbm(x / 1.6, u / 1.5 + 7);
+  for (const [cx, cu, rx, ru] of GAP_CROWNS) {
+    const e = Math.hypot((x - cx) / rx, (u - cu) / ru);
+    if (e < 1) d = Math.max(d, 1 + 0.5 * (1 - e));
+  }
+  const rag = 1 + 0.22 * fbm(x / 11 + 11, u / 9) + 0.12 * fbm(x / 4, u / 3.5 + 3) + 0.07 * fbm(x / 1.6, u / 1.5 + 7);
   return d * rag;
 }
-// Twigs of the crowns round the gap reaching into it, each a thin dark bough from its edge thinning to a spray of
-// needles at its tip: `a` where it leaves the crowns, `b` its tip, `r` its half width at `a`. The moon passes behind
-// them.
+// The boughs of the crowns round the gap reaching across it, so the moon is seen through twigs wherever it stands: each
+// a thin dark bough from the rim, sagging under its own weight, thinning to its tip, with sprays of needles along its
+// outer part. `a` where it leaves the crowns, `b` its tip, `sag` how far its middle hangs, `spray` its needles' reach.
 const TWIGS = [
-  { a: [150, 604], b: [180, 592], r: 0.9 }, { a: [240, 562], b: [212, 568], r: 0.8 },
-  { a: [201, 516], b: [195, 540], r: 0.8 }, { a: [234, 598], b: [214, 607], r: 0.7 },
-  { a: [156, 548], b: [172, 556], r: 0.6 },
+  { a: [148, 546], b: [204, 540], sag: 3, spray: 3.4 },  // low across the left and the middle, where the moon rises
+  { a: [238, 562], b: [178, 557], sag: 3, spray: 3.4 },  // across the middle from the right, at the moon's usual height
+  { a: [234, 538], b: [200, 547], sag: 1.5, spray: 3 },  // up into the right lobe, where it sets
+  { a: [196, 592], b: [194, 562], sag: 0, spray: 3.2 },  // a bough hanging from the crowns over the gap
+  { a: [146, 574], b: [182, 566], sag: 2, spray: 3 },    // across the upper left
+  { a: [158, 520], b: [172, 552], sag: 0, spray: 2.6 },  // a twig standing up into the lower left
 ];
+// How much of a cell of the canopy (2 pt) a bough or its needles cover at (x, u): the bough itself sinks to the share
+// a thin bough covers, the needles to less, so the moon shows through between them in dots; 0 where none is.
 function twigAt(x, u) {
+  let most = 0;
   for (const t of TWIGS) {
     const dx = t.b[0] - t.a[0], du = t.b[1] - t.a[1], n = dx * dx + du * du;
     const s = clamp(((x - t.a[0]) * dx + (u - t.a[1]) * du) / n, 0, 1);
-    const cx = t.a[0] + dx * s, cu = t.a[1] + du * s;
-    const sag = 1.2 * Math.sin(Math.PI * s);                   // a bough bends down under its own weight
-    const off = Math.hypot(x - cx, u - (cu - sag));
-    if (off < Math.max(mix(t.r, 0.35, s), 1.05)) return true;   // the canopy's cells are 2 pt
-    // The needles along its last half and round its tip, a spray in dots.
-    const spray = smooth(0.4, 1, s) * (s >= 1 ? smooth(4, 1, off) : 1);
-    if (off < 2.6 * spray && h2(x * 1.7, u * 2.3) < 0.55 * spray) return true;
+    const cx = t.a[0] + dx * s, cu = t.a[1] + du * s - t.sag * Math.sin(Math.PI * s);
+    const off = Math.hypot(x - cx, u - cu);
+    if (off < 1.05) most = Math.max(most, mix(1, 0.7, s));
+    // The needles along its outer two thirds, a spray hanging a little under the bough, thinning to its tip.
+    const reach = t.spray * smooth(0.3, 0.6, s) * (1 - 0.4 * smooth(0.8, 1, s));
+    const below = u < cu ? 1 : 0.6;
+    if (off < reach * below) {
+      const needle = vnoise(x / 1.2 + t.a[0], u / 0.9);
+      most = Math.max(most, clamp((needle - 0.3) * 1.6, 0, 0.8) * smooth(reach, reach * 0.3, off));
+    }
   }
-  return false;
+  return most;
 }
 
 // ---- the stems -----------------------------------------------------------------------------------------------------
@@ -227,7 +245,7 @@ function crownIn(c, x, u) {
 }
 // The clump in front at (x, u) and its tuft.
 function crownAt(x, u) {
-  if (u > 500 && gapIn(x, u) < 1) return null;           // the gap: open sky
+  if (u > 480 && gapIn(x, u) < 1) return null;           // the gap: open sky
   let hit = null;
   for (const c of CROWNS) {
     const at = crownIn(c, x, u);
@@ -328,27 +346,35 @@ function drawCanopy(g, S) {
       const { share, hit } = canopyIn(x, u, f.cell.width, f.cell.height);
       // The crowns thin toward the text too, more along its top lines, and the far clumps sink into the mist.
       const thin = smooth(0, 44, x) * (1 - 0.6 * smooth(90, 20, x) * smooth(520, 600, u));
-      // In the gap nothing is laid where no bough is, so the sky's still under the crowns shows, and the moon and
-      // the stars in it; its edge is the crowns' own, standing in the sky as dots.
-      const gap = u > 500 ? gapIn(x, u) : 9;
-      if (!hit || share * thin * (1 - 0.35 * hit.c.far) <= h2(x * 0.71, u * 1.37)) {
-        if (gap >= 1.02) f.tone(i, j, air);
-        else if (twigAt(x, u)) f.tone(i, j, { surface: S.canopy, tone: 0.02 });
+      // Round the gap the crowns close with no hole in them, and their rim stands in the sky as needles: a block sinks
+      // by the share of crown it covers, broken by the needles, so the sky's still under the crowns and the moon and
+      // the stars in it show between them in dots; the boughs that reach across it sink the same way (`twigAt`). In
+      // the gap itself nothing else is laid.
+      const gap = u > 480 ? gapIn(x, u) : 9;
+      if (gap < 1.9) {
+        const needles = hit ? clamp(share * (1 - 0.35 * hit.c.far) * (0.75 + 0.5 * vnoise(x / 1.4 + 3, u / 1.1)), 0, 1) : 0;
+        let cover = Math.max(needles, smooth(1, 1.3, gap));
+        if (gap < 1.1) cover = Math.max(cover, twigAt(x, u));
+        if (cover < 0.07) return;
+        lay(f, i, j, S.canopy, hit ? crownTone(hit, x, u) * 0.1 : 0.02, cover);
         return;
       }
-      const c = hit.c;
-      // Each tuft lit along its top and its right, where the crowns open to the sky, dark beneath where the next tuft
-      // overhangs it; the clump as a whole darker low; needles in dots; the far clumps dim.
-      const top = smooth(-0.35, 0.75, hit.du + 0.35 * hit.dx) * smooth(1.05, 0.45, hit.k);
-      const rim = smooth(0.6, 0.98, hit.k) * smooth(-0.2, 0.6, hit.du + 0.5 * hit.dx);
-      const whole = smooth(c.u - c.R * 0.5, c.u + c.R * 0.4, u);
-      const needles = vnoise(x / 2.1 + c.seed, u / 1.5);
-      let tone = (0.03 + 0.44 * top + 0.2 * rim + 0.12 * whole + 0.12 * (needles - 0.5)) * (1 - 0.55 * c.far);
-      // Round the gap the boughs stand against the sky: dark, their light from behind them.
-      tone *= 1 - 0.9 * smooth(2.3, 1.05, gap);
-      f.tone(i, j, { surface: S.canopy, tone: clamp(tone, 0.01, 0.62) });
+      if (!hit || share * thin * (1 - 0.35 * hit.c.far) <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
+      // Near the gap the boughs stand against the sky: dark, their light from behind them.
+      f.tone(i, j, { surface: S.canopy, tone: clamp(crownTone(hit, x, u) * (1 - 0.9 * smooth(2.6, 1.9, gap)), 0.01, 0.62) });
     });
   });
+}
+// A crown's tone at (x, u) of its tuft `hit`: each tuft lit along its top and its right, where the crowns open to the
+// sky, dark beneath where the next tuft overhangs it; the clump as a whole darker low; needles in dots; the far clumps
+// dim.
+function crownTone(hit, x, u) {
+  const c = hit.c;
+  const top = smooth(-0.35, 0.75, hit.du + 0.35 * hit.dx) * smooth(1.05, 0.45, hit.k);
+  const rim = smooth(0.6, 0.98, hit.k) * smooth(-0.2, 0.6, hit.du + 0.5 * hit.dx);
+  const whole = smooth(c.u - c.R * 0.5, c.u + c.R * 0.4, u);
+  const needles = vnoise(x / 2.1 + c.seed, u / 1.5);
+  return clamp((0.03 + 0.44 * top + 0.2 * rim + 0.12 * whole + 0.12 * (needles - 0.5)) * (1 - 0.55 * c.far), 0.01, 0.62);
 }
 
 // 9: the far stems in the mist, a still in steps of 2: pale with distance, sinking into the air upward and toward the

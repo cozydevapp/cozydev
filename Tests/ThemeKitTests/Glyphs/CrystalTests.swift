@@ -438,9 +438,8 @@ import Testing
 
     // MARK: The sky
 
-    /// The gap in the crowns as a window of 960 × 600 shows it, in points of the canvas: `PLACE.gap` in wood.js, its top
-    /// held 2 pt under the window's.
-    static let gap = (x0: 154.0, x1: 233.0, u0: 534.0, u1: 598.0)
+    /// The gap in the crowns, in points of the canvas: `PLACE.gap` in wood.js.
+    static let gap = (x0: 155.0, x1: 225.0, u0: 532.0, u1: 578.0)
 
     /// The middle of the brightest 3 × 3 pt block of a box of the canvas, by the sum of its pixels' channels.
     static func brightest(_ image: RGBAImage, in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> (x: Double, u: Double) {
@@ -466,7 +465,7 @@ import Testing
 
     /// The moon stands where the real one does: on a night with the moon full, at 35° and its light pinned, with its
     /// bearing near the left end of the gap's span and then near its right end, the brightest 3-pt block of the gap
-    /// lies in its left half and then in its right (read five of the moon's 4-s inertias after the pin).
+    /// lies in its left half and then in its right (read 20 s after the pin, once the cover has let the moon out).
     @Test func theMoonCrossesTheGapWithItsBearing() throws {
         let tick = 20 * 24 + 1, middle = (Self.gap.x0 + Self.gap.x1) / 2
         let moon = ["moonElevation": 35.0, "moonPhase": 0.5, "moonlight": 0.6]
@@ -484,15 +483,28 @@ import Testing
     /// moon's light too, by its own follow.
     static let stoneUnderTheCrystal = (x0: stoneBox.x0, x1: stoneBox.x1, u0: stoneBox.u0, u1: crystalBox.u0 - 2)
 
-    /// The moon's light lies on the wood while it shines and on nothing at a new moon: with the moon out of the gap
-    /// (bearing 120°) and `moonlight` pinned at 0.6 and then at 0, read five of its 3-s inertias after the pin, the
-    /// stone under the crystal and a stem differ between the two.
-    @Test func theMoonlightLiesOnTheStoneAndTheStemsWhileTheMoonShines() throws {
+    /// The halves of a box left and right of x.
+    static func halves(_ box: (x0: Double, x1: Double, u0: Double, u1: Double), at x: Double)
+        -> (left: (x0: Double, x1: Double, u0: Double, u1: Double), right: (x0: Double, x1: Double, u0: Double, u1: Double)) {
+        ((box.x0, x, box.u0, box.u1), (x, box.x1, box.u0, box.u1))
+    }
+
+    /// The moon's light comes from the gap, up and to the right of the stone: with the moon out of the gap (bearing
+    /// 120°) and `moonlight` pinned at 0.6 and then at 0, read five of its 3-s inertias after the pin, the light changes
+    /// the stone's half toward the gap and the stem's edge toward it at least three times as much as their far halves,
+    /// and the lit half of each, at least a tenth of its pixels (a lit side, not a speckle).
+    @Test func theMoonlightLiesOnTheSidesOfTheStoneAndTheStemsThatFaceTheGap() throws {
         let tick = 20 * 24 + 1
         let moon = ["moonElevation": 35.0, "moonPhase": 0.5, "moonBearing": 120]
         let lit = try Self.frames(moon.merging(["moonlight": 0.6]) { $1 }, at: [tick])[0]
         let dark = try Self.frames(moon.merging(["moonlight": 0]) { $1 }, at: [tick])[0]
-        let stone = Self.differing(lit, dark, in: Self.stoneUnderTheCrystal), stem = Self.differing(lit, dark, in: Self.stemBox)
-        #expect(stone > 0 && stem > 0, "pixels the moonlight changes on the stone, \(stone), and on the stem, \(stem)")
+        let scale = Double(GlyphShot.scale)
+        for (name, box, middle) in [("stone", Self.stoneUnderTheCrystal, Double(126)), ("stem", Self.stemBox, 86.0)] {
+            let (far, near) = Self.halves(box, at: middle)
+            let (dim, bright) = (Self.differing(lit, dark, in: far), Self.differing(lit, dark, in: near))
+            let area = Int((near.x1 - near.x0) * (near.u1 - near.u0) * scale * scale)
+            #expect(bright >= 3 * dim && bright * 10 >= area,
+                    "pixels the moonlight changes on the \(name)'s far half, \(dim), and its half toward the gap, \(bright), of \(area)")
+        }
     }
 }
