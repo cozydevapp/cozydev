@@ -86,6 +86,12 @@ public struct SceneSignals: Equatable, Sendable {
     public var gardenUp: Int?
     /// When the remote last asked for a conjuring: his ten minutes between two are forgotten at that moment.
     public var conjureAskedAt: Date?
+    /// Since when the window has waited for you, whether or not its alarm still lives (`AlarmChoice.waited`).
+    public var waitedSince: Date?
+    /// The latest tool, subagent or prompt event among the window's tabs (`TabAgent.eventAt`): the time alone.
+    public var activityAt: Date?
+    /// Whether any of the window's tabs is at work.
+    public var tabsWorking = false
 
     public init() {}
 

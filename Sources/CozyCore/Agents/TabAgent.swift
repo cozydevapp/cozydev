@@ -109,6 +109,12 @@ public struct TabAgent: Equatable, Sendable {
     /// A compaction has ended since the last reading.
     private var compactedSinceReading = false
 
+    /// The moment of the tab's latest tool start or end, subagent start or stop, or prompt: the time alone.
+    public private(set) var eventAt: Date?
+    /// The user's first key or click in the tab since the wait that was open began. Kept once a wait, not at every
+    /// key, so that typing changes the tab only where it ends a wait.
+    private var inputAt: Date?
+
     public init() {}
 
     var recordCount: Int { records.count }
@@ -162,6 +168,7 @@ public struct TabAgent: Equatable, Sendable {
     /// The user pressed a key or clicked in the tab with its window in front.
     /// This only clears what has finished; a question stays until answered.
     public mutating func userInput(at date: Date) {
+        if let since = waitingSince, (inputAt ?? .distantPast) < since { inputAt = date }
         rest?.seen = true
         carried = nil
         for key in records.keys {
@@ -198,6 +205,10 @@ public struct TabAgent: Equatable, Sendable {
     /// What a hook said, as the helper passed it on.
     public mutating func apply(_ event: HookEvent, at date: Date) {
         settle(at: date)
+        switch event {
+        case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = date
+        default: break
+        }
         switch event {
         case .sessionStart(let id):
             // Another session: what the last one left open is over. The same
@@ -422,6 +433,15 @@ public struct TabAgent: Equatable, Sendable {
         return root.since
     }
 
+    /// When the tab's wait began, for as long as it waits, whether or not its alarm is still on: the scene can
+    /// count how long you have been waited for. It ends where the wait does, and when the user types in the tab,
+    /// which answers a question as far as the scene knows. A wake nobody typed is no wait past its bridge.
+    public func waitSince(at date: Date) -> Date? {
+        guard waiting(at: date) != .none, let since = waitingSince else { return nil }
+        if let inputAt, inputAt >= since { return nil }
+        return since
+    }
+
     public func alarm(at date: Date) -> AlarmPhase {
         guard let since = waitingSince, waiting(at: date) != .none else { return .off }
         let waited = date.timeIntervalSince(since)
@@ -439,6 +459,12 @@ public struct TabAgent: Equatable, Sendable {
         case .none:
             return root?.report.state == .working && shownRest == nil ? .working(tool(at: date)) : .none
         }
+    }
+
+    /// Whether the tab's agent is at work: its dot shows work, so a rest or a wake still in its bridge is not.
+    public func works(at date: Date) -> Bool {
+        if case .working = dot(at: date) { return true }
+        return false
     }
 
     /// The tab as the scene reads it. The alarm decides whether a wait shows

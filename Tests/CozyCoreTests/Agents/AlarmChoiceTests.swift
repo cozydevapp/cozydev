@@ -163,4 +163,25 @@ import Testing
         #expect(s.beckon == nil)
         #expect(s.waiting == .none)
     }
+
+    @Test func theWindowsWaitIsTheSelectedTabsBeforeAnotherTabsLongerOne() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let now = at(TabAgent.alarmEnds + 600)
+        let selected = asking(at: now.timeIntervalSince(t) - 120)
+        let other = asking(at: now.timeIntervalSince(t) - 40 * 60)
+        // The selected tab's own wait comes first, though another has waited longer.
+        #expect(AlarmChoice.waited(tabs: [(a, selected), (b, other)], selected: a, at: now)
+            == now.addingTimeInterval(-120))
+        // When the selected waits for nothing, the other's counts, though its alarm is off.
+        #expect(other.alarm(at: now) == .off)
+        let idle = agent(.working)
+        #expect(AlarmChoice.waited(tabs: [(a, idle), (b, other)], selected: a, at: now)
+            == now.addingTimeInterval(-40 * 60))
+        // With two others, the earlier.
+        let third = done(at: now.timeIntervalSince(t) - 300)
+        #expect(AlarmChoice.waited(tabs: [(a, idle), (c, third), (b, other)], selected: a, at: now)
+            == now.addingTimeInterval(-40 * 60))
+        // None waits: nothing.
+        #expect(AlarmChoice.waited(tabs: [(a, idle), (b, agent(.working))], selected: a, at: now) == nil)
+    }
 }

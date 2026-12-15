@@ -27,6 +27,13 @@ public enum AlarmChoice {
         return best.id == selected ? .lantern : .tab(best.id)
     }
 
+    /// Since when the window has waited for the user, whether or not an alarm still lives: the selected tab's
+    /// wait when it has one, else the earliest among the other tabs'; nil when no tab waits.
+    public static func waited(tabs: [(id: UUID, agent: TabAgent)], selected: UUID?, at date: Date) -> Date? {
+        if let own = tabs.first(where: { $0.id == selected })?.agent.waitSince(at: date) { return own }
+        return tabs.filter { $0.id != selected }.compactMap { $0.agent.waitSince(at: date) }.min()
+    }
+
     /// What a window says to its scene: the selected tab's signals, and when
     /// another tab is the one the alarm goes to, that tab's beckon instead of
     /// the selected tab's own wait. `spot` gives a tab's middle and its own

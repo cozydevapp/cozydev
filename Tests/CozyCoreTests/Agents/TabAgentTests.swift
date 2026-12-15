@@ -276,4 +276,39 @@ import Testing
         ) { _ in 100 }
         #expect(window.workingSince == at(10))
     }
+
+    @Test func aWaitOutlivesItsAlarmAndEndsWhenTheUserTypes() {
+        var a = agent(asking())
+        let late = at(TabAgent.alarmEnds + 60)
+        // The alarm is off and the scene's signals wait for nothing, as they always have.
+        #expect(a.alarm(at: late) == .off)
+        #expect(a.signals(at: late).waiting == .none && a.signals(at: late).waitingSince == nil)
+        // The wait itself goes on, from the question's moment.
+        #expect(a.waitSince(at: late) == t)
+        a.userInput(at: late)
+        #expect(a.waitSince(at: late.addingTimeInterval(1)) == nil)
+    }
+
+    @Test func aWakeNobodyTypedIsNoWaitPastItsBridge() {
+        var a = agent(ProgramStatusReport(state: .working, app: "claude-code"))
+        a.apply(.turnEnded(rests: true), at: at(10))
+        a.apply(.promptSubmitted, at: at(30))
+        // Within the bridge the wake is not yet work, and the rest's wait is carried.
+        #expect(a.waitSince(at: at(30 + TabAgent.wakeBridge / 2)) == at(10))
+        // Past it the wake is work, and nothing waits.
+        #expect(a.waitSince(at: at(30 + TabAgent.wakeBridge + 1)) == nil)
+    }
+
+    @Test func aTabsLatestEventIsStamped() {
+        var a = agent(ProgramStatusReport(state: .working, app: "claude-code"))
+        #expect(a.eventAt == nil)
+        a.apply(.toolStarted(call: "c", kind: .read), at: at(1))
+        a.apply(.toolEnded(call: "c"), at: at(2))
+        a.apply(.agentStarted("ag"), at: at(3))
+        #expect(a.eventAt == at(3))
+        // A reading of the context and a session's start are no work.
+        a.apply(.contextFill(session: "s", percent: 40), at: at(4))
+        a.apply(.sessionStart(session: "s"), at: at(5))
+        #expect(a.eventAt == at(3))
+    }
 }

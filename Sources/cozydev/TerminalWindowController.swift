@@ -688,6 +688,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         next.lastTenthAt = SceneSignals.tenthSeen(next.lastTenthAt, selectedSince: selectedSince)
         // The tab the subagents are counted in: when it changes, the small klumps are where they belong at once.
         next.selected = strip.selectedID
+        // What a glyph theme's numbers are worked out from: stamps and a flag, never a value that moves by itself.
+        next.waitedSince = AlarmChoice.waited(tabs: tabs, selected: strip.selectedID, at: now)
+        next.activityAt = tabs.compactMap { $0.agent.eventAt }.max()
+        next.tabsWorking = tabs.contains { $0.agent.works(at: now) }
         guard next != sceneSignals else { return }
         sceneSignals = next
         sceneView.signalsChanged()
