@@ -88,7 +88,7 @@ function barkTone(s, x, u, a) {
 function stemCover(s, x, u) {
   const away = Math.abs(x - ROOT_X);
   const up = smooth(110, 520, u + 0.9 * away), inward = smooth(110, 0, x);
-  const carried = s && s.crown ? 0.5 * smooth(s.crown + 12, s.crown - 4, u) : 0;
+  const carried = s.crown ? 0.5 * smooth(s.crown + 12, s.crown - 4, u) : 0;
   return clamp(Math.max(1 - 0.82 * up - 0.35 * inward, carried), 0.1, 1);
 }
 
@@ -447,7 +447,8 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
         const half = width * (0.33 + 0.25 * tg.base) * Math.pow(Math.sin(Math.PI * Math.min(1, (tt + 0.18) / 1.18)), 0.7) * Math.pow(1 - tt, 0.45)
           * (1 - 0.35 * tt);
         const dx = (x - r.x - tg.dx - tg.lean * tt * tt - waver) / Math.max(0.4, half);
-        const lick = vnoise3(x / 2.2, u / 3 - k / frames * 10, 2.5 + tg.ph);
+        // Sampled round a circle as the loop turns, so its last frame runs into its first.
+        const lick = vnoise3(x / 2.2 + 1.6 * Math.cos(turn), u / 3 + 1.6 * Math.sin(turn), 2.5 + tg.ph);
         // Its foot rounds off a little into the embers, so no tongue stands on a line.
         // Its sides lick in and out, so the tongues standing together are no block.
         const b = (1 - dx * dx) - (t > 0.45 ? (t - 0.45) * 2 * (1 - lick) : 0) - (t < 0 ? -t * 9 * (0.6 + 0.8 * lick) : 0)
@@ -461,7 +462,7 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
       const top = r.u + 0.5 + heap * (2 + 4 * vnoise(x / 2.6 + 11, 3.1));
       const foot = r.u - 1.5 - heap * (1.5 + 2 * vnoise(x / 3.3 + 4, 7.7));
       if (heap > 0 && u <= top && u >= foot && (u < r.u + 0.5 + 2.5 * vnoise(x / 1.8, 5.5) || body < 0.55)) {
-        const glow = vnoise3(x / 1.7, u / 1.7, k / frames * 6 + 2);
+        const glow = vnoise3(x / 1.7 + Math.cos(turn), u / 1.7 + Math.sin(turn), 2);
         const into = Math.min(top - u, u - foot) / 1.5;
         const cover = smooth(0, 1, into) * smooth(0, 0.35, heap) * smooth(foot - 0.5, foot + 2.5, u + 2 * glow);
         if (cover > 0.08) {
