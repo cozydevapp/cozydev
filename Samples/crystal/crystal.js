@@ -1,9 +1,11 @@
 // The crystal: a night wood with a mossy stone low in the strip, stems rising out of the frame and crowns closing high
-// up, drawn in tone. A warm core sits on a shelf of the stone's right shoulder, beside the crystal and toward where the
-// man stands, breathing slowly; its light lies on the stone's top, the moss, the nearest stems and the druse's side.
-// Over the stone's crown a quartz druse grows with the day's work, turning slowly and sparking at its growing tip while
-// the agents work. By day sunbeams fall slant through the crowns. When the agent asks the core flames and its light
-// climbs the stems beside it; when the question is urgent the flame burns red and beats once a second. Now and then
+// up, drawn in tone. A fire burns beside the crystal, toward where the man stands: by default a hurricane lantern
+// hanging from a stub branch of the stem right of the crystal, swinging a little, its flame flickering behind the glass
+// and its light on the crystal's side, the stems and the floor under it (`cozy.value("fire")` also gives a campfire in
+// a ring of stones at the stone's foot, and the ember on a shelf of the stone). Over the stone's crown a quartz druse
+// grows with the day's work, turning slowly and sparking at its growing tip while the agents work. By day sunbeams
+// fall slant through the crowns. When the agent asks the fire flames and its light climbs the stems beside it; when
+// the question is urgent it burns red and beats once a second. Now and then
 // small pale spirits of the wood come out from behind the stems and the stone on its left, look, climb, and go back.
 
 function generate() {

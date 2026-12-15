@@ -179,8 +179,11 @@ function makeSurfaces(g, ink) {
     emits: { strength: 4, reach: "wide" } });
   S.spark = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
-  // The fire's light where it climbs the stems, in amber dots over the bark.
-  S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" });
+  // The fire's light where it climbs the stems, in amber dots over the bark. The lantern hangs too high for its glow to
+  // reach the floor, so there the light it sheds on the floor and the stems gives light again, as lit ground does:
+  // it is what lights him where he stands under it.
+  S.climb = g.surface(Object.assign({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" },
+    FIRE === "lantern" ? { emits: { strength: 1.5, reach: "wide" } } : {}));
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
   S.man = manSurfaces(g, ink);
   S.spirit = spiritSurfaces(g, ink, S.moss);

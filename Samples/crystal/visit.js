@@ -86,10 +86,10 @@ function manLetter(state, bx, by) {
 const PART = { cap: "bcdefgh", face: "ijkl", body: "mno" };
 const partOf = (c) => c === "a" ? "line" : PART.cap.includes(c) ? "cap" : PART.face.includes(c) ? "face" : "body";
 // Where his light comes from, in the window (x right, y up, z toward the eye), so it stays on his left whichever way
-// he faces: the fire up on the stone's shelf to his left, about (178, 55) from the middle of his box at (206, 23),
-// and the light he is shaded by, the fire's and the gap's above it together.
-const MAN_FIRE = norm([-0.66, 0.75, 0.3]);
-const MAN_KEY = norm([-0.5, 0.72, 0.48]);
+// he faces: the fire's side (the lantern above him, the campfire low at his left, or the shelf up at his left), and the
+// light he is shaded by, the fire's and the gap's above it together (`PLACE.manLight`, wood.js).
+const MAN_FIRE = PLACE.manLight.fire;
+const MAN_KEY = PLACE.manLight.key;
 // How much of a pixel's tone is his sheet's own three tones (shadow, base, highlight), the rest the light on his form;
 // the face is a dark screen, flat glass, and keeps more of its drawing.
 const SHEET_SHARE = { cap: 0.4, face: 0.6, body: 0.35 };

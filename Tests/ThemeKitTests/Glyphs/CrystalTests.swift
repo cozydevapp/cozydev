@@ -105,7 +105,9 @@ import Testing
 
     /// The growing tip sparks and dust rises while the agents work: over 4 s at three hours worked, the crystal's box
     /// and the air over it differ from the quiet frame at the same tick more with the agents busy than with a tab
-    /// working in silence, and somewhat even then; and while all is quiet nothing rises through the air over it.
+    /// working in silence, and somewhat even then; and while all is quiet nothing rises through the air over it. The
+    /// lantern hangs beside that air and its light swings and flickers on it once in two seconds, so the quiet frames
+    /// are held alike two seconds apart, where the light is the same and only what rises would differ.
     @Test func sparksAndDustThinOutWhenTheAgentsGoQuiet() throws {
         let ticks = Array(stride(from: 20 * 24, through: 24 * 24, by: 12))
         let quiet = try Self.frames(["worked": 3, "activity": 0], at: ticks)
@@ -117,7 +119,8 @@ import Testing
         }
         let busy = try moved(1), silent = try moved(0.15)
         #expect(busy > silent && silent > 0, "busy \(busy), silent \(silent)")
-        let still = quiet.dropFirst().map { Self.differing(quiet[0], $0, in: Self.airOver) }
+        let swing = zip(ticks, quiet).filter { ($0.0 - ticks[0]) % (2 * 24) == 0 }.map(\.1)
+        let still = swing.dropFirst().map { Self.differing(swing[0], $0, in: Self.airOver) }
         #expect(still.allSatisfy { $0 == 0 }, "the air over the crystal moves while all is quiet: \(still)")
     }
 
