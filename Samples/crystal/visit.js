@@ -80,36 +80,68 @@ function manLetter(state, bx, by) {
   return c === "." ? null : c;
 }
 
-// A letter's surface and tone.
+// A letter's surface and tone; a letter his sheet does not use here is refused.
 function manCell(S, c) {
-  const m = S.man, t = m.tones;
+  const m = S.man;
   switch (c) {
     case "a": return { surface: m.line, tone: 0 };
-    case "b": case "c": case "d": return { surface: m.cap, tone: t["bcd".indexOf(c)] };
-    case "i": case "j": case "k": return { surface: m.face, tone: t["ijk".indexOf(c)] };
-    case "m": case "n": case "o": return { surface: m.body, tone: t["mno".indexOf(c)] };
+    case "b": case "c": case "d": return { surface: m.cap, tone: "bcd".indexOf(c) / 2 };
+    case "i": case "j": case "k": return { surface: m.face, tone: "ijk".indexOf(c) / 2 };
+    case "m": case "n": case "o": return { surface: m.body, tone: "mno".indexOf(c) / 2 };
     case "e": case "g": return { surface: m.spot, tone: 0 };
     case "f": return { surface: m.spot, tone: 0.5 };
-    default: return { surface: m.spot, tone: 1 };     // l: the eyes and the mug
+    case "l": return { surface: m.spot, tone: 1 };     // the eyes and the mug
+    default: throw new Error("visit: no ink for the man's letter " + JSON.stringify(c));
   }
+}
+
+// The core's warmth on him (`manLight` warm): the core always burns, up on the stone to his left, so the side of him
+// toward it carries a dim warm rim drawn in dots, as the fire's light climbing the stems is: on the pixels of each
+// row nearest the core (the first three of his silhouette from the left), sparse on the edge and sparser inward, a
+// little denser low down, never a wash, and never on his stars, eyes or mug, so his own three tones still read.
+// The dots are fixed to the drawing, so they stand still while he stands and change only with his frame. It cannot
+// brighten under the question: a clip cannot change with a signal. With `shade` the stone shades him and he has none.
+const RIM = [0.55, 0.28, 0.1];
+function rimDot(key, by, d) {
+  if (MAN_LIGHT !== "warm" || d >= RIM.length) return null;
+  const low = clamp(by / (BOX.h - 1), 0, 1);
+  if (h3(key, by * 1.7, d * 3.1) >= RIM[d] * (0.6 + 0.5 * low)) return null;
+  return 0.18 + 0.16 * h2(by + key, d * 5.3) + 0.1 * low;
 }
 
 // 11: the visit, a tone clip in single points between the stems and the near stem, on the theme's own event.
 function drawVisit(g, S) {
   g.event("visit", { every: 420 });
   const feet = PLACE.manStands.u, rise = (PLACE.manEnters.u - feet) / VISIT_WALK;
+  const X0 = -8, X1 = BOX.w + 8, Y0 = -9;
   g.toneClip("visit", { seconds: VISIT_PLAN.seconds, every: VISIT_EVERY }, (f, k) => {
     const t = k * VISIT_EVERY / 24;
     const state = visitAt(t);
     if (!state) return;
+    // His pixels on this frame, and where each row of him begins on the side toward the core (his box's left).
+    const px = [], edge = [];
+    for (let by = Y0; by < BOX.h; by++) {
+      const row = [];
+      for (let bx = X0; bx < X1; bx++) {
+        const c = manLetter(state, bx, by);
+        row.push(c);
+        if (c && edge[by - Y0] === undefined) edge[by - Y0] = bx;
+      }
+      px.push(row);
+    }
+    const key = 1 + "stand walk carry turn gaze cup sip".split(" ").indexOf(state.pose) * 7 + state.frame * 3
+      + (state.right ? 50 : 0);
     // His feet rise to where he comes in as he goes back toward the edge, so the floor he walks on runs on behind the stem.
     const walked = Math.abs(state.x - PLACE.manStands.x) / WALK_SPEED;
     const u0 = feet + Math.round(rise * walked);
     const left = state.x - BOX.w / 2;
-    eachCellIn(f, left - 8, left + BOX.w + 8, u0 - 1, u0 + BOX.h + 9, (i, j, x, u) => {
+    eachCellIn(f, left + X0, left + X1, u0 - 1, u0 + BOX.h - Y0, (i, j, x, u) => {
       const bx = Math.floor(x - left), by = BOX.h - 1 - Math.floor(u - u0);
-      const c = manLetter(state, bx, by);
-      if (c) f.tone(i, j, manCell(S, c));
+      if (bx < X0 || bx >= X1 || by < Y0 || by >= BOX.h) return;
+      const c = px[by - Y0][bx - X0];
+      if (!c) return;
+      const warm = "efgl".includes(c) ? null : rimDot(key, by, bx - edge[by - Y0]);
+      f.tone(i, j, warm === null ? manCell(S, c) : { surface: S.climb, tone: warm });
     });
   }).on("visit", { finishes: true }).when("!asking");
 }

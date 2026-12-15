@@ -150,24 +150,16 @@ function makeSurfaces(g, ink) {
   return S;
 }
 
-// The man in the scene's light, two ways (C9), chosen by the value `manLight`. `ramp`: smooth surfaces whose ramps run
-// shadow, base, highlight and a warm highlight, so the core's light through `takes` lifts each of his inks up its ramp
-// toward the warm one. `lit`: his three inks a part stepped in dots, and where the tone is mostly the core's light his
-// inks give way to warm ones of the same weight. His stars, eyes and mug take no light: they are his own brightest.
-// `tones` gives the tone that lays each of a part's own inks flat: shadow, base, highlight.
-const MAN_LIGHT = cozy.value("manLight", "ramp");
+// The man's surfaces: his three inks a part blended smooth, so a tone of 0, 0.5 or 1 lays shadow, base or highlight
+// flat, as his sheet draws him; a lift over him (the moonlight, the sunbeams) lifts each up its own ramp. His stars,
+// eyes and mug are the brightest of his. The core's warmth on his side toward it is drawn, not lit (visit.js, `rimDot`):
+// the glow's widest reach does not come down from the stone to where he stands. `manLight` is `warm`, that rim, or
+// `shade`, none, the stone shading him.
+const MAN_LIGHT = cozy.value("manLight", "warm");
+if (MAN_LIGHT !== "warm" && MAN_LIGHT !== "shade") throw new Error("manLight is warm or shade, not " + MAN_LIGHT);
 function manSurfaces(g, ink) {
   const m = ink.man;
-  const spot = g.surface({ ramp: [m.spot, m.bright, m.eye], dither: 0 });
-  if (MAN_LIGHT === "ramp") {
-    const part = (inks) => g.surface({ ramp: [...inks, ink.litPale], dither: 0, takes: 1.2 });
-    return { line: g.surface({ ramp: [m.line, ink.litDark], dither: 0, takes: 0.6 }),
-      cap: part(m.cap), face: part(m.face), body: part(m.body), spot, tones: [0, 1 / 3, 2 / 3] };
-  }
-  if (MAN_LIGHT !== "lit") throw new Error("manLight is ramp or lit, not " + MAN_LIGHT);
-  const warm = [ink.litDark, ink.litMid, ink.litPale];
-  const part = (inks, lit) => g.surface({ ramp: inks, grain: 0.5, threshold: "blue", takes: 1.2, lit });
-  return { line: part([m.line, m.line], [ink.litDark, ink.litDark]),
-    cap: part(m.cap, warm), face: part(m.face, [ink.coreDark, ink.litDark, ink.litLow]), body: part(m.body, warm), spot,
-    tones: [0, 0.5, 1] };
+  const part = (inks) => g.surface({ ramp: inks, dither: 0 });
+  return { line: g.surface({ ramp: [m.line, m.line], dither: 0 }), cap: part(m.cap), face: part(m.face),
+    body: part(m.body), spot: part([m.spot, m.bright, m.eye]) };
 }
