@@ -1,0 +1,31 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 2 s on an autumn night: a still of glowing tone cells laid over the strip's middle, feeding the wide reach.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 6.5},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "shows:asking"]},
+        {"never": true, "holds": ["shows:urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: a second still laid under the first.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:asking", "shows:urgent"]}]
+    },
+    {
+      "name": "gathered",
+      "about": "Six hours worked on an autumn night: the cloud's points follow worked, so the whole cloud of 262 144 points is gathered to tone, its front feeding the near reach.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "number worked 6"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["in:worked:5.5:6.5", "shows:column"]}]
+    }
+  ]
+}

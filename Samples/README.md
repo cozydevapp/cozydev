@@ -89,6 +89,16 @@ scene belongs to its step; a later step redraws its own.
   fills the strip in full screen, in densities 1 and 1.5, its points in three materials with grounds, and a free field
   of grains feeding the near reach before it in the stack. `SampleTests` holds it at its cap; its cases in
   `gates.json` give the gather's own time a scene to be read on.
+- `caps-tone/`: the scene at the tone's caps, made for measuring and not for looking at: four tone loops in step 1
+  that together lay the tone cells a frame may hold (32 000 in density 1, 72 000 in 1.5), each changing every tick,
+  one sinking into what lies under it, one lifting it and one feeding the near reach, over a toned ground in step 2
+  that covers the whole tone grid and takes the glow; a canvas of 4 × 4 pt cells with a tone of 4, so its tone cell is
+  1 pt and its tone grid fills the strip of a full screen, in densities 1 and 1.5; and one cloud in tone of 262 144
+  points, every point a theme's gathered clouds may hold, turning slowly with a gloss, whose points follow `worked`
+  (none at 0 hours, all at 6) and whose front feeds the near reach. The question and the urgency lay stills of glowing
+  tone cells that feed the wide reach. `SampleTests` holds it at its caps and to its check in density 1; its cases in
+  `gates.json` give the tone grid's pass, the gather to tone and the toned image a scene to be read on, the full
+  screen's with `worked=6` so the whole cloud is gathered.
 
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
