@@ -15,12 +15,13 @@ function generate() {
   makeGlow(g);
   const S = makeSurfaces(g, ink);
 
-  // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 11 the visit (Task 2), 14 the
+  // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 14 the
   // moonlight (Task 7), 17 the crystal (Task 3), 18 the frost (Task 6), 20–21 the dust and the new day (Tasks 3, 5).
   drawAir(g, S);
   drawCanopy(g, S);
   drawFarStems(g, S);
   drawStems(g, S);
+  drawVisit(g, S);
   drawNearStem(g, S);
   drawStone(g, S);
   drawSunbeams(g, S);

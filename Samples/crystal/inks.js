@@ -72,16 +72,19 @@ const INK = {
 };
 
 // The man's inks as his engine gives them (ManPalette): night at -12, the twilight of dawn or dusk at -2, day at 10.
-// Each a ramp shadow, flat, highlight, as his sheet's three tones, which Task 2 lights.
+// The cap, the face and the body each a ramp shadow, base, highlight, as his sheet's three tones; the cap's stars, the
+// brightest of them, and the eyes (and his mug, which his sheet draws in the eyes' ink).
 const MAN_INK = {
-  line: ["#0f1430", "#1b2245", "#1b2245", "#1d2550"],
-  cap: [["#18214e", "#23306e", "#34438c"], ["#d0a0d1", "#e9a8c8", "#e8b6dc"], ["#aa98dd", "#b79ae0", "#b5aee9"],
+  line: ["#0f1430", "#192047", "#192047", "#1d2550"],
+  cap: [["#18214e", "#23306e", "#34438c"], ["#bfa2cd", "#e9a8c8", "#dab6d7"], ["#9c98de", "#b79ae0", "#b7ade8"],
     ["#5d93d8", "#86b8f2", "#b8d8fb"]],
-  face: [["#090b1c", "#0f1230", "#1d2350"], ["#0c0f25", "#13173a", "#244158"], ["#0c0f25", "#13173a", "#244158"],
+  face: [["#090b1c", "#0f1230", "#1d2350"], ["#0d0f25", "#141836", "#232a57"], ["#0d0f25", "#141836", "#232a57"],
     ["#0e1128", "#161a38", "#262d5a"]],
-  body: [["#28366c", "#34478c", "#4d62aa"], ["#35508f", "#4766b0", "#6a88d0"], ["#35508f", "#4766b0", "#6a88d0"],
+  body: [["#28366c", "#34478c", "#4d62aa"], ["#354d91", "#4764b1", "#6a85cf"], ["#354d91", "#4764b1", "#6a85cf"],
     ["#3a56a0", "#4f6fc0", "#7593de"]],
   spot: ["#ffe866", "#fff0f6", "#ffd6ec", "#ffffff"],
+  bright: ["#fff6b0", "#fff0f6", "#ffd6ec", "#ffffff"],
+  eye: ["#ffe866", "#ffffff", "#ffffff", "#ffffff"],
 };
 
 function makeInks(g) {
@@ -89,7 +92,8 @@ function makeInks(g) {
   const ink = {};
   ink.under = g.ink(INK.under);                        // ink 0: what lies under everything, and under the text
   for (const key of Object.keys(INK)) if (key !== "under") ink[key] = g.ink(INK[key]);
-  ink.man = { line: g.ink(MAN_INK.line), spot: g.ink(MAN_INK.spot) };
+  ink.man = { line: g.ink(MAN_INK.line), spot: g.ink(MAN_INK.spot), bright: g.ink(MAN_INK.bright),
+    eye: g.ink(MAN_INK.eye) };
   for (const part of ["cap", "face", "body"]) {
     ink.man[part] = [0, 1, 2].map((k) => g.ink(MAN_INK[part].map((stop) => stop[k])));
   }
@@ -142,11 +146,28 @@ function makeSurfaces(g, ink) {
   // The fire's light where it climbs the stems, in amber dots over the bark.
   S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
-  // The man: smooth ramps shadow, flat, highlight and a warm highlight, so the core's light lifts a flat ink toward the
-  // warm one (C9's `ramp`; Task 2 rules on it).
-  const manRamp = (inks) => g.surface({ ramp: [...inks, ink.litPale], dither: 0, takes: 1.2 });
-  S.man = { line: g.surface({ ramp: [ink.man.line, ink.litDark], dither: 0, takes: 0.6 }),
-    cap: manRamp(ink.man.cap), face: manRamp(ink.man.face), body: manRamp(ink.man.body),
-    spot: g.surface({ ramp: [ink.man.spot, ink.litPale], dither: 0 }) };
+  S.man = manSurfaces(g, ink);
   return S;
+}
+
+// The man in the scene's light, two ways (C9), chosen by the value `manLight`. `ramp`: smooth surfaces whose ramps run
+// shadow, base, highlight and a warm highlight, so the core's light through `takes` lifts each of his inks up its ramp
+// toward the warm one. `lit`: his three inks a part stepped in dots, and where the tone is mostly the core's light his
+// inks give way to warm ones of the same weight. His stars, eyes and mug take no light: they are his own brightest.
+// `tones` gives the tone that lays each of a part's own inks flat: shadow, base, highlight.
+const MAN_LIGHT = cozy.value("manLight", "ramp");
+function manSurfaces(g, ink) {
+  const m = ink.man;
+  const spot = g.surface({ ramp: [m.spot, m.bright, m.eye], dither: 0 });
+  if (MAN_LIGHT === "ramp") {
+    const part = (inks) => g.surface({ ramp: [...inks, ink.litPale], dither: 0, takes: 1.2 });
+    return { line: g.surface({ ramp: [m.line, ink.litDark], dither: 0, takes: 0.6 }),
+      cap: part(m.cap), face: part(m.face), body: part(m.body), spot, tones: [0, 1 / 3, 2 / 3] };
+  }
+  if (MAN_LIGHT !== "lit") throw new Error("manLight is ramp or lit, not " + MAN_LIGHT);
+  const warm = [ink.litDark, ink.litMid, ink.litPale];
+  const part = (inks, lit) => g.surface({ ramp: inks, grain: 0.5, threshold: "blue", takes: 1.2, lit });
+  return { line: part([m.line, m.line], [ink.litDark, ink.litDark]),
+    cap: part(m.cap, warm), face: part(m.face, [ink.coreDark, ink.litDark, ink.litLow]), body: part(m.body, warm), spot,
+    tones: [0, 0.5, 1] };
 }

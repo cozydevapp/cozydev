@@ -359,6 +359,91 @@
           ]
         }
       ]
+    },
+    {
+      "name": "visit",
+      "about": "The visit fired at 1 s on an autumn night, its slot's own visit past: in behind the near stem with his mug, by the stone, a look up, a sip, out the way he came, in under a minute.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:visit"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "!playing:visit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visit-waits-for-the-answer",
+      "about": "The agent asks at 0 and the visit is fired at 2 s on an autumn night: it never begins under a question.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        },
+        {
+          "at": 2,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 10
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "playing:visit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visit-walks-on-through-a-question",
+      "about": "The visit fired at 1 s on an autumn night and the agent asks at 12 s, while he stands by the stone: he walks on to his end while the core flames.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        },
+        {
+          "at": 12,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 16
+      },
+      "expect": [
+        {
+          "at": 15,
+          "holds": [
+            "playing:visit",
+            "shows:flame-asking"
+          ]
+        }
+      ]
     }
   ]
 }
