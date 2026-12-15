@@ -127,6 +127,7 @@ function makeInks(g) {
     ink.man[part] = inks.map((lights) => g.ink(lights));
     ink.man.lit[part] = inks.map((lights, k) => g.ink(manLit(lights, k + 1)));
   }
+  ink.spirit = makeSpiritInks(g);                       // the spirits' inks (spirits.js), the proposal's own
   return ink;
 }
 
@@ -182,6 +183,7 @@ function makeSurfaces(g, ink) {
   S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
   S.man = manSurfaces(g, ink);
+  S.spirit = spiritSurfaces(g, ink, S.moss);
   return S;
 }
 

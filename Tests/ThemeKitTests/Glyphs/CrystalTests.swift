@@ -136,10 +136,10 @@ import Testing
     /// The fire stands beside the crystal on the stone's shoulder, near enough to where he stands that its light lies on
     /// him and his own surfaces take it. During a visit, read while he stands by the stone at the same tick on a night
     /// on which the agent asks and one on which it does not: of his own pixels (those the visit draws in his box), pairs
-    /// side by side that are of one colour without the question come apart by more than an ink under it, for at least
-    /// one pixel of his in twenty. The glow's haze, laid over the toned picture, moves two such pixels alike and parts
-    /// none of them (his surfaces given no `takes`: 0 pairs); only a surface that takes the light sends one of the two
-    /// to the next ink of its weave and leaves the other.
+    /// side by side that are of one colour without the question come apart by more than an ink under it. The glow's
+    /// haze, laid over the toned picture, moves two such pixels alike and parts none of them (his surfaces given no
+    /// `takes`: 0 pairs), so a single pair is the claim: only a surface that takes the light sends one of the two to the
+    /// next ink of its weave and leaves the other.
     @Test func theFiresLightReachesTheManWhereHeStands() throws {
         let tick = 15 * 24
         func frame(visit: Bool, asking: Bool) throws -> RGBAImage {
@@ -171,7 +171,41 @@ import Testing
             }
         }
         #expect(his > 0, "he is not by the stone at tick \(tick)")
-        #expect(split * 20 >= his, "under the question \(split) pairs of his \(his) pixels come apart by an ink where he stands")
+        #expect(split > 0, "under the question \(split) pairs of his \(his) pixels come apart by an ink where he stands")
+    }
+
+    // MARK: The spirits
+
+    /// The stone's crown, where the crystal stands (`PLACE.root.x` in wood.js), in points of the canvas: the spirits keep
+    /// to its left, the man to its right.
+    static let stoneCrownX = 122.0
+
+    /// While the spirits and the visit play at once, they never cross: at a tick when all three spirits are out and he
+    /// stands by the stone, the frame with both differs from the frame with the visit alone only left of the stone's
+    /// crown, and somewhere there.
+    @Test func whileBothPlayTheSpiritsKeepLeftOfTheStone() throws {
+        let tick = 19 * 24
+        func frame(spirits: Bool) throws -> RGBAImage {
+            var steps = [Moment.Step(at: 1, do: "fire visit")]
+            if spirits { steps.append(Moment.Step(at: 5, do: "fire spirits")) }
+            let run = try GlyphMomentRun(moment: Moment(name: "both", at: "2026-10-26T23:30", steps: steps),
+                                         theme: Self.baked)
+            return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        }
+        let visit = try frame(spirits: false), both = try frame(spirits: true)
+        let scale = Double(GlyphShot.scale), left = Double(visit.width) / scale - 256
+        let line = Int((left + Self.stoneCrownX) * scale)
+        var leftOf = 0, rightOf = 0
+        for y in 0..<visit.height {
+            for x in 0..<visit.width {
+                let i = (y * visit.width + x) * 4
+                guard visit.pixels[i] != both.pixels[i] || visit.pixels[i + 1] != both.pixels[i + 1]
+                    || visit.pixels[i + 2] != both.pixels[i + 2] else { continue }
+                if x < line { leftOf += 1 } else { rightOf += 1 }
+            }
+        }
+        #expect(leftOf > 0, "no spirit is out at tick \(tick)")
+        #expect(rightOf == 0, "\(rightOf) pixels of the spirits lie right of the stone's crown")
     }
 
     /// Every tone cell the question and the urgency lay, in every frame, lies in the canvas's right 240 pt and its

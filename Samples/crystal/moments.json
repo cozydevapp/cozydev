@@ -656,6 +656,91 @@
           ]
         }
       ]
+    },
+    {
+      "name": "spirits",
+      "about": "The spirits fired at 1 s on an autumn night: out from behind the leftmost stem and the stone, a look at the crystal, one climbs the stem, all gone in under half a minute.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 33
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:spirits"
+          ]
+        },
+        {
+          "at": 32,
+          "holds": [
+            "!playing:spirits"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spirits-wait-for-the-answer",
+      "about": "The agent asks at 0 and the spirits are fired at 2 s on an autumn night: they never come out under a question.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        },
+        {
+          "at": 2,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 10
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "playing:spirits"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spirits-and-the-visit-keep-apart",
+      "about": "The visit fired at 1 s and the spirits at 5 s on an autumn night: both play at once, the man on the stone's right and the spirits on its left, never crossing.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        },
+        {
+          "at": 5,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 4,
+        "to": 16
+      },
+      "expect": [
+        {
+          "at": 12,
+          "holds": [
+            "playing:visit",
+            "playing:spirits"
+          ]
+        }
+      ]
     }
   ]
 }

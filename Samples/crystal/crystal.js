@@ -3,7 +3,8 @@
 // man stands, breathing slowly; its light lies on the stone's top, the moss, the nearest stems and the druse's side.
 // Over the stone's crown a quartz druse grows with the day's work, turning slowly and sparking at its growing tip while
 // the agents work. By day sunbeams fall slant through the crowns. When the agent asks the core flames and its light
-// climbs the stems beside it; when the question is urgent the flame burns red and beats once a second.
+// climbs the stems beside it; when the question is urgent the flame burns red and beats once a second. Now and then
+// small pale spirits of the wood come out from behind the stems and the stone on its left, look, climb, and go back.
 
 function generate() {
   const g = cozy.glyphs({
@@ -18,7 +19,8 @@ function generate() {
   const S = makeSurfaces(g, ink);
 
   // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 14 the
-  // moonlight (Task 7), 18 the frost (Task 6), 21 the new day (Task 5).
+  // moonlight (Task 7), 18 the frost (Task 6), 21 the new day (Task 5). The spirits come after the stone, which they
+  // stand on, and leave out what the stone and the stem cover while they are behind them (spirits.js).
   drawAir(g, S);
   drawCanopy(g, S);
   drawFarStems(g, S);
@@ -26,6 +28,7 @@ function generate() {
   drawVisit(g, S);
   drawNearStem(g, S);
   drawStone(g, S);
+  drawSpirits(g, S);
   drawSunbeams(g, S);
   drawCore(g, S);
   drawCrystals(g, S);
