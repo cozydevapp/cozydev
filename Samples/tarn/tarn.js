@@ -484,7 +484,8 @@ function generate() {
       if (part !== null || !flare || u < LAMP_U + 1) return;
       // The flare: sparks thickest just round the lantern and thinning outward, their reach breathing with the beat.
       const d = Math.hypot(x - LAMP_X, (u - LAMP_U - 6) * 0.9);
-      const cover = clamp(0.7 * Math.exp(-Math.max(0, d - 4) / (5.5 + 4 * (beat - 0.65) / 0.35)), 0, 1);
+      const swell = (beat - 0.65) / 0.35;
+      const cover = clamp((0.7 - 0.3 * swell) * Math.exp(-Math.max(0, d - 4) / (5.5 + 4 * swell)), 0, 1);
       if (cover > 0.08) f.tone(i, j, { surface: spark, tone: 0.5 + 0.4 * beat, coverage: cover });
     });
   };
