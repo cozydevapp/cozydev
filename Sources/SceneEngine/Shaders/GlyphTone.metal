@@ -97,9 +97,12 @@ static inline uint2 glyphTonePlateCell(float2 position, constant GlyphToneLay &l
 static inline GlyphToneGridOut glyphToneLayCell(uint lo, uint hi, constant GlyphToneLay &lay) {
     uint surface = hi & 0x1fu, coverage = (hi >> 5u) & 0xfu;
     if (surface >= lay.layer.y || ((lay.layer.z >> surface) & 1u) == 0u) discard_fragment();
+    // A cell a cover brings to nothing is not laid; one laid with no cover lies as it was written.
     float cover = lay.follow.x;
-    if (cover < 1.0) coverage = uint(round(float(coverage) * clamp(cover, 0.0, 1.0)));
-    if (coverage == 0u) discard_fragment();
+    if (cover < 1.0) {
+        coverage = uint(round(float(coverage) * clamp(cover, 0.0, 1.0)));
+        if (coverage == 0u) discard_fragment();
+    }
     float tone = float(lo >> 24u) / 255.0;
     float named = float((surface + 1u) | (lay.layer.x << 6u)) / 255.0;
     uint mover = min(lay.layer.w, 15u) << 4u;

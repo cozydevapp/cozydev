@@ -903,9 +903,14 @@ public final class GlyphScene: SceneSelfDrawing {
     public var scalesWithWindow: Bool { true }
 
     /// Whether the theme reads a number the agent layer's stamps move: it follows one in the new form, or one of its
-    /// conditions asks one (`in:<number>:<from>:<to>`).
+    /// conditions asks one (`in:<number>:<from>:<to>`, negated or not).
     public var readsNumbers: Bool {
-        traits.follows || theme.stack.contains { $0.when.contains { $0.hasPrefix("in:") } }
+        traits.follows || theme.stack.contains { entry in
+            entry.when.contains { word in
+                guard case .within? = GlyphAtom.parse(word)?.atom else { return false }
+                return true
+            }
+        }
     }
 
     /// `redraw` is called on the main thread when a density some view wants has landed, so a still window draws it

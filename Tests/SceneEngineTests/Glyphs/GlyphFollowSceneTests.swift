@@ -188,6 +188,56 @@ import CozyCore
         #expect(pixels != Tone.pixels(unlifted, x: region.x, y: region.y))
     }
 
+    /// A theme's window is asked again for the number stamps alone only when the theme reads a number: by a follow, or
+    /// by a condition `in:`, negated or not.
+    @Test func aSceneReadsNumbersWhenAConditionAsksOneNegatedOrNot() {
+        func reads(_ when: [String]) -> Bool {
+            GlyphScene(
+                theme: Tone.theme([Tone.toneStill("tone", Tone.block(tone: 255), when: when)], surfaces: [Tone.plain(1)]),
+                world: { WorldInputs() }
+            ).readsNumbers
+        }
+        #expect(reads(["in:waited:5:45"]))
+        #expect(reads(["!in:activity:0:0.5"]))
+        #expect(!reads(["asking"]))
+        var pond = GlyphWavesTests.theme()
+        pond.stack = [.field(
+            name: "water", .waves(GlyphWavesTests.waves), when: ["rain"],
+            follows: [GlyphFollows(of: .wind, param: "live", from: 0.4, to: 0.55, low: 3, high: 12)])]
+        #expect(!GlyphScene(theme: pond, world: { WorldInputs() }).readsNumbers)
+    }
+
+    /// A sinking cell of no coverage of its own replaces the sinking cell under it (one level of under, R3), with no
+    /// cover following anything: what shows is the full cell under both.
+    @Test func aCellOfNoCoverageStillReplacesTheSinkingCellUnderIt() throws {
+        let red = Tone.toneStill("red", Tone.block(tone: 255, surface: 0))
+        let green = Tone.toneStill("green", Tone.block(tone: 255, surface: 1, coverage: 15 - 1))
+        let none = Tone.toneStill("none", Tone.block(tone: 255, surface: 2, coverage: 0))
+        let surfaces = [Tone.plain(Tone.red), Tone.plain(Tone.greenInk), Tone.plain(Tone.blueInk)]
+        let region = Tone.region(left: 1440)
+        let (under, _) = try render(Tone.theme([red, green], surfaces: surfaces))
+        #expect(Tone.pixels(under, x: region.x, y: region.y).contains(Scene.green))
+        let (over, _) = try render(Tone.theme([red, green, none], surfaces: surfaces))
+        #expect(Tone.pixels(over, x: region.x, y: region.y).allSatisfy { $0 == Scene.red })
+    }
+
+    /// A mover's offset is the pixel where the image's tone lattice begins the moved tone cell, either way, also at a
+    /// fit whose cell is not a whole number of tone cells' pixels (a cell of 5 pixels, a tone of 2): the image puts
+    /// pixel j, from the lattice's corner, in tone cell ⌊(j + ½) / 2.5⌋.
+    @Test func aMoversOffsetIsWhereTheGridPlacesItsToneCells() {
+        let fit = GlyphFit(desired: 1.25, cell: Tone.canvas.cell, density: 1, pixelsPerPoint: 2, tone: 1)
+        #expect(fit.cellPixels.width == 5)
+        let grid = GlyphGrid(width: 960, height: 600, textRight: 720, canvas: Tone.canvas, fit: fit)
+        let side = Double(fit.cellPixels.width) / 2
+        // The first pixel the image counts in tone cell `k`.
+        func first(_ k: Int) -> Int32 { Int32((-100...100).first { (Double($0) + 0.5) / side >= Double(k) }!) }
+        let ks = Array(-4...4)
+        let offsets = GlyphTones.movers(ks.map { SIMD2(Int32($0), Int32(-$0)) }, grid: grid, tone: 2)
+        for (k, offset) in zip(ks, offsets) {
+            #expect(offset == SIMD2(first(k), first(-k)), "\(k) tone cells: \(offset)")
+        }
+    }
+
     @Test func aCommitsPulseLiftsACloudsGlossForAMoment() throws {
         // Task 6's patch whose normal mirrors the light to the eye, in a glossy surface whose gloss follows a commit.
         let h = SIMD3<Double>(1, 0, -1) / 2.0.squareRoot()

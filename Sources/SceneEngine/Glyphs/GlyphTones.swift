@@ -572,12 +572,15 @@ final class GlyphTones {
     }
 
     /// The movers' offsets in target pixels (R6), by mover from 1: a mover's move in tone cells times a tone cell's
-    /// pixels, the cell's pixels a `tone`th of a cell's.
+    /// pixels, the cell's pixels a `tone`th of a cell's as the image places a tone cell: the first pixel whose centre the
+    /// image counts in the moved tone cell, so the move matches the grid's lattice either way, also where a tone cell is
+    /// not whole pixels (which R12 keeps from a toned theme's fit).
     static func movers(_ moves: [SIMD2<Int32>], grid: GlyphGrid, tone: Int) -> [SIMD2<Int32>] {
-        let cell = grid.fit.cellPixels, tone = max(tone, 1)
-        return moves.map {
-            SIMD2(
-                Int32(clamping: Int($0.x) * cell.width / tone), Int32(clamping: Int($0.y) * cell.height / tone))
+        let cell = grid.fit.cellPixels, tone = Double(max(tone, 1))
+        func pixels(_ move: Int32, _ side: Int) -> Int32 {
+            let value = (Double(move) * Double(side) / tone - 0.5).rounded(.up)
+            return value.isFinite ? Int32(min(max(value, -1e6), 1e6)) : 0
         }
+        return moves.map { SIMD2(pixels($0.x, cell.width), pixels($0.y, cell.height)) }
     }
 }
