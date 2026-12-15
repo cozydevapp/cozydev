@@ -92,6 +92,16 @@ public struct SceneSignals: Equatable, Sendable {
     public var activityAt: Date?
     /// Whether any of the window's tabs is at work.
     public var tabsWorking = false
+    /// The work day's seconds, summed up to `workedSince` (`WorkDay`): the app's, the same in every window.
+    public var worked = 0.0
+    /// Since when the work day counts on, while a tab of the app works; nil while none does.
+    public var workedSince: Date?
+    /// The work day's name, as `GardenDay` gives it; nil before any work.
+    public var workDay: String?
+    /// The work day's weekday, 1 Monday … 7 Sunday; 0 for none.
+    public var weekday = 0
+    /// When the work day last turned: the first start of work after 06:00.
+    public var newDayAt: Date?
 
     public init() {}
 

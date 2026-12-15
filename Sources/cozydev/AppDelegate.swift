@@ -124,6 +124,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     }()
     /// Fires at the next 06:00, when the garden is gone.
     private var gardenTimer: Timer?
+    /// The work day: the hours any tab of any window worked since the day's first work after 06:00. Kept beside
+    /// the garden, and saved by the launches that save the session.
+    let workDay: WorkDayStore = {
+        let environment = ProcessInfo.processInfo.environment
+        return WorkDayStore(
+            directory: SessionPolicy.directory(
+                environment: environment, home: FileManager.default.homeDirectoryForCurrentUser),
+            saves: SessionPolicy(arguments: CommandLine.arguments, environment: environment).saves,
+            calendar: .autoupdatingCurrent)
+    }()
+    /// The tabs at work when the work day last heard them, each with the moment its turn's work began: a tab new to
+    /// it, or one whose work began again, is a start.
+    private var workingTabs: [Tab.ID: Date?] = [:]
+    /// The Mac sleeps: no tab works for the work day until it wakes.
+    private var asleep = false
+    /// Saves the work day once a minute while a tab works.
+    private var workDayTimer: Timer?
     /// cozydev's hooks in Claude Code's settings: the one sheet, and the settings window's switches.
     private lazy var hooks = HookInstaller(store: store)
     /// When the hooks' offer may come: at a tab's first finish.
@@ -318,9 +335,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             guard let self else { return }
+            self.asleep = false
             self.agents.catchUp()
+            self.workMayHaveChanged()
             self.gardenMayHaveTurned()
             for controller in self.controllers { controller.systemDidWake() }
+        }
+        // The Mac's sleep ends the work day's count, whatever the tabs say; the wake begins it again.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.asleep = true
+            self.workMayHaveChanged()
+            self.workDay.save()
         }
 
         // A clicked notification brings its tab forward, if it is still open.
@@ -374,6 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     func applicationWillTerminate(_ notification: Notification) {
         session?.saveNow()
         garden.save()
+        workDay.save()
         developer?.stop()
         // The Look pane's preview takes its child and its sample with it.
         lookModel?.hide()
@@ -983,6 +1012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     // MARK: Agents
 
     private func agentsChanged(_ tabs: Set<Tab.ID>) {
+        workMayHaveChanged()
         for controller in controllers { controller.agentsChanged(tabs) }
         notifyWaits(of: tabs)
         writeAgentStats()
@@ -1045,6 +1075,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             self?.agentStatsDue = false
             self?.writeAgentStats()
         }
+    }
+
+    // MARK: Work day
+
+    /// Tells the work day whether any tab of any window works, and whether one just started: a tab that was not at
+    /// work and is, or one whose work began again. A wake with the tabs still at work is no start. Every window reads
+    /// its signals again when work began or ended or the day turned; a minute's timer saves while work runs.
+    private func workMayHaveChanged() {
+        let now = Date()
+        var working: [Tab.ID: Date?] = [:]
+        if !asleep {
+            for tab in controllers.filter({ !$0.isClosed }).flatMap(\.strip.tabs) {
+                let agent = agents.agent(tab.id)
+                if agent.works(at: now) { working[tab.id] = agent.workingSince }
+            }
+        }
+        // While the Mac sleeps the tabs are kept as they were, so the wake does not count as a start.
+        let started = working.contains { id, since in
+            guard let before = workingTabs[id] else { return true }
+            guard let since else { return false }
+            return before.map { since > $0 } ?? true
+        }
+        let wasWorking = workDay.state.since != nil
+        let turned = workDay.update(working: !working.isEmpty, started: started, at: now)
+        if !asleep { workingTabs = working }
+        let isWorking = workDay.state.since != nil
+        if isWorking, workDayTimer == nil {
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.workDay.save() }
+            timer.tolerance = 5
+            RunLoop.main.add(timer, forMode: .common)
+            workDayTimer = timer
+        } else if !isWorking {
+            workDayTimer?.invalidate()
+            workDayTimer = nil
+        }
+        guard turned || wasWorking != isWorking else { return }
+        for controller in controllers { controller.workDayChanged() }
     }
 
     // MARK: Garden

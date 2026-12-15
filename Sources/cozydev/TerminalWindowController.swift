@@ -34,6 +34,8 @@ protocol TerminalWindowOwner: AnyObject {
     var agents: AgentStore { get }
     /// The day's garden, the same for every window.
     var garden: GardenStore { get }
+    /// The work day, the same for every window.
+    var workDay: WorkDayStore { get }
     /// Where the settings window's choices live, which an open window follows.
     var store: SettingsStore { get }
     /// The update mark every window's tab row shows.
@@ -621,6 +623,12 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         updateSceneSignals()
     }
 
+    /// The work day began or stopped counting, or turned: the window's signals carry the app's.
+    func workDayChanged() {
+        guard !isClosed else { return }
+        updateSceneSignals()
+    }
+
     /// The man is asked to welcome you, at the moment: this is the day's first window, or you are back at the Mac
     /// after twenty minutes away. The director waits ten seconds for the scene to move and for him to stand calmly.
     func welcome(at moment: Date) {
@@ -692,6 +700,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         next.waitedSince = AlarmChoice.waited(tabs: tabs, selected: strip.selectedID, at: now)
         next.activityAt = tabs.compactMap { $0.agent.eventAt }.max()
         next.tabsWorking = tabs.contains { $0.agent.works(at: now) }
+        owner.workDay.state.signals(into: &next)
         guard next != sceneSignals else { return }
         sceneSignals = next
         sceneView.signalsChanged()
