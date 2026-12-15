@@ -741,6 +741,137 @@
           ]
         }
       ]
+    },
+    {
+      "name": "new-day",
+      "about": "Monday's druse grown whole on an autumn night; at 2 s the work day turns to Tuesday: yesterday's form rises away in pale dots that warm to gold as they climb, and Tuesday's seed stands at the root.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 2,
+          "do": "fire newDay"
+        },
+        {
+          "at": 2,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 2,
+          "do": "number worked 0"
+        }
+      ],
+      "watch": {
+        "from": 1,
+        "to": 7
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 0.2,
+          "holds": [
+            "playing:new-day",
+            "shows:crystal-2"
+          ]
+        },
+        {
+          "at": 6.5,
+          "holds": [
+            "!playing:new-day"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "first-morning",
+      "about": "Tuesday's first morning on an autumn night, nothing worked yet: Tuesday's seed, a few stubby tips at the root.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-2",
+            "in:worked:0:0.01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tuesday",
+      "about": "Tuesday on an autumn night, six hours worked: Tuesday's own druse grown whole, turning slowly.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-2",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturday",
+      "about": "Saturday on an autumn night, six hours worked: Saturday's own druse grown whole, turning slowly.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 6"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-6",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
     }
   ]
 }

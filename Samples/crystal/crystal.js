@@ -20,7 +20,7 @@ function generate() {
   const S = makeSurfaces(g, ink);
 
   // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 14 the
-  // moonlight (Task 7), 18 the frost (Task 6), 21 the new day (Task 5). The spirits come after the stone, which they
+  // moonlight (Task 7), 18 the frost (Task 6). The spirits come after the stone, which they
   // stand on, and leave out what the stone and the stem cover while they are behind them (spirits.js).
   drawAir(g, S);
   drawCanopy(g, S);
@@ -35,5 +35,6 @@ function generate() {
   drawCrystals(g, S);
   drawFlame(g, S);
   drawDust(g, S, ink);
+  drawNewDay(g, S);
   return g.doc();
 }

@@ -69,6 +69,8 @@ const INK = {
   // The frost (Task 6).
   frostDark: ["#1c2a3a", "#3a3448", "#3c2c3a", "#3a4a50"],
   frostPale: ["#cfe2f4", "#f4e4f0", "#f4dce4", "#eef6fa"],
+  // The new day's dots as the morning catches them: a pale cream gold.
+  dawnPale: ["#f4e2bc", "#ffe8cc", "#ffe2c4", "#fff4d4"],
 };
 
 // The man's inks as his engine gives them (ManPalette): night at -12, the twilight of dawn or dusk at -2, day at 10.
@@ -185,6 +187,8 @@ function makeSurfaces(g, ink) {
   S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
     emits: { strength: 1.5, reach: "wide" } });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
+  // The new day's dots, smooth: the facets' lavender up to the morning's pale gold.
+  S.dawn = g.surface({ ramp: [ink.facetMid, ink.facetPale, ink.dawnPale], dither: 0 });
   S.man = manSurfaces(g, ink);
   S.spirit = spiritSurfaces(g, ink, S.moss);
   return S;

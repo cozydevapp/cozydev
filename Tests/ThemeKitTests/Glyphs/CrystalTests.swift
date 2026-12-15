@@ -43,9 +43,10 @@ import Testing
     // MARK: The druse
 
     /// Where a grown form can reach (`PLACE.crystalBox` in wood.js), in points of the canvas: x from its left, u up
-    /// from its floor; and the air over it, which the dust rises through.
+    /// from its floor; the bake refuses a form that reaches out of it at any angle of its turn (druse.js). And the air
+    /// over it, which the dust rises through and no form reaches.
     static let crystalBox = (x0: 76.0, x1: 168.0, u0: 72.0, u1: 192.0)
-    static let airOver = (x0: 76.0, x1: 168.0, u0: 176.0, u1: 260.0)
+    static let airOver = (x0: crystalBox.x0, x1: crystalBox.x1, u0: crystalBox.u1, u1: crystalBox.u1 + 68)
 
     /// The frames at `ticks` of an autumn night with Monday's numbers pinned from the first tick, as a moment's run
     /// draws them in a window of 960 × 600 (density 1).
@@ -101,6 +102,60 @@ import Testing
             let high = first.filter { 4 * $0 > top }
             #expect(high.isEmpty, "\(layer.name): \(high.count) of its first \(first.count) points over a quarter of its height")
         }
+    }
+
+    /// Each weekday grows a crystal of its own: with the work day's weekday pinned at each of Monday to Sunday the
+    /// scene shows exactly one of the seven forms, that day's, and no two forms are drawn from the same points.
+    @Test func oneFormShowsOnEveryWeekdayAndNoTwoAreAlike() throws {
+        let names = (1...7).map { "crystal-\($0)" }
+        for day in 1...7 {
+            let holds = names.map { $0 == "crystal-\(day)" ? "shows:\($0)" : "!shows:\($0)" }
+            let moment = Moment(name: "weekday \(day)", at: "2026-10-26T23:30",
+                                steps: [Moment.Step(at: 0, do: "number weekday \(day)")],
+                                watch: Moment.Watch(from: 0, to: 1), expect: [Moment.Expectation(at: 0.5, holds: holds)])
+            let fails = try GlyphMoments.run(moment, theme: Self.baked).filter { $0.severity == .fail }
+            #expect(fails.isEmpty, "weekday \(day): \(fails.map(\.detail))")
+        }
+        let forms = try names.map { name in
+            try #require(Self.baked.layers.first { $0.name == name && $0.cloud != nil }, "no form \(name)").cells
+        }
+        let alike = (0..<7).flatMap { a in (a + 1..<7).filter { forms[a] == forms[$0] }.map { "\(names[a]) = \(names[$0])" } }
+        #expect(alike.isEmpty, "forms drawn from the same points: \(alike)")
+    }
+
+    /// The new day's dots rise where a grown form stood, inside the canvas's core (its right 240 pt and its lowest
+    /// 600 pt, which every window shows) and clear of the question: no frame of theirs lays a cell on a point where
+    /// the question or the urgency lays one in any of its frames, the lantern's blaze, its halo, its sparks and the
+    /// light it throws on the stems and the floor.
+    @Test func theNewDayRisesInsideTheCoreAndClearOfTheQuestion() throws {
+        let theme = Self.baked
+        let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
+        let width = Double(tone.width) / theme.density, height = Double(tone.height) / theme.density
+        let canvasWidth = Double(theme.canvas.columns * theme.canvas.cell.width)
+        let canvasHeight = Double(theme.canvas.rows * theme.canvas.cell.height)
+        /// Each cell's box in points from the canvas's left and top, read through its layer's step.
+        func boxes(_ name: String) throws -> [(x0: Double, x1: Double, y0: Double, y1: Double)] {
+            let layer = try #require(theme.layers.first { $0.name == name }, "no layer \(name)")
+            let step = Double(layer.tone?.step ?? 1)
+            return (0..<layer.cells.count / GlyphToneCell.recordBytes).map {
+                let cell = GlyphToneCell.at($0, in: layer.cells)
+                let x = Double(cell.column) * width * step, y = Double(cell.row) * height * step
+                return (x, x + width * step, y, y + height * step)
+            }
+        }
+        /// The whole points a box covers, as x * 4096 + y.
+        func points(_ box: (x0: Double, x1: Double, y0: Double, y1: Double)) -> [Int] {
+            stride(from: box.x0, to: box.x1, by: 1).flatMap { x in
+                stride(from: box.y0, to: box.y1, by: 1).map { Int(x) * 4096 + Int($0) }
+            }
+        }
+        let question = Set(try (boxes("flame-asking") + boxes("flame-urgent")).flatMap(points))
+        let dots = try boxes("new-day")
+        #expect(!dots.isEmpty, "the new day draws nothing")
+        let outside = dots.filter { $0.x0 < canvasWidth - 240 || $0.y0 < canvasHeight - 600 }
+        #expect(outside.isEmpty, "\(outside.count) of the new day's cells outside the core")
+        let onTheQuestion = dots.filter { points($0).contains(where: question.contains) }
+        #expect(onTheQuestion.isEmpty, "\(onTheQuestion.count) of the new day's cells where the question lays one, the first at \(onTheQuestion.first.map { "x \($0.x0), \($0.y0) from the top" } ?? "")")
     }
 
     /// The growing tip sparks and dust rises while the agents work: over 4 s at three hours worked, the crystal's box

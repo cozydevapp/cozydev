@@ -196,16 +196,64 @@ function druse(seed, spacing) {
   return out;
 }
 
-// 17: the crystal, the day's druse, growing with the day's work (C8), turning under a light that stays (C7).
-const FORMS = [{ name: "crystal-1", seed: 12 }];
+// The camera's view of a druse point turned by `angle` (radians) about the vertical through the root: where it lands on
+// the canvas, x from its left and u up from its floor, as the cloud's camera draws it (fov over the canvas's height, the
+// look landing on the root, drawn at `PLACE.root`).
+const DRUSE_FOCAL = HEIGHT / 2 / Math.tan(DRUSE_FOV / 2 * Math.PI / 180);
+const DRUSE_FORWARD = norm(DRUSE_EYE.map((v) => -v));
+const DRUSE_UP = [0, DRUSE_FORWARD[2], -DRUSE_FORWARD[1]];
+function druseOnCanvas(p, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const d = [(c * p.x + s * p.z) / DRUSE_SCALE - DRUSE_EYE[0], p.y / DRUSE_SCALE - DRUSE_EYE[1],
+    (-s * p.x + c * p.z) / DRUSE_SCALE - DRUSE_EYE[2]];
+  const depth = dot(d, DRUSE_FORWARD);
+  return [PLACE.root.x + d[0] / depth * DRUSE_FOCAL, PLACE.root.u + dot(d, DRUSE_UP) / depth * DRUSE_FOCAL];
+}
+
+// 17: the crystal, the day's druse, growing with the day's work (C8), turning under a light that stays (C7). Each weekday
+// grows its own from a seed of its own, Monday first; Sunday's has no `when` and is the group's last, so a scene with
+// no work day yet shows it. Each was looked at grown and at a quarter, and each has a character of its own: Monday a
+// fan of five leaning left, Tuesday a trident, Wednesday a wide fan of four, Thursday a tall middle over a crowd of six,
+// Friday a broad crowd of seven, Saturday a tight tall bundle, Sunday a sparse three with tufts at its foot. Seeds that
+// gave a single spike with a companion (25) or a twin of another day's (29 of Monday's, 35 of Friday's) were left out.
+const FORMS = [
+  { name: "crystal-1", seed: 12 },
+  { name: "crystal-2", seed: 15 },
+  { name: "crystal-3", seed: 18 },
+  { name: "crystal-4", seed: 17 },
+  { name: "crystal-5", seed: 33 },
+  { name: "crystal-6", seed: 13 },
+  { name: "crystal-7", seed: 26 },
+];
+// A form's points, grown once for the bake: the crystal and the new day's outline both read them.
+const DRUSE_POINTS = {};
+function formPoints(seed) {
+  if (!DRUSE_POINTS[seed]) DRUSE_POINTS[seed] = druse(seed, DRUSE_SPACING);
+  return DRUSE_POINTS[seed];
+}
+// A form keeps to where a grown form can reach (`PLACE.crystalBox`) at every angle of its turn, so the lantern beside it
+// and the air over it, which the dust rises through, are never crossed: refused at the bake, read every 6° on every
+// seventh point.
+function keepsToItsBox(name, points) {
+  const box = PLACE.crystalBox;
+  for (let a = 0; a < 360; a += 6) {
+    for (let k = 0; k < points.length; k += 7) {
+      const [x, u] = druseOnCanvas(points[k], a * Math.PI / 180);
+      if (x < box.x0 || x > box.x1 || u > box.u1) {
+        throw new Error(`${name}: a point reaches x ${x.toFixed(1)}, u ${u.toFixed(1)} at ${a}° of the turn, outside the crystal's box`);
+      }
+    }
+  }
+}
 function drawCrystals(g, S) {
   const r = PLACE.root;
   const motion = DRUSE_MOTION === "turn" ? { turn: { period: TURN_SECONDS } }
     : { sway: { degrees: SWAY_DEGREES, period: SWAY_SECONDS } };
   const camera = g.camera({ eye: DRUSE_EYE, look: [0, 0, 0], fov: DRUSE_FOV, centre: [r.x, HEIGHT - r.u], motion });
-  for (const form of FORMS) {
-    const points = druse(form.seed, DRUSE_SPACING);
-    g.cloud(form.name, {
+  FORMS.forEach((form, n) => {
+    const points = formPoints(form.seed);
+    keepsToItsBox(form.name, points);
+    const cloud = g.cloud(form.name, {
       camera, sizeAt: DRUSE_DISTANCE, unit: 1 / 2048, fog: [DRUSE_DISTANCE - 0.5, 10], light: DRUSE_LIGHT,
       ambient: 0.12, back: 0.4, tone: S.facet, front: { points: FRONT, lift: 0.45, emit: { strength: 1.2, reach: "near" } },
     }, (c) => {
@@ -213,23 +261,88 @@ function drawCrystals(g, S) {
         c.point(p.x / DRUSE_SCALE, p.y / DRUSE_SCALE, p.z / DRUSE_SCALE,
           { light: p.light, normal: p.normal, tone: p.heart ? S.heart : S.facet });
       }
-    }).either("crystal")
+    }).either("crystal");
+    if (n < FORMS.length - 1) cloud.when(`in:weekday:${n + 1}:${n + 1}`);
+    cloud
       .follows({ what: "points", of: "worked", line: [[0, 0.03], [1, 0.45], [3, 0.8], [6, 1]], inertia: 4 })
       .follows({ what: "front", of: "activity", line: [[0, 0], [0.15, 0.25], [1, 1]], inertia: 1 })
       .follows({ what: "gloss", of: { pulse: "commit", seconds: 2 }, line: [[0, 1], [1, 3.5]] })
       .follows({ what: "light", of: "moonlight", line: [[0, 0.45], [1, 1]], inertia: 3 });
-  }
+  });
 }
 
 // 20: the dust (C16), fine pale grains rising off the crystal while the agents work: none while no tab works, a few
 // while one works in silence, many at an event.
 function drawDust(g, S, ink) {
   const r = PLACE.root;
-  // Born anywhere from the root's height to well over the tallest tip, 60 pt across.
+  // Born anywhere from 26 pt over the root to well over the tallest tip (156 pt over it), 60 pt across.
   const column = Math.floor((r.x - 30) / CW), row = Math.floor((HEIGHT - r.u - 156) / CW);
   g.particles({
     name: "dust", count: 60, area: { column, row, columns: Math.round(60 / CW), rows: Math.round(130 / CW) },
     velocity: [0, -1.6], spread: 0.5, life: 5, fade: [0.3, 0.5], sway: { amount: 1, period: 7 }, mark: "dot",
     ink: ink.facetBright, free: { size: 0.75, sizeSpread: 0.5, add: true },
   }).follows({ param: "count", of: "activity", line: [[0, 0], [0.15, 6], [1, 60]], inertia: 1 });
+}
+
+// 21: the new day (C15). The work day turns and the forms' follows stand at once at the new day's seed, so yesterday's
+// druse would be gone in a tick; this clip covers that tick. It cannot know which form stood nor how far it had grown,
+// so it is one burst in the rough outline of a grown druse: the canvas's 2-pt cells that at least three of the seven grown
+// forms cover at rest. At its first frame the outline stands in pale lavender dots where the form stood, brighter where
+// more forms stand; they lift off from the top down, rising faster as they go, drifting a little, warming to a pale
+// cream gold as the morning catches them and thinning out, all gone in four seconds, while the new day's seed stands
+// at the root. They keep to the crystal's box across, so they never reach the lantern beside it.
+const NEW_DAY_SECONDS = 4, NEW_DAY_EVERY = 2, NEW_DAY_STEP = 2;
+function drawNewDay(g, S) {
+  const box = PLACE.crystalBox, cell = NEW_DAY_STEP;
+  // How many of the grown forms cover each 2-pt cell at rest.
+  const cover = new Map();
+  for (const form of FORMS) {
+    const seen = new Set(), points = formPoints(form.seed);
+    for (let k = 0; k < points.length; k += 3) {
+      const [x, u] = druseOnCanvas(points[k], 0);
+      seen.add(Math.floor(x / cell) * 4096 + Math.floor(u / cell));
+    }
+    for (const key of seen) cover.set(key, (cover.get(key) || 0) + 1);
+  }
+  let low = Infinity, high = -Infinity;
+  const homes = [];
+  for (const [key, n] of cover) {
+    if (n < 3) continue;
+    const ci = Math.floor(key / 4096), cu = key - ci * 4096;
+    // About half the outline's cells carry a dot, so it reads as dots and not as the form again.
+    if (h2(ci * 1.37, cu * 0.71) > 0.5) continue;
+    const x = (ci + 0.5) * cell, u = (cu + 0.5) * cell;
+    homes.push({ x, u, ci, cu, n });
+    low = Math.min(low, u); high = Math.max(high, u);
+  }
+  const dots = homes.map((d) => {
+    const a = h2(d.ci + 0.3, d.cu + 7.1), b = h2(d.ci + 5.9, d.cu + 2.3), c = h2(d.ci + 9.4, d.cu + 4.4);
+    // The top leaves first, the foot last.
+    const delay = 0.1 + 1.3 * (1 - (d.u - low) / (high - low)) + 0.3 * a;
+    return {
+      x: d.x, u: d.u, delay, life: Math.min(2.2 + 0.6 * b, NEW_DAY_SECONDS - 0.1 - delay),
+      speed: 7 + 7 * c, drift: (b - 0.5) * 4, phase: a * TAU, keep: c, rest: 0.45 + 0.04 * d.n,
+    };
+  });
+  g.toneClip("new-day", { seconds: NEW_DAY_SECONDS, every: NEW_DAY_EVERY, step: NEW_DAY_STEP }, (f, k) => {
+    const t = k * NEW_DAY_EVERY / 24;
+    const w = f.cell.width, h = f.cell.height;
+    for (const d of dots) {
+      const age = t - d.delay;
+      if (age > d.life) continue;
+      let x = d.x, u = d.u, tone = d.rest;
+      if (age > 0) {
+        const share = age / d.life;
+        // Thinning: each dot drops out at its own share of its life, the last ones near its end.
+        if (share > 0.45 + 0.55 * d.keep) continue;
+        u += d.speed * age + 6 * age * age;
+        x = clamp(x + d.drift * age + 1.5 * Math.sin(d.phase + age * 2.4), box.x0 + 1, box.x1 - 3);
+        // Up to the morning's gold over the first third of its rise, then paling back as it thins.
+        tone = share < 0.3 ? mix(d.rest, 1, share / 0.3) : 1 - 0.4 * (share - 0.3) / 0.7;
+      }
+      const i = Math.floor(x / w), j = Math.floor((HEIGHT - u) / h);
+      if (i < 0 || i >= f.columns || j < 0 || j >= f.rows) continue;
+      f.tone(i, j, { surface: S.dawn, tone });
+    }
+  }).on("newDay");
 }
