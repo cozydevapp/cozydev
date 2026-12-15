@@ -166,14 +166,15 @@ function makeSurfaces(g, ink) {
   // The moss in dots, gold-green where the core lights it.
   S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 0.6,
     lit: [ink.litLow, ink.mossLitMid, ink.mossLitPale] });
-  // The druse's facets, smooth so a face is one even tone, glinting; they take the fire's light from the side through
-  // `takes`, enough that the side toward the fire reads lit under the question, and the urgency pales it without
-  // washing it white. No `lit`: on a smooth surface it lays warm dots beside cold.
-  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 1.8,
-    gloss: { strength: 1, tightness: 16 } });
-  // The druse's heart, the milky foot of its thick shafts, warm from the core under it: smooth like the facets, a
-  // dark amber in shade up to the core's hot gold where it faces the light.
-  S.heart = g.surface({ ramp: [ink.litDark, ink.litMid, ink.coreHot], dither: 0, takes: 0.6 });
+  // The druse's facets, in the scene's ordered weave as the air and the crowns are, so each face's ramp from shadow to
+  // light (druse.js, `faceRamp`) is a weave of dots between its inks and not a flat fill; glinting; they take the fire's
+  // light from the side through `takes`, enough that the side toward the fire reads lit under the question, and the
+  // urgency pales it without washing it white. No `lit`: the fire's warm dots would lie beside the cold.
+  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], grain: 0.5, threshold: "bayer",
+    takes: 1.8, gloss: { strength: 1, tightness: 16 } });
+  // The druse's heart, the milky foot of its thick shafts, warm from the core under it: woven like the facets, a dark
+  // amber in shade up to the core's hot gold where it faces the light.
+  S.heart = g.surface({ ramp: [ink.litDark, ink.litMid, ink.coreHot], grain: 0.5, threshold: "bayer", takes: 0.6 });
   // The core, smooth and feeding the wide reach.
   S.core = g.surface({ ramp: [ink.coreDark, ink.coreDeep, ink.coreHot, ink.heart], dither: 0,
     emits: { strength: 2, reach: "wide" } });
@@ -195,6 +196,10 @@ function makeSurfaces(g, ink) {
   // (wood.js, the core's `emit` follow, which holds for a surface wherever it is drawn), and never the question's.
   S.flare = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
     emits: { strength: 1.6, reach: "wide" } });
+  // The same light under the urgency: the question's warm climb turned toward red, its dots no paler than a deep
+  // red, so it stays under the lantern's glass and never reads as a stem on fire.
+  S.alarm = g.surface({ ramp: [ink.litDark, ink.redDark, ink.red], grain: 0.5, threshold: "blue",
+    emits: { strength: 4, reach: "wide" } });
   // The frost: tone 0.5 its cold white, toward 0 warmed by the lantern, 1 a glint (wait.js).
   S.frost = g.surface({ ramp: [ink.frostWarm, ink.frostPale, ink.frostBright], grain: 0.5, threshold: "blue" });
   // The new day's dots, smooth: the facets' lavender up to the morning's pale gold.

@@ -18,20 +18,24 @@ const FROST_PARTS = 12;
 // at the answer it thaws back in a few seconds.
 const FROST_LINE = [[0, 0], [5, 0], [10, 3], [20, 7], [45, 12]], FROST_INERTIA = 6;
 // Where the cold air ends: this share of the dome's height over its foot, ragged by a few points.
-const FROST_TOP = 0.8;
+const FROST_TOP = 0.52;
 // How far the frost reaches over the floor beyond the stone's foot, in points at most.
 const FROST_RIM = 8;
-// The share of the candidate edges a needle grows on, so most of the stone stays dark between them.
-const FROST_SEED = 0.2;
-// How much of a cell a needle's arm covers, its foot a whole one.
-const FROST_ARM = 0.6;
+// The share of the candidate edges a needle grows on, so most of the stone stays dark between them: few on the side
+// turned from the gap, most on the side the gap's moonlight falls on, where the stone loses its warmth to the open sky.
+const FROST_SEED = [0.05, 0.32];
+const frostSeed = (x) => mix(FROST_SEED[0], FROST_SEED[1], smooth(STONE.x - 30, STONE.x + 35, x));
+// How much of a cell a needle's cells cover from its foot to its tip, a whole one at its foot, tapering.
+const FROST_TAPER = [1, 0.95, 0.85, 0.7, 0.6];
 // One needle's dot in this many glints, once in each round of its loop.
 const FROST_GLINT_ONE_IN = 40, FROST_GLINT_SECONDS = 5, FROST_GLINT_EVERY = 2;
 
-// The needles' shapes, as cells from their foot (x right, u up): an upright needle, two leaning ones, a little star
-// (a v of three), and a short one lying along a lip.
-const NEEDLES = [[[0, 0], [0, 1]], [[0, 0], [-1, 1]], [[0, 0], [1, 1]], [[0, 0], [-1, 1], [1, 1]], [[0, 0], [1, 0], [0, 1]],
-  [[0, 0], [1, 0]]];
+// The needles' shapes, as cells from their foot (x right, u up), long enough to read as needles in a window and not as
+// a speckle: upright ones of three and four points, two leaning ones, a little fan of three blades, a feather of two,
+// and a short one lying along a lip.
+const NEEDLES = [[[0, 0], [0, 1], [0, 2], [0, 3]], [[0, 0], [0, 1], [0, 2]], [[0, 0], [0, 1], [-1, 2], [-1, 3]],
+  [[0, 0], [0, 1], [1, 2], [1, 3]], [[0, 0], [0, 1], [0, 2], [-1, 2], [1, 2], [0, 3]], [[0, 0], [-1, 1], [1, 1], [0, 1], [0, 2]],
+  [[0, 0], [1, 0], [2, 1]]];
 
 // The dome's top and where the frost stops on it at x.
 const FROST_LINE_U = (x) => STONE.foot + FROST_TOP * STONE.h + 3 * fbm(x / 9 + 3, 4.1) + 1.5 * fbm(x / 3, 1.7);
@@ -96,7 +100,7 @@ function frostNeedles(f) {
   const w = f.cell.width, h = f.cell.height, taken = new Set(), out = [];
   const box = PLACE.stoneBox;
   eachCellIn(f, box.x0 - FROST_RIM, box.x1, 0, box.u1, (i, j, x, u) => {
-    if (h2(x * 0.731 + 5, u * 1.913) > FROST_SEED) return;
+    if (h2(x * 0.731 + 5, u * 1.913) > frostSeed(x)) return;
     const bed = fullAt(x, u);
     if (!bed) return;
     const when = frostEdge(x, u, bed);
@@ -125,9 +129,9 @@ function drawFrost(g, S) {
   g.toneParts("frost", FROST_PARTS, {}, (f, k) => {
     for (const n of frostNeedles(f)) {
       if (n.stage !== k + 1) continue;
-      // Its foot a full dot of ice, its arms thinner, sinking into what they lie on.
-      n.cells.forEach(([i, j], c) => f.tone(i, j, c === 0 ? { surface: S.frost, tone: frostTone(n) }
-        : { surface: S.frost, tone: frostTone(n), coverage: FROST_ARM }));
+      // Its foot a full dot of ice, its blades thinning to their tips, sinking into what they lie on.
+      n.cells.forEach(([i, j], c) => f.tone(i, j, { surface: S.frost, tone: frostTone(n),
+        coverage: FROST_TAPER[Math.min(c, FROST_TAPER.length - 1)] }));
     }
   }).follows({ what: "count", of: "waited", line: FROST_LINE, inertia: FROST_INERTIA });
 }

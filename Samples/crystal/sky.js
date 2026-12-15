@@ -2,7 +2,7 @@
 // and the moon's light in the wood.
 //
 // The sky shows only through the gap (`GAP`, `gapIn` in wood.js), high over the lantern in the strip's right 150 pt.
-// The stars, the moon and the meteors are lifts laid before the crowns, so the boughs round the gap cut them as they
+// The stars, the moon and the meteors are lifts laid before the crowns, so the needles round the gap cut them as they
 // pass behind; they raise the sky's own tone toward its third ink, their white, and need no surface of their own. The
 // moon is eight parts, one a phase, drawn at the gap's middle and moved there by the moon's bearing and height, so it
 // stands where the real one does while it is in the gap's span; the lit limb is the northern sky's (no number says
@@ -48,18 +48,19 @@ function drawStars(g, S) {
 
 // ---- the moon ------------------------------------------------------------------------------------------------------
 // Drawn at the gap's middle, 12 pt across, and moved by its follows.
-const MOON = { x: 193, u: GAP.u, r: 6.2 };
+const MOON = { x: GAP.x, u: GAP.u, r: 6.2 };
 // The maria as the northern sky sees them, [x, y, radius] in the moon's radii, y up: Imbrium, Serenitatis,
 // Tranquillitatis, Crisium, Procellarum, Nubium, Fecunditatis; and Tycho, the bright crater low on its face.
 const MARIA = [[-0.35, 0.4, 0.32], [0.22, 0.36, 0.2], [0.32, 0.04, 0.22], [0.72, 0.26, 0.12], [-0.55, -0.08, 0.34],
   [-0.15, -0.46, 0.18], [0.55, -0.22, 0.15]];
 const TYCHO = [-0.12, -0.72, 0.12];
-// Where the moon is moved to: its bearing across the gap's span, left to right as the northern sky turns, at the span's
-// ends wholly behind the crowns that close round the gap (beyond its rim), so it goes in and out behind them and never
-// at an edge of its own; its height up the gap, at 0° under its foot and at 60° behind its top. A part's shift is in
-// the theme's cells (2 pt), a row's down the canvas.
-const MOON_SPAN = 56;
-const MOON_COLUMN = [[-MOON_SPAN, -24], [MOON_SPAN, 24]];
+// Where the moon is moved to: its bearing across the gap's span, left to right as the northern sky turns; across the
+// gap's middle 80° evenly, and beyond it faster, so at the span's ends it stands wholly behind the crowns that close
+// round the gap, its disc and its faint glow, and goes in and out behind them and never pops in at an edge of its own;
+// its height up the gap, at 0° under its foot and at 60° behind its top. A part's shift is in the theme's cells
+// (2 pt), a row's down the canvas.
+const MOON_SPAN = 58;
+const MOON_COLUMN = [[-MOON_SPAN, -31], [-40, -17], [40, 17], [MOON_SPAN, 31]];
 const MOON_ROW = [[0, 16], [60, -11]];
 // The phase picks one of the eight parts, k/8 of the turn from new to new, each over the sixteenth either side of it;
 // the last sixteenth is the new moon again.
@@ -143,7 +144,7 @@ function drawMeteors(g, S) {
 // The moon's light comes down through the gap toward the stone: from `SHAFT.a` under the gap to `SHAFT.b` at the
 // stone's foot, a shaft that widens as it falls. Its light tapers with a thing's distance from that line, so the side
 // of the wood under the gap is lit and the far side is not.
-const SHAFT = { a: [193, 532], b: [118, 18], w0: 20, w1: 72 };
+const SHAFT = { a: [GAP.x, 532], b: [118, 18], w0: 20, w1: 72 };
 function shaftLine(x, u) {
   const [ax, au] = SHAFT.a, dx = SHAFT.b[0] - ax, du = SHAFT.b[1] - au, n = dx * dx + du * du;
   return { t: ((x - ax) * dx + (u - au) * du) / n, off: Math.abs((x - ax) * du - (u - au) * dx) / Math.sqrt(n) };

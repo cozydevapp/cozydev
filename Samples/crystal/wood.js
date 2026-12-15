@@ -60,15 +60,38 @@ PLACE.manLight = { fire: norm([-0.13, 0.95, 0.3]), key: norm([-0.2, 0.85, 0.48])
 // Where a grown form can reach: up from the root, leaning outward to each side.
 PLACE.crystalBox = { x0: ROOT_X - 46, x1: ROOT_X + 46, u0: PLACE.root.u - 2, u1: PLACE.root.u + 118 };
 
-// The gap: an opening in the crowns high over the lantern where three crowns fail to meet, wider than tall, its lower
-// left lobe where the moon rises into it and its lower right where it sets out of it, its rim ragged by boughs and
-// needles at three scales. How far (x, u) lies inside it, under 1 inside. Its top stays well under a window of 600's
-// top edge, so a band of crowns closes it there too.
+// The gap: an opening in the crowns high over the lantern where they fail to close, an irregular hole carved out of
+// their one mass, wider than tall, its lower left lobe where the moon rises into it and its lower right where it sets
+// out of it. Its rim is the crowns' own needles: tufts of them reaching in toward its middle, each a sharp tooth of
+// its own length, ragged again at two finer scales. How far (x, u) lies inside it, under 1 inside. Its top stays well
+// under a window of 600's top edge and its foot over the crowns' underside, so the crowns close round it on all sides.
 const GAP = { x: 190, u: 552, rx: 32, ru: 26 };
-const GAP_LOBES = [[191, 554, 28, 20], [168, 547, 13, 11], [211, 543, 13, 10], [184, 568, 12, 9]];
+const GAP_LOBES = [[191, 555, 27, 19], [169, 548, 13, 12], [212, 545, 12, 10], [182, 568, 13, 9], [200, 566, 10, 8]];
 // The crowns that push into it: a clump hanging into its top right and one rising into its lower left, so it is the
 // space between crowns and not a hole cut in one.
-const GAP_CROWNS = [[207, 576, 11, 10], [160, 532, 10, 8], [226, 556, 6, 7]];
+const GAP_CROWNS = [[208, 577, 10, 9], [158, 536, 10, 8], [227, 556, 6, 7]];
+// The needle tufts round its rim: this many round it, each reaching in up to this share of the way to its middle.
+const GAP_TEETH = 12, GAP_TOOTH = 0.5;
+function gapTooth(x, u) {
+  const a = Math.atan2((u - GAP.u) / GAP.ru, (x - GAP.x) / GAP.rx), c = Math.cos(a), sn = Math.sin(a);
+  const s = (a / TAU + 0.5) * GAP_TEETH + 0.7 * fbm(c * 1.8 + 5, sn * 1.8 + 5);
+  const n = Math.floor(s), f = s - n;
+  const size = GAP_TOOTH * (0.25 + 0.75 * h2(((n % GAP_TEETH) + GAP_TEETH) % GAP_TEETH * 1.73 + 0.5, 3.31));
+  return size * Math.pow(1 - Math.abs(2 * f - 1), 1.3);
+}
+// The needles at the rim, finer than the crowns' cells of 2 pt: each a thin strand reaching in from the rim, tapering
+// to its tip, its own length, with sky between strands. Whether one lies at (x, u), drawn with the stems in points.
+const GAP_STRANDS = 96;
+function gapNeedle(x, u) {
+  if (u < 500) return false;
+  const d = gapIn(x, u);
+  if (d >= 1 || d < 0.7) return false;
+  const a = Math.atan2((u - GAP.u) / GAP.ru, (x - GAP.x) / GAP.rx);
+  const s = (a / TAU + 0.5) * GAP_STRANDS, m = Math.floor(s), f = s - m;
+  if (h2(m * 0.913 + 2.1, 7.7) < 0.35) return false;
+  const length = 0.06 + 0.2 * h2(m * 1.37, 4.4);
+  return Math.abs(2 * f - 1) < 0.85 * (1 - (1 - d) / length);
+}
 function gapIn(x, u) {
   let d = 9;
   for (const [lx, lu, rx, ru] of GAP_LOBES) d = Math.min(d, Math.hypot((x - lx) / rx, (u - lu) / ru));
@@ -76,49 +99,18 @@ function gapIn(x, u) {
     const e = Math.hypot((x - cx) / rx, (u - cu) / ru);
     if (e < 1) d = Math.max(d, 1 + 0.5 * (1 - e));
   }
-  const rag = 1 + 0.22 * fbm(x / 11 + 11, u / 9) + 0.12 * fbm(x / 4, u / 3.5 + 3) + 0.07 * fbm(x / 1.6, u / 1.5 + 7);
-  return d * rag;
-}
-// The boughs of the crowns round the gap reaching across it, so the moon is seen through twigs wherever it stands: each
-// a thin dark bough from the rim, sagging under its own weight, thinning to its tip, with sprays of needles along its
-// outer part. `a` where it leaves the crowns, `b` its tip, `sag` how far its middle hangs, `spray` its needles' reach.
-const TWIGS = [
-  { a: [148, 546], b: [204, 540], sag: 3, spray: 3.4 },  // low across the left and the middle, where the moon rises
-  { a: [238, 562], b: [178, 557], sag: 3, spray: 3.4 },  // across the middle from the right, at the moon's usual height
-  { a: [234, 538], b: [200, 547], sag: 1.5, spray: 3 },  // up into the right lobe, where it sets
-  { a: [196, 592], b: [194, 562], sag: 0, spray: 3.2 },  // a bough hanging from the crowns over the gap
-  { a: [146, 574], b: [182, 566], sag: 2, spray: 3 },    // across the upper left
-  { a: [158, 520], b: [172, 552], sag: 0, spray: 2.6 },  // a twig standing up into the lower left
-];
-// How much of a cell of the canopy (2 pt) a bough or its needles cover at (x, u): the bough itself sinks to the share
-// a thin bough covers, the needles to less, so the moon shows through between them in dots; 0 where none is.
-function twigAt(x, u) {
-  let most = 0;
-  for (const t of TWIGS) {
-    const dx = t.b[0] - t.a[0], du = t.b[1] - t.a[1], n = dx * dx + du * du;
-    const s = clamp(((x - t.a[0]) * dx + (u - t.a[1]) * du) / n, 0, 1);
-    const cx = t.a[0] + dx * s, cu = t.a[1] + du * s - t.sag * Math.sin(Math.PI * s);
-    const off = Math.hypot(x - cx, u - cu);
-    if (off < 1.05) most = Math.max(most, mix(1, 0.7, s));
-    // The needles along its outer two thirds, a spray hanging a little under the bough, thinning to its tip.
-    const reach = t.spray * smooth(0.3, 0.6, s) * (1 - 0.4 * smooth(0.8, 1, s));
-    const below = u < cu ? 1 : 0.6;
-    if (off < reach * below) {
-      const needle = vnoise(x / 1.2 + t.a[0], u / 0.9);
-      most = Math.max(most, clamp((needle - 0.3) * 1.6, 0, 0.8) * smooth(reach, reach * 0.3, off));
-    }
-  }
-  return most;
+  const rag = 1 + 0.12 * fbm(x / 11 + 11, u / 9) + 0.07 * fbm(x / 2.6, u / 2.2 + 3);
+  return d * rag / (1 - gapTooth(x, u));
 }
 
 // ---- the stems -----------------------------------------------------------------------------------------------------
 // The stems between the far wood and the stone: middle x at the foot, width, foot, lean (pt across over the height),
-// and for three of them the height where they run up into a clump of their own and its size.
+// and for three of them the height where they run up into the crowns, which keeps half their dots up to it.
 const STEMS = [
   { x: 42, w: 14, foot: 36, lean: 3, seed: 1 },
-  { x: 86, w: 20, foot: 26, lean: -4, seed: 2, crown: 468, crownR: 28 },
-  { x: 176, w: 10, foot: 52, lean: 2, seed: 3, crown: 446, crownR: 22 },
-  { x: 210, w: 16, foot: 38, lean: -2, seed: 5, crown: 496, crownR: 30 },
+  { x: 86, w: 20, foot: 26, lean: -4, seed: 2, crown: 520 },
+  { x: 176, w: 10, foot: 52, lean: 2, seed: 3, crown: 520 },
+  { x: 210, w: 16, foot: 38, lean: -2, seed: 5, crown: 520 },
 ];
 // The near stem at the right edge, which he comes in behind.
 const NEAR = { x: 252, w: 30, foot: -4, lean: -3, seed: 7 };
@@ -190,9 +182,17 @@ function farStemAt(x, u) {
 }
 
 // ---- the crowns ----------------------------------------------------------------------------------------------------
-// The crowns close high up as separate clumps of boughs, each a lumpy mass of tufts of its own size, the air showing
-// between them; some far back, darker and sinking into the mist, the near ones over them. Three clumps sit where the
-// stems that carry them run up into them.
+// The crowns close high up into one mass across the strip's top, the gap the one hole in it: its underside hangs in
+// rounded tufts with the air between their feet, a ragged line at about 70 pt under a window of 600's top; inside it
+// clumps of boughs lie over each other, each lit on its top, the far ones darker, and where none lies the mass is the
+// shade between them.
+const CANOPY_FOOT = 520, CANOPY_TUFT = 13;
+// The underside's height at x: each tuft's rounded foot hangs lowest at its middle, the cusps between tufts higher.
+function canopyFoot(x) {
+  const w = 9 + 3 * fbm(x / 40, 7.7);
+  const hang = Math.pow(Math.abs(Math.sin(x / w + 2.2 * fbm(x / 33, 5.1))), 0.55);
+  return CANOPY_FOOT + 6 * fbm(x / 45 + 3, 1.3) + CANOPY_TUFT * (1 - hang) - CANOPY_TUFT / 2 + 1.2 * (vnoise(x / 1.3, 2.1) - 0.5);
+}
 function makeClump(r, x, u, R, far, seed) {
   // Tufts laid over an ellipse wider than high, the lower ones wider, each a rounded lump lit on its top.
   const tufts = [], n = 4 + Math.floor(R / 4);
@@ -208,20 +208,14 @@ function makeClump(r, x, u, R, far, seed) {
 }
 const CROWNS = (() => {
   const r = mulberry(29), out = [];
-  // Rows broken: each clump's height and size its own, the far ones higher and smaller on the whole.
-  for (let n = 0; n < 30; n++) {
+  // The clumps in the mass: each one's height and size its own, the far ones higher and smaller on the whole.
+  for (let n = 0; n < 46; n++) {
     const far = r();
-    const x = -14 + r() * (WIDTH + 28), u = 470 + 170 * r() + 30 * far;
-    const R = (10 + 26 * Math.pow(r(), 1.3)) * (1 - 0.35 * far);
+    const x = -14 + r() * (WIDTH + 28), u = CANOPY_FOOT + 8 + 130 * r() + 10 * far;
+    const R = (12 + 22 * Math.pow(r(), 1.3)) * (1 - 0.35 * far);
     out.push(makeClump(r, x, u, R, far, n * 3.7 + 1));
   }
-  for (const s of STEMS) {
-    if (!s.crown) continue;
-    const mid = s.x + s.lean * (s.crown - s.foot) / HEIGHT + 0.8 * fbm(s.crown / 60, s.seed);
-    out.push(makeClump(r, mid + s.lean * 2, s.crown + s.crownR * 0.3, s.crownR, 0, 90 + s.seed));
-  }
-  // The crowns that close round the gap, near and dark against it, so the sky shows through one hole and not between
-  // loose clumps.
+  // The crowns that close round the gap, near, so its rim is their needles.
   const ring = mulberry(41);
   for (let n = 0; n < 13; n++) {
     const a = (n + 0.4 * ring()) / 13 * TAU, R = 15 + 9 * ring();
@@ -231,6 +225,8 @@ const CROWNS = (() => {
   out.sort((a, b) => b.far - a.far || b.u - a.u);      // the far drawn first, the near and low over them
   return out;
 })();
+// The shade inside the mass where no clump lies in front: a clump of its own, far and dim, seen from under.
+const CANOPY_SHADE = { u: CANOPY_FOOT + 70, R: 70, far: 0.5, seed: 77 };
 function crownIn(c, x, u) {
   if (x < c.x0 || x > c.x1 || u < c.u0 || u > c.u1) return null;
   // The tuft that lies in front here, and how far inside it; the edge notched by needles.
@@ -243,15 +239,16 @@ function crownIn(c, x, u) {
   }
   return hit;
 }
-// The clump in front at (x, u) and its tuft.
+// The clump in front at (x, u) and its tuft, or the mass's shade; null under the crowns' underside and in the gap.
 function crownAt(x, u) {
+  if (u < CANOPY_FOOT - CANOPY_TUFT || u < canopyFoot(x)) return null;
   if (u > 480 && gapIn(x, u) < 1) return null;           // the gap: open sky
   let hit = null;
   for (const c of CROWNS) {
     const at = crownIn(c, x, u);
     if (at) { at.c = c; hit = at; }
   }
-  return hit;
+  return hit || { c: CANOPY_SHADE, k: 0.5, dx: 0, du: -0.6 };
 }
 // A block's share of crown, from its 4 × 4 samples, and the clump that covers most of it.
 function canopyIn(x, u, w, h) {
@@ -328,8 +325,8 @@ function drawAir(g, S) {
 
 // 8: the crowns and the air under them, a still in steps of 2 over the canvas: the air's mist, denser low and round the
 // core, thinner up among the stems, in slow horizontal drifts, fading toward the text through dots to the field's
-// dark; and high up the crowns, clumps with their tops lit in dots and their undersides dark, their ragged edges
-// standing in the air as dots by the share of their block they cover.
+// dark; and high up the crowns, one closed mass of clumps with their tops lit in dots, its underside of hanging tufts
+// standing in the air as dots by the share of its block it covers, and the gap cut out of it with a hard rim.
 function mistTone(x, u) {
   const drift = 0.07 * fbm(x / 70 + 3, u / 16) + 0.03 * fbm(x / 22, u / 7 + 5);
   const core = 0.06 * Math.exp(-Math.hypot((x - FIRE_X) / 1.4, u - PLACE.fire.u - 30) / 70);
@@ -344,24 +341,18 @@ function drawCanopy(g, S) {
         : { surface: S.air, tone: 0 };
       if (u < 420) { f.tone(i, j, air); return; }
       const { share, hit } = canopyIn(x, u, f.cell.width, f.cell.height);
-      // The crowns thin toward the text too, more along its top lines, and the far clumps sink into the mist.
+      // The crowns thin toward the text too, more along its top lines.
       const thin = smooth(0, 44, x) * (1 - 0.6 * smooth(90, 20, x) * smooth(520, 600, u));
-      // Round the gap the crowns close with no hole in them, and their rim stands in the sky as needles: a block sinks
-      // by the share of crown it covers, broken by the needles, so the sky's still under the crowns and the moon and
-      // the stars in it show between them in dots; the boughs that reach across it sink the same way (`twigAt`). In
-      // the gap itself nothing else is laid.
+      // Round the gap the crowns stop at a hard rim of needle tufts reaching in (`gapIn`): a block is crown or sky by
+      // its middle alone, so no dotted halo stands round the hole; the sky's still under the crowns, and the moon and
+      // the stars in it, show only in the hole.
       const gap = u > 480 ? gapIn(x, u) : 9;
-      if (gap < 1.9) {
-        const needles = hit ? clamp(share * (1 - 0.35 * hit.c.far) * (0.75 + 0.5 * vnoise(x / 1.4 + 3, u / 1.1)), 0, 1) : 0;
-        let cover = Math.max(needles, smooth(1, 1.3, gap));
-        if (gap < 1.1) cover = Math.max(cover, twigAt(x, u));
-        if (cover < 0.07) return;
-        lay(f, i, j, S.canopy, hit ? crownTone(hit, x, u) * 0.1 : 0.02, cover);
-        return;
-      }
-      if (!hit || share * thin * (1 - 0.35 * hit.c.far) <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
-      // Near the gap the boughs stand against the sky: dark, their light from behind them.
-      f.tone(i, j, { surface: S.canopy, tone: clamp(crownTone(hit, x, u) * (1 - 0.9 * smooth(2.6, 1.9, gap)), 0.01, 0.62) });
+      if (gap < 1) return;
+      if (gap < 1.8) { f.tone(i, j, { surface: S.canopy, tone: crownTone(crownAt(x, u) || { c: CANOPY_SHADE, k: 0.5, dx: 0, du: -0.6 }, x, u) }); return; }
+      // The mass is closed: only its underside sinks into the air by the share of its block it covers, and toward the
+      // text it thins through dots.
+      if (!hit || share * thin <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
+      f.tone(i, j, { surface: S.canopy, tone: crownTone(hit, x, u) });
     });
   });
 }
@@ -373,8 +364,8 @@ function crownTone(hit, x, u) {
   const top = smooth(-0.35, 0.75, hit.du + 0.35 * hit.dx) * smooth(1.05, 0.45, hit.k);
   const rim = smooth(0.6, 0.98, hit.k) * smooth(-0.2, 0.6, hit.du + 0.5 * hit.dx);
   const whole = smooth(c.u - c.R * 0.5, c.u + c.R * 0.4, u);
-  const needles = vnoise(x / 2.1 + c.seed, u / 1.5);
-  return clamp((0.03 + 0.44 * top + 0.2 * rim + 0.12 * whole + 0.12 * (needles - 0.5)) * (1 - 0.55 * c.far), 0.01, 0.62);
+  const needles = vnoise(x / 1.2 + c.seed, u / 2.4);
+  return clamp((0.03 + 0.3 * top + 0.14 * rim + 0.1 * whole + 0.2 * (needles - 0.5)) * (1 - 0.55 * c.far), 0.01, 0.5);
 }
 
 // 9: the far stems in the mist, a still in steps of 2: pale with distance, sinking into the air upward and toward the
@@ -416,6 +407,8 @@ function drawStems(g, S) {
     eachCell(f, (i, j, x, u) => {
       const branch = x > 176 && x < 196 && u > 162 && u < 178 ? branchAt(x, u) : null;
       if (branch !== null) { lay(f, i, j, S.bark, branch, 1); return; }
+      // The gap's rim of needles reaching in, in single points, over the sky and the moon behind them.
+      if (u > 500 && gapNeedle(x, u)) { f.tone(i, j, { surface: S.canopy, tone: 0.06 + 0.08 * vnoise(x / 1.5, u / 1.5) }); return; }
       // The stems, the nearer over the farther (the list runs far to near by foot).
       let laid = false;
       for (const s of STEMS.slice().sort((a, b) => b.foot - a.foot)) {
@@ -548,7 +541,8 @@ const FLAME_FRAMES = 24, BEATS = 12;
 // `tick`: from the hook down, the bail's arch to its pivots on the two side tubes, the vented top and its chimney, the
 // pear-shaped glass globe with two guard wires before it and the flame inside on its wick, and the fount at its foot.
 // The frame is dark metal, its edges catching the glass's light; the glass is lit from within, brightest round the
-// flame. `look`: {glass, tone, flame, height, shine, halo, haloCover, beat}, `shine` the frame's edges facing the glass.
+// flame. `look`: {glass, tone, flame, height, shine, halo, haloCover, haloSpread, beat}, `shine` the frame's edges facing
+// the glass, `haloSpread` how far the halo reaches (3.5 pt to a share of about a third).
 function lantern(f, S, tick, look) {
   // At a point a tone cell, a few degrees' swing is under a point at the glass: the lantern is not turned, which would
   // break its small shapes into other cells every frame, but carried whole a point to each side at the swing's ends,
@@ -601,7 +595,7 @@ function lantern(f, S, tick, look) {
     // The glass's halo, warm dots round it under the question.
     if (look.halo) {
       const d = Math.hypot(X, (Y - 11.5) * 0.75);
-      const cover = clamp(look.haloCover * beat * Math.exp(-(d - 4) / 3.5), 0, 0.8);
+      const cover = clamp(look.haloCover * beat * Math.exp(-(d - 4) / (look.haloSpread || 3.5)), 0, 0.8);
       if (d > 3.5 && cover > 0.13) f.tone(i, j, { surface: look.halo, tone: 0.4 + 0.5 * beat, coverage: cover });
     }
   });
@@ -625,7 +619,7 @@ function pool(f, surface, strength) {
 // The fire's light climbing the stems: on the face of each stem turned to the fire, warm dots, dense near the fire and
 // on the nearest stems, thinning with the distance along the stem from the lantern's height, up and down, and with each
 // stem's distance to a few dots and to none, never a hard top.
-function climbStems(f, surface, strength, reach) {
+function climbStems(f, surface, strength, reach, most = 0.6, side = -0.3) {
   const r = PLACE.fire;
   for (const s of STEMS) {
     const away = Math.abs(s.x - r.x);
@@ -637,10 +631,10 @@ function climbStems(f, surface, strength, reach) {
       if (!at) return;
       // The face turned to the fire: across −1…1 toward it.
       const toward = at.across * Math.sign(r.x - s.x);
-      if (toward < -0.3) return;
+      if (toward < side) return;
       const high = Math.abs(u - r.u);
       const fall = Math.exp(-high / (reach * 0.35)) * smooth(reach, reach * 0.4, high);
-      const cover = clamp(strength * near * fall * smooth(-0.3, 0.7, toward), 0, 0.6);
+      const cover = clamp(strength * near * fall * smooth(side, 0.7, toward), 0, most);
       if (cover < 0.06) return;
       f.tone(i, j, { surface, tone: clamp(0.3 + 0.55 * cover, 0, 1), coverage: cover });
     });
@@ -664,17 +658,22 @@ function sparks(f, S, k, from, spread, rise) {
 
 // 19: the flame, one at a time. While the agent asks, the lantern's flame rises and brightens behind the glass, the glass
 // blazes and warm dots ring it, its light lies brighter on the floor under it and climbs the nearest stems. When the
-// question is urgent it burns red, beating once a second and never below a floor, sparks rising from its chimney.
+// question is urgent it burns red, beating once a second and never below a floor, sparks rising from its chimney, and
+// its light on the stems is the question's dithered climb turned toward red, lower, its dots thickening on each beat.
+// How far over the lantern the urgency's light climbs the stems, in points: lower than the question's, so the beat
+// lies round the lantern and never runs up the trunks.
+const URGENT_REACH = 125;
 function drawFlame(g, S) {
   // Both loops are the lantern's swing long, so it swings on unbroken from the calm into the question and the urgency.
   g.toneLoop("flame-urgent", { seconds: 2, every: 2 }, (f, k) => {
-    const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
+    const pulse = 0.5 + 0.5 * Math.cos(k / BEATS * TAU);
+    const beat = 0.75 + 0.25 * pulse;
     // Red, not amber: the glass held low in the urgency's ramp, between its red and its flame, the flame alone hot
-    // at the beat, and the light it throws up the stems in the spark's red.
-    climbStems(f, S.spark, 1.9 * beat, 230);
+    // at the beat; the light it throws up the stems as soft as the question's, in a deeper red, beating in density.
+    climbStems(f, S.alarm, 1.3 * (0.75 + 0.25 * pulse), URGENT_REACH, 0.75, -0.6);
     pool(f, S.flare, POOL.strongest * beat);
     lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, shine: S.flare, halo: S.spark,
-      haloCover: 0.95, beat });
+      haloCover: 0.95, haloSpread: 5, beat });
     sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
   }).either("flame").when("urgent");
   g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {

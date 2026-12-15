@@ -90,6 +90,38 @@ import Testing
         #expect(grown[0] > 0 && grown[0] < grown[1] && grown[1] < grown[2], "pixels differing from the seed at 1, 3, 6 hours: \(grown)")
     }
 
+    /// The druse is drawn in the scene's own language, its faces woven in dots of its surfaces' inks from shadow to
+    /// light and not filled flat with colours blended between them, as cel-shaded pixel art in a dithered wood (as it
+    /// once was): of Monday's grown form's pixels (those of the crystal's box that differ from the seed's frame at the
+    /// same tick, read five inertias after the pin), at least three in five are of one of the inks of the surfaces its
+    /// points are drawn in, by night.
+    @Test func theDrusesFacesAreWovenInDots() throws {
+        let theme = Self.baked
+        let tick = 20 * 24 + 1
+        let frames = try [0.0, 6].map { try Self.frames(["worked": $0, "activity": 0], at: [tick])[0] }
+        let (seed, grown) = (frames[0], frames[1])
+        let form = try #require(theme.layers.first { $0.name == "crystal-1" && $0.cloud != nil }, "no form crystal-1")
+        let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
+        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
+        let inks = surfaces.flatMap { theme.surfaces[$0].ramp.map { night.colours[$0] } }
+        let scale = Double(GlyphShot.scale), left = Double(grown.width) / scale - 256, floor = Double(grown.height) / scale
+        let box = Self.crystalBox
+        var pixels = 0, woven = 0
+        for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                let i = (y * grown.width + x) * 4
+                guard (0..<3).contains(where: { seed.pixels[i + $0] != grown.pixels[i + $0] }) else { continue }
+                pixels += 1
+                if inks.contains(where: { ink in
+                    abs(Int(grown.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(grown.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                        && abs(Int(grown.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+                }) { woven += 1 }
+            }
+        }
+        #expect(pixels > 0, "no grown form in the crystal's box")
+        #expect(5 * woven >= 3 * pixels, "\(woven) of the form's \(pixels) pixels are of its surfaces' inks")
+    }
+
     /// Points are only ever added, so the first a form draws are its seed: every one of its first 5 % lies in the
     /// lowest quarter of the tallest form's height over the root. (A low form, the squat cluster or the comb, is under
     /// four of the rule's first stubs high, so a quarter of its own height would refuse the rule's own seed.)
@@ -321,6 +353,40 @@ import Testing
         #expect(before > 0 && after == 0, "frost pixels on the stone when answered, \(before), and 30 s later, \(after)")
     }
 
+    /// The frost at its fullest reads in a window as needles of ice and not as a speckle or a fringe (as it once did),
+    /// thickest on the stone's side the gap's moonlight falls on: at 45 minutes waited, read five inertias after the pin,
+    /// the stone's half toward the gap holds at least twice the frost's pixels of its far half, and at least a fifth of
+    /// the frost's pixels stand in an upright run of the frost's inks three points tall.
+    @Test func theFullFrostStandsInNeedlesOnTheGapsSide() throws {
+        let inks = try Self.frostInks()
+        let image = try Self.frames(["waited": 45], at: [30 * 24 + 1])[0]
+        let (far, near) = Self.halves(Self.stoneBox, at: 126)
+        let (left, right) = (Self.ofInk(image, inks, in: far), Self.ofInk(image, inks, in: near))
+        #expect(right >= 2 * left, "frost pixels on the stone's far half, \(left), and on its half toward the gap, \(right)")
+        let scale = Double(GlyphShot.scale), x0 = Double(image.width) / scale - 256, floor = Double(image.height) / scale
+        let box = Self.stoneBox
+        func frost(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * image.width + x) * 4
+            return inks.contains { ink in
+                abs(Int(image.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(image.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                    && abs(Int(image.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+            }
+        }
+        let tall = 3 * GlyphShot.scale
+        var pixels = 0, standing = 0
+        for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in Int((x0 + box.x0) * scale)..<Int((x0 + box.x1) * scale) where frost(x, y) {
+                pixels += 1
+                // In a run up or down through this pixel at least three points tall.
+                var up = 0, down = 0
+                while y - up - 1 >= 0, frost(x, y - up - 1) { up += 1 }
+                while y + down + 1 < image.height, frost(x, y + down + 1) { down += 1 }
+                if up + down + 1 >= tall { standing += 1 }
+            }
+        }
+        #expect(pixels > 0 && 5 * standing >= pixels, "\(standing) of the frost's \(pixels) pixels stand in a run three points tall")
+    }
+
     /// The frost glints only where its ice lies: each glint loop (`frost-glint-<stage>`, shown over the minutes waited
     /// at which that many parts show) lays its cells only on cells the frost's first `stage` parts lay, never on bare
     /// stone, and the glints flash somewhere.
@@ -436,6 +502,49 @@ import Testing
         }
     }
 
+    /// The lantern's flame, `PLACE.fire` in wood.js (the hook at u 167, the flame 12 pt under it), in points of the canvas.
+    static let fire = (x: 190.0, u: 155.0)
+
+    /// The urgency's light lies round the lantern and never runs up the trunks (it once filled the two near stems with
+    /// red bars nearly 300 pt high, which read as trunks on fire): no tone cell the urgency lays, in any frame, lies more
+    /// than 130 pt over the lantern's flame; and over the lantern, on the two stems beside it, no pixel of an urgent
+    /// night comes within 15 % of the brightness of the lantern's glass at its brightest (the red bars came within 3 %).
+    @Test func theUrgencysLightStaysRoundTheLantern() throws {
+        let theme = Self.baked
+        let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
+        let height = Double(tone.height) / theme.density
+        let canvasHeight = Double(theme.canvas.rows * theme.canvas.cell.height)
+        let urgent = try #require(theme.layers.first { $0.name == "flame-urgent" }, "no layer flame-urgent")
+        let highest = (0..<urgent.cells.count / GlyphToneCell.recordBytes).map {
+            canvasHeight - (Double(GlyphToneCell.at($0, in: urgent.cells).row) + 0.5) * height
+        }.max() ?? 0
+        #expect(highest <= Self.fire.u + 130, "the urgency lays a cell at u \(highest), \(highest - Self.fire.u) pt over the lantern")
+
+        let ticks = Array(stride(from: 48, to: 72, by: 2))
+        let run = try GlyphMomentRun(moment: Moment(name: "urgent", at: "2026-10-26T23:30",
+                                                    steps: [Moment.Step(at: 0, do: "signal asking 121")]), theme: theme)
+        let frames = try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
+        func brightest(_ box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
+            let scale = Double(GlyphShot.scale)
+            return frames.map { image in
+                let left = Double(image.width) / scale - 256, floor = Double(image.height) / scale
+                var best = 0
+                for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+                    for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                        let i = (y * image.width + x) * 4
+                        best = max(best, Int(image.pixels[i]) + Int(image.pixels[i + 1]) + Int(image.pixels[i + 2]))
+                    }
+                }
+                return best
+            }.max() ?? 0
+        }
+        // The glass, and the stems left and right of the lantern from over its top: `STEMS[2]` and `STEMS[3]` in wood.js.
+        let glass = brightest((Self.fire.x - 4, Self.fire.x + 4, Self.fire.u - 2, Self.fire.u + 6))
+        let stems = max(brightest((168, 182, Self.fire.u + 24, Self.fire.u + 140)),
+                        brightest((204, 220, Self.fire.u + 24, Self.fire.u + 140)))
+        #expect(100 * stems <= 85 * glass, "the stems over the lantern at their brightest, \(stems), and the glass, \(glass)")
+    }
+
     // MARK: The sky
 
     /// The gap in the crowns, in points of the canvas: `PLACE.gap` in wood.js.
@@ -474,6 +583,59 @@ import Testing
         let (rising, setting) = (Self.brightest(east, in: Self.gap), Self.brightest(west, in: Self.gap))
         #expect(rising.x < middle && setting.x > middle,
                 "the gap's brightest block with the moon at -35°, \(rising), and at 35°, \(setting); the gap's middle at x \(middle)")
+    }
+
+    /// The moon comes into the gap from behind the crowns and never pops in at the end of its span (it once showed a
+    /// tenth of its disc on the tick its span began): with the moon full at 35°, at a bearing half a degree inside
+    /// each end of the span its layer shows in (read from its `when`) and at one a degree outside it, where it does
+    /// not show, the crowns' band over the strip is the same to the pixel.
+    @Test func theMoonComesIntoItsSpanBehindTheCrowns() throws {
+        let moon = try #require(Self.baked.layers.first { $0.name == "moon" }, "no layer moon")
+        let span = try #require(moon.when.first { $0.hasPrefix("in:moonBearing:") }, "the moon has no span")
+            .split(separator: ":").dropFirst(2).compactMap { Double($0) }
+        try #require(span.count == 2, "the moon's span reads \(span)")
+        let tick = 20 * 24 + 1, band = (x0: 40.0, x1: 256.0, u0: 480.0, u1: 600.0)
+        let pinned = ["moonElevation": 35.0, "moonPhase": 0.5, "moonlight": 0.6]
+        for (inside, outside) in [(span[0] + 0.5, span[0] - 1), (span[1] - 0.5, span[1] + 1)] {
+            let shown = try Self.frames(pinned.merging(["moonBearing": inside]) { $1 }, at: [tick])[0]
+            let gone = try Self.frames(pinned.merging(["moonBearing": outside]) { $1 }, at: [tick])[0]
+            let seen = Self.differing(shown, gone, in: band)
+            #expect(seen == 0, "\(seen) pixels of the moon show at bearing \(inside), the end of its span")
+        }
+    }
+
+    /// The crowns close into one mass across the strip's top with the gap the one hole in it, not loose clumps with
+    /// the air between them (as they once were): every cell of the crowns' still from 96 pt in from the canvas's left (left of it they thin toward the text through dots)
+    /// to its right edge, between 548 and 600 pt up, is laid whole in a surface other than the air's, except in the
+    /// gap's box with a margin of 8 pt.
+    @Test func theCrownsCloseAcrossTheStripsTop() throws {
+        let theme = Self.baked
+        let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
+        let width = Double(tone.width) / theme.density, height = Double(tone.height) / theme.density
+        let canvasHeight = Double(theme.canvas.rows * theme.canvas.cell.height)
+        let canopy = try #require(theme.layers.first { $0.name == "canopy" }, "no layer canopy")
+        let step = Double(canopy.tone?.step ?? 1)
+        var laid: [Int: GlyphToneCell] = [:]
+        for n in 0..<canopy.cells.count / GlyphToneCell.recordBytes {
+            let cell = GlyphToneCell.at(n, in: canopy.cells)
+            laid[cell.column * 8192 + cell.row] = cell
+        }
+        // The air, which the still lays low down under the crowns.
+        let low = Int((canvasHeight - 300) / (height * step)), mid = Int(150 / (width * step))
+        let air = try #require(laid[mid * 8192 + low], "the crowns' still lays nothing at u 300").surface
+        let gap = Self.gap
+        var open: [String] = []
+        for column in Int(96 / (width * step))..<Int(256 / (width * step)) {
+            for row in Int((canvasHeight - 600) / (height * step))..<Int((canvasHeight - 548) / (height * step)) {
+                let x = (Double(column) + 0.5) * width * step, u = canvasHeight - (Double(row) + 0.5) * height * step
+                if x > gap.x0 - 8 && x < gap.x1 + 8 && u > gap.u0 - 8 && u < gap.u1 + 8 { continue }
+                let cell = laid[column * 8192 + row]
+                if cell == nil || cell!.surface == air || cell!.coverage < GlyphToneCell.full {
+                    open.append("x \(x) u \(u)")
+                }
+            }
+        }
+        #expect(open.isEmpty, "\(open.count) cells of the strip's top open to the air, the first at \(open.prefix(3))")
     }
 
     /// A stem of the wood, the second from the left, below the crowns: `STEMS[1]` in wood.js, its middle x 86 and 20 pt

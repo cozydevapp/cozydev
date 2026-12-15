@@ -161,6 +161,19 @@ function faceShown(n) {
   return false;
 }
 
+// A point's own light across its face, as the scene's other things are shaded: light goes into a facet at one edge and
+// leaves it darker at the other, so each face runs from shadow to light across its width (`across`, 0…1 from one edge
+// to the other) and is lighter up toward the tip (`up`); its last point at the lit edge catches the light as a bright
+// line, so where the moon or the lantern falls on a face its edge flashes in dots. The facet surface weaves these
+// tones in the scene's ordered dither, so a face is a ramp of dots and not a flat fill; which faces are lit, and how
+// much, still comes from their normals as the form turns.
+const FACE_SHADE = 0.42, FACE_EDGE = 0.86, FACE_CATCH = 0.2;
+function faceRamp(light, across, up) {
+  const ramp = (1 - FACE_SHADE) + FACE_SHADE * smooth(0, 1, across);
+  const edge = across > FACE_EDGE ? FACE_CATCH : 0;
+  return light * ramp * up + edge;
+}
+
 // The druse's points in the order they grew: {x, y, z, normal, light, heart} in points about the root; `shafts`; and
 // `apexes`, every tip a step laid {x, y, z, n, small, laid, until}: it stands whole once `laid` points are drawn, until
 // `until` are, when its shaft grows past it; `tips`, each shaft's last.
@@ -219,12 +232,15 @@ function druse(seed, spacing, kind = "lean") {
       const t = from + (j + 0.5) * (to - from) / rowsAlong;
       // Striations across the face: a faint step of light every few points up the prism.
       const stria = 0.04 * Math.sin(t * 1.9 + s.seed * 9);
+      // Up the prism the clear gathers toward the tip: a face is a little lighter high than at its milky foot.
+      const up = mix(0.86, 1.04, clamp(t / Math.max(1, s.length), 0, 1));
       for (const f of faces) {
         const p0 = corner(f.k, t), p1 = corner(f.k + 1, t);
         for (let i = 0; i < across; i++) {
           // The heart's top is ragged, the milky foot thinning into the clear in flecks.
           const ragged = s.small ? false : h3(n * 31 + f.k, i * 0.7, t * 0.9);
-          lay(add3(p0, add3(p1, p0, -1), (i + 0.5) / across), f.normal, facetLight(f.k) + stria, ragged);
+          lay(add3(p0, add3(p1, p0, -1), (i + 0.5) / across), f.normal, faceRamp(facetLight(f.k) + stria, (i + 0.5) / across, up),
+            ragged);
         }
       }
     }
@@ -251,7 +267,8 @@ function druse(seed, spacing, kind = "lean") {
         // A third of a point in under its face, so once outgrown its foot never wins a tone cell from the wall
         // that stands round it at the same depth.
         for (let q = 0; q < count; q++) {
-          lay(add3(add3(from0, edge, (1 - at) * (q + 0.5) / count), f.normal, -0.35), f.normal, light, false);
+          lay(add3(add3(from0, edge, (1 - at) * (q + 0.5) / count), f.normal, -0.35), f.normal,
+            faceRamp(light, (q + 0.5) / count, mix(0.74, 0.96, at)), false);
         }
       }
     }

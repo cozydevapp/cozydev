@@ -998,6 +998,37 @@
       ]
     },
     {
+      "name": "waited-45-day",
+      "about": "Monday grown, a day under the crowns, 45 minutes waited: the frost's needles up to half the dome, thickest on its side toward the gap.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 45"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:44.9:45.1"
+          ]
+        }
+      ]
+    },
+    {
       "name": "waited-long",
       "about": "Monday grown, an autumn night, four hours waited: as at 45 minutes, the frost stopped where the cold air ends and the lantern at its floor, never further.",
       "at": "2026-10-26T23:30",
@@ -1030,7 +1061,7 @@
     },
     {
       "name": "moon-in-the-gap",
-      "about": "Monday grown on an autumn night, a waxing gibbous moon at 30\u00b0 a little east of its highest stand: in the gap's left half, cut by the boughs round it, its light on the stone and the stems.",
+      "about": "Monday grown on an autumn night, a waxing gibbous moon at 30\u00b0 a little east of its highest stand: in the gap's left half, cut by the needles round it, its light on the stone and the stems.",
       "at": "2026-10-26T23:30",
       "steps": [
         {
@@ -1112,6 +1143,103 @@
           "holds": [
             "!shows:moon",
             "shows:moonlight"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "moon-enters-the-gap",
+      "about": "A full moon at 35\u00b0 stepped two degrees a second from beyond the gap's span on its east side into the gap: it comes out from behind the crowns' needles and never shows on the tick its span begins.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 35"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.5"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0.6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing -62"
+        },
+        {
+          "at": 1,
+          "do": "number moonBearing -60"
+        },
+        {
+          "at": 2,
+          "do": "number moonBearing -58"
+        },
+        {
+          "at": 3,
+          "do": "number moonBearing -56"
+        },
+        {
+          "at": 4,
+          "do": "number moonBearing -54"
+        },
+        {
+          "at": 5,
+          "do": "number moonBearing -52"
+        },
+        {
+          "at": 6,
+          "do": "number moonBearing -50"
+        },
+        {
+          "at": 7,
+          "do": "number moonBearing -48"
+        },
+        {
+          "at": 8,
+          "do": "number moonBearing -46"
+        },
+        {
+          "at": 9,
+          "do": "number moonBearing -44"
+        },
+        {
+          "at": 10,
+          "do": "number moonBearing -42"
+        },
+        {
+          "at": 11,
+          "do": "number moonBearing -40"
+        },
+        {
+          "at": 12,
+          "do": "number moonBearing -38"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 13
+      },
+      "expect": [
+        {
+          "at": 0.5,
+          "holds": [
+            "!shows:moon"
+          ]
+        },
+        {
+          "at": 12.5,
+          "holds": [
+            "shows:moon"
           ]
         }
       ]
