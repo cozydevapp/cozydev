@@ -195,3 +195,16 @@ private final class TestClock {
         #expect(worked >= 0 && worked <= WorkDay.longest)
     }
 }
+
+@Test func aClockSetBackAcrossSixDoesNotTurnTheDayBack() {
+    var day = Day()
+    let turn = on("2026-11-11", "06:30")
+    day.work(true, started: true, at: turn)
+    day.work(false, at: on("2026-11-11", "07:00"))
+    // The clock goes back to 05:30, yesterday's by the garden's day, and a tab starts.
+    let turned = day.work(true, started: true, at: on("2026-11-11", "05:30"))
+    #expect(!turned)
+    #expect(day.state.day == "2026-11-11")
+    #expect(day.state.seconds == minutes(30))
+    #expect(day.state.turnedAt == turn)
+}

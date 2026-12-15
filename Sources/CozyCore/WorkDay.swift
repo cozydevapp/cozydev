@@ -2,7 +2,7 @@ import Foundation
 
 /// The work day: the wall time during which at least one tab of the app worked, since the first work after 06:00.
 ///
-/// The day turns only when a tab starts work, at a moment whose 06–06 day (`GardenDay`) is not the stored one, so
+/// The day turns only when a tab starts work, at a moment whose 06–06 day (`GardenDay`) is after the stored one, so
 /// work that runs across 06:00 stays yesterday's until the next start, and yesterday's sum shows until then. The
 /// count runs from `since`, the last update while a tab worked; an update with no tab at work (the work's end, or
 /// the Mac's sleep) folds what passed into `seconds` and stops it. A clock that stands before `since` counts
@@ -46,7 +46,9 @@ public struct WorkDay: Equatable, Sendable, Codable {
         since = working ? now : nil
         guard working, started else { return false }
         let today = GardenDay.name(at: now, calendar: calendar)
-        guard today != day else { return false }
+        // Only a later day turns it: a clock set back, or a journey west across 06:00, never turns it back. The names
+        // are zero-padded and compare as text, and an empty day sorts first.
+        guard today > day else { return false }
         day = today
         seconds = 0
         turnedAt = now
