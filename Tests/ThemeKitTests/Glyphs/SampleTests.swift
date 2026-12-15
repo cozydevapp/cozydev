@@ -161,10 +161,10 @@ import Testing
 
     static let capsTone = repo.appendingPathComponent("Samples/caps-tone")
 
-    /// The scene the tone's own time is read on stands at the tone's caps: its tone loops lay the tone cells a frame
-    /// may hold, and its turning cloud in tone the points gathered may hold, each at 95 % of its cap or over, nothing
-    /// is over a cap, and its check passes in density 1 (its 1.5 is baked and checked whole from the command line,
-    /// R29), the question and the urgency in its own moments included.
+    /// The scene the tone's own time is read on stands at the tone's caps: its tone loops lay exactly the tone cells a
+    /// frame may hold, and its turning cloud in tone exactly the points gathered may hold, nothing is over a cap, and
+    /// its check passes in density 1 (its 1.5 is baked and checked whole from the command line, R29), the question and
+    /// the urgency in its own moments included.
     @Test func theCapsSceneInToneStandsAtItsCapsAndPassesItsCheck() throws {
         let theme = try GlyphBake.theme(folder: Self.capsTone)
         let file = try GlyphFile.write(theme)
@@ -173,9 +173,9 @@ import Testing
         #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
         let short = ["tone cells a frame", "points gathered"].compactMap { name -> String? in
             guard let use = uses.first(where: { $0.name == name }) else { return "\(name): not counted" }
-            return Double(use.used) >= 0.95 * Double(use.cap) ? nil : "\(name) \(use.used)/\(use.cap)"
+            return use.used == use.cap ? nil : "\(name) \(use.used)/\(use.cap)"
         }
-        #expect(short.isEmpty, "under 95 % of the cap: \(short)")
+        #expect(short.isEmpty, "not at the cap: \(short)")
         let fails = try GlyphCheck.run(folder: Self.capsTone, densities: [1]).filter { $0.severity == .fail }
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
