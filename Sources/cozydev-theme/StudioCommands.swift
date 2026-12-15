@@ -89,9 +89,10 @@ func runMoments(_ arguments: [String]) -> Never {
         }
     }
     if GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme)) {
-        guard values.isEmpty else { fail("moments: a glyph theme takes no --value yet", code: 2) }
         do {
-            finish(try GlyphStudio.moments(folder: URL(fileURLWithPath: theme, isDirectory: true), lint: lint), json: json)
+            finish(
+                try GlyphStudio.moments(folder: URL(fileURLWithPath: theme, isDirectory: true), lint: lint, values: values),
+                json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
@@ -421,13 +422,14 @@ func runClip(_ arguments: [String]) -> Never {
 /// <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]`: the moment is the shot's flags. Or one of
 /// the theme's moments: `look <folder> --moment <name> [--time <s> | --tick <n>]` and `clip <folder> <name>` (or
 /// `--moment <name>`) `[--from <s>] [--to <s>]`, by default its watch, with the same `--region`, `--every`, `--sheets`,
-/// `--out` and `--json` and no shot's flags. Without --out the pictures go into a fresh folder of the system's
-/// temporary directory.
+/// `--out` and `--json` and no shot's flags. Either way `--value <name>=<value>`, once a name, bakes the theme with it.
+/// Without --out the pictures go into a fresh folder of the system's temporary directory.
 func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     var rest = Array(arguments.dropFirst())
     let folder = URL(fileURLWithPath: arguments[0], isDirectory: true)
     var shotFlags: [String] = []
     var region = "core", out: URL?, json = false, signalsAt: Double?
+    var values: [String: String] = [:]
     var from: Double?, to: Double?, every: Int?, sheets: Int?, moment: String?, time: Double?, tick: Int?
     let clip = command == "clip"
     // A clip's moment may be named as its second argument.
@@ -443,6 +445,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         case ("--region", _): region = value()
         case ("--out", _): out = URL(fileURLWithPath: value(), isDirectory: true)
         case ("--json", _): json = true
+        case ("--value", _): addValue(value(), to: &values, flag, command)
         case ("--moment", _):
             guard moment == nil else { fail("\(command): the moment is named twice", code: 2) }
             moment = value()
@@ -486,11 +489,12 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
                 finish(
                     try GlyphStudio.clip(
                         folder: folder, moment: moment, from: from, to: to, every: every, region: region, sheets: sheets,
-                        out: place),
+                        values: values, out: place),
                     json: json)
             }
             finish(
-                try GlyphStudio.look(folder: folder, moment: moment, tick: tick, time: time, region: region, out: place),
+                try GlyphStudio.look(
+                    folder: folder, moment: moment, tick: tick, time: time, region: region, values: values, out: place),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
@@ -513,11 +517,12 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
             finish(
                 try GlyphStudio.clip(
                     folder: folder, options: options, signalsAt: signalsAt ?? 0, from: from, to: to, every: every,
-                    region: region, sheets: sheets, out: place),
+                    region: region, sheets: sheets, values: values, out: place),
                 json: json)
         }
         finish(
-            try GlyphStudio.look(folder: folder, options: options, signalsAt: signalsAt ?? 0, region: region, out: place),
+            try GlyphStudio.look(
+                folder: folder, options: options, signalsAt: signalsAt ?? 0, region: region, values: values, out: place),
             json: json)
     } catch let error as BakeError {
         failBake(error, budget: .glyphs)

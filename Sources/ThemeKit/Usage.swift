@@ -65,7 +65,9 @@ public enum Usage {
                           [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
-                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given)
+                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); it takes
+                          --value <name>=<value>… too, and --film <from>:<to> [--every <ticks>] with --out <folder>: one PNG a
+                          tick shown, tick-<n>.png, in the scene's ticks (24 a second), from one bake and one run
             """),
         (name: "probe", lines: """
                    cozydev-theme probe <name> --out <folder> [--film <from>:<to> [--every <ticks>]] [the shot's flags]
@@ -108,7 +110,8 @@ public enum Usage {
             """),
         (name: "moments", lines: """
                    cozydev-theme moments <theme folder> [--lint] [--value <name>=<value>]… [--json]
-                          a glyph theme folder takes no --value; its moments expect its conditions, shows:<layer> and playing:<clip>
+                          a glyph theme's moments expect its conditions (in:<number>:<from>:<to> too), shows:<layer> and
+                          playing:<clip>, and their steps may pin a number (number waited 30) or fire an event (fire meteor)
             """),
         (name: "events", lines: """
                    cozydev-theme events <theme folder or scene file> --at 2026-10-26T13:00 [--days <1-14>] [--value <name>=<value>]… [--json]
@@ -125,6 +128,7 @@ public enum Usage {
                    cozydev-theme look <glyph theme folder> [--region canvas|strip|core|layer:<name>] [--signals-at <s>]
                           [--out <folder>] [--json] [the shot's flags]      the frame and a ruled zoom of the region (core)
                    cozydev-theme look <glyph theme folder> --moment <name> [--time <s> | --tick <n>] [--region …] [--out <folder>] [--json]
+                          a glyph theme's look takes --value <name>=<value>… either way
             """),
         (name: "clip", lines: """
                    cozydev-theme clip <theme folder or scene file> --moment <name> [--size 960x600|full] [--from <s>] [--to <s>]
@@ -135,6 +139,7 @@ public enum Usage {
                           the region (core) tick by tick as contact sheets; --at is the world's moment at --from
                    cozydev-theme clip <glyph theme folder> <moment> [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
                           [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
+                          a glyph theme's clip takes --value <name>=<value>… either way
             """),
         (name: "diff", lines: """
                    cozydev-theme diff <theme folder or scene file> <theme folder or scene file> --moment <name>

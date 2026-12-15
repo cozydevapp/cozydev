@@ -118,6 +118,10 @@ public struct SceneOverrides: Equatable, Sendable {
     public var caption: String?
     /// The developer view. Not an override of the world: `reset` leaves it as it is.
     public var hud = false
+    /// Numbers a glyph theme asks, pinned by name (`number waited 12`), over the signals' own.
+    public var numbers: [String: Double] = [:]
+    /// Events fired by name (`fire meteor`), each at the moment on the scene's day it was fired.
+    public var fired: [String: Date] = [:]
 
     public init() {}
 
@@ -245,6 +249,12 @@ public struct SceneOverrides: Equatable, Sendable {
         case .caption(let text):
             caption = text
             return "caption"
+        case .number(let name, let value):
+            numbers[name] = value
+            return "number \(name) \(value.map(Self.number) ?? "off")"
+        case .fire(let name):
+            fired[name] = day
+            return "fire \(name)"
         case .mark(let name):
             // Nothing changes: the word is there so that a recipe's `after` has a step to count from.
             return "mark \(name)"
@@ -272,6 +282,7 @@ public struct SceneOverrides: Equatable, Sendable {
         yawn?.addTimeInterval(delta)
         compaction?.since?.addTimeInterval(delta)
         compaction?.endedAt?.addTimeInterval(delta)
+        fired = fired.mapValues { $0.addingTimeInterval(delta) }
         if case .forced(let kind, let since, let once, let slot) = event {
             event = .forced(kind: kind, since: since.addingTimeInterval(delta), once: once, slot: slot)
         }
@@ -320,6 +331,8 @@ public struct SceneOverrides: Equatable, Sendable {
             signals.compactedAt = compaction.endedAt
         }
         if let tool { signals.tool = tool }
+        signals.numbers.merge(numbers) { _, pinned in pinned }
+        signals.fired.merge(fired) { _, given in given }
         return signals
     }
 

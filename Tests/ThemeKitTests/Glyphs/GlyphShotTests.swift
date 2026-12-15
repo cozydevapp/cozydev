@@ -1,5 +1,6 @@
 import CozyCore
 import Foundation
+import ImageIO
 import Metal
 import SceneEngine
 import Testing
@@ -87,6 +88,76 @@ import Testing
         #expect(box == PixelRect(
             x: Int(((930 - reach) * 2).rounded()), y: Int(((6 - reach) * 2).rounded()), w: Int((4 * reach).rounded()),
             h: Int((4 * reach).rounded())))
+    }
+
+    /// A PNG's pixels, as RGBA bytes in rows from the top.
+    static func pixels(_ png: Data) throws -> [UInt8] {
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try #require(CGContext(
+            data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return bytes
+    }
+
+    @Test func aFilmIsOneBakeAndEachFrameIsThatTicksShot() throws {
+        // tiny's fish is a loop: each tick of the film shows another frame of it.
+        let film = try GlyphShot.film(
+            folder: Self.tiny, options: Self.options(seconds: 0), film: GlyphFilm(ticks: 0...5))
+        #expect(film.bakes == 1)
+        #expect(film.frames.map(\.tick) == Array(0...5))
+        var seen = Set<[UInt8]>()
+        for frame in film.frames {
+            let shot = try GlyphShot.png(folder: Self.tiny, options: Self.options(seconds: Double(frame.tick) / 24))
+            let drawn = try Self.pixels(frame.png)
+            #expect(drawn == (try Self.pixels(shot.png)), "tick \(frame.tick)")
+            seen.insert(drawn)
+        }
+        // Not one picture six times: the loop moves.
+        #expect(seen.count > 1)
+    }
+
+    /// A film's ticks as `--film` and `--every` give them: a span that runs backwards, `--every` without `--film` and
+    /// a film of more frames than `GlyphFilm.longest` are refused before anything is drawn.
+    @Test func aFilmsTicksAreReadOrRefused() throws {
+        var given = ["--film", "0:10", "--every", "4", "--time", "2"]
+        #expect(try GlyphFilm.take(from: &given)?.shown == [0, 4, 8])
+        #expect(given == ["--time", "2"])
+        var none = ["--time", "2"]
+        #expect(try GlyphFilm.take(from: &none) == nil)
+        for refused in [
+            ["--film", "10:2"], ["--film", "0-10"], ["--every", "2"], ["--film", "0:10", "--every", "0"],
+            ["--film", "0:\(GlyphFilm.longest)"],
+        ] {
+            var arguments = refused
+            #expect(throws: ShotOptionsError.self, "\(refused)") { try GlyphFilm.take(from: &arguments) }
+        }
+        // As many frames as a film may have is taken.
+        var longest = ["--film", "0:\(GlyphFilm.longest - 1)"]
+        #expect(try GlyphFilm.take(from: &longest)?.shown.count == GlyphFilm.longest)
+    }
+
+    @Test func aGlyphThemesShotTakesItsValues() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        func folder(column: String) throws -> ThemeFolder {
+            try ThemeFolder(
+                manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+                files: ["tiny.js": source.replacingOccurrences(
+                    of: "  return g.doc();",
+                    with: #"""
+                      g.still("block", (f) => { for (let r = 8; r <= 10; r++) f.put(\#(column), r, {mark: "dot", size: 1, ink: white}); });
+                      return g.doc();
+                    """#)])
+        }
+        let valued = try folder(column: #"cozy.value("block.column", 2)"#)
+        let written = try folder(column: "15")
+        let options = Self.options(seconds: 0)
+        let given = try GlyphShot.render(
+            folder: valued.url, options: options, values: ["block.column": "15"], renderer: renderer)
+        #expect(given == (try GlyphShot.render(folder: written.url, options: options, renderer: renderer)))
+        #expect(given != (try GlyphShot.render(folder: valued.url, options: options, renderer: renderer)))
     }
 
     static let dense = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/dense")

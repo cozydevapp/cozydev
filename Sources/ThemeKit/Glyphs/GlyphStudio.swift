@@ -43,11 +43,12 @@ public enum GlyphStudio {
     /// frame's pixels, two a point. A frame over `Pictures.longestSide` a side is written at one pixel a point. The
     /// window is drawn as the app draws it (`GlyphShot.window`), and the text says its scale, density and text edge.
     public static func look(
-        folder: URL, options: ShotOptions, signalsAt: Double = 0, region: String = "core", out: URL
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, region: String = "core", values: [String: String] = [:],
+        out: URL
     ) throws -> StudioOutput {
         let (options, wanted) = GlyphShot.window(options)
         let tick = GlyphShot.tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in
             try GlyphShot.shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
@@ -60,7 +61,8 @@ public enum GlyphStudio {
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
     /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's.
     public static func look(
-        folder: URL, moment name: String, tick: Int? = nil, time: Double? = nil, region: String = "core", out: URL
+        folder: URL, moment name: String, tick: Int? = nil, time: Double? = nil, region: String = "core",
+        values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder)
         if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
@@ -68,7 +70,8 @@ public enum GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found))
+        let theme = try GlyphBake.theme(
+            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found))
         let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
@@ -117,13 +120,13 @@ public enum GlyphStudio {
     /// is by default the smallest that fits `sheets` sheets. The options' `--at` is the world's moment at `from`.
     public static func clip(
         folder: URL, options: ShotOptions, signalsAt: Double = 0, from: Double, to: Double, every: Int? = nil,
-        region: String = "core", sheets: Int? = nil, out: URL
+        region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         var (options, wanted) = GlyphShot.window(options)
         options.seconds = from
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last, wanted: wanted)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: first...last, wanted: wanted)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
             region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: "",
@@ -142,7 +145,7 @@ public enum GlyphStudio {
     /// them.
     public static func clip(
         folder: URL, moment name: String, from: Double? = nil, to: Double? = nil, every: Int? = nil,
-        region: String = "core", sheets: Int? = nil, out: URL
+        region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder)
         let watch = found.watch
@@ -151,7 +154,8 @@ public enum GlyphStudio {
         }
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: first...last, wanted: try GlyphMoments.wanted(found))
+        let theme = try GlyphBake.theme(
+            folder: folder, values: values, loopTicks: first...last, wanted: try GlyphMoments.wanted(found))
         let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
@@ -228,13 +232,13 @@ public enum GlyphStudio {
             pictures: pictures, origin: Origin(scenes: []))
     }
 
-    /// `cozydev-theme moments <glyph theme folder> [--lint]`: the theme's own moments, a line each with its `about`;
-    /// with `--lint`, what is wrong with each for the theme (`GlyphMoments.lint`), which bakes the theme to know its
-    /// layers, fields and clips.
-    public static func moments(folder: URL, lint: Bool) throws -> StudioOutput {
+    /// `cozydev-theme moments <glyph theme folder> [--lint] [--value <name>=<value>]…`: the theme's own moments, a line
+    /// each with its `about`; with `--lint`, what is wrong with each for the theme (`GlyphMoments.lint`), which bakes
+    /// the theme with its `values` to know its layers, fields and clips.
+    public static func moments(folder: URL, lint: Bool, values: [String: String] = [:]) throws -> StudioOutput {
         let own = try GlyphMoments.load(folder: folder)
         if lint {
-            let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
+            let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0)
             struct Problem: Encodable { var moment: String, problem: String }
             let problems = own.flatMap { moment in
                 GlyphMoments.problems(moment, theme: theme).map { Problem(moment: moment.name, problem: $0) }
@@ -247,6 +251,8 @@ public enum GlyphStudio {
                 text: lines.joined(separator: "\n"), json: try Studio.json(Lint(moments: own.count, problems: problems)),
                 exit: problems.isEmpty ? 0 : 1, origin: Origin(scenes: []))
         }
+        // A list needs no bake; values given are still held to the names the theme's cozy.value calls read.
+        if !values.isEmpty { _ = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0) }
         struct Line: Encodable { var name: String, origin: Moments.Origin, about: String? }
         let lines = own.map { moment -> String in
             "\(Printable.name(moment.name))  theme" + (moment.about.map { "  " + Printable.quoted($0) } ?? "")

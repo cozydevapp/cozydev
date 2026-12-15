@@ -8,8 +8,9 @@ import SceneEngine
 ///
 /// A glyph moment has the day (`at`), the weather, the place and the motion of any recipe, steps of the remote's words
 /// that move the signals or the world (`signal …`, `at …`, `weather …`, `commits n`, `agents n`, `compact on|off`,
-/// `tool <kind>` and their like) at a second or when its atoms hold, one `watch` of seconds, and expectations whose
-/// atoms are the theme's conditions (`asking`, `dark`, `tool:edit`, `windAtLeast:8` …), `shows:<layer or field>` and
+/// `tool <kind>`, `number <name> <value|off>`, `fire <event>` and their like) at a second or when its atoms hold, one
+/// `watch` of seconds, and expectations whose atoms are the theme's conditions (`asking`, `dark`, `tool:edit`,
+/// `windAtLeast:8`, `in:waited:5:45` …), `shows:<layer or field>` and
 /// `playing:<clip>`, each with `!` before it for not. It has no man to start and is never played as an agent.
 public enum GlyphMoments {
     /// The rule `check` gives their findings under.
@@ -49,6 +50,11 @@ public enum GlyphMoments {
                 let wind = state.first { $0.hasPrefix(GlyphScene.windPrefix) }
                     .flatMap { Double($0.dropFirst(GlyphScene.windPrefix.count)) }
                 value = wind.map { $0 >= speed } ?? false
+            case .condition(.within(let number, let from, let to)):
+                // Read from the state's `number:<name>=<value>` line, as the wind's atom is from its own.
+                let line = GlyphScene.numberPrefix + number.rawValue + "="
+                let seen = state.first { $0.hasPrefix(line) }.flatMap { Double($0.dropFirst(line.count)) }
+                value = seen.map { from <= $0 && $0 <= to } ?? false
             case .condition:
                 value = state.contains(negated ? String(text.dropFirst()) : text)
             case .shows(let name): value = state.contains(showsPrefix + name)
@@ -64,7 +70,7 @@ public enum GlyphMoments {
     static func movesAGlyphTheme(_ command: RemoteCommand) -> Bool {
         switch command {
         case .at, .speed, .signal, .swarm, .swarmOff, .fish, .commits, .work, .typed, .welcome, .agents, .compact,
-            .tool, .weather, .motion, .place, .mark:
+            .tool, .weather, .motion, .place, .mark, .number, .fire:
             return true
         default:
             return false

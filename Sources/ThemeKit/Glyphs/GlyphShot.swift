@@ -23,21 +23,23 @@ public enum GlyphShot {
 
     /// The theme at the options' moment, two pixels a point, after `options.seconds` of the scene: the player is stepped
     /// from tick 0 with no signal and the options' signals arrive at `signalsAt` seconds, so a clip plays as it would.
-    public static func render(folder: URL, options: ShotOptions, signalsAt: Double = 0, renderer: SceneRenderer) throws
-        -> RGBAImage
-    {
+    /// `values` are the theme's `cozy.value`s, baked in as `--value` gives them.
+    public static func render(
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:], renderer: SceneRenderer
+    ) throws -> RGBAImage {
         let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
         return try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
     }
 
     /// The frames of ticks `ticks`, stepped the same way.
     public static func frames(
-        folder: URL, options: ShotOptions, signalsAt: Double = 0, ticks: ClosedRange<Int>, renderer: SceneRenderer
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:], ticks: ClosedRange<Int>,
+        renderer: SceneRenderer
     ) throws -> [RGBAImage] {
         let (options, wanted) = window(options)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: ticks, wanted: wanted)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
@@ -53,16 +55,39 @@ public enum GlyphShot {
         -> (frames: [(tick: Int, png: Data)], said: String)
     {
         let (options, _) = window(options)
-        let ticks = film.shown
-        let frames = try Shot.withRenderer { renderer -> [(tick: Int, png: Data)] in
+        return (try filmed(theme: theme, options: options, signalsAt: signalsAt, film: film), said(theme: theme, options: options))
+    }
+
+    /// The frames of a glyph theme folder over `film` (`cozydev-theme shot --film`): the theme baked once for the
+    /// film's whole span with its `values`, in the density the window shows, and one PNG a tick shown from one run, each
+    /// the shot of its tick; what it says of how the window is drawn, and how many bakes it took.
+    public static func film(
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm, values: [String: String] = [:]
+    ) throws -> (frames: [(tick: Int, png: Data)], said: String, bakes: Int) {
+        let (options, wanted) = window(options)
+        var bakes = 0
+        func bake(_ ticks: ClosedRange<Int>) throws -> GlyphTheme {
+            bakes += 1
+            return try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
+        }
+        let theme = try bake(film.ticks)
+        let frames = try filmed(theme: theme, options: options, signalsAt: signalsAt, film: film)
+        return (frames, said(theme: theme, options: options), bakes)
+    }
+
+    /// The one loop both films share: the ticks `film` shows, from one run of a theme already baked for them, each
+    /// encoded with the prose test over it when the options ask for text.
+    private static func filmed(theme: GlyphTheme, options: ShotOptions, signalsAt: Double, film: GlyphFilm) throws
+        -> [(tick: Int, png: Data)]
+    {
+        try Shot.withRenderer { renderer -> [(tick: Int, png: Data)] in
             let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
-            return try ticks.map { tick in
+            return try film.shown.map { tick in
                 let image = try run.draw(tick: tick, still: false, renderer: renderer)
                 let rim = options.text ? run.scene.textRim(at: options.at) : nil
                 return (tick, try Shot.encode(try picture(image, text: rim, options: options)))
             }
         }
-        return (frames, said(theme: theme, options: options))
     }
 
     /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells; a cloud's is the canvas).
@@ -123,10 +148,12 @@ public enum GlyphShot {
 
     /// The shot as a PNG, with the prose test over it when the options ask for text: the theme baked first, then drawn
     /// under the renderer's hold; and what it says of how it is drawn (`said`).
-    public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0) throws -> (png: Data, said: String) {
+    public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:]) throws
+        -> (png: Data, said: String)
+    {
         let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
         let (image, scene, _) = try Shot.withRenderer { renderer in
             try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
         }

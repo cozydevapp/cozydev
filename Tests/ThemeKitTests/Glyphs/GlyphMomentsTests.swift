@@ -113,4 +113,38 @@ import Testing
         // The app's `state` names what the last frame kept.
         #expect(scene.state(view: 1) == state)
     }
+
+    /// tiny with a layer `waits` that shows while the question has waited 5 s to the end of its span.
+    static func waiting() throws -> ThemeFolder {
+        let source = try String(contentsOf: tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+            .replacingOccurrences(
+                of: "  return g.doc();",
+                with: #"""
+                  g.still("waits", (f) => { f.put(0, 19, {mark: "dot", size: 1, ink: white}); }).when("in:waited:5:240");
+                  return g.doc();
+                """#)
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": source])
+    }
+
+    @Test func aMomentCanPinANumberAndExpectWhatFollowsIt() throws {
+        let folder = try Self.waiting()
+        func pins(_ name: String, _ word: String, holds: [String]) -> Moment {
+            Moment(
+                name: name, at: "2026-12-21T22:00", steps: [Moment.Step(at: 1, do: word)],
+                expect: [Moment.Expectation(after: 0, within: 0.5, holds: holds)])
+        }
+        let held = try GlyphMoments.run(
+            pins("pinned", "number waited 30", holds: ["shows:waits", "in:waited:5:45"]), folder: folder.url)
+        #expect(held.isEmpty, "\(held)")
+
+        let missed = try GlyphMoments.run(
+            pins("too-long", "number waited 30", holds: ["shows:waits", "in:waited:40:45"]), folder: folder.url)
+        #expect(missed.count == 1, "\(missed)")
+        #expect(missed.first?.detail.contains("in:waited:40:45") == true, "\(missed)")
+
+        let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 0...0)
+        let lint = GlyphMoments.lint(pins("hungry", "number hunger 3", holds: ["shows:waits"]), theme: theme)
+        #expect(lint.contains { $0.detail.contains("hunger") }, "\(lint)")
+    }
 }

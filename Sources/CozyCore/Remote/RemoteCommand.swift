@@ -79,6 +79,11 @@ public enum RemoteCommand: Equatable, Sendable {
     case size(width: Int, height: Int, window: Int?)
     /// A word that changes nothing in the scene, named so a recipe's expectation can count from its step (`after`).
     case mark(String)
+    /// A number a glyph theme asks pinned by its name (one of `SceneSignals.pinned`), or nil for `number <name> off`:
+    /// the number the signals and the world give again.
+    case number(String, Double?)
+    /// An event fired by its name now (`fire meteor`, `fire newDay`, or a theme's own), as `on=<event>` fires it.
+    case fire(String)
     /// The catalogue theme with this id shown in every window, as the menu's Themes shows it.
     case theme(String)
     /// The file at this absolute path taken into the user's themes folder with no question, and shown: a staging's
@@ -185,6 +190,8 @@ public enum RemoteCommand: Equatable, Sendable {
         event <kind>|off                      force an event (kite, balloon, plane, comet, rainbow, ...) or none at all
         event <kind> once                     force it once, then no event at all, as after event off, until reset or event
         event <kind> <slot>                   force it in that slot (0 or more), so the scripts that take turns on its schedule play that round
+        number <name> <value>|off             pin a number a glyph theme asks (\(SceneSignals.pinned.sorted().joined(separator: ", "))), or give it back
+        fire <event>                          fire an event now: meteor, newDay or a theme's own (letters, digits, - and _, at most 64)
         mark <name>                           nothing changes: a named step a recipe's after can count from (letters, digits, - and _, at most 32)
         motion full|light|still               the motion every window applies, in place of the policy's
         guard 1pt|2pt|auto                    hold the guard at a grid, or give it back its judgement
@@ -364,6 +371,27 @@ public enum RemoteCommand: Equatable, Sendable {
                 throw RemoteCommandError("mark: \(text) is not \(what)")
             }
             return .mark(text)
+        case "number":
+            let names = SceneSignals.pinned.sorted().joined(separator: ", ")
+            let what = "<name> <value> or <name> off, a name of \(names)"
+            guard rest.count == 2 else { throw RemoteCommandError("number takes \(what)") }
+            // Only the numbers the studio may pin: any other name is refused alike, a count's or one nobody knows.
+            guard SceneSignals.pinned.contains(rest[0]) else {
+                throw RemoteCommandError("number: \(Printable.name(rest[0])) is not a number to pin: \(names)")
+            }
+            if rest[1] == "off" { return .number(rest[0], nil) }
+            guard let value = Double(rest[1]), value.isFinite else {
+                throw RemoteCommandError("number \(rest[0]): \(Printable.name(rest[1])) is neither a number nor off")
+            }
+            return .number(rest[0], value)
+        case "fire":
+            let what = "an event's name: meteor, newDay or a theme's own (letters, digits, - and _, at most 64)"
+            guard rest.count == 1 else { throw RemoteCommandError("fire takes \(what)") }
+            let allowed = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+            guard (1...64).contains(rest[0].count), rest[0].allSatisfy(allowed.contains) else {
+                throw RemoteCommandError("fire: \(Printable.name(rest[0])) is not \(what)")
+            }
+            return .fire(rest[0])
         case "front": try none(); return .front
         case "size":
             let small = smallestSize, large = largestSide

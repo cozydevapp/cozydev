@@ -451,3 +451,23 @@ private func parse(_ line: String) throws -> RemoteCommand {
 @Test func aDiskLookIsNoWordForARecipe() {
     #expect(!RemoteCommand.diskLook.isForRecipes)
 }
+
+/// `number` pins one of the numbers the studio may pin (R26) or gives it back, and `fire` fires an event by its name;
+/// a name that is no number to pin, a value that is no number and a `fire` with nothing are refused with a line.
+@Test func theRemotePinsANumberAndFiresAnEvent() throws {
+    #expect(try parse("number waited 12") == .number("waited", 12))
+    #expect(try parse("number waited off") == .number("waited", nil))
+    #expect(try parse("fire meteor") == .fire("meteor"))
+    #expect(RemoteCommand.number("waited", 12).isForRecipes && RemoteCommand.fire("meteor").isForRecipes)
+    // `agents` and `commits` are numbers a glyph theme asks, but not ones the studio pins (F15).
+    for (line, said) in [
+        ("number hunger 3", "hunger"), ("number agents 3", "agents"), ("number waited soon", "soon"), ("fire", "fire takes"),
+    ] {
+        do {
+            _ = try parse(line)
+            Issue.record("\(line) was taken")
+        } catch let error as RemoteCommandError {
+            #expect(error.message.contains(said), "\(line): \(error.message)")
+        }
+    }
+}

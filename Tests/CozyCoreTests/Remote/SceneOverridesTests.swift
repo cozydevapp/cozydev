@@ -605,3 +605,18 @@ private let emptyDoc: SceneDoc = {
     let s = o.signals(over: SceneSignals())
     #expect(s.beckon == nil && s.waiting == .asking)
 }
+
+/// A pinned number and a fired event are laid into the signals a feed's scene is drawn with, the event at the moment
+/// on the scene's day it was fired; `reset` takes both away.
+@Test func aPinnedNumberAndAFiredEventReachTheSignalsUntilReset() throws {
+    var overrides = SceneOverrides()
+    try apply(["at 2026-12-13T07:30", "number waited 12", "fire meteor"], to: &overrides)
+    let signals = overrides.signals(over: feedSignals())
+    #expect(signals.numbers == ["waited": 12])
+    let day = overrides.clock.date(real: real, live: real)
+    #expect(signals.fired == ["meteor": day])
+    try apply(["number waited off"], to: &overrides)
+    #expect(overrides.signals(over: feedSignals()).numbers.isEmpty)
+    try apply(["number waited 12", "reset"], to: &overrides)
+    #expect(overrides.signals(over: feedSignals()) == feedSignals())
+}
