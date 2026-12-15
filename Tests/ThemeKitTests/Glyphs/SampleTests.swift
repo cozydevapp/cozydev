@@ -179,4 +179,19 @@ import Testing
         let fails = try GlyphCheck.run(folder: Self.capsTone, densities: [1]).filter { $0.severity == .fail }
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
+
+    static let tarn = repo.appendingPathComponent("Samples/tarn")
+
+    /// The tarn among boulders under a low mist, the sample of drawing in tone: its density 1 bakes, every tone loop's
+    /// frames stay within the tone cells a frame may hold and nothing else is over a cap, and its check passes in that
+    /// density (its 1.5 is baked and checked whole from the command line, R29), its own moments of the question and the
+    /// urgency in night, dusk and day and of a full and a new moon included.
+    @Test func theTarnBakesFitsItsCapsAndPassesItsCheck() throws {
+        let theme = try GlyphBake.theme(folder: Self.tarn)
+        let file = try GlyphFile.write(theme)
+        let over = GlyphCaps.use(of: theme, fileBytes: file.count).filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let fails = try GlyphCheck.run(folder: Self.tarn, densities: [1]).filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
+    }
 }

@@ -1,0 +1,321 @@
+{
+  "moments": [
+    {
+      "name": "night",
+      "about": "The tarn on an autumn night, nothing asked: the far wood and the mist, the boulders in the water, the lantern dark.",
+      "at": "2026-10-26T23:30",
+      "watch": {
+        "from": 0,
+        "to": 6
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-night",
+      "about": "The question at 2 s on an autumn night: the lantern is lit, its light reaching up the boulders and onto the water.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-night",
+      "about": "A question asked 121 s ago on an autumn night, so urgent from the first: the lantern's glass burns red and beats once a second.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:lamp-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:lamp-lit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dusk",
+      "about": "The tarn on an autumn dusk, nothing asked: the far wood and the mist, the boulders in the water, the lantern dark.",
+      "at": "2026-10-26T16:45",
+      "watch": {
+        "from": 0,
+        "to": 6
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-dusk",
+      "about": "The question at 2 s on an autumn dusk: the lantern is lit, its light reaching up the boulders and onto the water.",
+      "at": "2026-10-26T16:45",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-dusk",
+      "about": "A question asked 121 s ago on an autumn dusk, so urgent from the first: the lantern's glass burns red and beats once a second.",
+      "at": "2026-10-26T16:45",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:lamp-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:lamp-lit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "day",
+      "about": "The tarn on an autumn day, nothing asked: the far wood and the mist, the boulders in the water, the lantern dark.",
+      "at": "2026-10-26T13:00",
+      "watch": {
+        "from": 0,
+        "to": 6
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-day",
+      "about": "The question at 2 s on an autumn day: the lantern is lit, its light reaching up the boulders and onto the water.",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:lamp-lit"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:lamp-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-day",
+      "about": "A question asked 121 s ago on an autumn day, so urgent from the first: the lantern's glass burns red and beats once a second.",
+      "at": "2026-10-26T13:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:lamp-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:lamp-lit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "full-moon",
+      "about": "An autumn night with the moonlight pinned full: the moon bright over the far wood and its path broken in strokes across the water.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number moonlight 1"
+        }
+      ],
+      "watch": {
+        "from": 3,
+        "to": 6
+      },
+      "expect": [
+        {
+          "at": 4,
+          "holds": [
+            "in:moonlight:0.9:1",
+            "shows:moon"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "new-moon",
+      "about": "An autumn night with the moonlight pinned at nothing: no moon and no path, the water dark but for the sky's dots.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number moonlight 0"
+        }
+      ],
+      "watch": {
+        "from": 3,
+        "to": 6
+      },
+      "expect": [
+        {
+          "at": 4,
+          "holds": [
+            "in:moonlight:0:0.05"
+          ]
+        }
+      ]
+    }
+  ]
+}
