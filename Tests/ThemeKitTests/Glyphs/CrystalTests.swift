@@ -1,5 +1,6 @@
 import CozyCore
 import Foundation
+import SceneEngine
 import Testing
 @testable import ThemeKit
 
@@ -37,6 +38,87 @@ import Testing
             let findings = try GlyphMoments.run(moment, theme: Self.baked).filter { $0.severity == .fail }
             #expect(findings.isEmpty, "\(moment.name): \(findings.map(\.detail))")
         }
+    }
+
+    // MARK: The druse
+
+    /// Where a grown form can reach (`PLACE.crystalBox` in wood.js), in points of the canvas: x from its left, u up
+    /// from its floor; and the air over it, which the dust rises through.
+    static let crystalBox = (x0: 76.0, x1: 168.0, u0: 72.0, u1: 192.0)
+    static let airOver = (x0: 76.0, x1: 168.0, u0: 176.0, u1: 260.0)
+
+    /// The frames at `ticks` of an autumn night with Monday's numbers pinned from the first tick, as a moment's run
+    /// draws them in a window of 960 × 600 (density 1).
+    static func frames(_ numbers: [String: Double], at ticks: [Int]) throws -> [RGBAImage] {
+        let steps = [Moment.Step(at: 0, do: "number weekday 1")]
+            + numbers.sorted { $0.key < $1.key }.map { Moment.Step(at: 0, do: "number \($0.key) \($0.value)") }
+        let moment = Moment(name: "pinned", at: "2026-10-26T23:30", steps: steps)
+        let run = try GlyphMomentRun(moment: moment, theme: Self.baked)
+        return try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
+    }
+
+    /// The pixels of a box of the canvas in which two frames differ; the canvas's right edge is the window's and its
+    /// floor the window's, two pixels a point.
+    static func differing(_ a: RGBAImage, _ b: RGBAImage, in box: (x0: Double, x1: Double, u0: Double, u1: Double))
+        -> Int
+    {
+        let scale = Double(GlyphShot.scale), left = Double(a.width) / scale - 256, floor = Double(a.height) / scale
+        var count = 0
+        for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                let i = (y * a.width + x) * 4
+                if a.pixels[i] != b.pixels[i] || a.pixels[i + 1] != b.pixels[i + 1] || a.pixels[i + 2] != b.pixels[i + 2] {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
+    /// The druse grows with the day's work: with more hours worked, more of the crystal's box differs from the seed's
+    /// frame at the same tick (read 20 s in, five inertias after the pin).
+    @Test func theCrystalIsLargerAfterMoreWork() throws {
+        let tick = 20 * 24
+        let seed = try Self.frames(["worked": 0, "activity": 0], at: [tick])[0]
+        var grown: [Int] = []
+        for worked in [1.0, 3, 6] {
+            let frame = try Self.frames(["worked": worked, "activity": 0], at: [tick])[0]
+            grown.append(Self.differing(seed, frame, in: Self.crystalBox))
+        }
+        #expect(grown[0] > 0 && grown[0] < grown[1] && grown[1] < grown[2], "pixels differing from the seed at 1, 3, 6 hours: \(grown)")
+    }
+
+    /// Points are only ever added, so the first a form draws are its seed: every one of its first 5 % lies in the
+    /// lowest quarter of the form's own height over its root.
+    @Test func aFormsFirstTwentiethIsASeedAtItsRoot() throws {
+        let clouds = Self.baked.layers.filter { $0.cloud != nil }
+        #expect(!clouds.isEmpty)
+        for layer in clouds {
+            let count = layer.cells.count / GlyphCloudPoint.bytes
+            let heights = (0..<count).map { GlyphCloudPoint.at($0, in: layer.cells).y }
+            let top = try #require(heights.max())
+            let first = heights.prefix(Int((Double(count) * 0.05).rounded(.up)))
+            let high = first.filter { 4 * $0 > top }
+            #expect(high.isEmpty, "\(layer.name): \(high.count) of its first \(first.count) points over a quarter of its height")
+        }
+    }
+
+    /// The growing tip sparks and dust rises while the agents work: over 4 s at three hours worked, the crystal's box
+    /// and the air over it differ from the quiet frame at the same tick more with the agents busy than with a tab
+    /// working in silence, and somewhat even then; and while all is quiet nothing rises through the air over it.
+    @Test func sparksAndDustThinOutWhenTheAgentsGoQuiet() throws {
+        let ticks = Array(stride(from: 20 * 24, through: 24 * 24, by: 12))
+        let quiet = try Self.frames(["worked": 3, "activity": 0], at: ticks)
+        func moved(_ activity: Double) throws -> Int {
+            let frames = try Self.frames(["worked": 3, "activity": activity], at: ticks)
+            return zip(quiet, frames).reduce(0) { sum, pair in
+                sum + Self.differing(pair.0, pair.1, in: Self.crystalBox) + Self.differing(pair.0, pair.1, in: Self.airOver)
+            }
+        }
+        let busy = try moved(1), silent = try moved(0.15)
+        #expect(busy > silent && silent > 0, "busy \(busy), silent \(silent)")
+        let still = quiet.dropFirst().map { Self.differing(quiet[0], $0, in: Self.airOver) }
+        #expect(still.allSatisfy { $0 == 0 }, "the air over the crystal moves while all is quiet: \(still)")
     }
 
     /// Every tone cell the question and the urgency lay, in every frame, lies in the canvas's right 240 pt and its

@@ -126,9 +126,14 @@ function makeSurfaces(g, ink) {
   // The moss in dots, gold-green where the core lights it.
   S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 0.6,
     lit: [ink.litLow, ink.mossLitMid, ink.mossLitPale] });
-  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 1.5,
+  // The druse's facets, smooth so a face is one even tone, glinting; they take the core's light and the question's
+  // fire through `takes`, little enough that a face under the fire keeps its edges (at 1.5 the fire washed the druse's
+  // foot white). No `lit`: on a smooth surface it lays warm dots beside cold.
+  S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 0.6,
     gloss: { strength: 1, tightness: 16 } });
-  S.heart = g.surface({ ramp: [ink.coreHot, ink.heart], dither: 0 });
+  // The druse's heart, the milky foot of its thick shafts, warm from the core under it: smooth like the facets, a
+  // dark amber in shade up to the core's hot gold where it faces the light.
+  S.heart = g.surface({ ramp: [ink.litDark, ink.litMid, ink.coreHot], dither: 0, takes: 0.6 });
   // The core, smooth and feeding the wide reach; its halo in dots feeding the near one.
   S.core = g.surface({ ramp: [ink.coreDark, ink.coreDeep, ink.coreHot, ink.heart], dither: 0,
     emits: { strength: 2, reach: "wide" } });

@@ -444,6 +444,218 @@
           ]
         }
       ]
+    },
+    {
+      "name": "grown-5",
+      "about": "Monday on an autumn night, three minutes worked: the druse at 5 % of its points, stubby crystals at the root with their tips, the core breathing under them.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0.05"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:0.035:0.065"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-25",
+      "about": "Monday on an autumn night, half an hour worked: the druse at about a quarter of its points, every shaft whole and short.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0.5"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:0.44:0.56"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-60",
+      "about": "Monday on an autumn night, nearly two hours worked: the druse at about 60 % of its points, the small ones budding at its foot.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 1.9"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:1.7:2.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-100",
+      "about": "Monday on an autumn night, six hours worked: the druse grown whole, swaying slowly under the gap's light.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quiet",
+      "about": "Three hours worked on an autumn night while a tab works in silence (activity 0.15): the growing tip lifted a little and a few grains of dust rising off the druse.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "number activity 0.15"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:activity:0.1:0.2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "active",
+      "about": "Three hours worked on an autumn night while the agents are busy (activity 1): the growing tip sparks and dust rises thick off the druse.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "number activity 1"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:activity:0.9:1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "commit",
+      "about": "A commit at 2 s on an autumn night, three hours worked: the druse's facets glint and the glint fades over two seconds, while the druse still grows toward its share.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "commits 0"
+        },
+        {
+          "at": 2,
+          "do": "commits 1"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 5
+      },
+      "expect": [
+        {
+          "at": 3,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:2.9:3.1"
+          ]
+        }
+      ]
     }
   ]
 }

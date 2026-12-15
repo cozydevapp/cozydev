@@ -1,7 +1,9 @@
 // The crystal: a night wood with a mossy stone low in the strip, stems rising out of the frame and crowns closing high
 // up, drawn in tone. A warm core sits at the crystal's root on the stone, breathing slowly; its light lies on the
-// stone's top, the moss and the nearest stems. By day sunbeams fall slant through the crowns. When the agent asks the
-// core flames and its light climbs the stems; when the question is urgent the flame burns red and beats once a second.
+// stone's top, the moss and the nearest stems. Over the core a quartz druse grows with the day's work, swaying slowly
+// and sparking at its growing tip while the agents work. By day sunbeams fall slant through the crowns. When the agent
+// asks the core flames and its light climbs the stems; when the question is urgent the flame burns red and beats once a
+// second.
 
 function generate() {
   const g = cozy.glyphs({
@@ -16,7 +18,7 @@ function generate() {
   const S = makeSurfaces(g, ink);
 
   // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 14 the
-  // moonlight (Task 7), 17 the crystal (Task 3), 18 the frost (Task 6), 20–21 the dust and the new day (Tasks 3, 5).
+  // moonlight (Task 7), 18 the frost (Task 6), 21 the new day (Task 5).
   drawAir(g, S);
   drawCanopy(g, S);
   drawFarStems(g, S);
@@ -26,6 +28,8 @@ function generate() {
   drawStone(g, S);
   drawSunbeams(g, S);
   drawCore(g, S);
+  drawCrystals(g, S);
   drawFlame(g, S);
+  drawDust(g, S, ink);
   return g.doc();
 }
