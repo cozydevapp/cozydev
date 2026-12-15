@@ -41,6 +41,8 @@ public struct GlyphPlayer: Sendable {
     private var lastSignature: [GlyphDraw]?
     private var playingNow: Set<Int> = []
     private var count = 0
+    /// The inertia of the follows that decide what shows: a parts layer's `count` and `pick`.
+    private var following = GlyphFollowing()
 
     public init(theme: GlyphTheme) {
         self.theme = theme
@@ -60,6 +62,7 @@ public struct GlyphPlayer: Sendable {
             states = [:]
             plays = [:]
             stamps = [:]
+            following.reset()
             lastTick = nil
         }
         let first = lastTick == nil
@@ -146,10 +149,9 @@ public struct GlyphPlayer: Sendable {
                     // A loop's own going round is not a change.
                     signature.append(GlyphDraw(entry: i, frames: 0..<0))
                 case .parts:
-                    let n = layer.count.flatMap(GlyphCount.init(rawValue:))
-                        .map { min(max(conditions.count($0), 0), layer.frames.count) } ?? layer.frames.count
-                    guard n > 0 else { continue }
-                    draws.append(GlyphDraw(entry: i, frames: 0..<n))
+                    let parts = parts(of: layer, at: i, tick: tick, conditions: conditions)
+                    guard !parts.isEmpty else { continue }
+                    draws.append(GlyphDraw(entry: i, frames: parts))
                     signature.append(draws.last!)
                 }
             }
@@ -197,6 +199,29 @@ public struct GlyphPlayer: Sendable {
             }
         }
         return held
+    }
+
+    /// The parts a parts layer shows: with a `pick` follow that one alone, with a `count` follow its first so many,
+    /// each its value rounded to a whole one and held to the layer's frames (R24); else the first `count` gives, or
+    /// all of them.
+    private mutating func parts(of layer: GlyphLayer, at i: Int, tick: Int, conditions: GlyphConditions) -> Range<Int> {
+        let frames = layer.frames.count
+        let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
+        func followed(_ what: GlyphFollowTarget) -> Double? {
+            guard let follow = layer.follows.first(where: { $0.what == what })?.follow else { return nil }
+            let value = following.value(
+                follow, key: GlyphFollowing.key(entry: i, what), conditions: conditions, seconds: seconds)
+            return value.isFinite ? value.rounded() : 0
+        }
+        if let pick = followed(.pick) {
+            guard frames > 0 else { return 0..<0 }
+            let k = Int(min(max(pick, 0), Double(frames - 1)))
+            return k..<k + 1
+        }
+        if let count = followed(.count) { return 0..<Int(min(max(count, 0), Double(frames))) }
+        let n = layer.count.flatMap(GlyphCount.init(rawValue:))
+            .map { min(max(conditions.count($0), 0), frames) } ?? frames
+        return 0..<n
     }
 
     /// Whether the clip at `index`, begun at `began`, still has a frame to show on `tick`.

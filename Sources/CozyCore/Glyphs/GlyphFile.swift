@@ -489,6 +489,7 @@ public enum GlyphFile {
                 if layer.finishes, layer.kind != .clip || layer.on == nil {
                     throw GlyphFileError("\(at): finishes, and only a clip on an event is played to its end")
                 }
+                try judgeFollows(layer, at: at, theme: theme, events: events)
                 let ticks = layer.frames.count * layer.every
                 if layer.kind == .loop, ticks > GlyphCaps.loopTicks {
                     throw GlyphFileError("\(at): a loop of \(ticks) ticks, over 120 s")
@@ -697,23 +698,42 @@ public enum GlyphFile {
                     guard params.contains(follow.param) else {
                         throw GlyphFileError("\(at): follows \(follow.param), which the field does not have")
                     }
-                    guard follow.low < follow.high else {
-                        throw GlyphFileError("\(at): follows \(follow.param) from low \(follow.low) to high \(follow.high), low must be under high")
-                    }
+                    var span = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
                     switch follow.param {
-                    case "live":
-                        try within(follow.from, 0...1, "\(at): follows live from")
-                        try within(follow.to, 0...1, "\(at): follows live to")
+                    case "live": span = 0...1
                     case "count":
                         var cap = GlyphCaps.particles
                         if case .particles(let particles) = field, particles.free != nil { cap = GlyphCaps.grains }
-                        try within(follow.from, 0...Double(cap), "\(at): follows count from")
-                        try within(follow.to, 0...Double(cap), "\(at): follows count to")
+                        span = 0...Double(cap)
+                    default: break
+                    }
+                    guard let pair = follow.pair else {
+                        // A follow of any source, through a line and with an inertia (R24).
+                        let new = follow.effective
+                        try judgeFollow(new, span: span, at: "\(at): follows \(follow.param)", events: events)
+                        if case .waves = field, follow.param == "live", !new.of.isWorlds {
+                            throw GlyphFileError(
+                                "\(at): follows live by what is not the world's; a waves field's live follows only the "
+                                    + "moon's numbers, the wind or the cover")
+                        }
+                        continue
+                    }
+                    guard pair.low < pair.high else {
+                        throw GlyphFileError("\(at): follows \(pair.param) from low \(pair.low) to high \(pair.high), low must be under high")
+                    }
+                    switch pair.param {
+                    case "live":
+                        try within(pair.from, span, "\(at): follows live from")
+                        try within(pair.to, span, "\(at): follows live to")
+                    case "count":
+                        try within(pair.from, span, "\(at): follows count from")
+                        try within(pair.to, span, "\(at): follows count to")
                     default: break
                     }
                 }
             }
         }
+        try judgeFollowsAcross(theme)
         func largest<T: Comparable & AdditiveArithmetic>(_ value: (Drawn) -> T) -> T {
             GlyphCaps.largest(places) { value(drawn[$0]) }
         }
@@ -763,6 +783,132 @@ public enum GlyphFile {
         }
         guard theme.stack.contains(where: { $0.when.contains("urgent") }) else {
             throw GlyphFileError("stack: no entry shows when urgent, so urgency would not show")
+        }
+    }
+
+    /// A follow's line, inertia and source (R24): 2 to `GlyphCaps.followPoints` points whose `at` rises and whose values
+    /// lie within `span`, an inertia within `GlyphCaps.followInertia`, a pulse of an event the engine gives or the
+    /// theme names over `GlyphCaps.pulseSeconds`, and a condition of atoms the engine knows.
+    private static func judgeFollow(
+        _ follow: GlyphFollow, span: ClosedRange<Double>, at: String, events: Set<String>
+    ) throws {
+        let points = GlyphCaps.followPoints
+        guard points.contains(follow.line.count) else {
+            throw GlyphFileError(
+                "\(at): a line of \(follow.line.count) points, it must be \(points.lowerBound) to \(points.upperBound)")
+        }
+        for (k, point) in follow.line.enumerated() {
+            guard point.at.isFinite, point.value.isFinite else {
+                throw GlyphFileError("\(at): the line's point \(k) is not finite")
+            }
+            if k > 0, point.at <= follow.line[k - 1].at {
+                throw GlyphFileError("\(at): the line's point \(k) does not rise in at")
+            }
+            try within(point.value, span, "\(at): the line's point \(k)'s value")
+        }
+        try within(follow.inertia, GlyphCaps.followInertia, "\(at): inertia")
+        switch follow.of {
+        case .number: break
+        case .pulse(let event, let seconds):
+            guard GlyphEvent(rawValue: event) != nil || events.contains(event) else {
+                throw GlyphFileError(
+                    "\(at): a pulse of \"\(event)\", which is no event: neither one the engine gives nor one of the "
+                        + "theme's events")
+            }
+            try within(seconds, GlyphCaps.pulseSeconds, "\(at): a pulse's seconds")
+        case .holds(let atoms):
+            for atom in atoms where GlyphAtom.parse(atom) == nil {
+                throw GlyphFileError("\(at): when: the engine does not know \"\(atom)\"")
+            }
+        }
+    }
+
+    /// What a layer is, for a refusal of a follow it has nothing of.
+    private static func kind(of layer: GlyphLayer) -> String {
+        if let cloud = layer.cloud { return cloud.chars ? "a cloud in characters" : cloud.tone ? "a cloud in tone" : "a cloud of dots" }
+        if let tone = layer.tone { return tone.lift ? "a lift" : "a tone \(layer.kind.rawValue) of step \(tone.step)" }
+        return "a \(layer.free ? "free " : "")\(layer.kind.rawValue) of \(layer.free ? "marks" : "cells")"
+    }
+
+    /// The surfaces with `emits` a tone layer's cells lay.
+    private static func emittingSurfaces(of layer: GlyphLayer, theme: GlyphTheme) -> Set<Int> {
+        guard let tone = layer.tone, !tone.lift, layer.cloud == nil else { return [] }
+        var found = Set<Int>()
+        for i in 0..<(layer.cells.count / GlyphToneCell.recordBytes) {
+            let surface = GlyphToneCell.at(i, in: layer.cells).surface
+            if surface < theme.surfaces.count, theme.surfaces[surface].emits != nil { found.insert(surface) }
+        }
+        return found
+    }
+
+    /// A layer's follows (R24, F14): each target at most once and one the layer has, its line within the target's
+    /// values; `pick` not beside `count`, and a `count` follow not beside the layer's own `count`.
+    private static func judgeFollows(_ layer: GlyphLayer, at: String, theme: GlyphTheme, events: Set<String>) throws {
+        guard !layer.follows.isEmpty else { return }
+        var seen = Set<GlyphFollowTarget>()
+        let cloud = layer.cloud, inTone = cloud?.tone == true && cloud?.chars != true
+        let toneLayer = layer.tone != nil && cloud == nil && !layer.free
+        let frames = Double(layer.frames.count)
+        for follow in layer.follows {
+            let what = follow.what
+            let place = "\(at): follows \(what.rawValue)"
+            guard seen.insert(what).inserted else { throw GlyphFileError("\(place) twice") }
+            let has: Bool
+            var span: ClosedRange<Double> = 0...1
+            switch what {
+            case .cover: has = toneLayer && layer.tone?.lift == false
+            case .lift: has = toneLayer && layer.tone?.lift == true
+            case .emit:
+                has = cloud != nil ? layer.emit != nil || (inTone && cloud?.front?.emit != nil)
+                    : toneLayer ? !emittingSurfaces(of: layer, theme: theme).isEmpty
+                    : layer.emit != nil
+                span = GlyphCaps.emitStrength
+            case .light: has = cloud != nil && cloud?.chars != true; span = 0...4
+            case .gloss: has = inTone; span = 0...4
+            case .front: has = inTone && cloud?.front != nil
+            case .count: has = cloud == nil && layer.kind == .parts; span = 0...frames
+            case .pick: has = cloud == nil && layer.kind == .parts; span = 0...max(frames - 1, 0)
+            case .points: has = cloud != nil && cloud?.chars != true
+            case .column:
+                has = toneLayer && layer.tone?.step == 1
+                span = -Double(theme.columns)...Double(theme.columns)
+            case .row:
+                has = toneLayer && layer.tone?.step == 1
+                span = -Double(theme.rows)...Double(theme.rows)
+            }
+            guard has else { throw GlyphFileError("\(place), and \(kind(of: layer)) has none of it") }
+            try judgeFollow(follow.follow, span: span, at: place, events: events)
+        }
+        if seen.contains(.pick), seen.contains(.count) {
+            throw GlyphFileError("\(at): follows both pick and count; parts show one alone or their first so many")
+        }
+        if seen.contains(.count), let count = layer.count {
+            throw GlyphFileError("\(at): follows count, and is already counted by \(count)")
+        }
+    }
+
+    /// The follows across the stack: at most `GlyphCaps.movedToneLayers` tone layers moved by a `column` or `row`
+    /// follow (R6), and no emitting surface whose emission two tone layers' `emit` follows would both scale (F4).
+    private static func judgeFollowsAcross(_ theme: GlyphTheme) throws {
+        var moved = 0
+        var scaled: [Int: String] = [:]
+        for layer in theme.layers where layer.tone != nil && layer.cloud == nil {
+            let targets = Set(layer.follows.map(\.what))
+            if targets.contains(.column) || targets.contains(.row) { moved += 1 }
+            guard targets.contains(.emit) else { continue }
+            for surface in emittingSurfaces(of: layer, theme: theme).sorted() {
+                if let other = scaled[surface] {
+                    throw GlyphFileError(
+                        "\(layer.name): follows emit, and so does \(other), which lays the same emitting surface "
+                            + "\(surface); a surface's emission is scaled surface-wide, by one layer")
+                }
+                scaled[surface] = layer.name
+            }
+        }
+        guard moved <= GlyphCaps.movedToneLayers else {
+            throw GlyphFileError(
+                "stack: \(moved) tone layers moved by a follow of column or row, over the \(GlyphCaps.movedToneLayers) "
+                    + "of the cap on moved tone layers")
         }
     }
 
@@ -1286,6 +1432,7 @@ public enum GlyphFile {
                 if x.cloud != y.cloud { return "\(name)'s cloud" }
                 if x.tone != y.tone { return "\(name)'s tone" }
                 if x.finishes != y.finishes { return "whether \(name) finishes" }
+                if x.follows != y.follows { return "\(name)'s follows" }
                 if x.frames != y.frames { return "\(name)'s frames" }
                 return x.cloud != nil ? "the points of \(name)" : x.tone != nil ? "the tone cells of \(name)" : "the marks of \(name)"
             default:
@@ -1333,6 +1480,19 @@ public enum GlyphFile {
         return Data(out[0..<made])
     }
 
+    /// A follow as the head holds it (R24): `of` a number's name, `{"pulse", "seconds"}` or `{"when"}`, `line` a list
+    /// of `[at, value]`, and `inertia` only when it has one.
+    private static func followObject(_ follow: GlyphFollow) -> [String: Any] {
+        let of: Any = switch follow.of {
+        case .number(let number): number.rawValue
+        case .pulse(let event, let seconds): ["pulse": event, "seconds": seconds] as [String: Any]
+        case .holds(let atoms): ["when": atoms]
+        }
+        var object: [String: Any] = ["of": of, "line": follow.line.map { [$0.at, $0.value] }]
+        if follow.inertia != 0 { object["inertia"] = follow.inertia }
+        return object
+    }
+
     private static func headJSON(_ theme: GlyphTheme, denser: [GlyphTheme]) throws -> Data {
         var stack: [[String: Any]] = []
         var block = 0
@@ -1366,6 +1526,14 @@ public enum GlyphFile {
                 if layer.free { object["free"] = true }
                 // A clip that is not played to its end is written without `finishes`.
                 if layer.finishes { object["finishes"] = true }
+                // A layer that follows nothing is written without `follows`.
+                if !layer.follows.isEmpty {
+                    object["follows"] = layer.follows.map { follow -> [String: Any] in
+                        var object = followObject(follow.follow)
+                        object["what"] = follow.what.rawValue
+                        return object
+                    }
+                }
                 // A tone layer's step, and `lift` only for a lift (R2).
                 if let tone = layer.tone {
                     var head: [String: Any] = ["step": tone.step]
@@ -1464,10 +1632,19 @@ public enum GlyphFile {
                     }
                     object["params"] = params
                 }
+                // Today's pair, and a follow a pair can say, keep today's six keys; any other follow is written as a
+                // layer's is, with its param.
                 if !follows.isEmpty {
-                    object["follows"] = follows.map {
-                        ["of": $0.of.rawValue, "param": $0.param, "from": $0.from, "to": $0.to, "low": $0.low, "high": $0.high]
-                            as [String: Any]
+                    object["follows"] = follows.map { follow -> [String: Any] in
+                        guard let pair = follow.pair else {
+                            var object = followObject(follow.effective)
+                            object["param"] = follow.param
+                            return object
+                        }
+                        return [
+                            "of": pair.of.rawValue, "param": pair.param, "from": pair.from, "to": pair.to,
+                            "low": pair.low, "high": pair.high,
+                        ]
                     }
                 }
             }
@@ -1748,6 +1925,39 @@ private struct GlyphShape {
     }
 
     /// A layer's `cloud` object, as the model holds it; the judge holds its numbers to their bounds.
+    /// A follow of the head: its source, its line of `[at, value]` pairs of finite numbers, and its inertia, 0 when it
+    /// has none. Its bounds are the judge's.
+    static func follow(_ f: GlyphHead) throws -> GlyphFollow {
+        let of: GlyphSource
+        switch f.object["of"] {
+        case let word as String:
+            guard let number = GlyphNumber(rawValue: word) else {
+                throw GlyphFileError("\(f.at): of \"\(word)\" is no number the engine knows")
+            }
+            of = .number(number)
+        case let object as [String: Any] where object["pulse"] != nil:
+            let pulse = try f.object("of", keys: ["pulse", "seconds"])
+            of = .pulse(event: try pulse.string("pulse"), seconds: try pulse.double("seconds"))
+        case let object as [String: Any] where object["when"] != nil:
+            of = .holds(try f.object("of", keys: ["when"]).strings("when"))
+        case nil: throw GlyphFileError("\(f.at): of is missing")
+        default: throw GlyphFileError("\(f.at): of is neither a number's name, a pulse nor a when")
+        }
+        let line = try f.list("line").enumerated().map { k, pair -> GlyphFollowPoint in
+            func finite(_ any: Any) -> Double? {
+                guard let number = any as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                    number.doubleValue.isFinite
+                else { return nil }
+                return number.doubleValue
+            }
+            guard let pair = pair as? [Any], pair.count == 2, let at = finite(pair[0]), let value = finite(pair[1]) else {
+                throw GlyphFileError("\(f.at): line[\(k)] is not a pair of numbers [at, value]")
+            }
+            return GlyphFollowPoint(at: at, value: value)
+        }
+        return GlyphFollow(of: of, line: line, inertia: f.has("inertia") ? try f.double("inertia") : 0)
+    }
+
     static func cloud(_ c: GlyphHead) throws -> GlyphCloud {
         // Before materials a cloud wrote its own characters as an object; its theme is baked again to say them.
         if c.object["chars"] is [String: Any] {
@@ -1878,7 +2088,7 @@ private struct GlyphShape {
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
                     "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free", "cloud",
-                    "dense", "tone", "either", "finishes",
+                    "dense", "tone", "either", "finishes", "follows",
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
@@ -1958,7 +2168,11 @@ private struct GlyphShape {
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
                     on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free, cloud: cloud,
                     tone: tone, either: try entry.optionalString("either"),
-                    finishes: entry.has("finishes") ? try entry.bool("finishes") : false)))
+                    finishes: entry.has("finishes") ? try entry.bool("finishes") : false,
+                    follows: entry.has("follows")
+                        ? try entry.objects("follows", keys: ["what", "of", "line", "inertia"]).map {
+                            GlyphLayerFollow(what: try $0.choice("what", GlyphFollowTarget.self), follow: try Self.follow($0))
+                        } : [])))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")
@@ -2081,12 +2295,19 @@ private struct GlyphShape {
                 default:
                     throw GlyphFileError("\(named): field \"\(kind)\" is not one the engine has")
                 }
+                // A follow with a line is of any source (R24); one without is today's pair.
                 let follows = entry.has("follows")
-                    ? try entry.objects("follows", keys: ["of", "param", "from", "to", "low", "high"]).map {
-                        GlyphFollows(
-                            of: try $0.choice("of", GlyphFollows.Of.self), param: try $0.string("param"),
-                            from: try $0.double("from"), to: try $0.double("to"), low: try $0.double("low"),
-                            high: try $0.double("high"))
+                    ? try entry.list("follows").enumerated().map { k, any -> GlyphFollows in
+                        let place = "\(named): follows[\(k)]"
+                        if let object = any as? [String: Any], object["line"] != nil {
+                            let f = try GlyphHead(object, at: place, keys: ["param", "of", "line", "inertia"])
+                            return GlyphFollows(param: try f.string("param"), follow: try Self.follow(f))
+                        }
+                        let f = try GlyphHead(any, at: place, keys: ["of", "param", "from", "to", "low", "high"])
+                        return GlyphFollows(
+                            of: try f.choice("of", GlyphFollows.Of.self), param: try f.string("param"),
+                            from: try f.double("from"), to: try f.double("to"), low: try f.double("low"),
+                            high: try f.double("high"))
                     } : []
                 stack.append(.field(
                     name: name, field, when: entry.has("when") ? try entry.strings("when") : [], follows: follows))

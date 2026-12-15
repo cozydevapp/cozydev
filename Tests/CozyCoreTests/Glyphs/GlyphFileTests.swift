@@ -793,4 +793,152 @@ import Testing
         #expect(try refusal(eventful(kind: .still))?.contains("clip") == true)
         #expect(try refusal(eventful(on: "fox"))?.contains("no event") == true)
     }
+
+    // MARK: A theme's follows
+
+    private func line(_ points: [(Double, Double)]) -> [GlyphFollowPoint] { points.map { .init(at: $0.0, value: $0.1) } }
+
+    private func follows(
+        _ what: GlyphFollowTarget, of: GlyphSource = .number(.waited), _ points: [(Double, Double)] = [(0, 0), (40, 1)],
+        inertia: Double = 0
+    ) -> GlyphLayerFollow {
+        GlyphLayerFollow(what: what, follow: GlyphFollow(of: of, line: line(points), inertia: inertia))
+    }
+
+    /// The toned theme with an event of its own, a field of water and one of snow, and follows of every source on its
+    /// layers, its cloud and its fields: the water's live follows the wind in two points, as today's pair says it.
+    private func following() -> GlyphTheme {
+        var theme = GlyphToneFileTests.fitting
+        theme.events = [GlyphTimedEvent(name: "owl", every: 240)]
+        let set: [(String, [GlyphLayerFollow])] = [
+            ("sand", [follows(.emit, of: .pulse(event: "commit", seconds: 2), [(0, 0), (1, 2)])]),
+            ("shimmer", [
+                follows(.lift, of: .number(.moonlight), [(0, 0), (1, 1)], inertia: 30),
+                follows(.column, of: .number(.moonBearing), [(-10, -5), (10, 5)]),
+            ]),
+            ("flash", [
+                follows(.cover, of: .holds(["asking", "!dark"]), [(0, 0.2), (1, 1)]),
+                follows(.row, [(0, 0), (240, 3)]),
+            ]),
+            ("drift", [follows(.count, [(0, 0), (40, 2)], inertia: 5)]),
+            ("crystal", [
+                follows(.points, of: .number(.worked), [(0, 0), (3, 0.5), (6, 1)], inertia: 60),
+                follows(.gloss, of: .pulse(event: "owl", seconds: 4), [(0, 1), (1, 3)]),
+                follows(.front, of: .number(.activity), [(0, 0), (1, 1)]),
+                follows(.light, of: .number(.weekday), [(1, 0.5), (7, 2)]),
+                follows(.emit, of: .number(.moonPhase), [(0, 0), (0.5, 4), (1, 0)]),
+            ]),
+        ]
+        for (name, list) in set { theme = GlyphToneFileTests.changing(theme, name) { $0.follows = list } }
+        let waves = GlyphWaves(
+            waves: [.init(kx: 0.3, ky: -0.1, speed: 1.5, slope: 0.25, phase: 1.25)], caustic: [0.1, 0.2, 0.3, 0.4],
+            live: 0.6, shallow: 0, middle: 1, deep: 2, glint: 3, spark: 0.02, dashBelow: 0.35)
+        theme.stack.append(.field(name: "water", .waves(waves), when: [], follows: [
+            GlyphFollows(param: "live", follow: GlyphFollow(of: .wind, line: line([(0, 0.2), (12, 1)]))),
+        ]))
+        let snow = GlyphParticles(
+            count: 20, area: nil, velocity: [0, 2], spread: 0.3, life: 4, mark: .dot, size: 4, ink: 1, over: false)
+        theme.stack.append(.field(name: "snow", .particles(snow), when: [], follows: [
+            GlyphFollows(param: "count", follow: GlyphFollow(
+                of: .holds(["working"]), line: line([(0, 10), (1, 300)]), inertia: 2)),
+            GlyphFollows(param: "velocity", follow: GlyphFollow(
+                of: .pulse(event: "owl", seconds: 30), line: line([(0, 1), (1, 3)]))),
+        ]))
+        return theme
+    }
+
+    /// The head's entry of the stack named `name`.
+    private func entry(_ name: String, in file: Data) -> [String: Any]? {
+        (split(file).head["stack"] as? [[String: Any]])?.first { ($0["layer"] ?? $0["name"]) as? String == name }
+    }
+
+    @Test func aThemesFollowsAreKeptAndWhatDoesNotFitIsRefused() throws {
+        let theme = following()
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        // The wind's follow in two points is today's pair, written in its six keys; any other keeps its line.
+        let water = try #require(entry("water", in: file)?["follows"] as? [[String: Any]])
+        #expect(water.map { $0.keys.sorted() } == [["from", "high", "low", "of", "param", "to"]])
+        let snow = try #require(entry("snow", in: file)?["follows"] as? [[String: Any]])
+        #expect(snow.allSatisfy { $0["line"] != nil })
+        let fixture = try Data(contentsOf: Bundle.module.resourceURL!.appendingPathComponent("one-density.scene.bin"))
+        #expect(try GlyphFile.write(GlyphFile.read(fixture)) == fixture)
+        // Only the new form is followed (F13): a theme whose one follow is today's pair keeps no follow state.
+        let traits = GlyphTraits(of: theme)
+        #expect(traits.follows)
+        #expect(traits.movedToneLayers.map { theme.stack[$0].name } == ["shimmer", "flash"])
+        var paired = GlyphToneFileTests.fitting
+        paired.stack += theme.stack.filter { $0.name == "water" }
+        #expect(!GlyphTraits(of: paired).follows)
+
+        func changed(_ name: String, _ change: (inout GlyphLayer) -> Void) throws -> String? {
+            try refusal(GlyphToneFileTests.changing(theme, name, change))
+        }
+        func says(_ refusal: String?, _ word: String, sourceLocation: SourceLocation = #_sourceLocation) {
+            #expect(refusal?.contains(word) == true, "\(refusal ?? "read")", sourceLocation: sourceLocation)
+        }
+        // A target the layer has none of.
+        says(try changed("question") { $0.follows = [follows(.cover)] }, "none of")
+        says(try changed("alarm") { $0.follows = [follows(.points)] }, "none of")
+        says(try changed("sand") { $0.follows = [follows(.column)] }, "none of")
+        says(try changed("shimmer") { $0.follows = [follows(.count)] }, "none of")
+        // Two ways to show parts, or one target twice.
+        says(try changed("drift") { $0.follows = [follows(.count), follows(.pick)] }, "both pick and count")
+        says(try changed("drift") { $0.count = "commits" }, "already counted")
+        says(try changed("drift") { $0.follows = [follows(.count), follows(.count)] }, "twice")
+        // A line that is no line, an inertia out of its bounds.
+        let most = GlyphCaps.followPoints.upperBound + 1
+        for points in [[(0.0, 0.0)], (0..<most).map { (Double($0), 0.0) }] {
+            says(try changed("drift") { $0.follows = [follows(.count, points)] }, "a line of")
+        }
+        says(try changed("drift") { $0.follows = [follows(.count, [(0, 0), (10, 1), (10, 2)])] }, "does not rise")
+        for inertia in [GlyphCaps.followInertia.lowerBound - 1, GlyphCaps.followInertia.upperBound + 1] {
+            says(try changed("drift") { $0.follows = [follows(.count, inertia: inertia)] }, "inertia")
+        }
+        // A source nobody gives.
+        says(try changed("drift") { $0.follows = [follows(.count, of: .pulse(event: "fox", seconds: 2))] }, "no event")
+        let short = GlyphCaps.pulseSeconds.lowerBound / 2
+        says(try changed("drift") { $0.follows = [follows(.count, of: .pulse(event: "commit", seconds: short))] }, "seconds")
+        says(try changed("drift") { $0.follows = [follows(.count, of: .holds(["hungry"]))] }, "does not know")
+        var head = split(file)
+        var stack = head.head["stack"] as! [[String: Any]]
+        let drift = stack.firstIndex { $0["layer"] as? String == "drift" }!
+        var list = stack[drift]["follows"] as! [[String: Any]]
+        list[0]["of"] = "hunger"
+        stack[drift]["follows"] = list
+        head.head["stack"] = stack
+        says(refusal(joined(head: head.head, rest: head.rest)), "no number")
+        // A waves field's live follows only the world's numbers (F7).
+        var lively = theme
+        let w = lively.stack.firstIndex { $0.name == "water" }!
+        if case .field(let name, let field, let when, _) = lively.stack[w] {
+            lively.stack[w] = .field(name: name, field, when: when, follows: [
+                GlyphFollows(param: "live", follow: GlyphFollow(of: .number(.activity), line: line([(0, 0), (1, 1)]))),
+            ])
+        }
+        says(try refusal(lively), "world")
+        // Two tone layers that scale the same emitting surface (F4).
+        var twice = theme
+        twice.stack.insert(GlyphToneFileTests.toneLayer("dune", kind: .still, frames: [[
+            GlyphToneCell(column: 1, row: 1, tone: 90, surface: 0),
+        ]]), at: 2)
+        twice = GlyphToneFileTests.changing(twice, "dune") { $0.follows = [follows(.emit, [(0, 0), (40, 1)])] }
+        says(try refusal(twice), "same emitting surface")
+        // One tone layer moved more than the cap.
+        var moved = GlyphToneFileTests.base()
+        for k in 0...GlyphCaps.movedToneLayers {
+            moved.stack.append(GlyphToneFileTests.toneLayer("stone-\(k)", kind: .still, frames: [[
+                GlyphToneCell(column: k, row: 1, tone: 90, surface: 2),
+            ]]))
+            moved = GlyphToneFileTests.changing(moved, "stone-\(k)") { $0.follows = [follows(.column, [(0, 0), (40, 1)])] }
+        }
+        says(try refusal(moved), "moved")
+        // Points and light are not a cloud in characters' (F14).
+        let lettered = GlyphMaterialTests.fitting
+        let cloud = try #require(lettered.layers.first { $0.cloud != nil }?.name)
+        for what in [GlyphFollowTarget.points, .light] {
+            says(try refusal(GlyphToneFileTests.changing(lettered, cloud) { $0.follows = [follows(what, [(0, 0), (1, 1)])] }),
+                 "none of")
+        }
+    }
 }

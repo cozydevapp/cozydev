@@ -284,13 +284,17 @@ public struct GlyphLayer: Equatable, Sendable {
     /// A clip on an event that, once begun, is played to its end: its `when` is tested only on the tick its event
     /// comes, and a clip whose `when` does not hold then does not begin at all.
     public var finishes: Bool
+    /// What of the layer moves with a number, an event's pulse or a condition (R24), each target at most once; none
+    /// for a layer that follows nothing.
+    public var follows: [GlyphLayerFollow]
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
         enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
         free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil, either: String? = nil,
-        finishes: Bool = false
+        finishes: Bool = false, follows: [GlyphLayerFollow] = []
     ) {
+        self.follows = follows
         self.name = name
         self.kind = kind
         self.every = every
@@ -317,19 +321,58 @@ public struct GlyphLayer: Equatable, Sendable {
     }
 }
 
-/// One of a field's numbers moved by the world: linearly from `from` to `to` as the wind (m/s) or the cover (0...1)
-/// goes from `low` to `high`, clamped.
+/// One of a field's numbers moved by what it follows. Today's pair moves it linearly from `from` to `to` as the wind
+/// (m/s) or the cover (0...1) goes from `low` to `high`, clamped; with `follow` it follows any source through a line
+/// and with an inertia (R24), and the pair's numbers are not read.
+///
+/// Two are the same when they move the same number the same way: a `follow` of the wind or the cover in two points
+/// without inertia is today's pair, and the file writes it so.
 public struct GlyphFollows: Equatable, Sendable, Codable {
     public enum Of: String, Codable, Sendable { case wind, cover }
     public var of: Of, param: String, from: Double, to: Double, low: Double, high: Double
+    /// The follow of any source; nil for today's pair.
+    public var follow: GlyphFollow?
 
-    public init(of: Of, param: String, from: Double, to: Double, low: Double, high: Double) {
+    public init(of: Of, param: String, from: Double, to: Double, low: Double, high: Double, follow: GlyphFollow? = nil) {
         self.of = of
         self.param = param
         self.from = from
         self.to = to
         self.low = low
         self.high = high
+        self.follow = follow
+    }
+
+    /// A field's number that follows `follow`; the pair's numbers are left at the wind's nothing.
+    public init(param: String, follow: GlyphFollow) {
+        self.init(of: .wind, param: param, from: 0, to: 0, low: 0, high: 1, follow: follow)
+    }
+
+    /// The follow it is: its own, or today's pair as a line of two points without inertia.
+    public var effective: GlyphFollow {
+        follow ?? GlyphFollow(
+            of: of == .wind ? .wind : .cover,
+            line: [GlyphFollowPoint(at: low, value: from), GlyphFollowPoint(at: high, value: to)])
+    }
+
+    /// Today's pair that it is: for no `follow`, or one of the wind or the cover in two points that rise, without
+    /// inertia; nil for a follow a pair cannot say.
+    public var pair: GlyphFollows? {
+        guard let follow else { return self }
+        let source: Of
+        switch follow.of {
+        case .wind: source = .wind
+        case .cover: source = .cover
+        default: return nil
+        }
+        guard follow.inertia == 0, follow.line.count == 2, follow.line[0].at < follow.line[1].at else { return nil }
+        return GlyphFollows(
+            of: source, param: param, from: follow.line[0].value, to: follow.line[1].value, low: follow.line[0].at,
+            high: follow.line[1].at)
+    }
+
+    public static func == (a: GlyphFollows, b: GlyphFollows) -> Bool {
+        a.param == b.param && a.effective == b.effective
     }
 }
 

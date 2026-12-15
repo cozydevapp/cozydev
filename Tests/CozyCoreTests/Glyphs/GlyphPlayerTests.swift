@@ -224,6 +224,27 @@ import Testing
         #expect(range("flowers", p.step(tick: 1, conditions: committed(at: nil, commits: 9), still: false)) == 0..<4)
     }
 
+    @Test func partsShowTheirFirstSoManyByAFollowAndOneAloneByAPick() {
+        func theme(_ follow: GlyphLayerFollow) -> GlyphTheme {
+            var theme = Self.theme
+            theme.stack = [.layer(GlyphLayer(
+                name: "stones", kind: .parts, every: 1,
+                frames: Array(repeating: GlyphFrame(first: 0, shades: 0, puts: 0), count: 5), cells: Data(),
+                follows: [follow]))]
+            return theme
+        }
+        func line(_ points: [(Double, Double)]) -> [GlyphFollowPoint] { points.map { .init(at: $0.0, value: $0.1) } }
+        var signals = SceneSignals()
+        signals.waitedSince = Self.now.addingTimeInterval(-16 * 60)
+        signals.numbers["moonPhase"] = 0.5
+        let counted = GlyphLayerFollow(what: .count, follow: GlyphFollow(of: .number(.waited), line: line([(0, 0), (40, 5)])))
+        var p = GlyphPlayer(theme: theme(counted))
+        #expect(p.step(tick: 0, conditions: conditions(signals), still: false).first?.frames == 0..<2)
+        let picked = GlyphLayerFollow(what: .pick, follow: GlyphFollow(of: .number(.moonPhase), line: line([(0, 0), (1, 4)])))
+        p = GlyphPlayer(theme: theme(picked))
+        #expect(p.step(tick: 0, conditions: conditions(signals), still: false).first?.frames == 2..<3)
+    }
+
     // MARK: Clips on the new events, and a clip played to its end
 
     /// A theme of clips on events: two of two seconds on a commit, shown while nobody asks, one that finishes and one

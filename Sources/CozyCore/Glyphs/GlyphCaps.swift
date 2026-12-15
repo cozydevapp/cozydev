@@ -113,6 +113,12 @@ public enum GlyphCaps {
     public static let toneClipTicks = 60 * ticksASecond
     /// The tone layers a theme may move by a follow of `column` or `row` (R6, R24): the pixel shader holds their offsets.
     public static let movedToneLayers = 15
+    /// A follow's line: 2 to 8 points (R24).
+    public static let followPoints: ClosedRange<Int> = 2...8
+    /// A follow's inertia, in seconds (R24): none to ten minutes.
+    public static let followInertia: ClosedRange<Double> = 0...600
+    /// The seconds a pulse falls over (R24).
+    public static let pulseSeconds: ClosedRange<Double> = 0.1...600
     /// What the plates of a theme's tone stills and parts may take, in bytes in density 1: each frame of such a layer is
     /// a plate of eight bytes a tone cell of the canvas, made for every view. 64 MiB is eight plates of the largest
     /// canvas in tone 4.
@@ -202,13 +208,14 @@ public enum GlyphCaps {
     /// The bounds of a reach of the glow, in points.
     public static func reach(_ reach: GlyphReach) -> ClosedRange<Double> { reach == .near ? nearReach : wideReach }
 
-    /// The most grains a free field may draw: its count, or more when the world moves its count (`follows`) higher.
-    /// Held to twice a theme's cap, which is past every cap, so no count made by hand overflows a sum of them.
+    /// The most grains a free field may draw: its count, or more when what it follows moves its count (`follows`)
+    /// higher, to its line's highest value (F8). Held to twice a theme's cap, which is past every cap, so no count made
+    /// by hand overflows a sum of them.
     public static func grains(_ particles: GlyphParticles, follows: [GlyphFollows]) -> Int {
         let most = Double(2 * grainsATheme)
         return follows.filter { $0.param == "count" }.reduce(min(max(particles.count, 0), 2 * grainsATheme)) {
-            let top = max($1.from, $1.to)
-            return top.isFinite ? max($0, Int(min(max(top, 0), most).rounded(.up))) : $0
+            let top = $1.effective.line.map(\.value).filter(\.isFinite).max() ?? 0
+            return max($0, Int(min(max(top, 0), most).rounded(.up)))
         }
     }
 

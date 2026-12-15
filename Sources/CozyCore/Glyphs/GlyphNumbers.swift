@@ -2,9 +2,18 @@ import Foundation
 
 /// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's and the
 /// counts the scene already gives.
-public enum GlyphNumber: String, CaseIterable, Sendable {
+public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
     case worked, waited, activity, moonlight, moonPhase, moonBearing, moonElevation, weekday, wind, cover, commits,
         contextTenths, agents
+
+    /// Whether the number is the world's and the moment's alone, the same in every window: the moon's, the wind and the
+    /// cover. The others read the window's or the app's signals.
+    public var isWorlds: Bool {
+        switch self {
+        case .moonlight, .moonPhase, .moonBearing, .moonElevation, .wind, .cover: true
+        default: false
+        }
+    }
 
     /// The values the number takes; whatever is pinned or worked out is held to it.
     public var span: ClosedRange<Double> {

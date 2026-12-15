@@ -47,14 +47,22 @@ public struct GlyphTraits: Equatable, Sendable {
     public var cellsOverTone: Bool
     /// The thresholds the theme's surfaces name.
     public var thresholds: Set<GlyphSurface.Threshold>
+    /// Whether any entry follows something in the new form (R24): a layer's follow, or a field's follow that is not
+    /// today's pair on the wind or the cover (F13). A theme without keeps no follow state.
+    public var follows: Bool
+    /// The tone layers of step 1 that a `column` or `row` follow moves, by stack index, at most
+    /// `GlyphCaps.movedToneLayers` of them (R6): the first is mover 1, and so on.
+    public var movedToneLayers: [Int]
 
     public init(
         rich: Set<Int> = [], lights: Set<Int> = [], anyLight: Bool = false, emitters: Set<Int> = [], free: Bool = false,
         grains: Set<Int> = [], animatedParticles: Bool = false, clouds: Set<Int> = [], charClouds: Set<Int> = [],
         tone: Bool = false, toneClouds: [Int] = [], tonedFields: [Int] = [],
         toneEmits: (near: Bool, wide: Bool) = (false, false), cellsOverTone: Bool = false,
-        thresholds: Set<GlyphSurface.Threshold> = []
+        thresholds: Set<GlyphSurface.Threshold> = [], follows: Bool = false, movedToneLayers: [Int] = []
     ) {
+        self.follows = follows
+        self.movedToneLayers = movedToneLayers
         self.tone = tone
         self.toneClouds = toneClouds
         self.tonedFields = tonedFields
@@ -141,6 +149,19 @@ public struct GlyphTraits: Equatable, Sendable {
         toneEmitsWide = reaches.contains(.wide)
         cellsOverTone = tone && cellEntries.contains { $0 > toneEntries[0] }
         thresholds = tone ? Set(theme.surfaces.map(\.threshold)) : []
+        follows = theme.stack.contains { entry in
+            switch entry {
+            case .layer(let layer): !layer.follows.isEmpty
+            case .field(_, _, _, let follows): follows.contains { $0.pair == nil }
+            }
+        }
+        // A layer whose step is over 1 cannot be moved (R4), and the reader refuses it; a hand-made one is not moved.
+        let moved = theme.stack.indices.filter { i in
+            guard case .layer(let layer) = theme.stack[i], layer.cloud == nil, !layer.free, layer.tone?.step == 1
+            else { return false }
+            return layer.follows.contains { $0.what == .column || $0.what == .row }
+        }
+        movedToneLayers = tone ? Array(moved.prefix(GlyphCaps.movedToneLayers)) : []
         self.rich = rich
         self.lights = lights
         self.anyLight = anyLight
