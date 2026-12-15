@@ -107,6 +107,23 @@ import Testing
         #expect(theme.contains("extra2") && theme.contains("\(GlyphCaps.cloudPointsATheme)"), "\(theme)")
     }
 
+    /// Two clouds of a cloud's cap that sum past the theme's points are baked when they are one either group, which
+    /// shows one at a time and counts its largest member (R16).
+    @Test func aGroupOfCloudsCountsItsLargestMemberAgainstTheThemesPoints() throws {
+        func clouds(_ either: [String]) -> [(String, String)] {
+            let made = either.enumerated().map { n, tail in
+                "g.cloud(\"extra\(n + 1)\", {camera, sizeAt: 12}, (c) => { for (let k = 0; k < \(GlyphCaps.cloudPoints); k++) "
+                    + "c.point(0, 0, 0, {ink: leaf, size: 0.125}); })\(tail);\n  "
+            }
+            return [("return g.doc();", made.joined() + "return g.doc();")]
+        }
+        let line = try Self.refusal(clouds(["", ""]))
+        #expect(line.contains("extra2") && line.contains("\(GlyphCaps.cloudPointsATheme)"), "\(line)")
+        let folder = try GlyphCheckTests.edited(clouds([#".when("asking").either("pick")"#, #".either("pick")"#]), fixture: "cloud")
+        let theme = try GlyphBake.theme(folder: folder.url)
+        #expect(try Self.layer("extra1", in: theme).either == "pick" && Self.layer("extra2", in: theme).either == "pick")
+    }
+
     @Test func theBuilderRefusesTheCloudsThatCoverMoreThanTheCap() throws {
         let base = GlyphCaps.cloudCover(of: try GlyphBake.theme(folder: Self.cloud))
         let area = 16.0 * 16

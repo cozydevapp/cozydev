@@ -2806,8 +2806,8 @@
   // The grains a free particles field may have (GlyphCaps.grains).
   const GLYPH_GRAINS = 4096;
   // Point clouds, as GlyphCaps holds them: the points of a cloud of dots, of a theme's clouds of dots together and of
-  // its clouds in characters together (one of which may hold them all; a cloud's shining points, in either kind, are at
-  // most a cloud of dots' points), a point's step, the camera's bounds (every coordinate within ±reach, the least
+  // its clouds gathered, in characters and in tone, together (one of which may hold them all; a cloud's shining points,
+  // in any kind, are at most a cloud of dots' points), where an either group counts its largest member (R16), a point's step, the camera's bounds (every coordinate within ±reach, the least
   // distance from eye to look, the most of the view's |y|, the field of view in degrees), the calm's bounds in ticks (a turn takes at least 30 s, a sway and a drift at least
   // 12 s, a sway is at most 8 degrees to each side, a drift at most a tenth of the distance to what it looks at), a
   // light's reach and least length, the fog's start and length, `sizeAt`, and a point's size in points (an eighth to
@@ -2824,22 +2824,26 @@
   const GLYPH_CLOUD_CHAR_GAIN = [0.01, 64], GLYPH_CLOUD_GAIN = 1, GLYPH_CLOUD_DIM = 0.4, GLYPH_MATERIALS = 32;
   const GLYPH_CLOUD_SIZE = [0.125, 31.875], GLYPH_CLOUD_STEPS = 32767;
   // What a theme's clouds may cover in square points at the points' own size, a shining point nine times its area
-  // for its halo and a point of a cloud in characters that does not shine nothing (GlyphCaps.cloudArea).
+  // for its halo and a point gathered (in characters or in tone) that does not shine nothing, an either group counting
+  // its largest member (GlyphCaps.cloudArea).
   const GLYPH_CLOUD_AREA = 576000;
   // The bake gives the ticks a picture shows as COZY_GLYPH_TICKS, [first, last]: a loop then draws only the frames
   // those ticks show, and its others are empty. Never for a file that ships.
   const GLYPH_SHOWN = Array.isArray(globalThis.COZY_GLYPH_TICKS) ? globalThis.COZY_GLYPH_TICKS : null;
   // A theme's densities, as GlyphCaps holds them: at most four, the first 1, rising, none over 4, each giving a whole
   // number of columns and rows (within 10⁻⁶ of one); a cell's side in whole points (GlyphCaps.cellSide); and the cells
-  // a loop's or a clip's frame may draw in density 1 (GlyphCaps.cellsAFrame), d² times that in density d.
+  // a loop's or a clip's frame may draw in density 1 (GlyphCaps.cellsAFrame), d² times that in density d: each layer's
+  // here, and the reader's over the stack, a frame counting the largest member of an either group (R16).
   const GLYPH_DENSITIES = 4, GLYPH_DENSEST = 4, GLYPH_CELL_SIDE = [2, 8], GLYPH_FRAME_CELLS = 8000;
   // Tone (R1, R2, R15), as GlyphCaps holds it: the tone cells a side of the canvas's cell may hold (GlyphCaps.tones),
   // a tone layer's steps in tone cells (.toneSteps); a surface's bounds, the inks of its ramp (.toneRamp), its grains in
   // points (.toneGrains), its takes (.toneTakes), its gloss's strength and tightness (.glossStrength, .glossTightness)
   // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's five bits name
   // (.surfaces); the tone cells a tone loop's or clip's frame may draw in density 1 (.toneCellsAFrame), d² times that in
-  // density d; the ticks a clip in tone plays (.toneClipTicks); and the bytes the plates of a theme's tone stills and
-  // parts may take in density 1 (.tonePlateBytes), eight a tone cell of the canvas a plate, d² times that in density d.
+  // density d (each layer's here, and the reader's over the stack, an either group's largest member); the ticks a clip
+  // in tone plays (.toneClipTicks); and the bytes the plates of a theme's tone stills and parts may take in density 1
+  // (.tonePlateBytes), eight a tone cell of the canvas a plate, d² times that in density d, every member of a group
+  // counted, since each is held.
   const GLYPH_TONES = [1, 2, 4], GLYPH_TONE_STEPS = [1, 2, 4], GLYPH_TONE_RAMP = [2, 8], GLYPH_TONE_GRAINS = [0.5, 1, 2];
   const GLYPH_TONE_TAKES = 4, GLYPH_GLOSS_STRENGTH = 4, GLYPH_GLOSS_TIGHTNESS = [1, 64], GLYPH_THRESHOLDS = ["bayer", "blue"];
   const GLYPH_SURFACES = 32, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
@@ -3201,10 +3205,9 @@
     rows = thingRows;
     // The layer whose draw is running, if one is: a draw makes no other layer.
     let drawing = null;
-    // The cameras g.camera made, which a cloud takes, the points the theme's clouds of dots and its clouds in
-    // characters hold so far, counted apart, and what they cover.
+    // The cameras g.camera made, which a cloud takes. What each cloud holds and covers is kept on its entry, and the
+    // theme's sums are counted in g.doc(), when its either groups are known.
     const cameras = new Set();
-    let cloudTotal = 0, charCloudTotal = 0, cloudCover = 0;
     // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
     // index, and each handle by its numbers, so that two calls that say the same give the same handle.
     const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
@@ -3412,7 +3415,8 @@
     }
 
     // A layer's entry onto the stack, and its handle: when it shows, the clips it enters and exits by, the event it
-    // plays on, how its emitting puts feed the glow, and when `countable` the count that shows its first parts.
+    // plays on, how its emitting puts feed the glow, the either group it belongs to, and when `countable` the count that
+    // shows its first parts.
     function layerHandle(entry, layerName, owner, chain, countable, cloud, toned) {
       stack.push(entry);
       names.add(layerName);
@@ -3427,6 +3431,19 @@
         exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
         on(event) { set("on", name(event, owner + ".on", "an event"), "on"); return handle; },
         count(counted) { set("count", name(counted, owner + ".count", "a count"), "count"); return handle; },
+        // The either group the layer belongs to (R16): of a group's members only the first whose when holds shows, so
+        // they show one at a time. The members stand next to each other in the stack, a member without when is the
+        // group's last, and a clip is none, since it plays by its own event. The group takes one place of the stack, a
+        // cap on what a frame draws counts its largest member, and the file's and memory's caps count every member.
+        either(group) {
+          const at = owner + ".either";
+          glyphName(group, at, "an either group");
+          if (entry.head.kind === "clip") {
+            fail(at, "a clip is not a member of an either group; a clip plays by its own event");
+          }
+          set("either", group, "either");
+          return handle;
+        },
         // How the layer's emitting puts feed the glow: their ink times `strength` 0...4, to `reach`, "near" or "wide".
         emits(given) {
           const at = owner + ".emits";
@@ -3445,10 +3462,15 @@
         delete handle.emits;
       }
       if (toned) delete handle.emits;
-      // A cloud has when and emits and nothing else of a layer's, and says so to whoever asks for the rest.
+      // A cloud has when, either and emits and nothing else of a layer's, and says so to whoever asks for the rest; a
+      // cloud in tone feeds the glow by its front's emit, not by shining points.
       if (cloud) {
         for (const word of ["enter", "exit", "on", "count"]) {
-          handle[word] = () => fail(owner + "." + word, "a cloud has no " + word + "; it has only when and emits");
+          handle[word] = () => fail(owner + "." + word, "a cloud has no " + word + "; it has only when, either and emits");
+        }
+        if (toned) {
+          handle.emits = () => fail(owner + ".emits", "a cloud in tone feeds the glow by its front's emit; give front: "
+            + "{points, lift, emit}");
         }
       }
       return Object.freeze(handle);
@@ -3701,8 +3723,11 @@
     }
 
     // What a cloud may give, and what a cloud's point.
-    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars"];
+    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars", "tone", "front", "gloss"];
     const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit", "chars"];
+    // A point of a cloud in tone: its colour is its surface's ramp at its tone (F3), and it is one tone cell whatever
+    // its size, so it takes no ink, size, emit or material.
+    const TONE_POINT_KEYS = ["light", "normal", "tone"];
 
     // Seconds kept to the nearest tick, and held to the ticks `bounds` (the calm's), the message in seconds.
     function periodTicks(value, bounds, at, what) {
@@ -3760,6 +3785,16 @@
     function cloudLayer(layerName, options, draw, at, chain) {
       if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
       fields(options, CLOUD_KEYS, at, "a cloud");
+      // A shine belongs to a surface, and a front to a cloud in tone (F14).
+      if (options.gloss !== undefined) {
+        fail(at, "a cloud has no gloss; a cloud in tone shines by its surface's gloss, given in g.surface");
+      }
+      if (options.chars !== undefined && options.tone !== undefined) {
+        fail(at, "a cloud is gathered in characters (chars) or in tone (tone), not both");
+      }
+      if (options.front !== undefined && options.tone === undefined) {
+        fail(at, "a front belongs to a cloud in tone; give the cloud its surface as tone");
+      }
       if (!cameras.has(options.camera)) fail(at, "a cloud has a camera, made with g.camera, not " + show(options.camera));
       const camera = options.camera;
       const unit = options.unit === undefined ? 1 / 1024 : within(options.unit, GLYPH_CLOUD_UNIT[0], GLYPH_CLOUD_UNIT[1], at, "unit");
@@ -3784,30 +3819,52 @@
         material = materialIndex.has(options.chars) ? materialIndex.get(options.chars)
           : materialIndex.get(materialMade(options.chars, at + ", chars"));
       }
+      // A cloud in tone (R10): `tone` the surface its points are gathered in when they name none, a handle from
+      // g.surface; and its front, {points, lift, emit}, the last `points` of those it draws, their tone raised by `lift`
+      // 0...1, feeding the glow with {strength 0...4, reach} in their surface's ramp ink when it has an emit.
+      let surface, front;
+      if (options.tone !== undefined) {
+        if (tone === null) fail(at, "a cloud in tone is gathered to tone cells, and the canvas has no tone; give it one in cozy.glyphs");
+        if (!surfaceIndex.has(options.tone)) fail(at, "tone is a surface made with g.surface, not " + show(options.tone));
+        surface = surfaceIndex.get(options.tone);
+        if (options.front !== undefined) {
+          const here = at + " front";
+          fields(options.front, ["points", "lift", "emit"], here, "a front");
+          front = {
+            points: wholeWithin(options.front.points, 0, GLYPH_CHAR_CLOUDS_THEME, here, "the points"),
+            lift: within(options.front.lift, 0, 1, here, "the lift"),
+          };
+          if (options.front.emit !== undefined) {
+            fields(options.front.emit, ["strength", "reach"], here + " emit", "an emit");
+            front.emit = {
+              strength: within(options.front.emit.strength, 0, GLYPH_EMIT, here + " emit", "the strength"),
+              reach: oneOf(options.front.emit.reach, GLYPH_REACHES, here + " emit", "a reach of the glow"),
+            };
+          }
+        }
+      }
+      const gathered = material !== undefined || surface !== undefined;
 
       const owner = "cloud " + show(layerName);
       const shining = cloudBytes(), plain = cloudBytes();
-      let count = 0, emitters = 0, open = true;
+      let count = 0, emitters = 0, cover = 0, open = true;
       const api = Object.freeze({
         // A point at (x, y, z) in world units, kept to steps of the cloud's unit: `ink`, `size` in points an eighth to
         // 31.875 (kept to the nearest eighth), `light` 0...1 (1), `normal` [x, y, z] of any length over 0 (none for a
         // flat point), `emit: true` for a point that shines, and in a cloud in characters `chars`, a material from
-        // g.material the point is drawn in (the cloud's when not given).
+        // g.material the point is drawn in (the cloud's when not given). A point of a cloud in tone is {light, normal,
+        // tone}, `tone` a surface from g.surface it is gathered in (the cloud's when not given).
         point(x, y, z, given) {
           const here = owner + ", point " + count;
           if (!open) fail(here, "a cloud's c works only while its draw runs");
-          if (material === undefined) {
+          if (!gathered) {
             if (count >= GLYPH_CLOUD_POINTS) {
               fail(here, "a cloud of dots holds at most " + GLYPH_CLOUD_POINTS + " points, and this would be the "
-                + (count + 1) + "th; a cloud in characters (chars) may hold more");
+                + (count + 1) + "th; a cloud in characters (chars) or in tone may hold more");
             }
-            if (cloudTotal >= GLYPH_CLOUDS_THEME) {
-              fail(here, "a theme's clouds of dots hold at most " + GLYPH_CLOUDS_THEME + " points together, and this "
-                + "would be the " + (cloudTotal + 1) + "th");
-            }
-          } else if (charCloudTotal >= GLYPH_CHAR_CLOUDS_THEME) {
-            fail(here, "a theme's clouds in characters hold at most " + GLYPH_CHAR_CLOUDS_THEME + " points together, and "
-              + "this would be the " + (charCloudTotal + 1) + "th");
+          } else if (count >= GLYPH_CHAR_CLOUDS_THEME) {
+            fail(here, "a cloud in " + (surface === undefined ? "characters" : "tone") + " holds at most "
+              + GLYPH_CHAR_CLOUDS_THEME + " points, and this would be the " + (count + 1) + "th");
           }
           const reach = GLYPH_CLOUD_STEPS * unit;
           const place = [x, y, z].map((value, k) => {
@@ -3818,15 +3875,25 @@
             }
             return steps & 0xffff;
           });
-          if (!isObject(given)) throw new TypeError(here + ": a point is {" + CLOUD_POINT_KEYS.join(", ") + "}, not " + show(given));
+          const keys = surface === undefined ? CLOUD_POINT_KEYS : TONE_POINT_KEYS;
+          if (!isObject(given)) throw new TypeError(here + ": a point is {" + keys.join(", ") + "}, not " + show(given));
           for (const key in given) {
-            if (!CLOUD_POINT_KEYS.includes(key)) {
-              fail(here, "unknown key " + show(key) + "; a cloud's point has " + CLOUD_POINT_KEYS.join(", "));
+            if (surface !== undefined && CLOUD_POINT_KEYS.includes(key) && !keys.includes(key)) {
+              fail(here, "a point of a cloud in tone takes no " + key + "; its surface's ramp gives its colour and a "
+                + "point is one tone cell (it has " + keys.join(", ") + ")");
+            }
+            if (!keys.includes(key)) {
+              fail(here, "unknown key " + show(key) + "; a cloud's point has " + keys.join(", "));
             }
           }
-          const ink = inkIn(given.ink, here);
+          if (surface === undefined && given.tone !== undefined) {
+            fail(here, "tone is given to a point of a cloud not in tone; give the cloud its surface as tone");
+          }
+          // A point in tone is written with ink 0 and a size of one point, which the gather to tone does not read.
+          const ink = surface === undefined ? inkIn(given.ink, here) : 0;
           if (ink > 4095) fail(here, "ink " + ink + " is past the 4096 a point holds");
-          const size = Math.round(within(given.size, GLYPH_CLOUD_SIZE[0], GLYPH_CLOUD_SIZE[1], here, "a size", " pt") * 8);
+          const size = surface !== undefined ? 8
+            : Math.round(within(given.size, GLYPH_CLOUD_SIZE[0], GLYPH_CLOUD_SIZE[1], here, "a size", " pt") * 8);
           const lights = given.light === undefined ? 255 : Math.round(within(given.light, 0, 1, here, "light") * 255);
           let rest = 1 << 12;
           if (given.normal !== undefined) {
@@ -3836,7 +3903,12 @@
             if (!(sum > 0) || !Number.isFinite(sum)) fail(here, "a normal has a length over 0, not [" + given.normal.join(", ") + "]");
             rest = cloudCode(nx, ny, nz) * 262144;
           }
-          let named = material;
+          // The five bits name the point's material in a cloud in characters and its surface in a cloud in tone.
+          let named = surface === undefined ? material : surface;
+          if (given.tone !== undefined) {
+            if (!surfaceIndex.has(given.tone)) fail(here, "tone is a surface made with g.surface, not " + show(given.tone));
+            named = surfaceIndex.get(given.tone);
+          }
           if (given.chars !== undefined) {
             if (material === undefined) {
               fail(here, "chars is given to a point of a cloud of dots; give the cloud chars to draw it in characters");
@@ -3852,18 +3924,17 @@
             fail(here, "a cloud has at most " + GLYPH_CLOUD_POINTS + " shining points, and this would be the "
               + (emitters + 1) + "th");
           }
-          // A point of a cloud in characters that does not shine is gathered into the cells and covers nothing.
-          const area = shines ? (size / 8) * (size / 8) * 9 : material === undefined ? (size / 8) * (size / 8) : 0;
-          if (cloudCover + area > GLYPH_CLOUD_AREA) {
+          // A point gathered (in characters or in tone) that does not shine covers nothing; the theme's sum is g.doc()'s.
+          const area = shines ? (size / 8) * (size / 8) * 9 : !gathered ? (size / 8) * (size / 8) : 0;
+          if (cover + area > GLYPH_CLOUD_AREA) {
             fail(here, "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' own size (a shining point "
-              + "nine times its area), and this point would take them to " + (cloudCover + area) + " pt²");
+              + "nine times its area), and this point would take this cloud alone to " + (cover + area) + " pt²");
           }
-          cloudCover += area;
+          cover += area;
           (shines ? shining : plain).push(
             (place[0] | place[1] << 16) >>> 0, (place[2] | lights << 16 | size << 24) >>> 0, ink + rest);
           if (shines) emitters++;
           count++;
-          if (material === undefined) cloudTotal++; else charCloudTotal++;
         },
       });
       drawing = owner;
@@ -3874,6 +3945,9 @@
         drawing = null;
       }
       if (count === 0) fail(owner, "a cloud has at least one point");
+      if (front !== undefined && front.points > count) {
+        fail(at + " front", "a front of " + front.points + " points, and the cloud draws " + count);
+      }
       const first = shining.bytes(), rest = plain.bytes(), bytes = new Uint8Array(first.length + rest.length);
       bytes.set(first);
       bytes.set(rest, first.length);
@@ -3883,6 +3957,8 @@
       };
       if (light !== undefined) head.light = light;
       if (material !== undefined) head.chars = true;
+      if (surface !== undefined) head.tone = true;
+      if (front !== undefined) head.front = front;
       if (camera.motion !== undefined) {
         head.motion = Object.assign({}, camera.motion);
         for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
@@ -3890,8 +3966,10 @@
       const entry = {
         head: {layer: layerName, kind: "still", every: 1, frames: [[0, count]], cloud: head}, bytes: bytes.buffer, owner,
         feeding: {reaches: new Set(), emits: false},
+        // What the cloud holds against the theme's caps on points and area, which g.doc() sums by the stack's places.
+        points: {dots: gathered ? 0 : count, gathered: gathered ? count : 0, cover},
       };
-      return layerHandle(entry, layerName, owner, chain, true, true);
+      return layerHandle(entry, layerName, owner, chain, true, true, surface !== undefined);
     }
 
     // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
@@ -4103,11 +4181,14 @@
 
       // A tone (`tone@1`): a gradient 0...1 over `length` cells from the canvas's top row, its left column or a
       // point [column, row], each cell taking the ramp's last step {at, ink, mark, size} at or under its value. A
-      // step's size is 0...1, 1 when not given, a lens's its angle and weight instead; the steps rise in at.
+      // step's size is 0...1, 1 when not given, a lens's its angle and weight instead; the steps rise in at. In a
+      // canvas with a tone it may write tone instead (R2): `surface` a handle from g.surface and `tones` [[at, tone],
+      // …], 2 to 8 pairs each 0...1 with at rising, in place of the ramp; the value is held flat outside them and
+      // linear between, and it lays full cells of step 1 in that surface over the whole scene, on past the canvas.
       tone(params) {
         const chain = chainHere();
         const at = "g.tone";
-        fields(params, ["name", "from", "length", "ramp"], at, "a tone");
+        fields(params, ["name", "from", "length", "ramp", "surface", "tones"], at, "a tone");
         fresh(params.name, at);
         const here = "g.tone(" + show(params.name) + ")";
         let from;
@@ -4120,6 +4201,25 @@
         }
         const length = number(params.length, here, "length");
         if (!(length > 0)) fail(here, "length is over 0, not " + length);
+        if (params.tones !== undefined || params.surface !== undefined) {
+          if (params.ramp !== undefined) fail(here, "both a ramp and tones; a tone field writes marks or tone, not both");
+          if (tone === null) fail(here, "a tone field writes tone in tone cells, and the canvas has no tone; give it one in cozy.glyphs");
+          if (!surfaceIndex.has(params.surface)) fail(here, "surface is a handle made with g.surface, not " + show(params.surface));
+          if (!Array.isArray(params.tones)) throw new TypeError(here + ": tones is a list of [at, tone], not " + show(params.tones));
+          if (params.tones.length < 2 || params.tones.length > GLYPH_RAMP) {
+            fail(here, "tones has " + params.tones.length + " pairs, it has 2 to " + GLYPH_RAMP);
+          }
+          const tones = params.tones.map((pair, k) => {
+            const s = here + " tones[" + k + "]";
+            if (!Array.isArray(pair) || pair.length !== 2) fail(s, "a tone is a pair [at, tone], not " + show(pair));
+            return [within(pair[0], 0, 1, s, "at"), within(pair[1], 0, 1, s, "a tone")];
+          });
+          for (let k = 1; k < tones.length; k++) {
+            if (!(tones[k][0] > tones[k - 1][0])) fail(here, "the tones rise in at; tones[" + k + "] does not");
+          }
+          return field({field: "tone@1", name: params.name,
+            params: {from, length, surface: surfaceIndex.get(params.surface), tones}}, here, chain);
+        }
         list(params.ramp, 1, GLYPH_RAMP, here, "the ramp's steps");
         const ramp = params.ramp.map((step, k) => {
           const s = here + " step " + k;
@@ -4545,6 +4645,55 @@
           });
           made.surfaces = surfaces.map((surface) => JSON.parse(JSON.stringify(surface)));
         }
+        // The stack's places (R16): an entry of no group takes one, a run of the members of one either group one
+        // together. A group whose members stand apart, or with a member without when before its last, is refused.
+        const places = [];
+        stack.forEach((entry, i) => {
+          const group = entry.head.either;
+          const last = places[places.length - 1];
+          if (group !== undefined && last !== undefined && stack[i - 1].head.either === group) last.push(entry);
+          else places.push([entry]);
+        });
+        const seen = new Set();
+        for (const place of places) {
+          const group = place[0].head.either;
+          if (group === undefined) continue;
+          if (seen.has(group)) {
+            fail(place[0].owner + ".either", "the members of either group " + show(group) + " stand apart; a group's "
+              + "members stand next to each other in the stack");
+          }
+          seen.add(group);
+          place.slice(0, -1).forEach((member) => {
+            if (member.head.when === undefined) {
+              fail(member.owner + ".either", "a member of either group " + show(group) + " without when stands before "
+                + "the group's last; it would always hold and hide the members after it");
+            }
+          });
+        }
+        // The theme's clouds against their caps, a place counting its largest member: the points of its clouds of
+        // dots, of its clouds gathered (in characters and in tone), and what they cover.
+        const sums = {dots: 0, gathered: 0, cover: 0};
+        const capOf = {
+          dots: [GLYPH_CLOUDS_THEME, (n) => "a theme's clouds of dots hold at most " + GLYPH_CLOUDS_THEME + " points "
+            + "together (an either group its largest member), and with this cloud they hold " + n],
+          gathered: [GLYPH_CHAR_CLOUDS_THEME, (n) => "a theme's clouds in characters and in tone hold at most "
+            + GLYPH_CHAR_CLOUDS_THEME + " points together (an either group its largest member), and with this cloud "
+            + "they hold " + n],
+          cover: [GLYPH_CLOUD_AREA, (n) => "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' "
+            + "own size (a shining point nine times its area, an either group its largest member), and with this cloud "
+            + "they cover " + n + " pt²"],
+        };
+        for (const place of places) {
+          for (const key of ["dots", "gathered", "cover"]) {
+            let largest = null;
+            for (const member of place) {
+              if (member.points !== undefined && (largest === null || member.points[key] > largest.points[key])) largest = member;
+            }
+            if (largest === null) continue;
+            sums[key] += largest.points[key];
+            if (sums[key] > capOf[key][0]) fail(largest.owner, capOf[key][1](sums[key]));
+          }
+        }
         for (const entry of stack) {
           const grains = entry.head.field === "particles@1" ? entry.head.params.free : undefined;
           if (grains !== undefined && grains.glow !== undefined && !has(grains.glow.reach)) {
@@ -4557,6 +4706,10 @@
             }
             const emit = entry.head.emit;
             if (entry.feeding.emits && emit === undefined) fail(entry.owner, "a put emits, but the layer has no .emits");
+            const front = entry.head.cloud === undefined ? undefined : entry.head.cloud.front;
+            if (front !== undefined && front.emit !== undefined && !has(front.emit.reach)) {
+              fail(entry.owner + " front", "the glow's " + front.emit.reach + " reach is not given by g.glow");
+            }
             if (entry.head.cloud !== undefined) {
               const shining = entry.head.cloud.emitters;
               if (shining > 0 && emit === undefined) fail(entry.owner, "a point shines (emit: true), but the cloud has no .emits");

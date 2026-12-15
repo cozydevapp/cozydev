@@ -145,6 +145,49 @@ import Testing
         #expect(found.count == 1 && found.first?.rule == "pure" && found.first?.detail.contains("tree") == true, "\(found)")
     }
 
+    /// The tiny fixture on a canvas in tone 1, one tone cell a cell, with a surface `sand` and `lines` added before the
+    /// question.
+    static func toned(_ lines: String) throws -> ThemeFolder {
+        try Self.edited([
+            ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 20, rows: 20, anchor: \"top\", tone: 1}"),
+            ("  // The question:", "  const sand = g.surface({ramp: [0, dim, white]});\n  \(lines)\n  // The question:"),
+        ])
+    }
+
+    @Test func aToneLoopThatJumpsAtItsSeamFailsG1() throws {
+        // A 3 × 3 block of tone cells over 24 frames. Rising 1/23 a frame, frames that follow each other differ by 11 of
+        // 255, under G1's step, and the seam back from 1 to 0 differs in all nine; going round a sine it never jumps.
+        func loop(_ tone: String) throws -> [Finding] {
+            let folder = try Self.toned(#"g.toneLoop("swell", {seconds: 1, every: 1}, (f, k) => { for (let c = 4; c < 7; c++) for (let r = 4; r < 7; r++) f.tone(c, r, {surface: sand, tone: \#(tone)}); });"#)
+            return try GlyphCheck.run(folder: folder.url, only: ["G1"]).filter { $0.rule == "G1" && $0.severity == .fail }
+        }
+        let jumps = try loop("k / 23")
+        #expect(jumps.count == 1 && jumps.first?.detail.contains("swell") == true
+            && jumps.first?.detail.contains("9 tone cells") == true, "\(jumps)")
+        #expect(try loop("0.5 + 0.4 * Math.sin(2 * Math.PI * k / 24)").isEmpty)
+    }
+
+    @Test func aToneLayerWhoseFrameDependsOnTheOthersFailsPure() throws {
+        // The draw counts its calls and lays its cell by the count: the whole bake draws frame k on call k, a bake of
+        // one tick draws it first.
+        let folder = try Self.toned(#"let calls = 0; g.toneLoop("count", {seconds: 1, every: 1}, (f, k) => { f.tone(calls % 20, 5, {surface: sand, tone: 1}); calls++; });"#)
+        let found = try GlyphCheck.run(folder: folder.url, only: ["pure"]).filter { $0.severity == .fail }
+        #expect(found.count == 1 && found.first?.rule == "pure" && found.first?.detail.contains("count") == true, "\(found)")
+    }
+
+    @Test func theCheckTellsATonedThemesCaps() throws {
+        let folder = try Self.toned(#"""
+            g.toneLoop("swell", {seconds: 1, every: 1}, (f, k) => { for (let c = 0; c < 10; c++) f.tone(c, 1, {surface: sand, tone: k / 23}); });
+              const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => { for (let i = 0; i < 7; i++) c.point(i / 4, 0, 0, {}); });
+            """#)
+        let budget = try GlyphCheck.run(folder: folder.url, only: []).filter { $0.rule == "budget" }
+        func told(_ row: String, _ use: String) -> Bool { budget.contains { $0.detail.hasPrefix(row) && $0.detail.contains(use) } }
+        #expect(told("tone cells a frame", "10 of"), "\(budget)")
+        #expect(told("surfaces", "1 of \(GlyphCaps.surfaces)"), "\(budget)")
+        #expect(told("points gathered", "7 of \(GlyphCaps.charCloudPoints)"), "\(budget)")
+    }
+
     @Test func aGlowThatFlashesFailsF1() throws {
         // When urgent, every other frame of a loop holds white lights on every other cell of the whole canvas, 64 × 64
         // cells (192 pt square, more than the area a flash must cover), that feed the glow and lay nothing: the cells

@@ -8,7 +8,9 @@ import Foundation
 /// and parts whole (a draw may keep state that another layer's reads).
 ///
 /// Cells are compared by what they draw, never by their ink's number (ruling 8): inks are numbered in the order they
-/// are first used, which a bake of fewer frames changes without any draw keeping state.
+/// are first used, which a bake of fewer frames changes without any draw keeping state. A tone layer's frame is held
+/// to the whole bake's by its tone cells at their places (R28), each by its tone, coverage and what its surface draws;
+/// a point of a cloud in tone by what its surface draws too.
 extension GlyphCheck {
     /// What a cell draws: a shade and its factor, a light's strength, whether it lays, the reach it feeds and its
     /// ink's colour at every stop, or a put's mark, size, through, ground, tile, whether it emits and its ink's colour
@@ -44,11 +46,34 @@ extension GlyphCheck {
 
     /// What a cloud's point draws: its place, light, size, normal and ink's colour at every stop, never the ink's number,
     /// and in a cloud in characters what its material draws (its characters, gain, dim and its ground's colour at every
-    /// stop), never the material's number.
+    /// stop), never the material's number; in a cloud in tone what its surface draws, never the surface's number.
     struct CloudDrawn: Equatable {
         var x: Int, y: Int, z: Int, light: Int, size: Int, normal: Int?
         var colours: [RGB]
         var material: MaterialDrawn?
+        var surface: SurfaceDrawn? = nil
+    }
+
+    /// What a surface draws: everything it says but its inks' numbers, and its ramp's and lit's colours at every stop.
+    struct SurfaceDrawn: Equatable {
+        var rest: GlyphSurface
+        var ramp: [[RGB]], lit: [[RGB]]?
+    }
+
+    static func drawn(surface index: Int, theme: GlyphTheme) -> SurfaceDrawn? {
+        guard theme.surfaces.indices.contains(index) else { return nil }
+        var rest = theme.surfaces[index]
+        let ramp = rest.ramp.map { colours(of: $0, in: theme.inks) }
+        let lit = rest.lit.map { $0.map { colours(of: $0, in: theme.inks) } }
+        rest.ramp = []
+        rest.lit = nil
+        return SurfaceDrawn(rest: rest, ramp: ramp, lit: lit)
+    }
+
+    /// What a tone cell draws: its tone, its coverage and what its surface draws.
+    struct ToneDrawn: Equatable {
+        var tone: Int, coverage: Int
+        var surface: SurfaceDrawn?
     }
 
     /// What a material draws: its characters, darkest first, its gain and dim, and its ground's colour at every stop
@@ -62,7 +87,7 @@ extension GlyphCheck {
         inks.stops.map { $0.colours.indices.contains(ink) ? $0.colours[ink] : RGB(r: 0, g: 0, b: 0) }
     }
 
-    static func drawn(_ point: GlyphCloudPoint, chars: Bool, theme: GlyphTheme) -> CloudDrawn {
+    static func drawn(_ point: GlyphCloudPoint, chars: Bool, toned: Bool = false, theme: GlyphTheme) -> CloudDrawn {
         var material: MaterialDrawn?
         if chars, theme.materials.indices.contains(point.material) {
             let m = theme.materials[point.material]
@@ -73,7 +98,8 @@ extension GlyphCheck {
         }
         return CloudDrawn(
             x: point.x, y: point.y, z: point.z, light: point.light, size: point.size, normal: point.normal,
-            colours: colours(of: point.ink, in: theme.inks), material: material)
+            colours: colours(of: point.ink, in: theme.inks), material: material,
+            surface: toned ? drawn(surface: point.material, theme: theme) : nil)
     }
 
     /// How many of a cloud's points differ between two bakes, by their number, and one more if its head (camera, light,
@@ -81,9 +107,9 @@ extension GlyphCheck {
     static func cloudChanged(_ a: GlyphLayer, _ b: GlyphLayer, themes: (GlyphTheme, GlyphTheme)) -> Int {
         func points(_ layer: GlyphLayer, _ theme: GlyphTheme) -> [Int: CloudDrawn] {
             var out: [Int: CloudDrawn] = [:]
-            let chars = layer.cloud?.chars ?? false
+            let chars = layer.cloud?.chars ?? false, toned = layer.cloud?.tone ?? false
             for i in 0..<(layer.cells.count / GlyphCloudPoint.bytes) {
-                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), chars: chars, theme: theme)
+                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), chars: chars, toned: toned, theme: theme)
             }
             return out
         }
@@ -114,8 +140,15 @@ extension GlyphCheck {
                 case .still, .parts: frames = Array(layer.frames.indices)
                 }
                 for frame in frames {
+                    func tones(_ layer: GlyphLayer, _ theme: GlyphTheme) -> [Int: ToneDrawn] {
+                        toneCells(layer, frame: frame).mapValues {
+                            ToneDrawn(tone: $0.tone, coverage: $0.coverage, surface: drawn(surface: $0.surface, theme: theme))
+                        }
+                    }
                     let differs = layer.cloud != nil
                         ? cloudChanged(layer, other, themes: (whole, alone))
+                        : layer.tone != nil
+                        ? changed(tones(layer, whole), tones(other, alone))
                         : layer.free
                         ? changed(
                             records(layer, frame: frame) { drawn($0, inks: whole.inks) },
@@ -132,7 +165,7 @@ extension GlyphCheck {
                     found[layer.name] = Finding(
                         rule: "pure", severity: .fail,
                         detail: "\(layer.kind.rawValue) \(layer.name): frame \(frame), baked with the loops drawn only "
-                            + "on tick \(tick), differs from the whole bake's in \(differs) \(layer.cloud != nil ? "points" : "cells"); a draw must not keep "
+                            + "on tick \(tick), differs from the whole bake's in \(differs) \(layer.cloud != nil ? "points" : layer.tone != nil ? "tone cells" : "cells"); a draw must not keep "
                             + "anything between its calls")
                     break
                 }
