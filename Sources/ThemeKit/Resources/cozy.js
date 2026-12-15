@@ -2848,6 +2848,22 @@
   const GLYPH_TONE_TAKES = 4, GLYPH_GLOSS_STRENGTH = 4, GLYPH_GLOSS_TIGHTNESS = [1, 64], GLYPH_THRESHOLDS = ["bayer", "blue"];
   const GLYPH_SURFACES = 32, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
   const GLYPH_TONE_PLATE_BYTES = 64 * 1048576;
+  // Numbers and events (R23, R24, R26), as the engine knows them: the numbers a follow or an `in:` atom may name
+  // (GlyphNumber) and those of them that are the world's alone, the same in every window (GlyphNumber.isWorlds); the
+  // events the engine gives (GlyphEvent); the words of the engine's a theme's own event may not take (the lowercase
+  // atoms, events and counts GlyphConditions.knows takes); a theme's event's slot in seconds (GlyphCaps.eventEvery);
+  // what a layer's follow may move (GlyphFollowTarget); a follow's points (.followPoints), its inertia in seconds
+  // (.followInertia) and a pulse's seconds (.pulseSeconds); and the tone layers a theme may move (.movedToneLayers).
+  const GLYPH_NUMBERS = ["worked", "waited", "activity", "moonlight", "moonPhase", "moonBearing", "moonElevation",
+    "weekday", "wind", "cover", "commits", "contextTenths", "agents"];
+  const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover"];
+  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay"];
+  const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
+    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits"];
+  const GLYPH_EVENT_EVERY = [30, 86400];
+  const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row"];
+  const GLYPH_FOLLOW_POINTS = [2, 8], GLYPH_FOLLOW_INERTIA = [0, 600], GLYPH_PULSE_SECONDS = [0.1, 600];
+  const GLYPH_MOVED_TONE_LAYERS = 15;
   // A density's cells lie in tiles of 128 × 512 (GlyphTiles), a cell's column and row its place within its tile.
   const GLYPH_TILE_COLUMNS = 128, GLYPH_TILE_ROWS = 512;
   // The bake gives the scale it wants the theme for as COZY_GLYPH_WANTED, and the theme is built at the densest of its
@@ -3215,6 +3231,10 @@
     // numbers, as the materials are; and the bytes the plates of its tone stills and parts take so far.
     const surfaces = [], surfaceIndex = new Map(), surfaceByNumbers = new Map();
     let tonePlates = 0;
+    // The theme's own events, {name, every}, as g.event gives them, and the share of the sky it sees (g.sky; 1 when not
+    // given).
+    const events = [];
+    let sky = null;
 
     function fresh(entryName, at) {
       glyphName(entryName, at, "the name");
@@ -3245,11 +3265,97 @@
       return number;
     }
 
+    // Whether `word` is a number written in decimal: a sign or none, digits with a point among them or not, and an
+    // exponent or none.
+    function decimal(word) {
+      let k = 0, digits = 0;
+      const digit = (ch) => ch >= "0" && ch <= "9";
+      if (word[k] === "+" || word[k] === "-") k++;
+      while (digit(word[k])) { k++; digits++; }
+      if (word[k] === ".") { k++; while (digit(word[k])) { k++; digits++; } }
+      if (digits === 0) return false;
+      if (word[k] === "e" || word[k] === "E") {
+        k++;
+        if (word[k] === "+" || word[k] === "-") k++;
+        if (!digit(word[k])) return false;
+        while (digit(word[k])) k++;
+      }
+      return k === word.length;
+    }
+
+    // A when's atoms, passed on as given; an `in:<number>:<from>:<to>` among them, "!" before it or not, names a number
+    // the engine knows and a span of finite numbers that does not run backwards (GlyphAtom.parse, F20). The reader
+    // holds the rest.
     function atoms(given, at) {
       const flat = given.length === 1 && Array.isArray(given[0]) ? given[0] : given;
       if (flat.length === 0) fail(at, "when names at least one atom");
-      return flat.map((atom) => name(atom, at, "an atom"));
+      return flat.map((atom) => {
+        name(atom, at, "an atom");
+        const body = atom.startsWith("!") ? atom.slice(1) : atom;
+        if (body.startsWith("in:")) {
+          const parts = body.slice(3).split(":");
+          const fits = parts.length === 3 && GLYPH_NUMBERS.includes(parts[0]) && decimal(parts[1]) && decimal(parts[2])
+            && Number.isFinite(Number(parts[1])) && Number.isFinite(Number(parts[2])) && Number(parts[1]) <= Number(parts[2]);
+          if (!fits) {
+            fail(at, "the engine does not know " + show(atom) + "; in:<number>:<from>:<to> names one of "
+              + GLYPH_NUMBERS.join(", ") + " and a span whose from is not over its to");
+          }
+        }
+        return atom;
+      });
     }
+
+    // A follow's source, line and inertia (R24), as the head holds them: `of` a number's name, {pulse, seconds} (an
+    // event's pulse, 1 at the event and falling to 0 over `seconds` 0.1...600) or {when: [atoms]} (1 while they hold,
+    // else 0); `line` 2 to 8 points [at, value] whose at rises, the value held flat outside them and linear between; and
+    // `inertia` 0...600 s (0, written as nothing), the time the value takes to near what the line gives. A pulse's event
+    // and the values the line may take are held in g.doc(), when the theme's events and the layer are known.
+    function followMade(given, at) {
+      const made = {};
+      const of = given.of;
+      if (typeof of === "string") {
+        if (!GLYPH_NUMBERS.includes(of)) {
+          fail(at, "of " + show(of) + " is no number the engine knows; it knows " + GLYPH_NUMBERS.join(", "));
+        }
+        made.of = of;
+      } else if (isObject(of) && of.pulse !== undefined) {
+        fields(of, ["pulse", "seconds"], at, "a pulse");
+        made.of = {
+          pulse: name(of.pulse, at, "a pulse's event"),
+          seconds: within(of.seconds, GLYPH_PULSE_SECONDS[0], GLYPH_PULSE_SECONDS[1], at, "a pulse's seconds"),
+        };
+      } else if (isObject(of) && of.when !== undefined) {
+        fields(of, ["when"], at, "a when");
+        if (!Array.isArray(of.when)) throw new TypeError(at + ": when is a list of atoms, not " + show(of.when));
+        made.of = {when: atoms([of.when], at + " when")};
+      } else {
+        fail(at, "of is neither a number's name, a pulse {pulse, seconds} nor a when {when}, not " + show(of));
+      }
+      if (!Array.isArray(given.line)) throw new TypeError(at + ": line is a list of [at, value], not " + show(given.line));
+      const count = given.line.length;
+      if (count < GLYPH_FOLLOW_POINTS[0] || count > GLYPH_FOLLOW_POINTS[1]) {
+        fail(at, "a line of " + count + " point" + (count === 1 ? "" : "s") + ", it must be " + GLYPH_FOLLOW_POINTS[0]
+          + " to " + GLYPH_FOLLOW_POINTS[1]);
+      }
+      made.line = given.line.map((pair, k) => {
+        if (!Array.isArray(pair) || pair.length !== 2 || typeof pair[0] !== "number" || !Number.isFinite(pair[0])
+          || typeof pair[1] !== "number" || !Number.isFinite(pair[1])) {
+          fail(at, "line[" + k + "] is not a pair of finite numbers [at, value], but " + show(pair));
+        }
+        return [pair[0], pair[1]];
+      });
+      made.line.forEach((point, k) => {
+        if (k > 0 && !(point[0] > made.line[k - 1][0])) fail(at, "the line's point " + k + " does not rise in at");
+      });
+      if (given.inertia !== undefined) {
+        const inertia = within(given.inertia, GLYPH_FOLLOW_INERTIA[0], GLYPH_FOLLOW_INERTIA[1], at, "inertia", " s");
+        if (inertia !== 0) made.inertia = inertia;
+      }
+      return made;
+    }
+
+    // Whether `word` is an event: one the engine gives or one of the theme's own.
+    const isEvent = (word) => GLYPH_EVENTS.includes(word) || events.some((event) => event.name === word);
 
     // What a put may give: a lens takes angle and weight instead of size, a character (mark "char") its `char`
     // instead of all three, and any put may be a tile and may emit.
@@ -3429,7 +3535,23 @@
         when(...given) { set("when", atoms(given, owner + ".when"), "when"); return handle; },
         enter(clip) { set("enter", name(clip, owner + ".enter", "a clip's name"), "enter"); return handle; },
         exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
-        on(event) { set("on", name(event, owner + ".on", "an event"), "on"); return handle; },
+        // The event a clip plays on (R23): one the engine gives (commit, tenth, welcome, typed, meteor, newDay) or one
+        // of the theme's own (g.event), held in g.doc(). With {finishes: true} a clip begins only while its when holds
+        // and then plays to its end though the when stops holding.
+        on(event, options) {
+          const at = owner + ".on";
+          set("on", name(event, at, "an event"), "on");
+          if (options !== undefined) {
+            fields(options, ["finishes"], at, "on's options");
+            if (options.finishes !== undefined && flag(options.finishes, at, "finishes")) {
+              if (entry.head.kind !== "clip") {
+                fail(at, "finishes, and only a clip on an event is played to its end; this is a " + entry.head.kind);
+              }
+              entry.head.finishes = true;
+            }
+          }
+          return handle;
+        },
         count(counted) { set("count", name(counted, owner + ".count", "a count"), "count"); return handle; },
         // The either group the layer belongs to (R16): of a group's members only the first whose when holds shows, so
         // they show one at a time. The members stand next to each other in the stack, a member without when is the
@@ -3442,6 +3564,26 @@
             fail(at, "a clip is not a member of an either group; a clip plays by its own event");
           }
           set("either", group, "either");
+          return handle;
+        },
+        // A value of the layer that follows a number, an event's pulse or a condition (R24), {what, of, line, inertia}
+        // as followMade takes the last three, once a target. `what` and the line's values: `cover` a tone layer's
+        // cells' coverage times 0...1 (not a lift's); `lift` a lift's tone times 0...1; `emit` the strength of a layer's
+        // or cloud's feed to the glow times 0...4, a tone layer's for each emitting surface it lays, surface-wide, so
+        // two tone layers that lay one emitting surface do not both follow emit (F4); `light` a cloud's points' light
+        // times 0...4 and `points` the first share 0...1 of its points (a cloud of dots or in tone, F14); `gloss` its
+        // surfaces' gloss times 0...4 and `front` its front's strength 0...1 (a cloud in tone, the latter with a front);
+        // `count` the first so many parts (0...parts) and `pick` that one alone (0...parts − 1), not both and not beside
+        // the layer's own count; `column` and `row` a tone layer of step 1 moved by so many of the theme's cells (within
+        // ± its columns or rows), at most 15 such layers a theme. g.doc() holds the target to the layer.
+        follows(given) {
+          const at = owner + ".follows";
+          fields(given, ["what", "of", "line", "inertia"], at, "a follow");
+          const what = oneOf(given.what, GLYPH_FOLLOW_TARGETS, at, "what a layer follows");
+          const follows = entry.head.follows || [];
+          if (follows.some((follow) => follow.what === what)) fail(at, "follows " + what + " twice");
+          follows.push(Object.assign({what}, followMade(given, at)));
+          entry.head.follows = follows;
           return handle;
         },
         // How the layer's emitting puts feed the glow: their ink times `strength` 0...4, to `reach`, "near" or "wide".
@@ -3462,11 +3604,12 @@
         delete handle.emits;
       }
       if (toned) delete handle.emits;
-      // A cloud has when, either and emits and nothing else of a layer's, and says so to whoever asks for the rest; a
-      // cloud in tone feeds the glow by its front's emit, not by shining points.
+      // A cloud has when, either, emits and follows and nothing else of a layer's, and says so to whoever asks for the
+      // rest; a cloud in tone feeds the glow by its front's emit, not by shining points.
       if (cloud) {
         for (const word of ["enter", "exit", "on", "count"]) {
-          handle[word] = () => fail(owner + "." + word, "a cloud has no " + word + "; it has only when, either and emits");
+          handle[word] = () => fail(owner + "." + word, "a cloud has no " + word + "; it has only when, either, emits and "
+            + "follows");
         }
         if (toned) {
           handle.emits = () => fail(owner + ".emits", "a cloud in tone feeds the glow by its front's emit; give front: "
@@ -3653,6 +3796,8 @@
       const frameCells = Math.floor(GLYPH_TONE_FRAME_CELLS * density * density);
       const capped = kind === "loop" || kind === "clip";
       const bytes = cellBytes(), frames = [];
+      // The surfaces its cells lay, for its emit follow (F4).
+      const laid = new Set();
       const owner = "tone " + kind + " " + show(layerName);
       drawing = owner;
       try {
@@ -3704,7 +3849,10 @@
             draw(api, k);
           } finally {
             open = false;
-            for (const record of placed.values()) bytes.push(record);
+            for (const record of placed.values()) {
+              bytes.push(record);
+              if (!lift) laid.add(Math.floor(record / TWO_32) & 31);
+            }
             frames.push([0, placed.size]);
           }
           if (capped && placed.size > frameCells) {
@@ -3717,7 +3865,7 @@
       }
       const entry = {
         head: {layer: layerName, kind, every, frames, tone: lift ? {step, lift: true} : {step}}, bytes: bytes.buffer(),
-        owner, feeding: {reaches: new Set(), emits: false},
+        owner, feeding: {reaches: new Set(), emits: false}, laid,
       };
       return layerHandle(entry, layerName, owner, chain, kind === "parts", false, true);
     }
@@ -3996,10 +4144,31 @@
           entry.head.when = atoms(given, here + ".when");
           return handle;
         },
-        // One of the field's numbers moved by the wind (m/s) or the cover (0...1): from `from` to `to` as it goes
-        // from `between[0]` to `between[1]`.
+        // One of the field's numbers (a waves field's live, a particles field's count and velocity, the latter a
+        // factor on both of its numbers) moved by the wind (m/s) or the cover (0...1): from `from` to `to` as it goes
+        // from `between[0]` to `between[1]`. Or, with a `line`, {param, of, line, inertia} as a layer's follow takes
+        // them, `param` in place of `what` (R24): live 0...1, count 0...the field's cap, velocity any; a waves field's
+        // live follows only the world's numbers (the moon's, the wind and the cover, F7), since it flows the same in
+        // every window.
         follows(follow) {
           const f = here + ".follows";
+          const params = head.field === "waves@1" ? ["live"] : head.field === "particles@1" ? ["count", "velocity"] : [];
+          if (isObject(follow) && follow.line !== undefined) {
+            fields(follow, ["param", "of", "line", "inertia"], f, "a follow");
+            const param = name(follow.param, f, "param");
+            if (!params.includes(param)) fail(f, "follows " + param + ", which the field does not have");
+            const made = Object.assign({param}, followMade(follow, f));
+            if (head.field === "waves@1" && !(typeof made.of === "string" && GLYPH_WORLDS_NUMBERS.includes(made.of))) {
+              fail(f, "follows live by what is not the world's; a waves field's live follows only the moon's numbers, "
+                + "the wind or the cover");
+            }
+            const top = param === "live" ? 1 : param === "count" ? (head.params.free ? GLYPH_GRAINS : GLYPH_PARTICLES) : null;
+            if (top !== null) {
+              made.line.forEach((point, k) => within(point[1], 0, top, f, "the line's point " + k + "'s value"));
+            }
+            (entry.head.follows = entry.head.follows || []).push(made);
+            return handle;
+          }
           fields(follow, ["of", "param", "from", "to", "between"], f, "a follow");
           list(follow.between, 2, 2, f, "between");
           const made = {
@@ -4008,6 +4177,7 @@
             low: number(follow.between[0], f, "between's low"), high: number(follow.between[1], f, "between's high"),
           };
           if (!(made.low < made.high)) fail(f, "between is [low, high], low under high");
+          if (!params.includes(made.param)) fail(f, "follows " + made.param + ", which the field does not have");
           (entry.head.follows = entry.head.follows || []).push(made);
           return handle;
         },
@@ -4620,6 +4790,27 @@
         return layer(layerName, "parts", 1, n, (f, i) => draw(f, i), at, chain, all);
       },
 
+      // An event of the theme's own (R23), which a clip may play on and a follow pulse by: one moment in each slot of
+      // `every` seconds (30...86 400), at a place in its first half the date and the name settle. Its name is 1 to 40 of
+      // a-z, 0-9 and -, none of the engine's words and each once. Gives the name, for .on and a pulse.
+      event(eventName, given) {
+        const at = "g.event";
+        if (drawing !== null) fail(at, "called inside " + drawing + "'s draw");
+        glyphName(eventName, at, "an event's name");
+        if (GLYPH_ENGINE_WORDS.includes(eventName)) fail(at, "events: " + eventName + " is already a word of the engine's");
+        if (events.some((event) => event.name === eventName)) fail(at, "events: " + eventName + " is named twice");
+        fields(given, ["every"], at, "an event's timing");
+        events.push({name: eventName, every: within(given.every, GLYPH_EVENT_EVERY[0], GLYPH_EVENT_EVERY[1], at, "every", " s")});
+        return eventName;
+      },
+
+      // The share 0...1 of the sky the theme's scene shows (1 when not given), which thins its meteors (R22), once.
+      sky(share) {
+        const at = "g.sky";
+        if (sky !== null) fail(at, "the sky is given once");
+        sky = within(share, 0, 1, at, "the share of the sky the theme sees");
+      },
+
       // What generate returns: the head, and each layer's cells as `bytes`, one buffer a layer in stack order.
       doc() {
         if (drawing !== null) fail("g.doc", "called inside " + drawing + "'s draw");
@@ -4631,6 +4822,9 @@
           stack: [],
         });
         if (glow !== null) made.glow = glow;
+        // Written only when given: the theme's own events, and a sky it does not see whole.
+        if (events.length > 0) made.events = events.map((event) => ({name: event.name, every: event.every}));
+        if (sky !== null && sky !== 1) made.sky = sky;
         if (materials.length > 0) {
           made.materials = materials.map((m) => Object.assign({among: m.among.slice(), gain: m.gain, dim: m.dim},
             m.ground === undefined ? {} : {ground: m.ground}));
@@ -4669,6 +4863,89 @@
                 + "the group's last; it would always hold and hide the members after it");
             }
           });
+        }
+        // What only the whole theme settles of its events and follows, as the reader holds it (R23, R24, F4, F14): each
+        // layer's on names an event; each follow's target is one its layer has, its line's values lie within the
+        // target's, and a pulse is of an event; pick is not beside count, nor a count follow beside the layer's own
+        // count; at most GLYPH_MOVED_TONE_LAYERS tone layers move, and no emitting surface is scaled by two layers.
+        const noEvent = " is no event: neither one the engine gives nor one of the theme's events";
+        const pulsed = (follow, at) => {
+          if (isObject(follow.of) && follow.of.pulse !== undefined && !isEvent(follow.of.pulse)) {
+            fail(at, "a pulse of " + show(follow.of.pulse) + ", which" + noEvent);
+          }
+        };
+        let moved = 0;
+        const scaled = new Map();
+        for (const entry of stack) {
+          const head = entry.head;
+          if (head.field !== undefined) {
+            const at = "g." + head.field.split("@")[0] + "(" + show(head.name) + ").follows";
+            for (const follow of head.follows || []) if (follow.line !== undefined) pulsed(follow, at);
+            continue;
+          }
+          if (head.on !== undefined && !isEvent(head.on)) fail(entry.owner + ".on", "on " + show(head.on) + noEvent);
+          const follows = head.follows || [];
+          if (follows.length === 0) continue;
+          const at = entry.owner + ".follows";
+          const cloud = head.cloud, inTone = cloud !== undefined && cloud.tone === true && cloud.chars !== true;
+          const toneLayer = head.tone !== undefined && cloud === undefined && head.free !== true;
+          const lift = toneLayer && head.tone.lift === true;
+          const emitting = toneLayer && !lift
+            ? [...entry.laid].filter((k) => k < surfaces.length && surfaces[k].emits !== undefined).sort((a, b) => a - b)
+            : [];
+          const frames = head.frames.length;
+          const kind = cloud !== undefined
+            ? (cloud.chars ? "a cloud in characters" : cloud.tone ? "a cloud in tone" : "a cloud of dots")
+            : head.tone !== undefined
+              ? (head.tone.lift ? "a lift" : "a tone " + head.kind + " of step " + head.tone.step)
+              : "a " + (head.free ? "free " : "") + head.kind + " of " + (head.free ? "marks" : "cells");
+          for (const follow of follows) {
+            const what = follow.what;
+            let has, span = [0, 1];
+            switch (what) {
+              case "cover": has = toneLayer && !lift; break;
+              case "lift": has = lift; break;
+              case "emit":
+                has = cloud !== undefined
+                  ? head.emit !== undefined || (inTone && cloud.front !== undefined && cloud.front.emit !== undefined)
+                  : toneLayer ? emitting.length > 0 : head.emit !== undefined;
+                span = [0, GLYPH_EMIT];
+                break;
+              case "light": has = cloud !== undefined && cloud.chars !== true; span = [0, 4]; break;
+              case "gloss": has = inTone; span = [0, 4]; break;
+              case "front": has = inTone && cloud.front !== undefined; break;
+              case "count": has = cloud === undefined && head.kind === "parts"; span = [0, frames]; break;
+              case "pick": has = cloud === undefined && head.kind === "parts"; span = [0, Math.max(frames - 1, 0)]; break;
+              case "points": has = cloud !== undefined && cloud.chars !== true; break;
+              case "column": has = toneLayer && head.tone.step === 1; span = [-denseColumns, denseColumns]; break;
+              case "row": has = toneLayer && head.tone.step === 1; span = [-denseRows, denseRows]; break;
+            }
+            if (!has) fail(at, "follows " + what + ", and " + kind + " has none of it");
+            follow.line.forEach((point, k) => {
+              within(point[1], span[0], span[1], at, "follows " + what + ": the line's point " + k + "'s value");
+            });
+            pulsed(follow, at);
+          }
+          const targets = new Set(follows.map((follow) => follow.what));
+          if (targets.has("pick") && targets.has("count")) {
+            fail(at, "follows both pick and count; parts show one alone or their first so many");
+          }
+          if (targets.has("count") && head.count !== undefined) {
+            fail(at, "follows count, and is already counted by " + head.count);
+          }
+          if (toneLayer && (targets.has("column") || targets.has("row")) && ++moved > GLYPH_MOVED_TONE_LAYERS) {
+            fail(at, "stack: " + moved + " tone layers moved by a follow of column or row, over the "
+              + GLYPH_MOVED_TONE_LAYERS + " of the cap on moved tone layers");
+          }
+          if (toneLayer && targets.has("emit")) {
+            for (const surface of emitting) {
+              if (scaled.has(surface)) {
+                fail(at, "follows emit, and so does " + scaled.get(surface) + ", which lays the same emitting surface "
+                  + surface + "; a surface's emission is scaled surface-wide, by one layer");
+              }
+              scaled.set(surface, entry.owner);
+            }
+          }
         }
         // The theme's clouds against their caps, a place counting its largest member: the points of its clouds of
         // dots, of its clouds gathered (in characters and in tone), and what they cover.
