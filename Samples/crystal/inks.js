@@ -78,26 +78,26 @@ const INK = {
   dawnPale: ["#f4e2bc", "#ffe8cc", "#ffe2c4", "#8a80e0"],
 };
 
-// The man's inks as his engine gives them (ManPalette): night at -12, the twilight of dawn or dusk at -2, day at 10.
-// The cap, the face and the body each a ramp shadow, base, highlight, as his sheet's three tones; the cap's stars, the
-// brightest of them, and the eyes (and his mug, which his sheet draws in the eyes' ink). By day his engine's sky-blue
-// cap would be the cleanest, lightest patch in the strip, so his day inks are taken a share toward the wood's own day
-// light, the bark's olive, as everything under the crowns is (`MAN_DAY`).
+// The man's inks, his engine's (ManPalette) made lighter so he reads on the dark floor at the window's size: night, the
+// twilight of dawn, of dusk, and day. The hat stays his blue, lighter than his engine's navy; his face is skin, the
+// brightest of him, so his dark eyes read in it; his coat a light oatmeal wool, warm against the wood's cold blues; each
+// a ramp shadow, base, highlight. His line is dark, so his parts stay apart; his mug a pale cup, shade, body and rim.
+// By day he is taken a little toward the wood's own day light, the bark's olive (`MAN_DAY`).
 const MAN_INK = {
-  line: ["#0f1430", "#192047", "#192047", "#1d2550"],
-  cap: [["#18214e", "#23306e", "#34438c"], ["#bfa2cd", "#e9a8c8", "#dab6d7"], ["#9c98de", "#b79ae0", "#b7ade8"],
-    ["#5d93d8", "#86b8f2", "#b8d8fb"]],
-  face: [["#090b1c", "#0f1230", "#1d2350"], ["#0d0f25", "#141836", "#232a57"], ["#0d0f25", "#141836", "#232a57"],
-    ["#0e1128", "#161a38", "#262d5a"]],
-  body: [["#28366c", "#34478c", "#4d62aa"], ["#354d91", "#4764b1", "#6a85cf"], ["#354d91", "#4764b1", "#6a85cf"],
-    ["#3a56a0", "#4f6fc0", "#7593de"]],
-  spot: ["#ffe866", "#fff0f6", "#ffd6ec", "#ffffff"],
-  bright: ["#fff6b0", "#fff0f6", "#ffd6ec", "#ffffff"],
-  eye: ["#ffe866", "#ffffff", "#ffffff", "#ffffff"],
+  line: ["#121424", "#1a1830", "#1c1628", "#1e2030"],
+  cap: [["#2c3c7c", "#4862b4", "#7894e0"], ["#4a4a8c", "#6c6cbc", "#9c9ce4"], ["#4a3e7c", "#6e60ac", "#a28cda"],
+    ["#3c5ca4", "#5c84d0", "#8cb2ee"]],
+  face: [["#8a5a50", "#c48c74", "#e8b698"], ["#a06a64", "#d49c8a", "#f2c6ae"], ["#a0624e", "#d8946e", "#f4bc94"],
+    ["#a87464", "#dca88e", "#f6d0b6"]],
+  body: [["#5c4c3c", "#8e785c", "#b8a07c"], ["#6c5658", "#9c8282", "#caaea6"], ["#6c4c3c", "#a27a5a", "#d2a67e"],
+    ["#6c5c42", "#a28c62", "#ceb68a"]],
+  spot: ["#6e645c", "#8a7680", "#84685c", "#7e7464"],
+  bright: ["#bcb2a2", "#d2bcc0", "#d6b4a0", "#cac0a8"],
+  eye: ["#f2ead8", "#fff0f0", "#ffe8d6", "#f8f2e0"],
 };
-// By day his cap, body and line go this share toward the bark's mid olive, and his stars and eyes this share toward
-// its pale gold: still blue and still him, but in the light the stems stand in.
-const MAN_DAY = { toward: "#4a4a34", share: 0.38, spots: "#d4c08a", spotShare: 0.25 };
+// By day his hat, coat and line go this share toward the bark's mid olive, and his mug this share toward its pale
+// gold: still him, but in the light the stems stand in.
+const MAN_DAY = { toward: "#4a4a34", share: 0.15, spots: "#d4c08a", spotShare: 0.15 };
 
 // Two inks mixed in sRGB, a share of the way from a to b.
 function mixHex(a, b, t) {
@@ -214,8 +214,8 @@ function makeSurfaces(g, ink) {
 // shadow into his line, and where he faces it a tone lands on one ink and lies smooth (visit.js shades him). Each part
 // has two: his side toward the fire takes its glow strongly and, where the tone is mostly the glow's, is drawn from his
 // inks warmed (`lit`), as the stone's top is, more under the question; his other side takes a little of it, cold, as
-// light coming round him. His stars, eyes and mug are the brightest of his and smooth, and take no light: they are his
-// own marks, read the same in every light.
+// light coming round him. His mug is smooth and takes no light: its shade, its body and its rim read the same in every
+// light.
 const MAN_TAKES = { fire: 1.8, shade: 0.25 };
 function manSurfaces(g, ink) {
   const m = ink.man;

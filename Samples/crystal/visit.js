@@ -51,25 +51,10 @@ function visitAt(t) {
   return null;                                          // gone behind the near stem
 }
 
-// Looking up he holds his mug out in his front hand: gaze has his arms out at his sides and no mug, so the mug of
-// carry's first frame (its steam, rows 8–11, and its body, rows 12–15) is laid against gaze's front hand, moved as
-// far as that hand lies from carry's. It is his own drawing of the mug, never one of the scene's.
-const MUG = { from: MAN.carry[0], dx: 3, dy: -1 };
-function mugLetter(px, by) {
-  const x = px - MUG.dx, y = by - MUG.dy, f = MUG.from;
-  if (y < 8 || y > 15 || x < (y < 12 ? 21 : 20) || x > 24) return null;
-  const c = f.rows[y - f.at[1]][x - f.at[0]];
-  return c === "." ? null : c;
-}
-
 // The letter of his at a pixel of his box (bx across from its left, by down from its top), as he faces, or null.
 function manLetter(state, bx, by) {
   const px = state.right ? bx : BOX.w - 1 - bx;         // facing left he is mirrored about his box's middle
   const frame = MAN[state.pose][state.frame];
-  if (state.pose === "gaze") {
-    const mug = mugLetter(px, by);
-    if (mug) return mug;
-  }
   if (frame.face) {
     const face = MAN.face[state.face];
     const fx = px - frame.face[0], fy = by - frame.face[1];
@@ -81,20 +66,22 @@ function manLetter(state, bx, by) {
   return c === "." ? null : c;
 }
 
-// The parts of him shaded as forms, by their letters, his stars counted in the cap's so they do not break its runs.
-// His line (`a`) parts them and is read on his whole silhouette; his stars, eyes and mug are marks laid flat.
-const PART = { cap: "bcdefgh", face: "ijkl", body: "mno" };
-const partOf = (c) => c === "a" ? "line" : PART.cap.includes(c) ? "cap" : PART.face.includes(c) ? "face" : "body";
+// The parts of him shaded as forms, by their letters. His line (`a`) parts them and is read on his whole silhouette;
+// his mug is laid flat, a pale thing of its own.
+const PART = { cap: "bcd", face: "ijk", mug: "efl", body: "mno" };
+const partOf = (c) => c === "a" ? "line" : PART.cap.includes(c) ? "cap" : PART.face.includes(c) ? "face"
+  : PART.mug.includes(c) ? "mug" : "body";
 // Where his light comes from, in the window (x right, y up, z toward the eye), so it stays on his left whichever way
 // he faces: the lantern's side, above him and a little to his left, and the light he is shaded by, the lantern's and the
 // gap's above it together (`PLACE.manLight`, wood.js).
 const MAN_FIRE = PLACE.manLight.fire;
 const MAN_KEY = PLACE.manLight.key;
-// How much of a pixel's tone is his sheet's own three tones (shadow, base, highlight), the rest the light on his form;
-// the face is a dark screen, flat glass, and keeps more of its drawing.
-const SHEET_SHARE = { cap: 0.4, face: 0.6, body: 0.35 };
+// How much of a pixel's tone is his drawing's own three tones (shadow, base, highlight), the rest the light on his
+// form: most of it, so his light coat and his face hold against the dark floor and only his far edge sinks into dots;
+// the face most, so his eyes and nose stay where they are drawn.
+const SHEET_SHARE = { cap: 0.65, face: 0.85, body: 0.65 };
 // Turned toward the light by more than this, a tone is set on the nearest of his inks and lies smooth.
-const FACING = 0.62;
+const FACING = 0.5;
 // The side of him toward the fire takes its warm light: a pixel turned to the fire by more than this, give or take
 // the scatter, is drawn in his fire-side surfaces, so the edge between his sides is a scatter of dots.
 const FIRE_SIDE = 0.5, FIRE_SCATTER = 0.3;
@@ -105,9 +92,9 @@ const FIRE_SIDE = 0.5, FIRE_SCATTER = 0.3;
 function manCell(S, c, lie, seed) {
   const m = S.man;
   switch (c) {
-    case "e": case "g": return { surface: m.spot, tone: 0 };
+    case "e": return { surface: m.spot, tone: 0 };     // the mug's shade, body and rim
     case "f": return { surface: m.spot, tone: 0.5 };
-    case "l": return { surface: m.spot, tone: 1 };     // the eyes and the mug
+    case "l": return { surface: m.spot, tone: 1 };
   }
   const fire = lie.fire > FIRE_SIDE + FIRE_SCATTER * (h2(seed, 3.7) - 0.5);
   if (c === "a") return { surface: fire ? m.lineFire : m.line, tone: 0 };

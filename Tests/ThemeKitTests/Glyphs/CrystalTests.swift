@@ -283,6 +283,65 @@ import Testing
     static var manBox: (x0: Double, x1: Double, u0: Double, u1: Double) {
         (manStands.x - manFrame.width / 2, manStands.x + manFrame.width / 2, manStands.u, manStands.u + manFrame.height)
     }
+    /// He comes to the stone and stands at it, not out at the next stem's foot (he once stood 22 pt from its flank,
+    /// alone, and read as passing by): while he stands during a visit, the nearest of his pixels (those the visit draws,
+    /// against a night without one at the same tick) lies within 3 pt of the stone's widest reach to the right,
+    /// `STONE.x + STONE.rx` in wood.js, and none of them left of it, before the stone.
+    @Test func heStandsAtTheStone() throws {
+        let tick = 15 * 24
+        func frame(visit: Bool) throws -> RGBAImage {
+            let steps = visit ? [Moment.Step(at: 1, do: "fire visit")] : []
+            let run = try GlyphMomentRun(moment: Moment(name: "at the stone", at: "2026-10-26T23:30", steps: steps),
+                                         theme: Self.baked)
+            return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        }
+        let empty = try frame(visit: false), visit = try frame(visit: true)
+        let scale = Double(GlyphShot.scale), left = Double(visit.width) / scale - 256, floor = Double(visit.height) / scale
+        let reach = Self.stoneMiddle + Self.stoneReach
+        var nearest: Double?
+        for y in Int((floor - Self.manStands.u - Self.manFrame.height) * scale)..<Int((floor - Self.manStands.u) * scale) {
+            for x in Int((left + Self.stoneBox.x0) * scale)..<visit.width {
+                let i = (y * visit.width + x) * 4
+                guard (0..<3).contains(where: { empty.pixels[i + $0] != visit.pixels[i + $0] }) else { continue }
+                let at = Double(x) / scale - left
+                nearest = min(nearest ?? at, at)
+                break
+            }
+        }
+        let his = try #require(nearest, "he is not by the stone at tick \(tick)")
+        #expect(his >= reach && his - reach <= 3, "his nearest pixel at x \(his), the stone's flank at x \(reach)")
+    }
+
+    /// He reads against the dark floor at the window's size and does not sink into it (he was once drawn dark blue on
+    /// the dark wood, and only his yellow stars and mug showed): while he stands by night during a visit, at least half
+    /// of his pixels (those the visit draws, against a night without one at the same tick) are at least four times as
+    /// light, by the sum of their channels, as the wood round him is in the middle (the median of the same box without
+    /// him).
+    @Test func heStandsOutAgainstTheDarkFloor() throws {
+        let tick = 15 * 24
+        func frame(visit: Bool) throws -> RGBAImage {
+            let steps = visit ? [Moment.Step(at: 1, do: "fire visit")] : []
+            let run = try GlyphMomentRun(moment: Moment(name: "on the floor", at: "2026-10-26T23:30", steps: steps),
+                                         theme: Self.baked)
+            return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        }
+        let empty = try frame(visit: false), visit = try frame(visit: true)
+        let scale = Double(GlyphShot.scale), left = Double(visit.width) / scale - 256, floor = Double(visit.height) / scale
+        let sum = { (image: RGBAImage, i: Int) in (0..<3).reduce(0) { $0 + Int(image.pixels[i + $1]) } }
+        var wood: [Int] = [], his: [Int] = []
+        for y in Int((floor - Self.manStands.u - Self.manFrame.height) * scale)..<Int((floor - Self.manStands.u) * scale) {
+            for x in Int((left + Self.manStands.x - 16) * scale)..<Int((left + Self.manStands.x + 16) * scale) {
+                let i = (y * visit.width + x) * 4
+                wood.append(sum(empty, i))
+                if (0..<3).contains(where: { empty.pixels[i + $0] != visit.pixels[i + $0] }) { his.append(sum(visit, i)) }
+            }
+        }
+        let middle = wood.sorted()[wood.count / 2]
+        let light = his.filter { $0 >= 4 * middle }.count
+        #expect(!his.isEmpty, "he is not by the stone at tick \(tick)")
+        #expect(2 * light >= his.count, "\(light) of his \(his.count) pixels are four times as light as the wood round him, \(middle)")
+    }
+
     /// Two pixels are of one ink while each channel lies within this of the other (the plan's rule for "of an ink").
     static let sameInk = 12
 
@@ -333,6 +392,7 @@ import Testing
     /// ± its reach, from 10 pt under its foot to 4 over its top), and its middle, `STONE.x`.
     static let stoneBox = (x0: 41.0, x1: 197.0, u0: 4.0, u1: 96.0)
     static let stoneMiddle = 118.0
+    static let stoneReach = 75.0
 
     /// The pixels of a box of the canvas that are of one of `inks` (each channel within `sameInk` of it).
     static func ofInk(_ image: RGBAImage, _ inks: [RGB], in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {

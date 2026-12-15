@@ -1625,6 +1625,44 @@
           ]
         }
       ]
+    },
+    {
+      "name": "film-visit-day",
+      "about": "The visit fired at 1 s on an autumn noon with Monday's druse grown whole: he comes in by the stone, looks up, sips and goes, by day.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 1,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:visit"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "!playing:visit"
+          ]
+        }
+      ]
     }
   ]
 }
