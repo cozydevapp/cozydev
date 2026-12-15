@@ -32,6 +32,7 @@ function generate() {
   drawNearStem(g, S);
   drawStone(g, S);
   drawFrost(g, S);
+  drawFrostGlints(g, S);
   drawSpirits(g, S);
   drawSunbeams(g, S);
   drawCore(g, S);

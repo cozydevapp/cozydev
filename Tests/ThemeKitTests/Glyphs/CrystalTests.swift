@@ -274,40 +274,42 @@ import Testing
     /// ± its reach, from 10 pt under its foot to 4 over its top).
     static let stoneBox = (x0: 66.0, x1: 188.0, u0: 4.0, u1: 78.0)
 
-    /// The pixels of a box of the canvas that are of `ink` (each channel within `sameInk` of it).
-    static func ofInk(_ image: RGBAImage, _ ink: RGB, in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
+    /// The pixels of a box of the canvas that are of one of `inks` (each channel within `sameInk` of it).
+    static func ofInk(_ image: RGBAImage, _ inks: [RGB], in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
         let scale = Double(GlyphShot.scale), left = Double(image.width) / scale - 256, floor = Double(image.height) / scale
         var count = 0
         for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
             for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
                 let i = (y * image.width + x) * 4
-                if abs(Int(image.pixels[i]) - Int(ink.r)) <= sameInk, abs(Int(image.pixels[i + 1]) - Int(ink.g)) <= sameInk,
-                   abs(Int(image.pixels[i + 2]) - Int(ink.b)) <= sameInk { count += 1 }
+                if inks.contains(where: { ink in
+                    abs(Int(image.pixels[i]) - Int(ink.r)) <= sameInk && abs(Int(image.pixels[i + 1]) - Int(ink.g)) <= sameInk
+                        && abs(Int(image.pixels[i + 2]) - Int(ink.b)) <= sameInk
+                }) { count += 1 }
             }
         }
         return count
     }
 
-    /// The frost's pale ink by night (the night moment's sun is far under the first stop): the last of the ramp of the
-    /// surface the frost's cells are drawn in, which nothing else on the stone is drawn in.
-    static func frostPale() throws -> RGB {
+    /// The frost's inks by night (the night moment's sun is far under the first stop): the ramp of the surface the
+    /// frost's cells are drawn in, which nothing else on the stone is drawn in.
+    static func frostInks() throws -> [RGB] {
         let theme = Self.baked
         let frost = try #require(theme.layers.first { $0.name == "frost" }, "the crystal has no frost")
         try #require(frost.cells.count >= GlyphToneCell.recordBytes, "the frost lays no cell")
         let surface = theme.surfaces[GlyphToneCell.at(0, in: frost.cells).surface]
         let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
-        return night.colours[try #require(surface.ramp.last)]
+        return surface.ramp.map { night.colours[$0] }
     }
 
     /// While a question waits, frost creeps over the stone from its foot, and at the answer it thaws: with `waited`
     /// pinned at 0, 5, 15 and 45 minutes, read five inertias after the pin, the stone's box holds no pixel of the
-    /// frost's pale ink at 0 and at 5 and more at each wait after; and a wait of 45 minutes answered at 30 s has none
+    /// frost's inks at 0 and at 5 and more at each wait after; and a wait of 45 minutes answered at 30 s has none
     /// again 30 s later.
     @Test func frostSpreadsWithTheWaitAndThawsWhenItEnds() throws {
-        let pale = try Self.frostPale()
+        let inks = try Self.frostInks()
         let tick = 30 * 24 + 1
         let frost = try [0.0, 5, 15, 45].map { waited in
-            Self.ofInk(try Self.frames(["waited": waited], at: [tick])[0], pale, in: Self.stoneBox)
+            Self.ofInk(try Self.frames(["waited": waited], at: [tick])[0], inks, in: Self.stoneBox)
         }
         #expect(frost[0] == 0 && frost[1] == 0 && frost[1] < frost[2] && frost[2] < frost[3],
                 "frost pixels on the stone at 0, 5, 15 and 45 minutes waited: \(frost)")
@@ -315,8 +317,38 @@ import Testing
                               steps: [Moment.Step(at: 0, do: "number waited 45"), Moment.Step(at: 30, do: "number waited 0")])
         let run = try GlyphMomentRun(moment: answered, theme: Self.baked)
         let frames = try Shot.withRenderer { renderer in try run.frames([30 * 24, 60 * 24], renderer: renderer) }
-        let (before, after) = (Self.ofInk(frames[0], pale, in: Self.stoneBox), Self.ofInk(frames[1], pale, in: Self.stoneBox))
+        let (before, after) = (Self.ofInk(frames[0], inks, in: Self.stoneBox), Self.ofInk(frames[1], inks, in: Self.stoneBox))
         #expect(before > 0 && after == 0, "frost pixels on the stone when answered, \(before), and 30 s later, \(after)")
+    }
+
+    /// The frost glints only where its ice lies: each glint loop (`frost-glint-<stage>`, shown over the minutes waited
+    /// at which that many parts show) lays its cells only on cells the frost's first `stage` parts lay, never on bare
+    /// stone, and the glints flash somewhere.
+    @Test func theFrostGlintsOnlyOnItsNeedles() throws {
+        let theme = Self.baked
+        let frost = try #require(theme.layers.first { $0.name == "frost" }, "the crystal has no frost")
+        func places(_ layer: GlyphLayer, frames: Range<Int>) -> Set<Int> {
+            Set(frames.flatMap { n in
+                let frame = layer.frames[n]
+                return (frame.first..<(frame.first + frame.cells)).map {
+                    let cell = GlyphToneCell.at($0, in: layer.cells)
+                    return cell.column * 8192 + cell.row
+                }
+            })
+        }
+        let glints = theme.layers.filter { $0.name.hasPrefix("frost-glint-") }
+        #expect(!glints.isEmpty, "the frost has no glints")
+        var flashes = 0, offTheIce: [String] = []
+        for layer in glints {
+            let stage = try #require(Int(layer.name.dropFirst("frost-glint-".count)), "\(layer.name) names no stage")
+            let ice = places(frost, frames: 0..<min(stage, frost.frames.count))
+            let lit = places(layer, frames: 0..<layer.frames.count)
+            flashes += lit.count
+            let off = lit.subtracting(ice)
+            if !off.isEmpty { offTheIce.append("\(layer.name): \(off.count)") }
+        }
+        #expect(flashes > 0, "no glint flashes")
+        #expect(offTheIce.isEmpty, "glints where the frost has not lain: \(offTheIce)")
     }
 
     /// The question is no weaker over a long wait: the wait's floor sinks the lantern's light at rest, never the

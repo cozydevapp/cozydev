@@ -452,7 +452,7 @@ function drawSunbeams(g, S) {
 // the wood (their surfaces' feed to the glow, `S.core` and `S.climb`, which no other layer draws in) sinks, while the
 // glass and its flame are drawn as bright and flicker on, so the lantern is never out; the question's light is
 // surfaces of its own (`S.flame`, `S.flare`), so the floor never dims it.
-const WAIT_LIGHT = [[0, 1], [5, 1], [45, 0.35]], WAIT_INERTIA = 6;
+const WAIT_LIGHT = [[0, 1], [5, 1], [45, 0.55]], WAIT_INERTIA = 6;
 function drawCore(g, S) {
   g.toneLoop("core", { seconds: 8, every: 2 }, (f, k) => {
     const flicker = 0.5 + 0.5 * vnoise(Math.cos(k / 96 * TAU * 4) * 1.4 + 2, Math.sin(k / 96 * TAU * 4) * 1.4);
@@ -528,13 +528,17 @@ function lantern(f, S, tick, look) {
 }
 // The lantern's light on the floor under it: warm dots on the moss in a wide soft pool, never over the row he stands
 // on, so it lies round his feet and not on him.
+// The pool's middle under the lantern, its spread, the least cover it lays a dot at and the most strength it is given
+// (the urgency's beat at its peak); `POOL.left`, the furthest left a dot of it can lie, which the frost keeps clear of.
+const POOL = { x: LANTERN.x - 2, spread: 26, least: 0.06, strongest: 0.95 };
+POOL.left = POOL.x - POOL.spread * Math.sqrt(Math.log(POOL.strongest * 1.25 / POOL.least));
 function pool(f, surface, strength) {
-  const cx = LANTERN.x - 2;
+  const cx = POOL.x;
   eachCellIn(f, cx - 40, cx + 40, 0, PLACE.manStands.u - 0.5, (i, j, x, u) => {
     if (stoneIn(x, u) < 1) return;
-    const spread = Math.exp(-Math.pow((x - cx) / 26, 2)) * smooth(0, 4, u) * smooth(PLACE.manStands.u, 7, u);
+    const spread = Math.exp(-Math.pow((x - cx) / POOL.spread, 2)) * smooth(0, 4, u) * smooth(PLACE.manStands.u, 7, u);
     const cover = clamp(strength * spread * (0.75 + 0.5 * vnoise(x / 3, u / 1.5)), 0, 0.55);
-    if (cover > 0.06) f.tone(i, j, { surface, tone: clamp(0.25 + 0.6 * cover, 0, 1), coverage: cover });
+    if (cover > POOL.least) f.tone(i, j, { surface, tone: clamp(0.25 + 0.6 * cover, 0, 1), coverage: cover });
   });
 }
 
@@ -588,7 +592,7 @@ function drawFlame(g, S) {
     // Red, not amber: the glass held low in the urgency's ramp, between its red and its flame, the flame alone hot
     // at the beat, and the light it throws up the stems in the spark's red.
     climbStems(f, S.spark, 1.9 * beat, 230);
-    pool(f, S.flare, 0.95 * beat);
+    pool(f, S.flare, POOL.strongest * beat);
     lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, shine: S.flare, halo: S.spark,
       haloCover: 0.95, beat });
     sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);

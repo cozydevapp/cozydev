@@ -66,9 +66,10 @@ const INK = {
   redDark: ["#a01006", "#a01006", "#a01006", "#a41208"],
   red: ["#ff3418", "#ff3418", "#ff3418", "#ff3a20"],
   redHot: ["#fff0c0", "#fff0c0", "#fff0c0", "#fff4cc"],
-  // The frost (Task 6).
-  frostDark: ["#1c2a3a", "#3a3448", "#3c2c3a", "#3a4a50"],
-  frostPale: ["#cfe2f4", "#f4e4f0", "#f4dce4", "#eef6fa"],
+  // The frost: its needles a pale cold white, warmed where they face the lantern, and the glint of one at its peak.
+  frostWarm: ["#f0d2a8", "#f6dcc4", "#f8d4b4", "#fff0d8"],
+  frostPale: ["#cfe2f4", "#f4e4f0", "#f4dce4", "#f2f8ff"],
+  frostBright: ["#ffffff", "#ffffff", "#ffffff", "#ffffff"],
   // The new day's dots as the morning catches them: a pale cream gold, and by day a cool lavender that stands against
   // the sunbeams' yellow-green.
   dawnPale: ["#f4e2bc", "#ffe8cc", "#ffe2c4", "#8a80e0"],
@@ -189,7 +190,8 @@ function makeSurfaces(g, ink) {
   // (wood.js, the core's `emit` follow, which holds for a surface wherever it is drawn), and never the question's.
   S.flare = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
     emits: { strength: 1.6, reach: "wide" } });
-  S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
+  // The frost: tone 0.5 its cold white, toward 0 warmed by the lantern, 1 a glint (wait.js).
+  S.frost = g.surface({ ramp: [ink.frostWarm, ink.frostPale, ink.frostBright], grain: 0.5, threshold: "blue" });
   // The new day's dots, smooth: the facets' lavender up to the morning's pale gold.
   S.dawn = g.surface({ ramp: [ink.facetMid, ink.facetPale, ink.dawnPale], dither: 0 });
   S.man = manSurfaces(g, ink);
