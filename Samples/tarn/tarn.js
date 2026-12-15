@@ -89,13 +89,22 @@ const INK = {
   iron: ["#020203", "#040304", "#040505"], ironEdge: ["#2a2622", "#3a302a", "#3a3630"],
   glassDark: ["#0e0a08", "#140e0a", "#141210"], glassDim: ["#3a2a1a", "#4a3220", "#4a3a28"],
   flameDark: ["#5a2408", "#5a2408", "#5a2408"], flame: ["#ffae4a", "#ffae4a", "#ffb050"], flameHot: ["#fff0c8", "#fff0c8", "#fff4d0"],
-  redDark: ["#4a0804", "#4a0804", "#4a0804"], red: ["#ff4a28", "#ff4a28", "#ff5030"], redHot: ["#ffd0a0", "#ffd0a0", "#ffd8b0"],
+  redDark: ["#4a0804", "#4a0804", "#4a0804"], red: ["#ff3018", "#ff3018", "#ff3420"], redHot: ["#ff9070", "#ff9070", "#ff9878"],
 };
 
 // The field's tones from the canvas's top down: [u up from the floor, tone], the first at the top and the last at the
 // floor, which g.tone takes as shares of its length.
-const FIELD = [[HEIGHT, 0.14], [SHORE + 160, 0.24], [SHORE + 40, 0.4], [SHORE + 6, 0.56], [SHORE, 0.34],
-  [SHORE - 90, 0.18], [40, 0.08], [0, 0.05]];
+// A tone that falls on an ink of the ramp (0.5 here, the middle one) lays that ink alone, flat and undithered, so the
+// sky's glow at the horizon stays under it, its light in denser dots of the middle ink.
+const FIELD = [[HEIGHT, 0.14], [SHORE + 160, 0.24], [SHORE + 40, 0.36], [SHORE + 6, 0.47],
+  [SHORE, 0.34], [SHORE - 90, 0.18], [0, 0.05]];
+// The field's tone at u, as g.tone lays it.
+function fieldTone(u) {
+  for (let k = 1; k < FIELD.length; k++) {
+    if (u >= FIELD[k][0]) return mix(FIELD[k][1], FIELD[k - 1][1], (u - FIELD[k][0]) / (FIELD[k - 1][0] - FIELD[k][0]));
+  }
+  return FIELD[FIELD.length - 1][1];
+}
 
 // ---- the far shore -------------------------------------------------------------------------------------------------
 // A row of spruce tops along the far shore: narrow spires, taller toward the right where the shore rises, thinning to
@@ -104,7 +113,7 @@ const SPRUCES = (() => {
   const r = mulberry(11), out = [];
   for (let x = 6; x < WIDTH + 12;) {
     const rise = smooth(20, 190, x);
-    const h = (4 + 12 * rise) * (0.5 + 0.7 * r());
+    const h = (6 + 22 * rise) * (0.45 + 0.75 * r());
     out.push({ x, h, w: 0.3 + 0.15 * r() });
     x += 2.5 + 4 * r();
   }
@@ -112,14 +121,14 @@ const SPRUCES = (() => {
 })();
 // The wood's height over the waterline at x, in points: the bank, and the spires on it with their tiers notched.
 function woodTop(x) {
-  let top = 5 + 17 * smooth(10, 180, x) + 4 * fbm(x / 22, 3.1);
+  let top = (4 + 9 * smooth(10, 180, x) + 3 * fbm(x / 22, 3.1)) * smooth(14, 70, x);
   for (const s of SPRUCES) {
     const d = Math.abs(x - s.x), half = s.h * s.w;
     if (d > half) continue;
     // A spire whose flanks step out in tiers, a little ragged.
     const along = 1 - d / half;
     const tiers = 0.85 + 0.15 * Math.abs(Math.sin(along * 9 + s.x));
-    top = Math.max(top, 4 + s.h * along * tiers);
+    top = Math.max(top, (4 + s.h * along * tiers) * smooth(14, 70, x));
   }
   return top;
 }
@@ -189,10 +198,20 @@ function stoneTone(b, x, u) {
   return clamp((0.07 + 0.5 * Math.pow(lit, 1.4)) * (0.7 + 0.3 * foot) + mottle + wet, 0.02, 0.92);
 }
 
+// Whether (x, u) lies on a boulder or on its reflection, where nothing on the water's face shows.
+function underStone(x, u) {
+  for (const b of BOULDERS) {
+    if (Math.abs(x - b.x) > b.rx * 1.2 + 2) continue;
+    if (inside(b, x, u) < 1.08) return true;
+    if (u < b.foot && u > b.foot - b.h * 1.1 && inside(b, x, 2 * b.foot - u) < 1.05) return true;
+  }
+  return false;
+}
+
 // ---- the lantern ---------------------------------------------------------------------------------------------------
 // On the largest boulder, a little right of its crown: an iron lantern 7 pt wide, its glass 3 × 5 pt.
 const BIG = BOULDERS[3];
-const LAMP_X = 186;
+const LAMP_X = 158;
 const LAMP_U = (() => boulderTop(BIG, LAMP_X) - 1)();
 // What of the lantern lies at (x, u): "iron", "edge", "glass" or nothing.
 function lantern(x, u) {
@@ -210,7 +229,7 @@ function lantern(x, u) {
 }
 
 // ---- the moon ------------------------------------------------------------------------------------------------------
-const MOON_X = 96, MOON_U = 470, MOON_R = 8;
+const MOON_X = 96, MOON_U = 400, MOON_R = 8;
 
 function generate() {
   const g = cozy.glyphs({
@@ -226,13 +245,17 @@ function generate() {
   for (const key of Object.keys(INK)) if (key !== "under") ink[key] = g.ink(INK[key]);
 
   // The lantern's light: a wide reach that climbs the boulders and lies on the water, and a near one for its halo.
-  g.glow({ wide: { reach: 64, gain: 11 }, near: { reach: 12, gain: 6 }, haze: 0.12 });
+  g.glow({ wide: { reach: 64, gain: 11 }, near: { reach: 12, gain: 6 }, haze: 0.04 });
 
   // The surfaces. The sky and the water in fine blue-noise dots, taking the lantern's light warm; the far wood and the
   // mist each between two inks far apart in coarse Bayer, so they read as one weave of dots; the stone near smooth, a
   // blend more than a step, in fine blue noise, warm where the lantern lights it; the lantern's iron and glass.
-  const water = g.surface({ ramp: [ink.deep, ink.air, ink.pale], grain: 0.5, threshold: "blue", takes: 2,
+  const sky = g.surface({ ramp: [ink.deep, ink.air, ink.pale], grain: 0.5, threshold: "blue", takes: 0.05,
     lit: [ink.wetDark, ink.wetLit, ink.litPale] });
+  const water = g.surface({ ramp: [ink.deep, ink.air, ink.pale], grain: 0.5, threshold: "blue", takes: 1.2,
+    lit: [ink.wetDark, ink.wetLit, ink.litPale] });
+  const glint = g.surface({ ramp: [ink.wetDark, ink.wetLit, ink.litPale], grain: 0.5, threshold: "blue" });
+  const redGlint = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue" });
   const wood_ = g.surface({ ramp: [ink.woodDark, ink.woodPale], grain: 0.5, threshold: "bayer", takes: 0.6 });
   const fellSurface = g.surface({ ramp: [ink.woodDark, ink.woodPale], grain: 0.5, threshold: "blue" });
   const mist = g.surface({ ramp: [ink.mistDark, ink.mistPale], grain: 0.5, threshold: "blue", takes: 0.8,
@@ -243,7 +266,7 @@ function generate() {
   const glassOff = g.surface({ ramp: [ink.glassDark, ink.glassDim], dither: 0 });
   const flame = g.surface({ ramp: [ink.flameDark, ink.flame, ink.flameHot], dither: 0, emits: { strength: 4, reach: "wide" } });
   const halo = g.surface({ ramp: [ink.flameDark, ink.flame], dither: 0, emits: { strength: 4, reach: "near" } });
-  const spark = g.surface({ ramp: [ink.redDark, ink.red], grain: 0.5, threshold: "blue", emits: { strength: 2.5, reach: "wide" } });
+  const spark = g.surface({ ramp: [ink.redDark, ink.red], grain: 0.5, threshold: "blue", emits: { strength: 4, reach: "wide" } });
   const burn = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], dither: 0, emits: { strength: 4, reach: "wide" } });
 
   // 1: the sky and the water, one toned field from the canvas's top over the whole scene, on past the canvas under
@@ -251,8 +274,17 @@ function generate() {
   // of the sky, darkest at the window's floor. Its length is in units of 3 pt.
   const at = (u) => (HEIGHT - u) / HEIGHT;
   g.tone({
-    name: "sky-and-water", from: "top", length: HEIGHT / 3, surface: water,
+    name: "sky-and-water", from: "top", length: HEIGHT / 3, surface: sky,
     tones: FIELD.map(([u, tone]) => [at(u), tone]),
+  });
+
+  // 2: the water over the canvas, the same tones in a surface of its own that takes the lantern's light warm, so the
+  // light lies on the water and hardly on the sky. Under the text the field goes on in the sky's surface, unlit.
+  g.toneStill("water", {}, (f) => {
+    eachCell(f, (i, j, x, u) => {
+      if (u > SHORE) return;
+      f.tone(i, j, { surface: water, tone: fieldTone(u) });
+    });
   });
 
   // 2: the far shore, a still in steps of 4: the long back of a fell far behind, pale with distance, and in front of it
@@ -266,7 +298,7 @@ function generate() {
       const cover = (wood + fell) / n;
       if (wood >= fell) {
         const top = woodTop(x), rel = (u - SHORE) / Math.max(4, top);
-        const tone = clamp(0.03 + 0.05 * smooth(0.5, 1, rel) + 0.02 * fbm(x / 6, u / 6), 0.01, 0.12);
+        const tone = clamp(0.03 + 0.12 * smooth(0.7, 1, rel) + 0.02 * fbm(x / 6, u / 6), 0.01, 0.18);
         f.tone(i, j, cover >= 0.98 ? { surface: wood_, tone } : { surface: wood_, tone, coverage: cover });
       } else {
         const tone = clamp(0.24 - 0.08 * smooth(SHORE, SHORE + 60, u) + 0.04 * fbm(x / 10, u / 8), 0.1, 0.34);
@@ -302,22 +334,45 @@ function generate() {
         if (halo > 0.01) f.tone(i, j, { tone: halo });
         return;
       }
+    });
+  }).when("!day", "in:moonlight:0.02:1").follows({ what: "lift", of: "moonlight", line: [[0, 0], [0.6, 1]], inertia: 3 });
+
+  // The moon's path on the water, a lift loop of 4 s that follows `moonlight` as the disc does: broken strokes of
+  // light, wider toward the eye and densest in the path's middle, shimmering as the ripples run through them, and
+  // never on a boulder or its reflection.
+  const PATH_FRAMES = 24;
+  g.toneLoop("moon-path", { seconds: 4, every: 4, lift: true }, (f, k) => {
+    const turn = k / PATH_FRAMES * TAU;
+    eachCell(f, (i, j, x, u) => {
       if (u > SHORE - 3 || u < 4) return;
       const near = (SHORE - u) / SHORE;
       const half = 4 + 40 * near * near + 8 * near;
       const dx = (x - MOON_X) / half;
-      if (Math.abs(dx) > 1.6) return;
-      // Ripples: strokes long across and thin up and down, broken by a slower noise.
-      const ripple = vnoise(x / (6 + 8 * near) + 3, u / (1.1 + 1.6 * near));
+      if (Math.abs(dx) > 1.3 || underStone(x, u)) return;
+      const ripple = vnoise3(x / (6 + 8 * near) + 3 + Math.cos(turn) * 0.6, u / (1.1 + 1.6 * near), Math.sin(turn) * 0.6);
       const broken = vnoise(x / 18, u / 7 + 11);
       const weight = Math.exp(-dx * dx * 2) * (0.5 + 0.5 * broken);
       const glint = smooth(1 - 0.6 * weight, 1 - 0.3 * weight, ripple) * weight;
-      // A faint sheen between the strokes, so the path is a band the strokes lie in.
       const sheen = 0.08 * Math.exp(-dx * dx * 3);
       const tone = Math.max(glint * 0.85, sheen);
-      if (tone > 0.02) f.tone(i, j, { tone: clamp(tone, 0, 0.8) });
+      if (tone > 0.03) f.tone(i, j, { tone: clamp(tone, 0, 0.8) });
     });
-  }).when("!day").follows({ what: "lift", of: "moonlight", line: [[0, 0], [0.6, 1]], inertia: 3 });
+  }).when("!day", "in:moonlight:0.02:1").follows({ what: "lift", of: "moonlight", line: [[0, 0], [0.6, 1]], inertia: 3 });
+
+  // The water's face: a lift loop of faint horizontal streaks of paler dots, long across and thin, denser toward the
+  // far shore where the water gives back the bright horizon and sparse toward the floor, running slowly over 6 s.
+  const STREAK_FRAMES = 36;
+  g.toneLoop("streaks", { seconds: 6, every: 4, lift: true }, (f, k) => {
+    const turn = k / STREAK_FRAMES * TAU;
+    eachCell(f, (i, j, x, u) => {
+      if (u > SHORE - 2 || u < 2 || underStone(x, u)) return;
+      const far = smooth(20, SHORE, u);
+      const streak = vnoise3(x / (16 + 10 * (1 - far)) + Math.cos(turn) * 1.4, u / (0.9 + 1.2 * (1 - far)), Math.sin(turn) * 1.4);
+      const edge = 0.8 - 0.12 * far;
+      if (streak < edge) return;
+      f.tone(i, j, { tone: clamp((streak - edge) * (0.6 + 0.6 * far) * 2.2, 0.03, 0.3) });
+    });
+  });
 
   // 5: the mist, a loop in steps of 4 sinking into what lies under it: thick along the far shore's foot and over the
   // far water, thinning upward into the wood in a ragged top and paler where it is thick, drifting slowly over 16 s and
@@ -326,16 +381,20 @@ function generate() {
   g.toneLoop("mist", { seconds: 16, every: 4, step: 4 }, (f, k) => {
     const turn = k / MIST_FRAMES * TAU;
     eachCell(f, (i, j, x, u) => {
-      if (u < SHORE - 36 || u > SHORE + 44) return;
+      if (u < SHORE - 30 || u > SHORE + 66) return;
       // A block where the shore sinks into the sky is left to it: one sinking cell over another would hide it.
       const shore = shoreIn(x, u, f.cell.width, f.cell.height);
       if (shore.wood + shore.fell > 0 && shore.wood + shore.fell < shore.n * 0.98) return;
-      const drift = vnoise3(x / 34 + Math.cos(turn) * 0.9, u / 10, Math.sin(turn) * 0.9);
+      const drift = vnoise3(x / 34 + Math.cos(turn) * 2.5, u / 10, Math.sin(turn) * 2.5);
       const fine = vnoise3(x / 12 + Math.cos(turn + 1) * 0.5 + 9, u / 6, Math.sin(turn + 1) * 0.5);
       // Its body over the waterline, its top ragged by the drift; under it a thin breath over the far water.
-      const top = SHORE + 22 + 22 * drift;
-      const body = (1 - smooth(SHORE - 2, top, u)) * smooth(SHORE - 24, SHORE - 4, u) * smooth(10, 110, x);
-      const cover = clamp(body * (0.45 + 0.7 * fine), 0, 0.95);
+      // Over open water it rises high and thins to sparse dots; in front of the tall wood on the right it keeps under
+      // the spires' tips, so they stand dark against the fell.
+      const open = 1 - smooth(100, 140, x);
+      const top = mix(SHORE + 6 + 12 * drift, SHORE + 30 + 30 * drift, open);
+      const body = (1 - smooth(SHORE - 2, top, u)) * smooth(SHORE - 22, SHORE + 2, u) * smooth(6, 60, x);
+      const thin = 1 - 0.6 * smooth(SHORE, top, u);
+      const cover = clamp(body * thin * (0.45 + 0.7 * fine), 0, 0.95);
       if (cover < 0.04) return;
       f.tone(i, j, { surface: mist, tone: clamp(0.08 + 0.45 * body * (0.6 + 0.5 * fine), 0, 1), coverage: cover });
     });
@@ -393,25 +452,39 @@ function generate() {
 
   // 8 and 9: the lantern lit, one at a time. While the agent asks, a steady flame, hottest at its heart, and the iron
   // round the glass glowing into the near reach, the lantern's halo. When the question is urgent the glass burns red
-  // and the lantern flares: a ring of red sparks sinks into the air round it, and the whole beats once a second,
-  // never below four fifths of its height, so its weakest frame still outshines the question's.
+  // and the lantern flares: a ring of red sparks sinks into the air round it and beats once a second, its reach
+  // breathing from a few points to about 26, while the glass burns steady. Under it, in the water below the big
+  // boulder's foot, the lantern's light lies as a broken column of warm strokes (red when urgent), down to where the
+  // water mirrors it.
   const flameAt = (x, u, beat) => {
     const dx = (x - LAMP_X) / 1.6, du = (u - LAMP_U - 5.5) / 3.2;
     return clamp(beat * (0.62 + 0.38 * Math.exp(-(dx * dx + du * du) * 1.4)), 0, 1);
   };
-  const lit = (surface, beat, flare) => (f) => {
-    const reach = flare ? 18 : 0;
+  const lit = (surface, beat, flare, mirror) => (f) => {
+    const reach = flare ? 28 : 0;
+    // The reflection: strokes long across, widening toward the eye and thinning away from the column's middle.
+    const low = Math.max(3, 2 * BIG.foot - LAMP_U - 10);
+    eachCellIn(f, LAMP_X - 30, LAMP_X + 30, low, BIG.foot - 1, (i, j, x, u) => {
+      const depth = (BIG.foot - u) / (BIG.foot - low);
+      const half = flare ? 5 + 16 * depth : 3 + 9 * depth;
+      const dx = (x - LAMP_X) / half;
+      if (Math.abs(dx) > 1.4) return;
+      const ripple = vnoise(x / (4 + 4 * depth) + 5, u / (1 + 0.8 * depth));
+      const weight = Math.exp(-dx * dx * 2) * (0.4 + 0.6 * smooth(0, 0.5, depth));
+      const cover = smooth(1 - 0.7 * weight, 1 - 0.35 * weight, ripple) * weight;
+      if (cover > 0.08) f.tone(i, j, { surface: mirror, tone: 0.55 + 0.4 * weight, coverage: clamp(cover * 1.4, 0, 1) });
+    });
     eachCellIn(f, LAMP_X - 5 - reach, LAMP_X + 5 + reach, LAMP_U - 1, LAMP_U + 17 + reach, (i, j, x, u) => {
       const part = lantern(x, u);
-      if (part === "glass") { f.tone(i, j, { surface, tone: flameAt(x, u, beat) }); return; }
+      if (part === "glass") { f.tone(i, j, { surface, tone: flameAt(x, u, 1) }); return; }
       if (part === "edge" || (part === "iron" && Math.abs(x - LAMP_X) < 2.6 && u > LAMP_U + 2 && u < LAMP_U + 10)) {
-        f.tone(i, j, { surface: halo, tone: beat * 0.7 });
+        f.tone(i, j, { surface: halo, tone: 0.7 });
         return;
       }
       if (part !== null || !flare || u < LAMP_U + 1) return;
       // The flare: sparks thickest just round the lantern and thinning outward, their reach breathing with the beat.
       const d = Math.hypot(x - LAMP_X, (u - LAMP_U - 6) * 0.9);
-      const cover = clamp(0.6 * Math.exp(-Math.max(0, d - 4) / (4 + 4 * beat)), 0, 1);
+      const cover = clamp(0.7 * Math.exp(-Math.max(0, d - 4) / (5.5 + 4 * (beat - 0.65) / 0.35)), 0, 1);
       if (cover > 0.08) f.tone(i, j, { surface: spark, tone: 0.5 + 0.4 * beat, coverage: cover });
     });
   };
@@ -423,7 +496,7 @@ function generate() {
     return out;
   })();
   g.toneLoop("lamp-urgent", { seconds: 1, every: 2 }, (f, k) => {
-    lit(burn, 0.8 + 0.2 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU)), true)(f);
+    lit(burn, 0.65 + 0.35 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU)), true, redGlint)(f);
     for (const sp of SPARKS) {
       const t = (k / BEATS + sp.phase) % 1;
       const x = LAMP_X + sp.x + sp.lean * t * t, u = LAMP_U + 14 + sp.rise * t;
@@ -432,7 +505,7 @@ function generate() {
       f.tone(i, j, { surface: spark, tone: clamp(1 - t, 0.2, 1) });
     }
   }).either("lamp").when("urgent");
-  g.toneStill("lamp-lit", {}, lit(flame, 1, false)).either("lamp").when("asking");
+  g.toneStill("lamp-lit", {}, lit(flame, 1, false, glint)).either("lamp").when("asking");
 
   return g.doc();
 }

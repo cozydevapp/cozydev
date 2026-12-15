@@ -312,7 +312,8 @@
         {
           "at": 4,
           "holds": [
-            "in:moonlight:0:0.05"
+            "in:moonlight:0:0.05",
+            "!shows:moon"
           ]
         }
       ]

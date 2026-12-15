@@ -104,15 +104,18 @@ scene belongs to its step; a later step redraws its own.
   step), in cells of 2 pt with a tone of 2, so a tone cell is a point, in densities 1 and 1.5, anchored at the bottom
   right and keeping to the strip, with the calm dark of the sky and the water under the text. The sky and the water are
   one toned field in fine blue-noise dots that goes on past the canvas, so the far shore's line runs on under the text
-  and sinks away with the fade; the far shore, a wooded fell, is a still in steps of 4 between two inks far apart,
-  coming out of the sky in dots at its edges; the mist is a loop in steps of 4 that sinks into the shore along its foot
-  and thins upward, its cover following the weather's `cover`. The boulders are smooth on top where the sky lights them,
-  edged in single points, cracked, and sink into dots at the waterline over their broken reflections. The moon and its
-  path on the water are a lift that follows `moonlight`. The question lights the lantern on the largest boulder: its
-  glass feeds the glow's wide reach and its iron the near one, and the stone and the water take that light warm through
-  `takes` and `lit`; the urgency burns it red, flares a ring of red sparks round it and sends sparks up, beating once a
-  second. Its moments: night, dusk and day, the question and the urgency in each, and a full and a new moon (`number
-  moonlight`). `SampleTests` holds its density 1 to its caps and its check.
+  and sinks away with the fade; over the canvas the water is a still of its own surface, which takes the lantern's
+  light where the sky hardly does. The far shore, a wooded fell, is a still in steps of 4 between two inks far apart,
+  coming out of the sky in dots at its edges; the mist is a loop in steps of 4 that sinks into the shore along its foot,
+  rises higher over the open water and thins upward, its cover following the weather's `cover`. The water runs in a
+  slow loop of horizontal streaks, and the moon's path on it shimmers in a loop of its own; both are lifts masked by
+  the boulders. The boulders are smooth on top where the sky lights them, edged in single points, cracked, and sink
+  into dots at the waterline over their broken reflections. The moon and its path follow `moonlight` and are gone at a
+  new moon. The question lights the lantern on the largest boulder: its glass feeds the glow's wide reach and its iron
+  the near one, the stone and the water take that light warm through `takes` and `lit`, and a warm broken column lies
+  in the water under it; the urgency burns it red, flares a ring of red sparks round it that beats once a second, sends
+  sparks up and turns the column red. Its moments: night, dusk and day, the question and the urgency in each, and a
+  full and a new moon (`number moonlight`). `SampleTests` holds its density 1 to its caps and its check.
 
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
