@@ -141,6 +141,52 @@ public enum GlyphFields {
             Float(grid.cellWidth / GlyphGrid.unit), Float(grid.cellHeight / GlyphGrid.unit), 0, 0)
     }
 
+    /// How many `float4` `GlyphTonedField` in GlyphTone.metal holds: its direction, its place, its unit, and one a
+    /// step of its tones.
+    static let tonedUniforms = 3 + GlyphCaps.rampSteps
+
+    /// Whether a tone field writes tone that can be drawn: a length over 0 and finite, and a tone at least, none of
+    /// whose numbers is not a number. A field made by hand that cannot is not laid.
+    static func lays(_ field: GlyphTone) -> Bool {
+        guard let toned = field.toned, field.length > 0, field.length.isFinite else { return false }
+        return !toned.steps.isEmpty && toned.steps.allSatisfy { !$0.at.isNaN && !$0.tone.isNaN }
+    }
+
+    /// The uniforms of a tone field that writes tone (R2) into `u`, which holds `tonedUniforms` of them, for the tone
+    /// grid of `grid` at `tone` tone cells a cell's side, its cells naming `named`, its surface plus one; a field
+    /// `lays` turns down is laid as tone 0. It is laid over the whole tone grid, each tone cell's distance taken from its middle, so it
+    /// goes on past the canvas as a field of marks does; its point is in density 1's canvas cells, handed to the
+    /// shader in tone cells from the canvas's top-left, and its distance is counted in units of `GlyphGrid.unit`
+    /// points, as its length is. Every number is bounded here again, so a field made by hand cannot trap the engine.
+    static func toned(
+        _ field: GlyphTone, surface named: UInt32, grid: GlyphGrid, tone: Int, into u: inout [SIMD4<Float>]
+    ) {
+        let drawn = lays(field)
+        let steps = drawn ? Array(field.toned?.steps.prefix(GlyphCaps.rampSteps) ?? []) : [.init(at: 0, tone: 0)]
+        let length = drawn ? field.length : 1
+        let side = Double(max(tone, 1)), d = grid.fit.density
+        switch field.from {
+        case .top: u[0] = SIMD4(0, 0, 0, Float(length))
+        case .left: u[0] = SIMD4(1, 0, 0, Float(length))
+        case .point(let column, let row):
+            u[0] = SIMD4(
+                2, Float((Double(column) + 0.5) * d * side), Float((Double(row) + 0.5) * d * side), Float(length))
+        }
+        u[1] = SIMD4(
+            Float(Double(grid.canvasColumn) * side), Float(Double(grid.canvasRow) * side), Float(steps.count),
+            Float(named) / 255)
+        u[2] = SIMD4(
+            Float(grid.cellWidth / side / GlyphGrid.unit), Float(grid.cellHeight / side / GlyphGrid.unit), 0, 0)
+        for k in 0..<GlyphCaps.rampSteps {
+            guard k < steps.count else {
+                u[3 + k] = .zero
+                continue
+            }
+            let step = steps[k]
+            u[3 + k] = SIMD4(Float(min(max(step.at, 0), 1)), Float(min(max(step.tone, 0), 1)), 0, 0)
+        }
+    }
+
     // MARK: particles@1
 
     /// `GlyphParticleField` in Glyphs.metal: the grid's size, and the particles' mark, size and ink, and whether their

@@ -585,8 +585,13 @@ public enum GlyphFile {
                         }
                     }
                 case .tone(let tone):
-                    guard (1...GlyphCaps.rampSteps).contains(tone.ramp.count) else {
-                        throw GlyphFileError("\(at): a ramp of \(tone.ramp.count) steps, it must be 1 to \(GlyphCaps.rampSteps)")
+                    if let toned = tone.toned {
+                        try judgeTonedField(toned, ramp: tone.ramp.count, theme: theme, at: at)
+                    } else {
+                        guard (1...GlyphCaps.rampSteps).contains(tone.ramp.count) else {
+                            throw GlyphFileError(
+                                "\(at): a ramp of \(tone.ramp.count) steps, it must be 1 to \(GlyphCaps.rampSteps)")
+                        }
                     }
                     guard tone.length > 0 else { throw GlyphFileError("\(at): length \(tone.length), it must be over 0") }
                     if case .point(let column, let row) = tone.from,
@@ -831,6 +836,32 @@ public enum GlyphFile {
             try within(material.gain, GlyphCaps.cloudCharGain, "\(at): gain")
             try within(material.dim, 0...1, "\(at): dim")
             if let ground = material.ground { try ink(ground, "\(at): ground") }
+        }
+    }
+
+    /// A tone field that writes tone (R2): in a theme whose canvas has a tone cell, without a ramp, naming one of the
+    /// theme's surfaces, with 2 to `GlyphCaps.rampSteps` tones whose `at` rises over 0...1 and whose tone is 0...1.
+    private static func judgeTonedField(_ toned: GlyphTone.Toned, ramp: Int, theme: GlyphTheme, at: String) throws {
+        guard ramp == 0 else {
+            throw GlyphFileError("\(at): both a ramp and tones; a tone field writes marks or tone, not both")
+        }
+        guard theme.canvas.toneCell != nil else {
+            throw GlyphFileError("\(at): a tone field in tone, and the canvas has no tone cell (its tone)")
+        }
+        guard (0..<theme.surfaces.count).contains(toned.surface) else {
+            throw GlyphFileError(
+                "\(at): names surface \(toned.surface), and the theme has \(theme.surfaces.count) surfaces")
+        }
+        guard (2...GlyphCaps.rampSteps).contains(toned.steps.count) else {
+            throw GlyphFileError(
+                "\(at): \(toned.steps.count) tones, it must be 2 to \(GlyphCaps.rampSteps)")
+        }
+        for (s, step) in toned.steps.enumerated() {
+            try within(step.at, 0...1, "\(at): tones[\(s)] at")
+            try within(step.tone, 0...1, "\(at): tones[\(s)] tone")
+            if s > 0, step.at <= toned.steps[s - 1].at {
+                throw GlyphFileError("\(at): tones[\(s)] does not rise in at")
+            }
         }
     }
 
@@ -1364,10 +1395,19 @@ public enum GlyphFile {
                     case .left: "left"
                     case .point(let column, let row): ["column": column, "row": row]
                     }
-                    object["params"] = [
-                        "from": from, "length": tone.length,
-                        "ramp": tone.ramp.map { ["at": $0.at, "ink": $0.ink, "mark": $0.mark.rawValue, "size": $0.size] },
-                    ] as [String: Any]
+                    var params: [String: Any] = ["from": from, "length": tone.length]
+                    // A field that writes tone holds its surface and tones in place of its ramp (R2); one that holds
+                    // both is written as it is, for the reader to refuse.
+                    if tone.toned == nil || !tone.ramp.isEmpty {
+                        params["ramp"] = tone.ramp.map {
+                            ["at": $0.at, "ink": $0.ink, "mark": $0.mark.rawValue, "size": $0.size]
+                        }
+                    }
+                    if let toned = tone.toned {
+                        params["surface"] = toned.surface
+                        params["tones"] = toned.steps.map { [$0.at, $0.tone] }
+                    }
+                    object["params"] = params
                 case .particles(let particles):
                     object["field"] = "particles@1"
                     var params: [String: Any] = [
@@ -1916,7 +1956,7 @@ private struct GlyphShape {
                                 wavelength: try d.double("wavelength"), strength: try d.double("strength"))
                         }() : nil))
                 case "tone@1":
-                    let p = try entry.object("params", keys: ["from", "length", "ramp"])
+                    let p = try entry.object("params", keys: ["from", "length", "ramp", "surface", "tones"])
                     let from: GlyphTone.From
                     switch p.object["from"] {
                     case let word as String where word == "top": from = .top
@@ -1926,16 +1966,44 @@ private struct GlyphShape {
                         let point = try p.object("from", keys: ["column", "row"])
                         from = .point(column: try point.int("column"), row: try point.int("row"))
                     }
-                    let ramp = try p.list("ramp")
-                    guard ramp.count <= GlyphCaps.rampSteps else {
-                        throw GlyphFileError("\(named): a ramp of \(ramp.count) steps, over \(GlyphCaps.rampSteps)")
-                    }
-                    field = .tone(GlyphTone(
-                        from: from, length: try p.double("length"),
-                        ramp: try p.objects("ramp", keys: ["at", "ink", "mark", "size"]).map {
+                    // A field that writes tone has a surface and tones in place of its ramp (R2).
+                    let tones = p.has("tones") || p.has("surface")
+                    var steps: [GlyphTone.Step] = []
+                    if !tones || p.has("ramp") {
+                        let ramp = try p.list("ramp")
+                        guard ramp.count <= GlyphCaps.rampSteps else {
+                            throw GlyphFileError("\(named): a ramp of \(ramp.count) steps, over \(GlyphCaps.rampSteps)")
+                        }
+                        steps = try p.objects("ramp", keys: ["at", "ink", "mark", "size"]).map {
                             .init(at: try $0.double("at"), ink: try $0.int("ink"), mark: try $0.mark("mark"),
                                   size: try $0.int("size"))
-                        }))
+                        }
+                    }
+                    var toned: GlyphTone.Toned?
+                    if tones {
+                        let list = try p.list("tones")
+                        guard list.count <= GlyphCaps.rampSteps else {
+                            throw GlyphFileError("\(named): \(list.count) tones, over \(GlyphCaps.rampSteps)")
+                        }
+                        toned = GlyphTone.Toned(
+                            surface: try p.int("surface"),
+                            steps: try list.enumerated().map { k, pair in
+                                // A number that is not true or false, and finite.
+                                func finite(_ any: Any) -> Double? {
+                                    guard let number = any as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                                        number.doubleValue.isFinite
+                                    else { return nil }
+                                    return number.doubleValue
+                                }
+                                guard let pair = pair as? [Any], pair.count == 2, let at = finite(pair[0]),
+                                    let tone = finite(pair[1])
+                                else {
+                                    throw GlyphFileError("\(named): tones[\(k)] is not a pair of numbers [at, tone]")
+                                }
+                                return .init(at: at, tone: tone)
+                            })
+                    }
+                    field = .tone(GlyphTone(from: from, length: try p.double("length"), ramp: steps, toned: toned))
                 case "particles@1":
                     let p = try entry.object("params", keys: [
                         "count", "area", "velocity", "spread", "life", "mark", "size", "ink", "over", "fade", "tail",

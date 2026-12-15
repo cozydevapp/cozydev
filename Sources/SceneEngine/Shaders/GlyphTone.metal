@@ -7,7 +7,8 @@ using namespace metal;
 //      a texture the size of the tone grid, as a still's cells are drawn into its plate (Glyphs.metal);
 //   2. the tone grid's pass: every showing tone layer laid in stack order into three textures of one texel a tone cell
 //      (R3), a still and a part from its plate, a loop's and a clip's frame as points, and the clouds in tone gathered
-//      (R10) at the first one's place as full cells of step 1: `base` (r the tone, g the
+//      (R10) at the first one's place and each tone field that writes tone at its own, as full cells of step 1:
+//      `base` (r the tone, g the
 //      surface plus one in its low six bits and the step's code in its high two, b the layer's mover in its high four
 //      bits), `veil` (a sinking cell over it, its coverage in b's low four bits) and `lift` (r the tone a lift adds, g
 //      the step's code in its high two bits). Each attachment is blended by an alpha the fragment gives it, 1 to
@@ -140,6 +141,41 @@ fragment GlyphToneGridOut glyph_tone_gathered_lay_fragment(GlyphFullOut in [[sta
     if (!(won.a > 0.0)) discard_fragment();
     GlyphToneGridOut out;
     out.base = float4(won.r, won.g, 0.0, 1.0);
+    out.veil = float4(0.0, 0.0, 0.0, 1.0);
+    out.lift = float4(0.0, 0.0, 0.0, 1.0);
+    return out;
+}
+
+// A tone field that writes tone (GlyphFields.toned, R2): its tone a tone cell by the distance from the canvas's top
+// row, its left column or a point, counted in units from the tone cell's middle and taken along its line of steps,
+// held flat outside them and linear between. Laid over the whole tone grid as full cells of step 1 in its surface, so
+// it goes on past the canvas as a field of marks does.
+struct GlyphTonedField {
+    float4 from;     // x: 0 top, 1 left, 2 a point; y, z: the point in tone cells from the canvas's top-left; w: the length
+    float4 place;    // x, y: the canvas's top-left in the tone grid's texels; z: how many steps; w: the surface plus one / 255
+    float4 unit;     // x, y: units a tone cell across and down
+    float4 step[8];  // x: at, y: tone
+};
+
+fragment GlyphToneGridOut glyph_tone_field_lay_fragment(GlyphFullOut in [[stage_in]],
+                                                        constant GlyphTonedField &t [[buffer(0)]]) {
+    float2 c = floor(in.position.xy) + 0.5 - t.place.xy;
+    uint kind = uint(t.from.x);
+    float2 k = t.unit.xy;
+    float d = kind == 0u ? c.y * k.y : kind == 1u ? c.x * k.x : length((c - t.from.yz) * k);
+    float value = clamp(d / max(t.from.w, 1e-6), 0.0, 1.0);
+    int n = int(t.place.z);
+    float tone = t.step[0].y;
+    for (int s = 1; s < n; s++) {
+        float4 a = t.step[s - 1], b = t.step[s];
+        if (value >= b.x) {
+            tone = b.y;
+        } else if (value > a.x) {
+            tone = mix(a.y, b.y, (value - a.x) / max(b.x - a.x, 1e-6));
+        }
+    }
+    GlyphToneGridOut out;
+    out.base = float4(tone, t.place.w, 0.0, 1.0);
     out.veil = float4(0.0, 0.0, 0.0, 1.0);
     out.lift = float4(0.0, 0.0, 0.0, 1.0);
     return out;

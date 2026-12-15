@@ -496,6 +496,39 @@ import CozyCore
         #expect(plainStats.tonePasses == 0)
     }
 
+    /// A tone field that writes tone is laid over the whole tone grid, so it goes on left of the canvas as a field of
+    /// marks does; it takes its place in the stack as any tone entry.
+    @Test func aToneFieldInASurfaceGoesOnOutsideTheCanvas() throws {
+        // From the top over the grid's 600 pt, which are 200 units of 3 pt, tone 0 at the top to 1 at the bottom.
+        let field = GlyphEntry.field(
+            name: "dusk",
+            .tone(GlyphTone(
+                from: .top, length: 200, ramp: [],
+                toned: GlyphTone.Toned(surface: 0, steps: [.init(at: 0, tone: 0), .init(at: 1, tone: 1)]))),
+            when: [], follows: [])
+        // With the text to 400 pt the scene's area begins at 448 pt and the fade at 288 pt; the canvas begins at 720
+        // pt (pixel 1 440). The block is 64 tone cells (128 pixels) wide, 192 tone cells left of the canvas, 528 to
+        // 592 pt; its bands are 64 tone cells high around 150 pt and 450 pt down.
+        let x = 1056..<1184
+        func share(_ image: RGBAImage, middle: Int) -> Double {
+            Self.share(Self.pixels(image, x: x, y: (middle - 64)..<(middle + 64)), Self.isWhite)
+        }
+        let (image, _) = try render(
+            Self.theme([field], surfaces: [Self.blackAndWhite()]), textRight: 400)
+        let quarter = share(image, middle: 300), threeQuarters = share(image, middle: 900)
+        #expect(abs(quarter - 0.25) <= 1.0 / 16, "a quarter down: \(quarter)")
+        #expect(abs(threeQuarters - 0.75) <= 1.0 / 16, "three quarters down: \(threeQuarters)")
+
+        // A red still in the canvas: laid after the field it covers it, laid before it is covered by it.
+        let still = Self.toneStill("still", Self.block(tone: 255, surface: 1))
+        let region = Self.region(left: 1440)
+        let surfaces = [Self.blackAndWhite(), Self.plain(Self.red)]
+        let (after, _) = try render(Self.theme([field, still], surfaces: surfaces), textRight: 400)
+        #expect(Self.pixels(after, x: region.x, y: region.y).allSatisfy { $0 == Scene.red })
+        let (before, _) = try render(Self.theme([still, field], surfaces: surfaces), textRight: 400)
+        #expect(Self.pixels(before, x: region.x, y: region.y).allSatisfy(Self.isPure))
+    }
+
     @Test func aToneGridPassThatLaysNothingGivesNoTime() throws {
         // A loop whose showing frame holds no tone cell: the tone grid's pass is encoded and lays nothing, so its
         // samples say nothing; a loop whose frame holds cells is timed.

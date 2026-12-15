@@ -402,8 +402,9 @@ public struct GlyphWaves: Equatable, Sendable, Codable {
     }
 }
 
-/// `tone@1`: a ramp of ink, mark and size laid by the distance from an edge or a point, over `length` units. Its point
-/// is in the canvas's cells; a unit is `GlyphGrid.unit` of the theme's points, a cell's side in a 3 × 3 cell.
+/// `tone@1`: a ramp of ink, mark and size laid by the distance from an edge or a point, over `length` units, or with
+/// `toned` a tone in a surface laid so. Its point is in the canvas's cells; a unit is `GlyphGrid.unit` of the theme's
+/// points, a cell's side in a 3 × 3 cell.
 public struct GlyphTone: Equatable, Sendable, Codable {
     public struct Step: Equatable, Sendable, Codable {
         public var at: Double, ink: Int, mark: GlyphMark, size: Int
@@ -453,13 +454,39 @@ public struct GlyphTone: Equatable, Sendable, Codable {
         }
     }
 
-    /// `ramp` has 1 to 8 steps, rising in `at`.
-    public var from: From, length: Double, ramp: [Step]
+    /// A tone field that writes tone (R2): its tone cells in a surface, a tone by the distance along its line of steps,
+    /// laid over the whole tone grid as full cells of step 1. `surface` is one of the theme's surfaces; `steps` are 2
+    /// to `GlyphCaps.rampSteps`, `at` rising over 0...1 and `tone` 0...1, the tone held flat outside them and linear
+    /// between.
+    public struct Toned: Equatable, Sendable, Codable {
+        public struct Step: Equatable, Sendable, Codable {
+            public var at: Double, tone: Double
 
-    public init(from: From, length: Double, ramp: [Step]) {
+            public init(at: Double, tone: Double) {
+                self.at = at
+                self.tone = tone
+            }
+        }
+
+        public var surface: Int
+        public var steps: [Step]
+
+        public init(surface: Int, steps: [Step]) {
+            self.surface = surface
+            self.steps = steps
+        }
+    }
+
+    /// `ramp` has 1 to 8 steps, rising in `at`; it is empty in a field that writes tone.
+    public var from: From, length: Double, ramp: [Step]
+    /// Set for a field that writes tone in a surface rather than marks in cells; nil for a field of marks.
+    public var toned: Toned?
+
+    public init(from: From, length: Double, ramp: [Step], toned: Toned? = nil) {
         self.from = from
         self.length = length
         self.ramp = ramp
+        self.toned = toned
     }
 }
 

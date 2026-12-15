@@ -1117,6 +1117,8 @@ public final class GlyphScene: SceneSelfDrawing {
                         }
                         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                     case .tone(let tone):
+                        // A field that writes tone is laid in the tone grid's pass, and writes no cell.
+                        guard tone.toned == nil else { continue }
                         GlyphFields.tone(tone, grid: grid, into: &toneUniforms)
                         encoder.setRenderPipelineState(pipelines.tone)
                         toneUniforms.withUnsafeBytes {
@@ -1283,11 +1285,12 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// Whether an entry writes cells when it shows: a layer of cells, a field of marks in the grid, a cloud in
-    /// characters. A free layer, a free field, a cloud of points, a tone layer and, in light mode, a particles field
-    /// write none.
+    /// characters. A free layer, a free field, a cloud of points, a tone layer, a tone field that writes tone and, in
+    /// light mode, a particles field write none.
     private func writesCells(_ entry: Int, light: Bool) -> Bool {
         switch theme.stack[entry] {
         case .field(_, .particles(let particles), _, _): return particles.free == nil && !light
+        case .field(_, .tone(let tone), _, _): return tone.toned == nil
         case .field: return true
         case .layer(let layer):
             if let cloud = layer.cloud { return cloud.chars }

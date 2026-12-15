@@ -14,6 +14,13 @@ final class GlyphTones {
     private let platePoints, layPlate, layPoints, liftPlate, liftPoints, image: MTLRenderPipelineState
     /// The clouds in tone gathered (R10), laid as full cells of step 1: made only for a theme with a cloud in tone.
     private let layGathered: MTLRenderPipelineState?
+    /// The tone fields that write tone, laid as full cells of step 1: made only for a theme with one.
+    private let layField: MTLRenderPipelineState?
+    /// The tone fields that write tone in a surface the theme can draw, by stack index, with the byte their cells name
+    /// it by; one in any other surface, or whose length or tones cannot be drawn, is not laid and does not show (R2).
+    let fields: [Int: (field: GlyphTone, named: UInt32)]
+    /// A tone field's uniforms, `GlyphFields.tonedUniforms` of them.
+    private var fieldUniforms = [SIMD4<Float>](repeating: .zero, count: GlyphFields.tonedUniforms)
     /// The toned image that reads the glow's reaches: made only for a theme with a glow whose surfaces take it or whose
     /// glow has haze. A frame without a glow draws `image`, which reads none of it.
     private let litImage: MTLRenderPipelineState?
@@ -84,6 +91,16 @@ final class GlyphTones {
             records += record
         }
         drawnSurfaces = drawn
+        var fields: [Int: (field: GlyphTone, named: UInt32)] = [:]
+        for i in traits.tonedFields where theme.stack.indices.contains(i) {
+            guard case .field(_, .tone(let field), _, _) = theme.stack[i], let toned = field.toned,
+                (0..<held.count).contains(toned.surface), drawn >> UInt32(toned.surface) & 1 == 1,
+                GlyphFields.lays(field)
+            else { continue }
+            // The surface plus one, of a step of 1.
+            fields[i] = (field, UInt32(toned.surface + 1))
+        }
+        self.fields = fields
         if records.isEmpty { records = [UInt32](repeating: 0, count: Self.recordWords) }
         guard
             let buffer = records.withUnsafeBytes({
@@ -147,6 +164,7 @@ final class GlyphTones {
         liftPoints = try lay("glyph_tone_point_vertex", "glyph_tone_point_lift_fragment", lift: true)
         layGathered = traits.toneClouds.isEmpty
             ? nil : try lay("glyph_full_vertex", "glyph_tone_gathered_lay_fragment", lift: false)
+        layField = fields.isEmpty ? nil : try lay("glyph_full_vertex", "glyph_tone_field_lay_fragment", lift: false)
 
         // Source-over, its alpha 0 where no tone cell lies, so the target shows there.
         func image(near: Bool, wide: Bool) throws -> MTLRenderPipelineState {
@@ -337,8 +355,9 @@ final class GlyphTones {
     /// The plates of the tone stills and parts in the view's first frame at its size, then, in a frame where a tone
     /// entry of `draws` shows, the tone grid's pass: cleared to no cell, then each showing tone layer laid in stack
     /// order, a still and a part from its plate and a loop's and a clip's frame as points, each by its coverage or as a
-    /// lift (R3), and `gathered`, the clouds in tone gathered this frame, at the stack place of the first of them that
-    /// shows, as full cells of step 1 (R10). `grid` is the frame's grid and `tone` the canvas's tone cells a cell's
+    /// lift (R3), a tone field that writes tone by one draw over the whole grid as full cells of step 1, and
+    /// `gathered`, the clouds in tone gathered this frame, at the stack place of the first of them that shows, as full
+    /// cells of step 1 (R10). `grid` is the frame's grid and `tone` the canvas's tone cells a cell's
     /// side. With `timing` the tone grid's pass, not the plates', is sampled under `LayerTimer.tone` (R13).
     func encodeGrid(
         _ draws: [GlyphDraw], layers: Layers, textures: Textures, grid: GlyphGrid, tone: Int,
@@ -378,7 +397,9 @@ final class GlyphTones {
                 }
             }
         }
-        let showing = draws.filter { layers.layers[$0.entry] != nil || $0.entry == gathered?.first }
+        let showing = draws.filter {
+            layers.layers[$0.entry] != nil || $0.entry == gathered?.first || fields[$0.entry] != nil
+        }
         guard !showing.isEmpty else { return encoded }
         let pass = MTLRenderPassDescriptor()
         for (i, texture) in [textures.base, textures.veil, textures.lift].enumerated() {
@@ -402,6 +423,16 @@ final class GlyphTones {
             if let gathered, draw.entry == gathered.first, let layGathered {
                 encoder.setRenderPipelineState(layGathered)
                 encoder.setFragmentTexture(gathered.texture, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+                drew = true
+                continue
+            }
+            if let (field, named) = fields[draw.entry], let layField {
+                GlyphFields.toned(field, surface: named, grid: grid, tone: tone, into: &fieldUniforms)
+                encoder.setRenderPipelineState(layField)
+                fieldUniforms.withUnsafeBytes {
+                    encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
+                }
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 drew = true
                 continue

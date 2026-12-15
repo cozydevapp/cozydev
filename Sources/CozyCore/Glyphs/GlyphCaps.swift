@@ -307,7 +307,7 @@ public enum GlyphCaps {
             guard case .field(let name, let field, _, let follows) = entry else { continue }
             switch field {
             case .waves(let waves): see("waves in a field", waves.waves.count, name)
-            case .tone(let tone): see("steps in a ramp", tone.ramp.count, name)
+            case .tone(let tone): see("steps in a ramp", tone.toned?.steps.count ?? tone.ramp.count, name)
             case .particles(let particles) where particles.free != nil:
                 let count = grains(particles, follows: follows)
                 see("free grains in a field", count, name)

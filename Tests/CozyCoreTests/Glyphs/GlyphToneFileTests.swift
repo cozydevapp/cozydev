@@ -111,6 +111,18 @@ import Testing
         return theme
     }
 
+    /// A tone field that writes tone in `surface` from the top, by `steps` of (at, tone).
+    static func toneField(
+        surface: Int = 2, steps: [(Double, Double)] = [(0, 0.1), (0.4, 0.9), (1, 0.5)], ramp: [GlyphTone.Step] = []
+    ) -> GlyphEntry {
+        .field(
+            name: "dusk",
+            .tone(GlyphTone(
+                from: .point(column: 10, row: 20), length: 40, ramp: ramp,
+                toned: GlyphTone.Toned(surface: surface, steps: steps.map { .init(at: $0.0, tone: $0.1) }))),
+            when: [], follows: [])
+    }
+
     /// A theme that fits: the toned theme in density 1.
     static var fitting: GlyphTheme { toned() }
 
@@ -160,6 +172,20 @@ import Testing
         }
     }
 
+    @Test func aTonedToneFieldIsKeptThroughTheFile() throws {
+        var theme = Self.fitting
+        theme.stack.append(Self.toneField())
+        let file = try GlyphFile.write(theme)
+        let back = try GlyphFile.read(file)
+        #expect(back == theme)
+        // Its params hold its surface and its tones in place of a ramp (R2).
+        let parts = GlyphDensityFileTests.Parts(file).head
+        let stack = try #require(parts["stack"] as? [[String: Any]])
+        let params = try #require(stack.first { $0["name"] as? String == "dusk" }?["params"] as? [String: Any])
+        #expect(Set(params.keys) == ["from", "length", "surface", "tones"], "\(params.keys)")
+        #expect(GlyphTraits(of: back).tone)
+    }
+
     @Test func aThemeWithoutToneIsWrittenWithoutItsKeys() throws {
         let plain = GlyphCloudTests.theme(points: [GlyphCloudTests.point()])
         let head = GlyphDensityFileTests.Parts(try GlyphFile.write(plain)).head
@@ -176,7 +202,8 @@ import Testing
         case layerWithoutToneCell, toneOfThree, notWhole, tooManySurfaces, rampOfOne, rampOfNine, rampInk, litCount,
              dither, takes, grain, gloss, emitsReach, emitsNothing, stepOfThree, namesSurface, outside, spare,
              liftSurface, liftCoverage, freeToneLayer, toneLayerEmit, both, cloudWithoutToneCell, pointSurface,
-             frontPoints, frontLift, frontReach, frontStrength, plates
+             frontPoints, frontLift, frontReach, frontStrength, plates, fieldBoth, fieldSurface, fieldRise, fieldOneStep,
+             fieldWithoutToneCell
 
         var testDescription: String { "\(self)" }
 
@@ -205,6 +232,11 @@ import Testing
             case .both: "both"
             case .frontPoints, .frontLift, .frontReach, .frontStrength: "front"
             case .plates: "plate"
+            case .fieldBoth: "both"
+            case .fieldSurface: "names surface"
+            case .fieldRise: "rise"
+            case .fieldOneStep: "tones"
+            case .fieldWithoutToneCell: "tone cell"
             }
         }
 
@@ -280,6 +312,16 @@ import Testing
                     layer.cells = Data()
                     layer.frames = Array(repeating: GlyphFrame(first: 0, shades: 0, puts: 0), count: parts)
                 }
+            case .fieldBoth:
+                theme.stack.append(T.toneField(ramp: [.init(at: 0, ink: 1, mark: .dot, size: 3)]))
+            case .fieldSurface: theme.stack.append(T.toneField(surface: fitting.surfaces.count))
+            case .fieldRise: theme.stack.append(T.toneField(steps: [(0, 0.1), (0.5, 0.2), (0.5, 0.3)]))
+            case .fieldOneStep: theme.stack.append(T.toneField(steps: [(0, 0.5)]))
+            case .fieldWithoutToneCell:
+                // Nothing in tone but the field.
+                theme.canvas.tone = nil
+                theme.surfaces = []
+                theme.stack = T.base().stack + [T.toneField(surface: 0)]
             }
             return theme
         }
