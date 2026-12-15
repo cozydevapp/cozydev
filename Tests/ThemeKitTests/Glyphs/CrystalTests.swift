@@ -43,10 +43,10 @@ import Testing
     // MARK: The druse
 
     /// Where a grown form can reach, in points of the canvas, x from its left and u up from its floor: it mirrors
-    /// `PLACE.crystalBox` in wood.js, `ROOT_X` ± 46 across and from 2 pt under the root (`PLACE.root.u`, 74) to 118 over
-    /// it; the bake refuses a form that reaches within 2 pt of its edge at any angle of its turn (druse.js). And the air
-    /// over it, which the dust rises through and no form reaches.
-    static let crystalBox = (x0: 76.0, x1: 168.0, u0: 72.0, u1: 192.0)
+    /// `PLACE.crystalBox` in wood.js, `ROOT_X` (110) ± 46 × `DRUSE_SIZE` (1.3) across and from 2 pt under the root
+    /// (`PLACE.root.u`, 92) to 118 × 1.3 over it; the bake refuses a form that reaches within 2 pt of its edge at any
+    /// angle of its turn (druse.js). And the air over it, which the dust rises through and no form reaches.
+    static let crystalBox = (x0: 50.2, x1: 169.8, u0: 90.0, u1: 245.4)
     static let airOver = (x0: crystalBox.x0, x1: crystalBox.x1, u0: crystalBox.u1, u1: crystalBox.u1 + 68)
 
     /// The frames at `ticks` of an autumn night with Monday's numbers pinned from the first tick, as a moment's run
@@ -120,6 +120,33 @@ import Testing
         }
         #expect(pixels > 0, "no grown form in the crystal's box")
         #expect(5 * woven >= 3 * pixels, "\(woven) of the form's \(pixels) pixels are of its surfaces' inks")
+    }
+
+    /// A new day's crystal reads as a crystal from the room and not as a nub on the stone (it once stood about 15 pt
+    /// over it, a speck at the window's size): with no hours worked, Monday's seed stands at least 25 pt over the root,
+    /// read as the highest pixel in the crystal's box that is of one of the inks of its form's surfaces past their
+    /// darkest (which lies within an ink of the night's air), by night.
+    @Test func aNewDaysSeedStandsTallOverTheStone() throws {
+        let theme = Self.baked
+        let frame = try Self.frames(["worked": 0, "activity": 0], at: [20 * 24 + 1])[0]
+        let form = try #require(theme.layers.first { $0.name == "crystal-1" && $0.cloud != nil }, "no form crystal-1")
+        let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
+        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
+        let inks = surfaces.flatMap { theme.surfaces[$0].ramp.dropFirst().map { night.colours[$0] } }
+        let box = Self.crystalBox
+        let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
+        var top: Double?
+        rows: for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                let i = (y * frame.width + x) * 4
+                if inks.contains(where: { ink in
+                    abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                        && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+                }) { top = floor - Double(y) / scale; break rows }
+            }
+        }
+        let high = try #require(top, "no seed in the crystal's box")
+        #expect(high - Self.root.u >= 25, "the seed's top stands \(high - Self.root.u) pt over the root")
     }
 
     /// Points are only ever added, so the first a form draws are its seed: every one of its first 5 % lies in the
@@ -251,7 +278,7 @@ import Testing
 
     /// Where he stands by the stone (`PLACE.manStands` in wood.js, his feet's middle) and his frame, 23 × 22 pt (visit.js,
     /// `BOX`), in points of the canvas; his box is read from these two.
-    static let manStands = (x: 206.0, u: 12.0)
+    static let manStands = (x: 208.0, u: 12.0)
     static let manFrame = (width: 23.0, height: 22.0)
     static var manBox: (x0: Double, x1: Double, u0: Double, u1: Double) {
         (manStands.x - manFrame.width / 2, manStands.x + manFrame.width / 2, manStands.u, manStands.u + manFrame.height)
@@ -303,8 +330,9 @@ import Testing
     // MARK: The wait
 
     /// The stone and the floor at its foot, in points of the canvas: `PLACE.stoneBox` in wood.js (the stone's middle
-    /// ± its reach, from 10 pt under its foot to 4 over its top).
-    static let stoneBox = (x0: 66.0, x1: 188.0, u0: 4.0, u1: 78.0)
+    /// ± its reach, from 10 pt under its foot to 4 over its top), and its middle, `STONE.x`.
+    static let stoneBox = (x0: 41.0, x1: 197.0, u0: 4.0, u1: 96.0)
+    static let stoneMiddle = 118.0
 
     /// The pixels of a box of the canvas that are of one of `inks` (each channel within `sameInk` of it).
     static func ofInk(_ image: RGBAImage, _ inks: [RGB], in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
@@ -360,7 +388,7 @@ import Testing
     @Test func theFullFrostStandsInNeedlesOnTheGapsSide() throws {
         let inks = try Self.frostInks()
         let image = try Self.frames(["waited": 45], at: [30 * 24 + 1])[0]
-        let (far, near) = Self.halves(Self.stoneBox, at: 126)
+        let (far, near) = Self.halves(Self.stoneBox, at: Self.stoneMiddle)
         let (left, right) = (Self.ofInk(image, inks, in: far), Self.ofInk(image, inks, in: near))
         #expect(right >= 2 * left, "frost pixels on the stone's far half, \(left), and on its half toward the gap, \(right)")
         let scale = Double(GlyphShot.scale), x0 = Double(image.width) / scale - 256, floor = Double(image.height) / scale
@@ -447,7 +475,7 @@ import Testing
 
     /// Where the crystal stands on the stone's crown, in points of the canvas: `PLACE.root` in wood.js (`ROOT_X` and the
     /// stone's top there). The spirits keep to its left, the man to its right.
-    static let root = (x: 122.0, u: 74.0)
+    static let root = (x: 110.0, u: 92.0)
 
     /// While the spirits and the visit play at once, they never cross: at every other second from the spirits' start to
     /// their end, the frame with both differs from the frame with the visit alone only left of the stone's crown, and
@@ -502,8 +530,8 @@ import Testing
         }
     }
 
-    /// The lantern's flame, `PLACE.fire` in wood.js (the hook at u 167, the flame 12 pt under it), in points of the canvas.
-    static let fire = (x: 190.0, u: 155.0)
+    /// The lantern's flame, `PLACE.fire` in wood.js (the hook at u 127, the flame 12 pt under it), in points of the canvas.
+    static let fire = (x: 190.0, u: 115.0)
 
     /// The urgency's light lies round the lantern and never runs up the trunks (it once filled the two near stems with
     /// red bars nearly 300 pt high, which read as trunks on fire): no tone cell the urgency lays, in any frame, lies more
@@ -639,8 +667,9 @@ import Testing
     }
 
     /// A stem of the wood, the second from the left, below the crowns: `STEMS[1]` in wood.js, its middle x 86 and 20 pt
-    /// wide, from over the stone's top to under its clump.
-    static let stemBox = (x0: 74.0, x1: 98.0, u0: 120.0, u1: 380.0)
+    /// wide, from over the crystal's box (the stem stands behind the crystal, which takes the moon's light by its own
+    /// follow) to under its clump.
+    static let stemBox = (x0: 74.0, x1: 98.0, u0: crystalBox.u1 + 2, u1: 380.0)
     /// The stone's box under the crystal's (`stoneBox` up to 2 pt under `crystalBox`), since the crystal takes the
     /// moon's light too, by its own follow.
     static let stoneUnderTheCrystal = (x0: stoneBox.x0, x1: stoneBox.x1, u0: stoneBox.u0, u1: crystalBox.u0 - 2)
@@ -661,7 +690,7 @@ import Testing
         let lit = try Self.frames(moon.merging(["moonlight": 0.6]) { $1 }, at: [tick])[0]
         let dark = try Self.frames(moon.merging(["moonlight": 0]) { $1 }, at: [tick])[0]
         let scale = Double(GlyphShot.scale)
-        for (name, box, middle) in [("stone", Self.stoneUnderTheCrystal, Double(126)), ("stem", Self.stemBox, 86.0)] {
+        for (name, box, middle) in [("stone", Self.stoneUnderTheCrystal, Self.stoneMiddle), ("stem", Self.stemBox, 86.0)] {
             let (far, near) = Self.halves(box, at: middle)
             let (dim, bright) = (Self.differing(lit, dark, in: far), Self.differing(lit, dark, in: near))
             let area = Int((near.x1 - near.x0) * (near.u1 - near.u0) * scale * scale)

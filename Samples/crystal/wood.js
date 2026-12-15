@@ -9,8 +9,10 @@
 // leaves the core alone to light the wood.
 
 // ---- the stone -----------------------------------------------------------------------------------------------------
-// A rounded granite boulder low in the strip, its foot in the floor, its crown a little flattened.
-const STONE = { x: 126, foot: 14, rx: 58, h: 60, lean: -0.12, seed: 4 };
+// A rounded granite boulder low in the strip, its foot in the floor, its crown a little flattened, large enough that it
+// and the druse on it stand as the strip's subject: with the lantern beside them they reach about 40 % up a window of
+// 600. Its right flank comes down beside where he stands, its left stops short of the leftmost stem's foot.
+const STONE = { x: 118, foot: 14, rx: 75, h: 78, lean: -0.12, seed: 4 };
 // How far (x, u) lies inside the stone, the outline ragged; under 1 is inside. Under the foot it goes on a little
 // into the floor, drawing in.
 function stoneIn(x, u) {
@@ -32,11 +34,15 @@ function stoneTopAt(x) {
 }
 
 // ---- the places ----------------------------------------------------------------------------------------------------
-const ROOT_X = 122;
+// The druse's size against the rule's own numbers (druse.js): its shafts, and so the box a grown form can reach, grow
+// by this. The crystal's root stands on the stone's crown, as far left as keeps the grown form's widest reach clear of
+// the lantern's stem (STEMS[2]), whose face toward the lantern takes its light.
+const DRUSE_SIZE = 1.3;
+const ROOT_X = 110;
 // The lantern's hook on its branch, and how it hangs: how far it swings to each side, in what time (ticks), and how
 // far below the hook its glass hangs. A lantern on a short bail swings as a pendulum of about a metre would, once in 2 s
 // (2π√(l/g)), a few degrees in the wood's still air; 2 s is the question's loop, so its frames meet the calm's.
-const LANTERN = { x: 190, u: 167, sway: 3 * Math.PI / 180, period: 48, reach: 12 };
+const LANTERN = { x: 190, u: 127, sway: 3 * Math.PI / 180, period: 48, reach: 12 };
 // The fire, the flame in the lantern's glass, beside the crystal's top and over where he stands: the grown form, at every
 // angle of its turn, stands clear of it.
 const FIRE_X = LANTERN.x;
@@ -49,16 +55,26 @@ const PLACE = {
   // Everything bright in it lies in the strip's right 150 pt (C4), and a band of crowns 20 pt deep lies over it in a
   // window of 600.
   gap: { x0: 155, x1: 225, u0: 532, u1: 578 },
-  // He comes in from the window's right edge behind the near stem and stands right of the stone (his feet).
+  // He comes in from the window's right edge behind the near stem (his feet).
   manEnters: { x: 262, u: 10 },
-  manStands: { x: 206, u: 12 },
 };
-// Where his light comes from, in the window (x right, y up, z toward the eye), from the middle of his box at (206, 23):
+// Where he stands: his feet's middle, his box (23 pt wide, visit.js) and the mug he holds out 3 pt before it a point
+// clear of the stone's right flank from his feet to his hat, so he stands at the stone, beside it and not before it.
+PLACE.manStands = (() => {
+  const feet = 12;
+  let flank = STONE.x;
+  for (let u = feet; u <= feet + 22; u += 0.5) for (let x = STONE.x; x < STONE.x + 2 * STONE.rx; x += 0.5) {
+    if (stoneIn(x, u) < 1) flank = Math.max(flank, x);
+  }
+  return { x: Math.ceil(flank + 1 + 3 + 11.5), u: feet };
+})();
+// Where his light comes from, in the window (x right, y up, z toward the eye), from the middle of his box:
 // `fire`, the side of him that takes the lantern's warm light, above him and a little to his left, and `key`, the light
 // he is shaded by, the lantern's and the gap's above it together (visit.js).
 PLACE.manLight = { fire: norm([-0.13, 0.95, 0.3]), key: norm([-0.2, 0.85, 0.48]) };
 // Where a grown form can reach: up from the root, leaning outward to each side.
-PLACE.crystalBox = { x0: ROOT_X - 46, x1: ROOT_X + 46, u0: PLACE.root.u - 2, u1: PLACE.root.u + 118 };
+PLACE.crystalBox = { x0: ROOT_X - 46 * DRUSE_SIZE, x1: ROOT_X + 46 * DRUSE_SIZE, u0: PLACE.root.u - 2,
+  u1: PLACE.root.u + 118 * DRUSE_SIZE };
 
 // The gap: an opening in the crowns high over the lantern where they fail to close, an irregular hole carved out of
 // their one mass, wider than tall, its lower left lobe where the moon rises into it and its lower right where it sets
@@ -107,7 +123,7 @@ function gapIn(x, u) {
 // The stems between the far wood and the stone: middle x at the foot, width, foot, lean (pt across over the height),
 // and for three of them the height where they run up into the crowns, which keeps half their dots up to it.
 const STEMS = [
-  { x: 42, w: 14, foot: 36, lean: 3, seed: 1 },
+  { x: STONE.x - STONE.rx - 13, w: 14, foot: 36, lean: 3, seed: 1 },
   { x: 86, w: 20, foot: 26, lean: -4, seed: 2, crown: 520 },
   { x: 176, w: 10, foot: 52, lean: 2, seed: 3, crown: 520 },
   { x: 210, w: 16, foot: 38, lean: -2, seed: 5, crown: 520 },
@@ -284,7 +300,7 @@ function fullAt(x, u) {
   }
   const near = stemAt(NEAR, x, u);
   if (near) return Math.abs(near.across) < 0.9 ? { what: "bark", stem: NEAR, across: near.across } : null;
-  if (x > 176 && x < 196 && u > 162 && u < 178 && branchAt(x, u) !== null) return null;
+  if (nearBranch(x, u) && branchAt(x, u) !== null) return null;
   let front = null;
   for (const s of STEMS.slice().sort((a, b) => b.foot - a.foot)) {
     const at = stemAt(s, x, u);
@@ -386,9 +402,11 @@ function drawFarStems(g, S) {
 // long after their needles are gone, running out a little rising to the right and thinning to the hook, with a twig
 // off it; its top lit from the gap. Its tone at (x, u), or null off it.
 const BRANCH = [
-  { a: [178.5, 171.5], b: [LANTERN.x + 3, LANTERN.u + 0.4], r0: 1.4, r1: 0.65 },
-  { a: [184.5, 169.6], b: [186.5, 174.5], r0: 0.6, r1: 0.45 },
+  { a: [LANTERN.x - 11.5, LANTERN.u + 4.5], b: [LANTERN.x + 3, LANTERN.u + 0.4], r0: 1.4, r1: 0.65 },
+  { a: [LANTERN.x - 5.5, LANTERN.u + 2.6], b: [LANTERN.x - 3.5, LANTERN.u + 7.5], r0: 0.6, r1: 0.45 },
 ];
+// The box the branch lies in, which the stills read it in.
+const nearBranch = (x, u) => x > LANTERN.x - 14 && x < LANTERN.x + 6 && u > LANTERN.u - 5 && u < LANTERN.u + 11;
 function branchAt(x, u) {
   for (const s of BRANCH) {
     const dx = s.b[0] - s.a[0], du = s.b[1] - s.a[1], n = dx * dx + du * du;
@@ -405,7 +423,7 @@ function branchAt(x, u) {
 function drawStems(g, S) {
   g.toneStill("stems", {}, (f) => {
     eachCell(f, (i, j, x, u) => {
-      const branch = x > 176 && x < 196 && u > 162 && u < 178 ? branchAt(x, u) : null;
+      const branch = nearBranch(x, u) ? branchAt(x, u) : null;
       if (branch !== null) { lay(f, i, j, S.bark, branch, 1); return; }
       // The gap's rim of needles reaching in, in single points, over the sky and the moon behind them.
       if (u > 500 && gapNeedle(x, u)) { f.tone(i, j, { surface: S.canopy, tone: 0.06 + 0.08 * vnoise(x / 1.5, u / 1.5) }); return; }

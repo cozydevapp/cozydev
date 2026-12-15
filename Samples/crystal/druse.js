@@ -39,7 +39,7 @@ const DRUSE_SPACING = 0.75;
 // to three points of it, its top ragged.
 const STEP = 6, HEART = 2;
 // The front: the last points drawn, the growing tip, lifted and feeding the near reach while the agents work.
-const FRONT = 600;
+const FRONT = Math.round(600 * DRUSE_SIZE * DRUSE_SIZE);
 
 // The thick shafts' and the small ones' sizes for a seed and a silhouette (`kind`): where each stands, its lean from
 // upright and the side it leans to (0 toward +x, 90 away from the eye), its circumradius, its prism's length, the turn of
@@ -120,7 +120,10 @@ function druseShafts(seed, kind = "lean") {
   }
   return shafts;
 }
-function shaft(toward, lean, radius, length, out, r, small, at) {
+// A shaft's sizes are the rule's own numbers times `DRUSE_SIZE` (wood.js), the druse's size in the strip.
+function shaft(toward, lean, radius0, length0, out0, r, small, at0) {
+  const radius = radius0 * DRUSE_SIZE, length = length0 * DRUSE_SIZE, out = out0 * DRUSE_SIZE;
+  const at = at0 && [at0[0] * DRUSE_SIZE, at0[1] * DRUSE_SIZE];
   const t = toward * Math.PI / 180, l = lean * Math.PI / 180;
   const axis = [Math.sin(l) * Math.cos(t), Math.cos(l), Math.sin(l) * Math.sin(t)];
   // Its foot a little out from the root the way it leans (or where it is set), and sunk under the stone's top so none
@@ -319,9 +322,9 @@ function formPoints(form) {
 // own size, so the lantern beside it and the air over it, which the dust rises through, are never crossed: refused at
 // the bake, read every 6° on every third point, 2 pt inside the box.
 const BOX_MARGIN = 2;
-// The share of a form's points the day's hours show (C8's line): its seed is the first tenth, so a new day's seed
-// shows every thick shaft's first stub and not one nub.
-const GROWTH = [[0, 0.1], [1, 0.45], [3, 0.8], [6, 1]];
+// The share of a form's points the day's hours show (C8's line): its seed is the first seventh, so a new day's seed
+// shows every thick shaft's first stubs and not one nub, and the tall forms' seed stands about 25 pt over the stone.
+const GROWTH = [[0, 0.14], [1, 0.45], [3, 0.8], [6, 1]];
 const grownShare = (worked) => {
   for (let k = 1; k < GROWTH.length; k++) {
     if (worked <= GROWTH[k][0]) return mix(GROWTH[k - 1][1], GROWTH[k][1], (worked - GROWTH[k - 1][0]) / (GROWTH[k][0] - GROWTH[k - 1][0]));
@@ -432,10 +435,12 @@ function drawGlints(g, S) {
 // while one works in silence, many at an event.
 function drawDust(g, S, ink) {
   const r = PLACE.root;
-  // Born anywhere from 26 pt over the root to well over the tallest tip (156 pt over it), 60 pt across.
-  const column = Math.floor((r.x - 30) / CW), row = Math.floor((HEIGHT - r.u - 156) / CW);
+  // Born anywhere from 26 pt over the root to well over the tallest tip (156 pt over it), 60 pt across, at the rule's
+  // own size.
+  const z = DRUSE_SIZE;
+  const column = Math.floor((r.x - 30 * z) / CW), row = Math.floor((HEIGHT - r.u - 156 * z) / CW);
   g.particles({
-    name: "dust", count: 60, area: { column, row, columns: Math.round(60 / CW), rows: Math.round(130 / CW) },
+    name: "dust", count: 60, area: { column, row, columns: Math.round(60 * z / CW), rows: Math.round(130 * z / CW) },
     velocity: [0, -1.6], spread: 0.5, life: 5, fade: [0.3, 0.5], sway: { amount: 1, period: 7 }, mark: "dot",
     ink: ink.facetBright, free: { size: 0.75, sizeSpread: 0.5, add: true },
   }).follows({ param: "count", of: "activity", line: [[0, 0], [0.15, 6], [1, 60]], inertia: 1 });
@@ -499,7 +504,7 @@ function drawNewDay(g, S) {
       drift: (b - 0.5) * 4, phase: a * TAU, keep: c };
   });
   // Where the seed stands at the root, and its glint's time.
-  const seed = { x: root.x + 1, u: root.u + 11 }, glint = [3.1, 3.6];
+  const seed = { x: root.x + 1, u: root.u + Math.round(11 * DRUSE_SIZE) }, glint = [3.1, 3.6];
   g.toneClip("new-day", { seconds: NEW_DAY_SECONDS, every: NEW_DAY_EVERY }, (f, k) => {
     const t = k * NEW_DAY_EVERY / 24;
     const w = f.cell.width, h = f.cell.height;

@@ -144,7 +144,7 @@ function drawMeteors(g, S) {
 // The moon's light comes down through the gap toward the stone: from `SHAFT.a` under the gap to `SHAFT.b` at the
 // stone's foot, a shaft that widens as it falls. Its light tapers with a thing's distance from that line, so the side
 // of the wood under the gap is lit and the far side is not.
-const SHAFT = { a: [GAP.x, 532], b: [118, 18], w0: 20, w1: 72 };
+const SHAFT = { a: [GAP.x, 532], b: [STONE.x, STONE.foot + 4], w0: 20, w1: 72 };
 function shaftLine(x, u) {
   const [ax, au] = SHAFT.a, dx = SHAFT.b[0] - ax, du = SHAFT.b[1] - au, n = dx * dx + du * du;
   return { t: ((x - ax) * dx + (u - au) * du) / n, off: Math.abs((x - ax) * du - (u - au) * dx) / Math.sqrt(n) };

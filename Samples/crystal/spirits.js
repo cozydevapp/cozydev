@@ -107,7 +107,7 @@ function spiritRows(size, pose) {
 // shoulder left of the crown, where the smallest comes up. Everything they do lies left of `SPIRITS_KEEP_LEFT`.
 const SPIRIT_STEM = STEMS[0];
 const SPIRITS_KEEP_LEFT = PLACE.root.x;
-const SHOULDER_X = 84;
+const SHOULDER_X = Math.round(PLACE.root.x - 0.655 * STONE.rx);
 
 // The middle of a stem at u, rounded to a point, as the stem's own drawing has it.
 function stemMid(s, u) {
@@ -187,9 +187,10 @@ const SPIRIT_PLANS = (() => {
     .walk(out).behind("stem").walk(stem.x - 2)));
   // The walker: out from behind the stone's left flank on the floor, a stop, a turn and a long look up at the crystal,
   // and back behind the stone.
-  plans.push(spiritPlan(1, 6, (p) => p.from(78, 28, false, "stone")
-    .walk(58).hold(0.8).turn().hold(0.6).hold(1.8, "tilt").hold(1)
-    .walk(80)));
+  const flank = STONE.x - STONE.rx;
+  plans.push(spiritPlan(1, 6, (p) => p.from(flank + 10, 28, false, "stone")
+    .walk(flank - 10).hold(0.8).turn().hold(0.6).hold(1.8, "tilt").hold(1)
+    .walk(flank + 12)));
   // The shy one, the smallest: up from behind the stone onto its left shoulder, a look at the crystal, a few steps
   // along the top toward it, another look, and back down behind the stone.
   const top = onStone(SHOULDER_X);
