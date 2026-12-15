@@ -1,0 +1,364 @@
+{
+  "moments": [
+    {
+      "name": "night",
+      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "at": "2026-10-26T23:30",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-night",
+      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the core flames and its light climbs the stems.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-night",
+      "about": "A question asked 121 s ago on an autumn night, the sun far under (-43\u00b0), so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dawn",
+      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "at": "2026-10-26T06:42",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-dawn",
+      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the core flames and its light climbs the stems.",
+      "at": "2026-10-26T06:42",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-dawn",
+      "about": "A question asked 121 s ago on an autumn dawn, the sun rising at -2\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T06:42",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "day",
+      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "at": "2026-10-26T12:30",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-day",
+      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the core flames and its light climbs the stems.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-day",
+      "about": "A question asked 121 s ago on an autumn noon, the sun at 17\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dusk",
+      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the core breathing at the crystal's root.",
+      "at": "2026-10-26T16:20",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-dusk",
+      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the core flames and its light climbs the stems.",
+      "at": "2026-10-26T16:20",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-dusk",
+      "about": "A question asked 121 s ago on an autumn dusk, the sun setting at -2\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T16:20",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    }
+  ]
+}
