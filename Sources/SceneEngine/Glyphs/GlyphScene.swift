@@ -1444,8 +1444,9 @@ public final class GlyphScene: SceneSelfDrawing {
             gather: gather.map { _ in GlyphGather.textures(columns: grid.columns, rows: grid.rows, device: device) },
             tone: tones.map { _ in
                 GlyphTones.textures(
-                    columns: grid.columns, rows: grid.rows, tone: theme.canvas.drawnTone, layers: toneLayers,
-                    theme: theme, device: device)
+                    columns: grid.columns, rows: grid.rows, tone: theme.canvas.drawnTone,
+                    canvas: (theme.canvas.columns(at: grid.fit.density), theme.canvas.rows(at: grid.fit.density)),
+                    density: grid.fit.density, layers: toneLayers, theme: theme, device: device)
             },
             toneGather: toneGather.map { _ in
                 GlyphToneGather.textures(

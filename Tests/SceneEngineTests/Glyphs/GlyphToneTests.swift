@@ -392,6 +392,21 @@ import CozyCore
         #expect(stats.toneCells == first.count + second.count)
     }
 
+    /// A plate is the canvas's size, and a theme made by hand whose parts' plates pass the reader's cap
+    /// (`GlyphCaps.tonePlateBytes`) is drawn without them rather than made to hold them; the rest of it is drawn.
+    @Test func partsPastTheCapOnPlatesAreLeftOutAndTheRestIsDrawn() throws {
+        let plate = 8 * Self.canvas.columns * 2 * Self.canvas.rows * 2
+        let count = GlyphCaps.tonePlateBytes / plate + 1
+        let part = Self.block(tone: 255, row: 128, side: 16), still = Self.block(tone: 255, row: 200, side: 16)
+        let parts = Self.toneLayer("parts", kind: .parts, frames: [part] + Array(repeating: [], count: count - 1))
+        let (image, stats) = try render(Self.theme(
+            [parts, Self.toneStill("still", still)], surfaces: [Self.plain(Self.red)]))
+        let laid = Self.region(left: 1440, row: 200, side: 16), left = Self.region(left: 1440, row: 128, side: 16)
+        #expect(Self.pixels(image, x: laid.x, y: laid.y).allSatisfy { $0 == Scene.red })
+        #expect(!Self.pixels(image, x: left.x, y: left.y).contains(Scene.red))
+        #expect(stats.toneCells == still.count)
+    }
+
     /// The pixel row through the middle of two neighbouring cells of step 4 at layer cell (40, 40) and (41, 40), from
     /// the first's left edge to the second's right edge: tone cells 160 to 168, pixels 1 760 to 1 776, on pixel row
     /// 324, the third of the blocks' four tone cells down.

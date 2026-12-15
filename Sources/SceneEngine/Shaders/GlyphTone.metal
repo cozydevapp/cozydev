@@ -68,10 +68,21 @@ struct GlyphToneGridOut {
 };
 
 // One layer's lay into the tone grid (GlyphTones.Lay): x the step's code (0, 1 and 2 for a step of 1, 2 and 4), y the
-// surfaces the theme has, z a bit for each surface the theme can draw (one whose ramp is whole).
+// surfaces the theme has, z a bit for each surface the theme can draw (one whose ramp is whole); `canvas` x, y the
+// canvas's top-left in the tone grid's texels, where a plate, the canvas's size, begins.
 struct GlyphToneLay {
     uint4 layer;
+    int4 canvas;
 };
+
+// The plate's cell under a tone grid texel: the plate is the canvas's, laid at its place in the grid; a texel off it
+// has none (bit 16 of g clear).
+static inline uint2 glyphTonePlateCell(float2 position, constant GlyphToneLay &lay,
+                                       texture2d<uint, access::read> plate) {
+    int2 at = int2(floor(position)) - lay.canvas.xy;
+    if (any(at < 0) || at.x >= int(plate.get_width()) || at.y >= int(plate.get_height())) return uint2(0u);
+    return plate.read(uint2(at)).xy;
+}
 
 // A tone cell laid by its own coverage: a full cell replaces `base` and clears `veil` and `lift`; a sinking cell
 // replaces `veil` and leaves the others (one level of under). Each attachment's alpha says which: 1 replaces, 0 leaves.
@@ -109,7 +120,7 @@ static inline GlyphToneGridOut glyphToneLayLift(uint lo, constant GlyphToneLay &
 fragment GlyphToneGridOut glyph_tone_plate_lay_fragment(GlyphFullOut in [[stage_in]],
                                                         constant GlyphToneLay &lay [[buffer(0)]],
                                                         texture2d<uint, access::read> plate [[texture(0)]]) {
-    uint2 cell = plate.read(uint2(in.position.xy)).xy;
+    uint2 cell = glyphTonePlateCell(in.position.xy, lay, plate);
     if ((cell.y & 0x10000u) == 0u) discard_fragment();
     return glyphToneLayCell(cell.x, cell.y, lay);
 }
@@ -137,7 +148,7 @@ fragment GlyphToneGridOut glyph_tone_gathered_lay_fragment(GlyphFullOut in [[sta
 fragment GlyphToneGridOut glyph_tone_plate_lift_fragment(GlyphFullOut in [[stage_in]],
                                                          constant GlyphToneLay &lay [[buffer(0)]],
                                                          texture2d<uint, access::read> plate [[texture(0)]]) {
-    uint2 cell = plate.read(uint2(in.position.xy)).xy;
+    uint2 cell = glyphTonePlateCell(in.position.xy, lay, plate);
     if ((cell.y & 0x10000u) == 0u) discard_fragment();
     return glyphToneLayLift(cell.x, lay);
 }

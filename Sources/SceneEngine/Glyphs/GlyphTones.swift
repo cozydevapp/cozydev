@@ -257,31 +257,49 @@ final class GlyphTones {
     }
 
     /// The tone grid of a grid of `columns` × `rows` cells, `tone` tone cells a cell's side, and a plate for each frame
-    /// of a tone still or parts layer of `layers`; a loop's and a clip's frames are laid as points and have none.
-    static func textures(columns: Int, rows: Int, tone: Int, layers: Layers?, theme: GlyphTheme, device: MTLDevice)
-        -> Textures
-    {
-        let width = max(columns * tone, 1), height = max(rows * tone, 1)
-        func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
+    /// of a tone still or parts layer of `layers`; a loop's and a clip's frames are laid as points and have none. A plate
+    /// is the canvas's size, `canvas` cells in the grid's density times `tone`, whatever the window's, so the reader's
+    /// cap on the plates (`GlyphCaps.tonePlates`) measures what is made; plates past that cap at `density`, as a theme
+    /// made by hand may ask for, and a plate that cannot be made leave their layer out, which is then not drawn.
+    static func textures(
+        columns: Int, rows: Int, tone: Int, canvas: (columns: Int, rows: Int), density: Double, layers: Layers?,
+        theme: GlyphTheme, device: MTLDevice
+    ) -> Textures {
+        func make(_ format: MTLPixelFormat, _ width: Int, _ height: Int, _ label: String) -> MTLTexture? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: format, width: width, height: height, mipmapped: false)
             descriptor.storageMode = .private
             descriptor.usage = [.renderTarget, .shaderRead]
-            guard let made = device.makeTexture(descriptor: descriptor) else {
-                fatalError("GlyphTones: no \(width) × \(height) \(label) texture")
-            }
-            made.label = label
+            let made = device.makeTexture(descriptor: descriptor)
+            made?.label = label
             return made
         }
+        let width = max(columns * tone, 1), height = max(rows * tone, 1)
+        func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
+            guard let made = make(format, width, height, label) else {
+                fatalError("GlyphTones: no \(width) × \(height) \(label) texture")
+            }
+            return made
+        }
+        let plateWidth = min(max(canvas.columns * tone, 1), 16_384), plateHeight = min(max(canvas.rows * tone, 1), 16_384)
+        let plateBytes = 8 * plateWidth * plateHeight
+        var room = GlyphCaps.tonePlateBytes(at: density)
         var plates: [Int: [MTLTexture]] = [:]
-        for (entry, layer) in layers?.layers ?? [:] where !layer.frames.isEmpty {
+        for (entry, layer) in (layers?.layers ?? [:]).sorted(by: { $0.key < $1.key }) where !layer.frames.isEmpty {
             guard case .layer(let shown) = theme.stack[entry] else { continue }
+            let count: Int
             switch layer.kind {
-            case .still: plates[entry] = [texture(.rg32Uint, "glyph tone plate \(shown.name)")]
-            case .parts:
-                plates[entry] = layer.frames.indices.map { texture(.rg32Uint, "glyph tone plate \(shown.name) \($0)") }
+            case .still: count = 1
+            case .parts: count = layer.frames.count
             case .loop, .clip: continue
             }
+            guard count <= room / plateBytes else { continue }
+            let made = (0..<count).compactMap {
+                make(.rg32Uint, plateWidth, plateHeight, "glyph tone plate \(shown.name)\(count > 1 ? " \($0)" : "")")
+            }
+            guard made.count == count else { continue }
+            room -= count * plateBytes
+            plates[entry] = made
         }
         return Textures(
             base: texture(.rgba8Unorm, "glyph tone base"), veil: texture(.rgba8Unorm, "glyph tone veil"),
@@ -300,6 +318,7 @@ final class GlyphTones {
     /// `GlyphToneLay` in GlyphTone.metal.
     private struct Lay {
         var layer: SIMD4<UInt32>
+        var canvas: SIMD4<Int32>
     }
 
     /// A step's code in a texel's high two bits of g: 0, 1 and 2 for a step of 1, 2 and 4.
@@ -334,7 +353,11 @@ final class GlyphTones {
             textures.platesDrawn = true
             for (entry, plates) in textures.plates.sorted(by: { $0.key < $1.key }) {
                 guard let layer = layers.layers[entry] else { continue }
+                // A plate is the canvas's: its cells are laid from its own top-left.
+                var onPlate = place
+                onPlate.canvas = .zero
                 for (plate, frame) in zip(plates, layer.frames) {
+                    onPlate.grid = SIMD4(Float(plate.width), Float(plate.height), 0, 0)
                     let pass = MTLRenderPassDescriptor()
                     pass.colorAttachments[0].texture = plate
                     pass.colorAttachments[0].loadAction = .clear
@@ -344,10 +367,10 @@ final class GlyphTones {
                     encoded.passes += 1
                     encoder.label = "glyph tone plate"
                     if frame.count > 0 {
-                        place.layer = SIMD4(UInt32(layer.step), 0, 0, 0)
+                        onPlate.layer = SIMD4(UInt32(layer.step), 0, 0, 0)
                         encoder.setRenderPipelineState(platePoints)
                         encoder.setVertexBuffer(layers.records, offset: 0, index: 0)
-                        encoder.setVertexBytes(&place, length: MemoryLayout<Place>.stride, index: 1)
+                        encoder.setVertexBytes(&onPlate, length: MemoryLayout<Place>.stride, index: 1)
                         encoder.drawPrimitives(type: .point, vertexStart: frame.first, vertexCount: frame.count)
                         encoded.cells += frame.count
                     }
@@ -384,7 +407,8 @@ final class GlyphTones {
                 continue
             }
             guard let layer = layers.layers[draw.entry] else { continue }
-            var lay = Lay(layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, 0))
+            var lay = Lay(
+                layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, 0), canvas: place.canvas)
             encoder.setFragmentBytes(&lay, length: MemoryLayout<Lay>.stride, index: 0)
             if let plates = textures.plates[draw.entry] {
                 encoder.setRenderPipelineState(layer.lift ? liftPlate : layPlate)
