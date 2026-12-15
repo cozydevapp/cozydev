@@ -4,33 +4,39 @@
 // crystal; and the smallest climbs up from behind the stone onto its shoulder, looks, and sinks back. They keep to the
 // left of the stone's crown, so when the man comes by on its right at the same time they never cross him.
 //
-// They are our own creatures, three proposals (`cozy.value("spirit")`), each drawn as a figure of a point a pixel and
-// shaded in tone as the man is: each part read as a rounded form, smooth where it faces the light and sinking into dots
-// where it turns from it, and taking the fire's light through its surfaces. Their own faint light is their pale ink,
-// paler than anything beside them but the fire, and never a lamp.
+// They are our own creatures, three proposals (`cozy.value("spirit")`), each drawn as a closed little figure of a point
+// a pixel and shaded in tone as the man is: each part read as a rounded form, smooth in its pale and middle inks where it
+// faces the light, sinking into dots of its shade where it turns from it, with a dark rim where its shade side meets the
+// air, and taking the fire's light through its surfaces. Their own faint light is their pale ink, paler than anything
+// beside them but the fire, and never a lamp.
 //   moss:   a small pale round body under a cushion of moss with a sprig, two tiny warm glints, stubby legs; it
 //           waddles and climbs in short hops.
-//   lichen: slender and pale with long thin limbs and a cap like a lichen's cup, no face but a faint glint; it climbs
-//           hand over hand.
+//   lichen: a pale body with long limbs joined at its shoulders and a cap like a lichen's cup, its rim, its hollow and
+//           the scales in it, no face but a faint glint; it climbs hand over hand.
 //   pebble: a pale grey stone on short legs with lichen specks on its back and a faint glint at its front; it waddles
 //           and clings to the bark as it climbs, a step and a hold.
 
 const SPIRIT = cozy.value("spirit", "lichen");
 const SPIRIT_EVERY = 2;                                 // ticks a frame of the clip: 12 frames a second
 
-// Each kind's figure, facing right, its feet on its last row. Letters: `b` body, `l` a limb, `t` the head's own part
-// (the moss's cushion, the lichen's cup, the pebble's specks), `r` the cup's pale rim, `e` the glint. A row marked in
-// `drop` (`climbDrop` for the climbing figure) is left out for the middle size (the first) and the small (both), so no
-// two of them are alike.
+// Each kind's figure, facing right, its feet on its last row: a closed little body, its limbs joined to it, its head
+// part drawn in some detail. Letters: `b` body, `l` a limb, `t` the head's own part (the moss's cushion, the lichen's
+// cup, the pebble's specks), `r` the cup's pale rim, `h` its dark hollow, `f` a frond (the moss's sprig, the greener
+// scales in the lichen's cup), `e` the glint. A row marked in `drop` (`climbDrop` for the climbing figure) is left out
+// for the middle size (the first) and the small (both), so no two of them are alike. Each figure is as wide on both
+// sides of its middle in the climbing poses, so the other hand's frame, its mirror, does not move it.
 const SPIRIT_KINDS = {
   moss: {
-    stand: ["...t.t.", "..ttt..", ".ttttt.", ".bbbbb.", "bbbebeb", "bbbbbbb", "bbbbbbb", ".bbbbb.", ".l...l."],
+    stand: ["...f.f...", "..ftttf..", ".ttttttt.", ".bbbbbbb.", "bbbbebebb", "bbbbbbbbb", "bbbbbbbbb", ".bbbbbbb.",
+      "..bb.bb.."],
     drop: [6, 5],
     climbDrop: [5, 4],
-    // A waddle: the body rises a point on legs drawn together, then sinks on legs apart.
-    walk: (rows) => rows.slice(0, -1).concat(["..l.l..", "..l.l.."]),
-    climb: [".t.t.t.", "..ttt..", ".ttttt.", "lbbbbbl", ".bbbbb.", ".bbbbb.", "lbbbbbl", ".bbbbb.", ".l...l."],
-    climbOther: (rows) => rows.map((r, k) => k === 3 ? ".bbbbb." : k === 6 ? "lbbbbbl" : k === rows.length - 1 ? "..l.l.." : r),
+    // A waddle: the body rises a point on its legs drawn together, then sinks on its legs apart.
+    walk: (rows) => rows.slice(0, -1).concat(["...bbb...", "...b.b..."]),
+    climb: ["...f.f...", "..ftttf..", ".ttttttt.", "lbbbbbbbl", ".bbbbbbb.", ".bbbbbbb.", ".bbbbbbb.", ".bbbbbbb.",
+      ".bb...bb."],
+    climbOther: (rows) => rows.map((r, k) => k === 3 ? ".bbbbbbb." : k === 6 ? "lbbbbbbbl"
+      : k === rows.length - 1 ? "..bb.bb.." : r),
     walkSpeed: 4.5,                                     // pt a second, a point a step
     // Short hops: three points in a quarter of a second, then a rest.
     climbStep: (tau) => { const hop = 0.85, n = Math.floor(tau / hop); const into = tau - n * hop;
@@ -40,36 +46,40 @@ const SPIRIT_KINDS = {
     tilt: 3,                                            // the rows from the top a tilt moves
   },
   lichen: {
-    // The cup a goblet seen from the side: its pale rim standing up at both ends, open between them.
-    stand: [".r...r.", ".rtttr.", "..ttt..", "..bbe..", "..bbb..", ".l.b.l.", "l..b..l", "...b...", "..l.l..", ".l...l."],
-    drop: [7, 4],
-    climbDrop: [6, 3],
-    walk: (rows) => rows.slice(0, -2).map((r, k) => k === 5 ? "..lbl.." : k === 6 ? ".l.b.l." : r)
-      .concat(["..ll...", "...l.l."]),
-    climb: ["lr...r.", "lrtttr.", ".lttt..", "..bbb..", "..bbb.l", "...b.l.", "...b...", "...b...", ".l..l..", ".l...l."],
+    // The cup a goblet wider than the head, seen a little from above: its pale rim, the dark hollow inside with two
+    // greener scales standing in it, its wall tapering onto the head. A head and a torso four points wide, the arms
+    // joined at the shoulders and hanging a little away, long legs.
+    stand: [".r.f..f.r.", ".rhhhhhhr.", "..tttttt..", "...bbbb...", "...bbbe...", "..lbbbbl..", ".l.bbbb.l.",
+      ".l.bbbb.l.", "...l..l...", "..l....l.."],
+    drop: [7, 3],
+    climbDrop: [6, 4],
+    walk: (rows) => rows.map((r, k) => k === 6 || k === 7 ? "..lbbbbl.." : k === 8 ? "....ll...." : k === 9 ? "...l..l..." : r),
+    // From behind as it climbs: one arm reaching up past the cup, the other down at its side, the legs bent.
+    climb: ["lr.f..f.r.", "lrhhhhhhr.", ".ltttttt..", "..lbbbb...", "...bbbb...", "...bbbbl..", "...bbbb.l.",
+      "...bbbb.l.", "..l...l...", "..l....l.."],
     climbOther: (rows) => rows.map((r) => r.split("").reverse().join("")),
     walkSpeed: 5.5,
     // Hand over hand: a point a reach, four reaches a second.
     climbStep: (tau) => Math.floor(tau * 4),
     climbRate: 4,
-    climbHeight: 26,
-    tilt: 4,
+    climbHeight: 24,
+    tilt: 5,
   },
   pebble: {
-    stand: ["...bbbb..", ".bbbtbbb.", "bbtbbbbtb", "bbbbbbbbe", "bbbbbbbbb", ".bbbbbbb.", ".l....l.."],
+    stand: ["...bbbb...", ".bbtbbbbb.", "bbbbbtbbbb", "btbbbbbbbe", "bbbbbbbbbb", ".bbbbbbbb.", ".l.l..l.l."],
     drop: [4, 1],
     climbDrop: [3, 1],
-    // A waddle: the stone rocks forward a point on legs drawn in.
-    walk: (rows) => rows.slice(0, -1).map((r, k) => k === 0 ? "....bbbb." : r).concat(["..l..l..."]),
-    climb: [".l.bbb.l.", "..bbtbb..", ".btbbbtb.", ".bbbbbbb.", "..bbbbb..", ".l.....l."],
-    climbOther: (rows) => rows.map((r, k) => k === 0 ? "l..bbb..l" : k === rows.length - 1 ? "..l...l.." : r),
+    // A waddle: the stone rocks forward a point on its legs drawn in.
+    walk: (rows) => rows.slice(0, -1).map((r, k) => k === 0 ? "....bbbb.." : r).concat(["..l.l.l.l."]),
+    climb: ["l..bbbb..l", ".bbbtbbbb.", ".bbbbbtbb.", ".btbbbbbb.", ".bbbbbbbb.", "..bbbbbb..", ".l......l."],
+    climbOther: (rows) => rows.map((r, k) => k === 0 ? ".l.bbbb.l." : k === rows.length - 1 ? "l........l" : r),
     walkSpeed: 4,
     // Clinging: a step, a step, a hold.
     climbStep: (tau) => { const n = Math.floor(tau / 0.75); const into = tau - n * 0.75;
       return 2 * n + clamp(Math.floor(into / 0.25), 0, 2); },
     climbRate: 2 / 0.75,
     climbHeight: 10,
-    tilt: 3,
+    tilt: 2,
   },
 };
 const SPIRIT_KIND = SPIRIT_KINDS[SPIRIT];
@@ -220,16 +230,20 @@ function spiritAt(plan, t) {
 
 // ---- how they are shaded -------------------------------------------------------------------------------------------
 // Their light, fixed in the window: from the gap above and a little to the right, toward the crystal and the fire.
-const SPIRIT_KEY = norm([0.45, 0.8, 0.4]);
-const spiritPart = (c) => c === "b" ? "body" : c === "l" ? "limb" : c === "e" ? "glint" : "head";
+const SPIRIT_KEY = norm([0.5, 0.5, 0.7]);
+// The parts a figure is shaded by: its body and limbs one form, its head part another, its glint its own.
+const spiritPart = (c) => c === "b" || c === "l" ? "body" : c === "e" ? "glint" : "head";
 
 // How each pixel of a figure lies to the light, as the man's are read (visit.js, `manNormals`): each part a rounded
-// form, its normal from where the pixel lies in its part's run along its row and down its column.
+// form, its normal from where the pixel lies in its part's run along its row and down its column. Each is {lie, edge}:
+// how much it faces the light, and whether it lies on the figure's silhouette on the side away from the light (open to
+// the air on its left or below; the light comes from the upper right, fixed in the window).
 function spiritLies(px) {
   const H = px.length, W = px[0].length;
-  const same = (y, x, p) => y >= 0 && y < H && x >= 0 && x < W && px[y][x] !== null && spiritPart(px[y][x]) === p;
+  const at = (y, x) => y >= 0 && y < H && x >= 0 && x < W ? px[y][x] : null;
+  const same = (y, x, p) => at(y, x) !== null && spiritPart(at(y, x)) === p;
   return px.map((row, y) => row.map((c, x) => {
-    if (c === null) return 0;
+    if (c === null) return null;
     const p = spiritPart(c);
     let l = x, r = x, t = y, b = y;
     while (same(y, l - 1, p)) l--;
@@ -237,24 +251,37 @@ function spiritLies(px) {
     while (same(t - 1, x, p)) t--;
     while (same(b + 1, x, p)) b++;
     const nx = r > l ? 2 * (x - l) / (r - l) - 1 : 0, ny = b > t ? 1 - 2 * (y - t) / (b - t) : 0;
-    const n = norm([nx * 0.9, ny * 0.75, Math.sqrt(Math.max(0.1, 1 - 0.8 * nx * nx - 0.55 * ny * ny))]);
-    return Math.max(0, n[0] * SPIRIT_KEY[0] + n[1] * SPIRIT_KEY[1] + n[2] * SPIRIT_KEY[2]);
+    // Rounder across than up and down: a small upright body turns from the light mostly at its sides.
+    const n = norm([nx * 0.9, ny * 0.35, Math.sqrt(Math.max(0.1, 1 - 0.8 * nx * nx - 0.12 * ny * ny))]);
+    const lie = Math.max(0, n[0] * SPIRIT_KEY[0] + n[1] * SPIRIT_KEY[1] + n[2] * SPIRIT_KEY[2]);
+    const edge = at(y + 1, x) === null || at(y, x - 1) === null;
+    return { lie, edge };
   }));
 }
 
-// A pixel's surface and tone: smooth on one of its inks where it faces the light, a tone between them (in dots) where
-// it turns away; its limbs in its shade; its glint its own.
-function spiritCell(S, c, lie) {
-  const m = S.spirit;
-  const part = spiritPart(c);
-  if (part === "glint") return { surface: m.glint, tone: 1 };
-  if (c === "r") return { surface: m.head, tone: 1 };
-  if (part === "limb") return { surface: m.body, tone: SPIRIT === "lichen" ? 0.4 : 0.3 };
-  // The head's own part (the moss's cushion, the lichen's cup, the pebble's specks) is never in deep shade, so it
-  // reads against the dark wood.
-  let tone = (part === "head" ? 0.35 : 0.08) + (part === "head" ? 0.65 : 0.92) * lie;
-  if (lie > 0.62) tone = Math.max(0.5, Math.round(tone * 2) / 2);
-  return { surface: part === "body" ? m.body : m.head, tone: clamp(tone, 0, 1) };
+// A pixel's surface and tone. The body is a form that turns: where it faces the light it lies smooth in its pale ink,
+// across its middle smooth in its middle ink, and only where it turns away does it fall between inks, in dots of its
+// shade, as the stems sink; where its shade side meets the air it is its shade ink, a dark rim that holds its silhouette
+// against the wood. Its limbs are of its body and never paler than its middle. The head part (the cushion, the cup's
+// wall, the specks) turns the same way but never into deep shade, so it reads against the dark; the cup's rim is its
+// palest, its hollow its darkest, its scales between; the glint is its own.
+function spiritCell(S, c, look) {
+  const m = S.spirit, lie = look.lie;
+  switch (c) {
+    case "e": return { surface: m.glint, tone: 1 };
+    case "r": return { surface: m.head, tone: 1 };
+    case "h": return { surface: m.head, tone: 0 };
+    case "f": return { surface: m.head, tone: SPIRIT === "moss" ? 0.9 : 0.75 };
+  }
+  if (spiritPart(c) === "head") {
+    const tone = look.edge && lie < 0.35 ? 0.15 : lie >= 0.55 ? 1 : lie >= 0.3 ? 0.5 : 0.25 + 0.5 * lie;
+    return { surface: m.head, tone };
+  }
+  let tone = look.edge && lie < 0.4 ? 0 : lie >= 0.52 ? 1 : lie >= 0.3 ? 0.5 : 0.15 + 0.7 * lie;
+  // A limb is a point wide, all edge: it takes its middle ink on the lit side and a shade between on the other, never
+  // the rim's dark, so it stays joined to the body it hangs from.
+  if (c === "l") tone = lie >= 0.3 ? 0.5 : 0.3;
+  return { surface: m.body, tone };
 }
 
 // Whether what it is behind covers (x, u): the stone's body, or the stem's.
@@ -289,7 +316,8 @@ function spiritCells(plan, state) {
       const t = k * SPIRIT_EVERY / 24, state = spiritAt(plan, t);
       if (state) {
         const cells = spiritCells(plan, state);
-        const right = Math.max(...cells.map((c) => c.x + 0.5));
+        const shown = cells.filter((c) => !c.hidden);
+        const right = shown.length ? Math.max(...shown.map((c) => c.x + 0.5)) : -Infinity;
         if (right > SPIRITS_KEEP_LEFT) {
           throw new Error("spirits: the " + ["largest", "middle", "smallest"][plan.size] + " stands at x " + right
             + " at " + t.toFixed(2) + " s, right of the stone's crown at " + SPIRITS_KEEP_LEFT);
