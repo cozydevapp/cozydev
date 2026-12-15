@@ -264,6 +264,14 @@ array generation", Proc. SPIE 1913, 1993). The script was written for cozydev wi
 (https://github.com/MomentsInGraphics/BlueNoise, by Christoph Peters) as the reference read; that code is dedicated to
 the public domain under CC0 1.0, and none of it is copied.
 
+## IMO Meteor Shower Calendar
+
+`Sources/CozyCore/World/Meteors.swift` holds, entered by hand, the solar longitude of the maximum (J2000.0), the ZHR and
+the radiant's right ascension and declination of nine showers (the Quadrantids, April Lyrids, η-Aquariids, Southern
+δ-Aquariids, Perseids, Orionids, Leonids, Geminids and Ursids) from Table 5, "Working List of Visual Meteor Showers", of
+the International Meteor Organization's 2026 Meteor Shower Calendar (https://www.imo.net/files/meteor-shower/cal2026.pdf).
+Nothing else of the calendar is copied.
+
 ## quickjs-ng
 
 cozydev runs a theme's JavaScript with quickjs-ng (https://github.com/quickjs-ng/quickjs), vendored in

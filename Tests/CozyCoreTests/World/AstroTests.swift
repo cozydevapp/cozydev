@@ -105,6 +105,15 @@ private func localMidnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
         }
     }
 
+    /// The sun's longitude of date, which the meteors' showers are timed by: nothing at the March equinox of 2026 and
+    /// a quarter at its June solstice, the moments the almanac gives.
+    @Test func theSunsLongitudeIsNothingAtTheMarchEquinoxAndAQuarterAtTheJuneSolstice() {
+        let equinox = Astro.sunLongitude(at: utc("2026-03-20T14:46:00Z"))
+        #expect(min(equinox, 360 - equinox) < 0.1, "\(equinox)")
+        let solstice = Astro.sunLongitude(at: utc("2026-06-21T08:24:00Z"))
+        #expect(abs(solstice - 90) < 0.1, "\(solstice)")
+    }
+
     @Test func nightnessEnds() {
         #expect(Astro.nightness(sunElevation: -5) == 0)
         #expect(Astro.nightness(sunElevation: -13) == 1)

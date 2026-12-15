@@ -105,13 +105,34 @@ public enum Astro {
             declination: safeAsin(z), latitude: place.latitude)
     }
 
+    /// The sun's ecliptic longitude of date in degrees, not wrapped, `d`
+    /// days from J2000.0 (NOAA's low-precision series, as `sunDirection`).
+    private static func sunEclipticLongitude(_ d: Double) -> Double {
+        let g = (357.529 + 0.98560028 * d) * rad
+        let q = 280.459 + 0.98564736 * d
+        return q + 1.915 * sin(g) + 0.02 * sin(2 * g)
+    }
+
+    /// The sun's longitude of date, in degrees 0..<360: 0 at the March
+    /// equinox, 90 at the June solstice.
+    public static func sunLongitude(at date: Date) -> Double {
+        wrap(sunEclipticLongitude(milliseconds(date) / dayMs - j2000Days), 360)
+    }
+
+    /// The sun's longitude in the equinox of J2000.0, as meteor calendars give
+    /// a shower's maximum: the longitude of date less the precession since
+    /// 2000, 1.397 degrees a century (about 0.36 in 2026; without it every
+    /// peak would come about nine hours early).
+    public static func sunLongitudeJ2000(at date: Date) -> Double {
+        let d = milliseconds(date) / dayMs - j2000Days
+        return wrap(sunEclipticLongitude(d) - 1.397 * (d / 365.25) / 100, 360)
+    }
+
     /// The sun's direction from the Earth, a unit vector in equatorial
     /// coordinates (x to the March equinox, z to the north pole).
     static func sunDirection(_ ms: Double) -> (Double, Double, Double) {
         let d = ms / dayMs - j2000Days
-        let g = (357.529 + 0.98560028 * d) * rad
-        let q = 280.459 + 0.98564736 * d
-        let l = (q + 1.915 * sin(g) + 0.02 * sin(2 * g)) * rad
+        let l = sunEclipticLongitude(d) * rad
         let tilt = (23.439 - 0.00000036 * d) * rad
         return (cos(l), cos(tilt) * sin(l), sin(tilt) * sin(l))
     }
