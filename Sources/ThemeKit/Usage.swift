@@ -69,12 +69,6 @@ public enum Usage {
                           --value <name>=<value>… too, and --film <from>:<to> [--every <ticks>] with --out <folder>: one PNG a
                           tick shown, tick-<n>.png, in the scene's ticks (24 a second), from one bake and one run
             """),
-        (name: "probe", lines: """
-                   cozydev-theme probe <name> --out <folder> [--film <from>:<to> [--every <ticks>]] [the shot's flags]
-                          an engine probe's theme made by hand (a name, or its twin <name>-plain), as the app shows it with COZYDEV_DEV=1
-                          and COZYDEV_GLYPH_PROBE=<name>: one PNG a tick, tick-<n>.png, from one run; --film in the scene's
-                          ticks (24 a second), the tick of --time without it; the shot's flags as a glyph theme's shot takes them
-            """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
             """),

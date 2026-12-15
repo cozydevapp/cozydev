@@ -43,21 +43,6 @@ public enum GlyphShot {
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
-    /// The engine probe's names and themes (`GlyphProbe`), for the tool, which reaches the engine through this kit.
-    public static var probeNames: [String] { GlyphProbe.names }
-    public static func probeTheme(named name: String) -> GlyphTheme? { GlyphProbe.theme(named: name) }
-
-    /// The frames of a theme made by hand, with no folder to bake (the engine probe's, `GlyphProbe`): one PNG a tick
-    /// of `film`, from one run, in the window as the app draws it (`window`), with the prose test over each when the
-    /// options ask for text; and what it says of how the window is drawn (`said`). The theme is drawn in its own
-    /// density.
-    public static func film(theme: GlyphTheme, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm) throws
-        -> (frames: [(tick: Int, png: Data)], said: String)
-    {
-        let (options, _) = window(options)
-        return (try filmed(theme: theme, options: options, signalsAt: signalsAt, film: film), said(theme: theme, options: options))
-    }
-
     /// The frames of a glyph theme folder over `film` (`cozydev-theme shot --film`): the theme baked once for the
     /// film's whole span with its `values`, in the density the window shows, and one PNG a tick shown from one run, each
     /// the shot of its tick; what it says of how the window is drawn, and how many bakes it took.

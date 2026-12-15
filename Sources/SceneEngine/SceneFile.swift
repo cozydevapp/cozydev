@@ -151,17 +151,6 @@ public enum SceneFile {
             return nil
         }
 
-        // The engine probe's switch (R14): a theme made by hand, shown in place of `COZYDEV_THEME`'s, only for the
-        // developer; a name the probe does not know leaves plain ink and says the names it knows.
-        if environment["COZYDEV_DEV"] == "1", let probe = environment["COZYDEV_GLYPH_PROBE"], !probe.isEmpty {
-            if let theme = GlyphProbe.theme(named: probe) {
-                return Launch(content: makeGlyphs(theme, nil), shown: nil, file: nil, bytes: nil, missed: nil,
-                              own: nil, forget: false)
-            }
-            log(inkLine + "the probe has no theme \(probe); it knows \(GlyphProbe.names.joined(separator: ", "))")
-            return ink()
-        }
-
         if let named = environment["COZYDEV_THEME"], !named.isEmpty {
             let file = URL(fileURLWithPath: (named as NSString).expandingTildeInPath)
             // A glyph theme is told by its first bytes, before format 1's cap, which it may well be over.
