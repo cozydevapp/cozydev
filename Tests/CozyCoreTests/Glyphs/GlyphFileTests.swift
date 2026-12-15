@@ -758,4 +758,39 @@ import Testing
         #expect(ticks.used == 6 && ticks.holder == "ripples" && !ticks.wholeScene)
         #expect(uses.first { $0.name == "file bytes" }?.used == file.count)
     }
+
+    // MARK: A theme's events
+
+    /// tiny() with an event of its own every 240 s, a sky of 0.2 and a clip on the event that finishes.
+    private func eventful(
+        events: [GlyphTimedEvent] = [GlyphTimedEvent(name: "owl", every: 240)], sky: Double = 0.2,
+        on: String = "owl", kind: GlyphLayer.Kind = .clip
+    ) -> GlyphTheme {
+        var theme = tiny()
+        theme.events = events
+        theme.sky = sky
+        var data = Data()
+        GlyphCell.put(column: 2, row: 2, mark: .dot, size: 3, ink: 1, through: 0, ground: 0).append(to: &data)
+        theme.stack.append(.layer(GlyphLayer(
+            name: "hoot", kind: kind, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 1)], cells: data,
+            on: kind == .clip ? on : nil, finishes: true)))
+        return theme
+    }
+
+    @Test func aThemesEventsAreKeptAndWhatDoesNotFitIsRefused() throws {
+        let theme = eventful()
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+        // A clip on an event the engine gives needs no event of the theme's own.
+        #expect(try GlyphFile.read(GlyphFile.write(eventful(events: [], on: "meteor"))) == eventful(events: [], on: "meteor"))
+
+        #expect(try refusal(eventful(events: [GlyphTimedEvent(name: "commit", every: 240)]))?.contains("already") == true)
+        let twice = [GlyphTimedEvent(name: "owl", every: 240), GlyphTimedEvent(name: "owl", every: 600)]
+        #expect(try refusal(eventful(events: twice))?.contains("twice") == true)
+        for every in [GlyphCaps.eventEvery.lowerBound - 1, GlyphCaps.eventEvery.upperBound + 1] {
+            #expect(try refusal(eventful(events: [GlyphTimedEvent(name: "owl", every: every)]))?.contains("every") == true)
+        }
+        #expect(try refusal(eventful(sky: GlyphCaps.sky.upperBound + 0.1))?.contains("sky") == true)
+        #expect(try refusal(eventful(kind: .still))?.contains("clip") == true)
+        #expect(try refusal(eventful(on: "fox"))?.contains("no event") == true)
+    }
 }

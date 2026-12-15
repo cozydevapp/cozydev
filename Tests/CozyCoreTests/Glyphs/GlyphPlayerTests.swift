@@ -8,12 +8,12 @@ import Testing
 
     private static func layer(
         _ name: String, _ kind: GlyphLayer.Kind, frames: Int, every: Int = 1, when: [String] = [],
-        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil
+        enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, finishes: Bool = false
     ) -> GlyphEntry {
         .layer(GlyphLayer(
             name: name, kind: kind, every: every,
             frames: Array(repeating: GlyphFrame(first: 0, shades: 0, puts: 0), count: frames), cells: Data(),
-            when: when, enter: enter, exit: exit, on: on, count: count))
+            when: when, enter: enter, exit: exit, on: on, count: count, finishes: finishes))
     }
 
     /// Two loops of different lengths, a question with a clip in and a clip out, a clip on a commit, parts counted
@@ -36,11 +36,11 @@ import Testing
             ])
     }
 
-    private static func world() -> WorldSnapshot {
+    private static func world(nightness: Double = 0, cover: Double = 0.3) -> WorldSnapshot {
         WorldSnapshot(
             date: now, sun: SkyPosition(elevation: 30, azimuth: 180), arc: nil,
             moon: MoonState(position: SkyPosition(elevation: -10, azimuth: 0), illumination: 0.3, isWaxing: true),
-            nightness: 0, sky: .clear, greyness: 0, cover: 0.3, temperature: 10, wind: 0,
+            nightness: nightness, sky: .clear, greyness: 0, cover: cover, temperature: 10, wind: 0,
             precipitation: 0, storm: false, stormAmount: 0, aurora: 0, events: [], skyDays: [],
             occasion: nil, activity: .work, rainbow: false, comet: nil, iss: nil, fullMoon: false)
     }
@@ -222,5 +222,121 @@ import Testing
         var p = GlyphPlayer(theme: Self.theme)
         #expect(range("flowers", p.step(tick: 0, conditions: committed(at: nil, commits: 2), still: false)) == 0..<2)
         #expect(range("flowers", p.step(tick: 1, conditions: committed(at: nil, commits: 9), still: false)) == 0..<4)
+    }
+
+    // MARK: Clips on the new events, and a clip played to its end
+
+    /// A theme of clips on events: two of two seconds on a commit, shown while nobody asks, one that finishes and one
+    /// that does not; and one of three ticks on each of a meteor, a new work day and an event of the theme's own.
+    private static let events = GlyphTheme(
+        name: "events", title: "Events", author: "Someone", license: "MIT", version: "1.0.0",
+        canvas: GlyphCanvas(columns: 8, rows: 8, anchor: .bottom),
+        rim: [RimStop(elevation: -6, alpha: 0), RimStop(elevation: 6, alpha: 1)],
+        inks: GlyphInks(stops: [.init(elevation: -6, side: .both, colours: [RGB(r: 0, g: 0, b: 0)])]),
+        stack: [
+            layer("wave", .clip, frames: 48, when: ["!asking"], on: "commit", finishes: true),
+            layer("splash", .clip, frames: 48, when: ["!asking"], on: "commit"),
+            layer("streak", .clip, frames: 3, on: "meteor"),
+            layer("dawn", .clip, frames: 3, on: "newDay"),
+            layer("hoot", .clip, frames: 3, on: "owl"),
+        ],
+        events: [GlyphTimedEvent(name: "owl", every: 240)])
+
+    private func shown(_ name: String, _ draws: [GlyphDraw]) -> Int? {
+        draws.first { Self.events.stack[$0.entry].name == name }?.frames.lowerBound
+    }
+
+    private func signals(asking: Bool, commitAt: Date?) -> SceneSignals {
+        var signals = SceneSignals()
+        if asking {
+            signals.waiting = .asking
+            signals.waitingSince = Self.now
+        }
+        signals.commitAt = commitAt
+        return signals
+    }
+
+    @Test func aClipThatFinishesIsPlayedToItsEndThoughItsConditionStopsHolding() {
+        // A commit on tick 10 while nobody asks, a question from tick 34 on: wave plays its 48 frames on ticks
+        // 10...57 and is gone on 58; splash, which does not finish, is released at the question.
+        var p = GlyphPlayer(theme: Self.events)
+        var wave: [Int?] = []
+        var splash: [Int?] = []
+        for t in 0...70 {
+            let s = signals(asking: t >= 34, commitAt: t < 10 ? nil : Self.now)
+            let d = p.step(tick: t, conditions: GlyphConditions(world: Self.world(), signals: s, at: Self.now), still: false)
+            wave.append(shown("wave", d))
+            splash.append(shown("splash", d))
+        }
+        #expect(wave == Array(repeating: nil, count: 10) + (0..<48).map { $0 } + Array(repeating: nil, count: 13))
+        #expect(splash == Array(repeating: nil, count: 10) + (0..<24).map { $0 } + Array(repeating: nil, count: 37))
+    }
+
+    @Test func aClipThatFinishesDoesNotBeginWhileItsConditionIsFalse() {
+        // A question on ticks 0...21, a commit on tick 10 inside it: wave never shows, neither then nor when the
+        // question has ended on tick 22, inside the two seconds it would have played.
+        var p = GlyphPlayer(theme: Self.events)
+        for t in 0...80 {
+            let s = signals(asking: t < 22, commitAt: t < 10 ? nil : Self.now)
+            let d = p.step(tick: t, conditions: GlyphConditions(world: Self.world(), signals: s, at: Self.now), still: false)
+            #expect(shown("wave", d) == nil, "tick \(t)")
+        }
+    }
+
+    /// The clip `name`'s starts, stepped once a second over the seconds `from..<to` after `base` (tick `24 × s`): the
+    /// steps where it shows its first frame.
+    private func starts(
+        _ name: String, base: Date, seconds: Range<Int>, signals: (Date) -> SceneSignals = { _ in SceneSignals() }
+    ) -> Int {
+        var p = GlyphPlayer(theme: Self.events)
+        var count = 0
+        for s in seconds {
+            let date = base.addingTimeInterval(Double(s))
+            let c = GlyphConditions(
+                world: Self.world(nightness: 1, cover: 0), signals: signals(date), at: date, events: Self.events.events)
+            if shown(name, p.step(tick: s * 24, conditions: c, still: false)) == 0 { count += 1 }
+        }
+        return count
+    }
+
+    /// A second in `1..<limit` after `base` where the event's stamp turns to a new moment and stands still for the
+    /// two seconds either side, so that a window around it holds that one event.
+    private func turn(_ event: String, base: Date, limit: Int, signals: (Date) -> SceneSignals = { _ in SceneSignals() })
+        -> Int?
+    {
+        func stamp(_ s: Int) -> Date? {
+            let date = base.addingTimeInterval(Double(s))
+            return GlyphConditions(
+                world: Self.world(nightness: 1, cover: 0), signals: signals(date), at: date, events: Self.events.events
+            ).stamp(named: event)
+        }
+        return (3..<limit).first { s in
+            stamp(s) != nil && stamp(s) != stamp(s - 1) && stamp(s - 3) == stamp(s - 1)
+                && stamp(s) == stamp(s + 2)
+        }
+    }
+
+    @Test func aClipPlaysOnAMeteorOnANewDayAndOnAThemesOwnEvent() {
+        // Under the Perseids' peak on a dark, clear night over Stockholm, a meteor comes within ten minutes.
+        let perseids = Meteors.peak(of: Meteors.showers.first { $0.name == "Perseids" }!, year: 2026)
+        if let s = turn("meteor", base: perseids, limit: 600) {
+            #expect(starts("streak", base: perseids, seconds: s - 3..<s + 3) == 1)
+        } else {
+            Issue.record("no meteor in ten minutes of the Perseids' peak")
+        }
+        // The work day turns 100 s in.
+        let turned = Self.now.addingTimeInterval(100)
+        let newDay: (Date) -> SceneSignals = { date in
+            var signals = SceneSignals()
+            signals.newDayAt = date >= turned ? turned : nil
+            return signals
+        }
+        #expect(starts("dawn", base: Self.now, seconds: 97..<103, signals: newDay) == 1)
+        // The owl, every 240 s, comes within 480 s.
+        if let s = turn("owl", base: Self.now, limit: 480) {
+            #expect(starts("hoot", base: Self.now, seconds: s - 3..<s + 3) == 1)
+        } else {
+            Issue.record("the owl never came")
+        }
     }
 }

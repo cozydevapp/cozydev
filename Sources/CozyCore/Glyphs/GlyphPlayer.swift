@@ -17,7 +17,8 @@ public struct GlyphDraw: Equatable, Sendable {
 /// may be skipped or asked twice, and a tick lower than the last starts it again.
 ///
 /// Its state: for each layer with `when`, whether it is hidden, entering (its `enter` clip playing since a tick) or
-/// shown; the clips playing and the tick each began; the last stamp of each clip's event; and the last tick.
+/// shown; the clips playing and the tick each began; the last stamp of each clip's event; and the last tick. A clip on
+/// an event shows while its `when` holds, unless it `finishes`: then its `when` is tested once, when its event comes.
 public struct GlyphPlayer: Sendable {
     private enum State: Equatable, Sendable { case hidden, entering(began: Int), shown }
 
@@ -96,12 +97,13 @@ public struct GlyphPlayer: Sendable {
         }
 
         for (i, entry) in theme.stack.enumerated() {
-            guard case .layer(let layer) = entry, layer.kind == .clip,
-                let event = layer.on.flatMap(GlyphEvent.init(rawValue:))
-            else { continue }
-            let stamp = conditions.stamp(event)
-            // A stamp already set when the scene opens is not an event: the scene opened into it.
-            if let stamp, stamp != stamps[i], !first, !still { plays[i] = tick }
+            guard case .layer(let layer) = entry, layer.kind == .clip, let event = layer.on else { continue }
+            let stamp = conditions.stamp(named: event)
+            // A stamp already set when the scene opens is not an event: the scene opened into it. A clip that
+            // finishes tests its `when` here, once: it begins only if it holds, and is then played to its end.
+            if let stamp, stamp != stamps[i], !first, !still, !layer.finishes || conditions.holds(layer.when) {
+                plays[i] = tick
+            }
             stamps[i] = stamp
         }
 
@@ -119,7 +121,7 @@ public struct GlyphPlayer: Sendable {
                 if layer.kind == .clip, named.contains(i) || layer.on != nil {
                     guard let began = plays[i] else { continue }
                     let frame = (tick - began) / layer.every
-                    guard frame < layer.frames.count, layer.on == nil || conditions.holds(layer.when) else {
+                    guard frame < layer.frames.count, layer.on == nil || layer.finishes || conditions.holds(layer.when) else {
                         if frame >= layer.frames.count { plays[i] = nil }
                         continue
                     }

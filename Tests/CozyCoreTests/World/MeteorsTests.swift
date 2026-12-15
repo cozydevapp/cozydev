@@ -101,4 +101,29 @@ private func clearRate(at date: Date, nightness: Double = 1, moonlight: Double =
         let meteors = Set(first.compactMap { $0 })
         #expect((30...90).contains(meteors.count), "\(meteors.count)")
     }
+
+    /// A theme's own event comes once in each of its slots, at a moment the date and its name settle: asked each
+    /// second of an hour, an event every 240 s gives one stamp a slot, the same on a second asking and none after its
+    /// asking; an event of another name comes at other moments.
+    @Test func anEventAfterTimeComesAtMomentsTheDateSettles() {
+        let start = utc("2026-08-13T00:00:00Z")
+        func ask(_ event: GlyphTimedEvent) -> [Date?] {
+            (0..<3600).map { event.stamp(at: start.addingTimeInterval(Double($0))) }
+        }
+        let owl = GlyphTimedEvent(name: "owl", every: 240)
+        let first = ask(owl)
+        #expect(first == ask(owl))
+        #expect(first.allSatisfy { $0 != nil }, "an asking without a stamp")
+        for (second, stamp) in first.enumerated() {
+            guard let stamp else { continue }
+            #expect(stamp <= start.addingTimeInterval(Double(second)), "at \(second): \(stamp)")
+        }
+        let stamps = Set(first.compactMap { $0 })
+        let slots = stamps.map { Int(($0.timeIntervalSince1970 / 240).rounded(.down)) }
+        #expect(Set(slots).count == stamps.count, "two stamps in one slot")
+        // An hour holds 15 slots; the first asking may still show the slot before the hour began.
+        #expect((15...16).contains(stamps.count), "\(stamps.count)")
+        let other = Set(ask(GlyphTimedEvent(name: "fox", every: 240)).compactMap { $0 })
+        #expect(stamps.isDisjoint(with: other))
+    }
 }

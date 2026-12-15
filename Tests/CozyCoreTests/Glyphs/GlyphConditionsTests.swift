@@ -83,4 +83,43 @@ import Testing
         #expect(!GlyphConditions.knows("in:hunger:0:1"))
         #expect(!GlyphConditions.knows("in:waited:9:3"))
     }
+
+    @Test func anEventFiredByNameWinsWhenItIsTheLater() {
+        let owl = GlyphTimedEvent(name: "owl", every: 240)
+        var signals = SceneSignals()
+        signals.commitAt = Self.now.addingTimeInterval(-10)
+        signals.fired["commit"] = Self.now.addingTimeInterval(-20)
+        func stamp(_ name: String) -> Date? {
+            GlyphConditions(world: world(), signals: signals, at: Self.now, events: [owl]).stamp(named: name)
+        }
+        #expect(stamp("commit") == Self.now.addingTimeInterval(-10))
+        signals.fired["commit"] = Self.now.addingTimeInterval(-5)
+        #expect(stamp("commit") == Self.now.addingTimeInterval(-5))
+        // The theme's own event comes at its own moments, and a firing after the latest of them wins.
+        let own = owl.stamp(at: Self.now)
+        #expect(own != nil && stamp("owl") == own)
+        signals.fired["owl"] = Self.now
+        #expect(stamp("owl") == Self.now)
+        // A new work day is an event.
+        signals.newDayAt = Self.now.addingTimeInterval(-60)
+        #expect(stamp("newDay") == Self.now.addingTimeInterval(-60))
+        // A name nobody gives has no stamp until it is fired.
+        #expect(stamp("fox") == nil)
+    }
+
+    @Test func aThemeThatSeesNoSkySeesNoMeteor() {
+        // A dark, clear night under the Perseids' peak over Stockholm, asked each second of ten minutes.
+        let peak = Meteors.peak(of: Meteors.showers.first { $0.name == "Perseids" }!, year: 2026)
+        var night = world()
+        night.nightness = 1
+        night.cover = 0
+        func meteors(sky: Double) -> Set<Date> {
+            Set((0..<600).compactMap { s in
+                let date = peak.addingTimeInterval(Double(s))
+                return GlyphConditions(world: night, signals: SceneSignals(), at: date, sky: sky).stamp(named: "meteor")
+            })
+        }
+        #expect(!meteors(sky: 1).isEmpty)
+        #expect(meteors(sky: 0).isEmpty)
+    }
 }

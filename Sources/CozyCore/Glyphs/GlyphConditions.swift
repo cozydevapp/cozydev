@@ -53,7 +53,9 @@ public enum GlyphAtom: Equatable, Sendable {
     }
 }
 
-public enum GlyphEvent: String, Sendable { case commit, tenth, welcome, typed }
+/// An event the engine gives: the agent layer's, a meteor (R22) and a new work day (R19). A theme's own events
+/// (`GlyphTimedEvent`) come beside them.
+public enum GlyphEvent: String, CaseIterable, Sendable { case commit, tenth, welcome, typed, meteor, newDay }
 public enum GlyphCount: String, Sendable { case commits, contextTenths, agents }
 
 /// What a glyph theme's layers ask: the world and the window's signals at a moment.
@@ -61,12 +63,23 @@ public struct GlyphConditions: Equatable, Sendable {
     public var world: WorldSnapshot
     public var signals: SceneSignals
     public var date: Date
+    /// The theme's own events, whose stamps `stamp(named:)` gives by name.
+    public var events: [GlyphTimedEvent]
+    /// The share of the sky the theme sees, which thins its meteors.
+    public var sky: Double
 
-    public init(world: WorldSnapshot, signals: SceneSignals, at date: Date) {
+    public init(
+        world: WorldSnapshot, signals: SceneSignals, at date: Date, events: [GlyphTimedEvent] = [], sky: Double = 1
+    ) {
         self.world = world
         self.signals = signals
         self.date = date
+        self.events = events
+        self.sky = sky
     }
+
+    /// How far back the event `meteor` looks for its latest meteor (R22).
+    public static let meteorWithin: TimeInterval = 40
 
     /// Every atom holds. An atom the engine does not know is false, negated or not.
     public func holds(_ atoms: [String]) -> Bool {
@@ -97,11 +110,29 @@ public struct GlyphConditions: Equatable, Sendable {
     /// When the event last happened; a new stamp is a new event.
     public func stamp(_ event: GlyphEvent) -> Date? {
         switch event {
-        case .commit: signals.commitAt
-        case .tenth: signals.lastTenthAt
-        case .welcome: signals.welcomeAt
-        case .typed: signals.typedAt
+        case .commit: return signals.commitAt
+        case .tenth: return signals.lastTenthAt
+        case .welcome: return signals.welcomeAt
+        case .typed: return signals.typedAt
+        case .newDay: return signals.newDayAt
+        case .meteor:
+            // A slot's rate is asked at its start, from the showers then and the night, the moon and the sky now (R22).
+            let world = world, sky = sky, moonlight = number(.moonlight)
+            return Meteors.latest(at: date, within: Self.meteorWithin) { at in
+                Meteors.rate(
+                    at: at, place: world.place, nightness: world.nightness, moonlight: moonlight, cover: world.cover,
+                    sky: sky)
+            }
         }
+    }
+
+    /// When the event of that name last happened: one the engine gives or one of the theme's own, and a moment fired
+    /// under the name (`signals.fired`) when it is the later. Nil for a name nobody gives that was never fired.
+    public func stamp(named name: String) -> Date? {
+        let own = GlyphEvent(rawValue: name).map(stamp) ?? events.first { $0.name == name }?.stamp(at: date)
+        guard let fired = signals.fired[name] else { return own }
+        guard let own else { return fired }
+        return max(own, fired)
     }
 
     /// Whether `word` is an atom, an event or a count.

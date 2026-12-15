@@ -333,6 +333,23 @@ public enum GlyphFile {
         return Data(out[0..<count])
     }
 
+    /// The theme's own events, each named once, by a name no word of the engine's has, with a slot of
+    /// `GlyphCaps.eventEvery`; and its sky's share, `GlyphCaps.sky`. Their names.
+    private static func judgeEvents(_ theme: GlyphTheme) throws -> Set<String> {
+        try within(theme.sky, GlyphCaps.sky, "sky")
+        var names = Set<String>()
+        for event in theme.events {
+            let at = "events: \(event.name)"
+            try checkName(event.name, at: "events: a name")
+            guard !GlyphConditions.knows(event.name) else {
+                throw GlyphFileError("\(at) is already a word of the engine's")
+            }
+            guard names.insert(event.name).inserted else { throw GlyphFileError("\(at) is named twice") }
+            try within(event.every, GlyphCaps.eventEvery, "\(at): every")
+        }
+        return names
+    }
+
     /// Everything the head says that the bytes alone do not: caps, names, cells, inks, fields and signals.
     private static func judge(_ theme: GlyphTheme, knows: (String) -> Bool) throws {
         let canvas = theme.canvas
@@ -447,6 +464,14 @@ public enum GlyphFile {
         func signal(_ word: String, _ at: String) throws {
             guard knows(word) else { throw GlyphFileError("\(at): the engine does not know \"\(word)\"") }
         }
+        let events = try judgeEvents(theme)
+        // A layer's `on` names an event the engine gives or one of the theme's own.
+        func event(_ word: String, _ at: String) throws {
+            guard GlyphEvent(rawValue: word) != nil || events.contains(word) else {
+                throw GlyphFileError(
+                    "\(at): on \"\(word)\" is no event: neither one the engine gives nor one of the theme's events")
+            }
+        }
 
         // What each entry draws a frame, by stack index; a group's largest member counts for it (R16).
         var drawn: [Drawn] = []
@@ -460,6 +485,9 @@ public enum GlyphFile {
             case .layer(let layer):
                 guard (1...4).contains(layer.every) else {
                     throw GlyphFileError("\(at): every \(layer.every), it must be 1 to 4")
+                }
+                if layer.finishes, layer.kind != .clip || layer.on == nil {
+                    throw GlyphFileError("\(at): finishes, and only a clip on an event is played to its end")
                 }
                 let ticks = layer.frames.count * layer.every
                 if layer.kind == .loop, ticks > GlyphCaps.loopTicks {
@@ -487,7 +515,7 @@ public enum GlyphFile {
                 }
                 if let tone = layer.tone {
                     here.toneCells += try judgeTone(layer, tone, at: at, theme: theme)
-                    if let on = layer.on { try signal(on, "\(at): on") }
+                    if let on = layer.on { try event(on, at) }
                     if let count = layer.count { try signal(count, "\(at): count") }
                     continue
                 }
@@ -495,7 +523,7 @@ public enum GlyphFile {
                     try within(emit.strength, GlyphCaps.emitStrength, "\(at): emit strength")
                     try glows(emit.reach, "\(at): emit")
                 }
-                if let on = layer.on { try signal(on, "\(at): on") }
+                if let on = layer.on { try event(on, at) }
                 if let count = layer.count { try signal(count, "\(at): count") }
                 if layer.free || layer.kind == .loop || layer.kind == .clip {
                     here.cells += layer.frames.map(\.cells).max() ?? 0
@@ -1225,6 +1253,8 @@ public enum GlyphFile {
         if theme.rim != same.rim { return "the rim" }
         if theme.inks != same.inks { return "the inks" }
         if theme.glow != same.glow { return "the glow" }
+        if theme.events != same.events { return "the events" }
+        if theme.sky != same.sky { return "the sky" }
         let names = theme.stack.map(\.name), others = same.stack.map(\.name)
         if names != others {
             if names.sorted() == others.sorted() { return "the stack's order" }
@@ -1255,6 +1285,7 @@ public enum GlyphFile {
                 if x.free != y.free { return "whether \(name) is free" }
                 if x.cloud != y.cloud { return "\(name)'s cloud" }
                 if x.tone != y.tone { return "\(name)'s tone" }
+                if x.finishes != y.finishes { return "whether \(name) finishes" }
                 if x.frames != y.frames { return "\(name)'s frames" }
                 return x.cloud != nil ? "the points of \(name)" : x.tone != nil ? "the tone cells of \(name)" : "the marks of \(name)"
             default:
@@ -1333,6 +1364,8 @@ public enum GlyphFile {
                     object["emit"] = ["strength": emit.strength, "reach": emit.reach.rawValue] as [String: Any]
                 }
                 if layer.free { object["free"] = true }
+                // A clip that is not played to its end is written without `finishes`.
+                if layer.finishes { object["finishes"] = true }
                 // A tone layer's step, and `lift` only for a lift (R2).
                 if let tone = layer.tone {
                     var head: [String: Any] = ["step": tone.step]
@@ -1464,6 +1497,9 @@ public enum GlyphFile {
         ]
         // A theme without characters is written without `chars`.
         if let chars = theme.chars { head["chars"] = chars.set }
+        // A theme without events of its own is written without `events`, and one that sees the whole sky without `sky`.
+        if !theme.events.isEmpty { head["events"] = theme.events.map { ["name": $0.name, "every": $0.every] as [String: Any] } }
+        if theme.sky != 1 { head["sky"] = theme.sky }
         // A theme without materials is written without `materials`, and a material without a ground without `ground`.
         if !theme.materials.isEmpty {
             head["materials"] = theme.materials.map { material in
@@ -1763,7 +1799,7 @@ private struct GlyphShape {
     init(_ json: [String: Any], run: Bool) throws {
         let head = try GlyphHead(json, at: "head", keys: [
             "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow", "density",
-            "chars", "materials", "surfaces",
+            "chars", "materials", "surfaces", "events", "sky",
         ])
         var glow: GlyphGlow?
         if head.has("glow") {
@@ -1842,7 +1878,7 @@ private struct GlyphShape {
             if object["layer"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: [
                     "layer", "kind", "every", "frames", "block", "when", "enter", "exit", "on", "count", "emit", "free", "cloud",
-                    "dense", "tone", "either",
+                    "dense", "tone", "either", "finishes",
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
@@ -1921,7 +1957,8 @@ private struct GlyphShape {
                     frames: frames, cells: Data(), when: entry.has("when") ? try entry.strings("when") : [],
                     enter: try entry.optionalString("enter"), exit: try entry.optionalString("exit"),
                     on: try entry.optionalString("on"), count: try entry.optionalString("count"), emit: emit, free: free, cloud: cloud,
-                    tone: tone, either: try entry.optionalString("either"))))
+                    tone: tone, either: try entry.optionalString("either"),
+                    finishes: entry.has("finishes") ? try entry.bool("finishes") : false)))
             } else if object["field"] != nil {
                 let entry = try GlyphHead(object, at: at, keys: ["field", "name", "params", "when", "follows"])
                 let name = try entry.string("name")
@@ -2101,7 +2138,12 @@ private struct GlyphShape {
                 ground: canvas.has("ground") ? try canvas.choice("ground", GlyphCanvas.Ground.self) : .soft,
                 tone: canvas.has("tone") ? try canvas.int("tone") : nil),
             rim: rim, inks: GlyphInks(stops: stops), stack: stack, glow: glow, density: held[0], chars: chars,
-            materials: materials, surfaces: surfaces)
+            materials: materials, surfaces: surfaces,
+            events: head.has("events")
+                ? try head.objects("events", keys: ["name", "every"]).map {
+                    GlyphTimedEvent(name: try $0.string("name"), every: try $0.double("every"))
+                } : [],
+            sky: head.has("sky") ? try head.double("sky") : 1)
     }
 
     /// The index of the characters' block, if the head has characters.

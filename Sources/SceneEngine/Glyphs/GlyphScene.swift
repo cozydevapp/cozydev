@@ -856,8 +856,10 @@ public final class GlyphScene: SceneSelfDrawing {
             + shown.map { "shows:" + $0 } + playing.map { "playing:" + $0 }
     }
 
+    /// The theme's own events and the share of the sky it sees go with the world and the signals, for the stamps of
+    /// its events and its meteors.
     private func conditions(_ moment: Moment, _ frame: SceneFrame) -> GlyphConditions {
-        GlyphConditions(world: moment.world, signals: frame.signals, at: moment.date)
+        GlyphConditions(world: moment.world, signals: frame.signals, at: moment.date, events: theme.events, sky: theme.sky)
     }
 
     /// The frame's tick: its seconds times 24, rounded down, the scene's one clock.

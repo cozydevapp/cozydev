@@ -19,6 +19,10 @@ public enum GlyphCaps {
     public static let ticksASecond = 24
     public static let loopTicks = 120 * ticksASecond
     public static let clipTicks = 30 * ticksASecond
+    /// A theme's own event's slot, in seconds (R23): from half a minute to a day.
+    public static let eventEvery: ClosedRange<Double> = 30...86_400
+    /// The share of the sky a theme sees, which thins its meteors (R22).
+    public static let sky: ClosedRange<Double> = 0...1
     public static let waves = 16
     public static let particles = 512
     /// A grid particle's places a tick (its `tail`), its sway's reach in units of `GlyphGrid.unit` points and its

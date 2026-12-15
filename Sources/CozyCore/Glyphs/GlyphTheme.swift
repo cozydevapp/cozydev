@@ -281,11 +281,15 @@ public struct GlyphLayer: Equatable, Sendable {
     /// stands together in the stack, only the first member whose `when` holds shows, and a member without `when`, the
     /// group's last, always holds. Nil for a layer of no group.
     public var either: String?
+    /// A clip on an event that, once begun, is played to its end: its `when` is tested only on the tick its event
+    /// comes, and a clip whose `when` does not hold then does not begin at all.
+    public var finishes: Bool
 
     public init(
         name: String, kind: Kind, every: Int, frames: [GlyphFrame], cells: Data, when: [String] = [],
         enter: String? = nil, exit: String? = nil, on: String? = nil, count: String? = nil, emit: GlyphEmit? = nil,
-        free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil, either: String? = nil
+        free: Bool = false, cloud: GlyphCloud? = nil, tone: GlyphToneLayer? = nil, either: String? = nil,
+        finishes: Bool = false
     ) {
         self.name = name
         self.kind = kind
@@ -302,6 +306,7 @@ public struct GlyphLayer: Equatable, Sendable {
         self.cloud = cloud
         self.tone = tone
         self.either = either
+        self.finishes = finishes
     }
 
     /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes. A layer that says it is both
@@ -650,12 +655,19 @@ public struct GlyphTheme: Equatable, Sendable {
     /// What its tone cells and the points of its clouds in tone are drawn in, each naming one by its index; none for a
     /// theme without tone. The same in every density.
     public var surfaces: [GlyphSurface]
+    /// The theme's own events, each come at moments the date alone settles (R23); none for a theme without.
+    public var events: [GlyphTimedEvent]
+    /// The share of the sky the theme sees, 0 to 1, which thins its meteors (R22); 1 for a theme that does not say.
+    public var sky: Double
 
     public init(
         name: String, title: String, author: String, license: String, version: String, canvas: GlyphCanvas,
         rim: [RimStop], inks: GlyphInks, stack: [GlyphEntry], glow: GlyphGlow? = nil, density: Double = 1,
-        chars: GlyphChars? = nil, materials: [GlyphMaterial] = [], surfaces: [GlyphSurface] = []
+        chars: GlyphChars? = nil, materials: [GlyphMaterial] = [], surfaces: [GlyphSurface] = [],
+        events: [GlyphTimedEvent] = [], sky: Double = 1
     ) {
+        self.events = events
+        self.sky = sky
         self.chars = chars
         self.materials = materials
         self.surfaces = surfaces
@@ -698,5 +710,43 @@ public struct GlyphTheme: Equatable, Sendable {
             }
         }
         return places
+    }
+}
+
+/// An event of a theme's own that comes after time (R23): slot *k* of `every` seconds holds one at
+/// `k × every + hash × every / 2`, the hash salted by the name, so the date alone settles when, and two events of
+/// different names do not come together.
+public struct GlyphTimedEvent: Equatable, Sendable {
+    public var name: String
+    /// Seconds a slot, `GlyphCaps.eventEvery`.
+    public var every: Double
+
+    public init(name: String, every: Double) {
+        self.name = name
+        self.every = every
+    }
+
+    /// The latest moment the event came, not after `date`; nil only for an `every` that is not a positive number.
+    public func stamp(at date: Date) -> Date? {
+        guard every.isFinite, every > 0 else { return nil }
+        let now = date.timeIntervalSince1970
+        let slot = (now / every).rounded(.down)
+        // This slot's moment, or the last one's when this one's is still to come.
+        for k in [slot, slot - 1] {
+            let at = k * every + offset(k) * every / 2
+            if at <= now { return Date(timeIntervalSince1970: at) }
+        }
+        return nil
+    }
+
+    /// Slot `k`'s hash, 0 up to 1, salted by the name.
+    private func offset(_ k: Double) -> Double {
+        let n = Int64(max(min(k, 9e15), -9e15))
+        return SlotHash.rand(Int64(salt ^ SlotHash.hash(n &* 7919 &+ 29)))
+    }
+
+    /// The name's FNV-1a hash: the same on every run, which Swift's own `Hasher` is not.
+    private var salt: UInt32 {
+        name.utf8.reduce(UInt32(2_166_136_261)) { ($0 ^ UInt32($1)) &* 16_777_619 }
     }
 }
