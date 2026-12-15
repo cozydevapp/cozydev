@@ -2,10 +2,11 @@
 // up, drawn in tone. A hurricane lantern hangs from a stub branch of the stem right of the crystal, over where the man
 // stands, swinging a little, its flame flickering behind the glass and its light on the crystal's side, the stems and
 // the floor under it. Over the stone's crown a quartz druse grows with the day's work, turning slowly and sparking at
-// its growing tip while the agents work. By day sunbeams fall slant through the crowns. When the agent asks the
-// lantern blazes and its light climbs the stems beside it; when the question is urgent it burns red and beats once a
-// second. Now and then small pale spirits of the wood come out from behind the stems and the stone on its left,
-// look, climb, and go back.
+// its growing tip while the agents work. High over the lantern the crowns open on a gap where the real moon crosses
+// in its phase, its light falling in patches on the stone and the stems, and now and then a meteor; by day sunbeams
+// fall slant through the crowns. When the agent asks the lantern blazes and its light climbs the stems beside it; when
+// the question is urgent it burns red and beats once a second. Now and then small pale spirits of the wood come out
+// from behind the stems and the stone on its left, look, climb, and go back.
 
 function generate() {
   const g = cozy.glyphs({
@@ -19,12 +20,19 @@ function generate() {
   makeGlow(g);
   const S = makeSurfaces(g, ink);
 
-  // The stack, bottom first (the plan's budget): places 2–7 are the sky's (Task 7), 14 the
-  // moonlight (Task 7). The frost lies on the stone and the stems' feet, so it comes after them, and
-  // before the spirits, who walk over it, and the lantern's light, which keeps it off the floor under
-  // it (wait.js). The spirits come after the stone, which they stand on, and leave out what the stone
-  // and the stem cover while they are behind them (spirits.js).
+  // The stack, bottom first (the plan's budget). The sky, its stars, the moon and the meteors lie
+  // before the crowns, which cut them round the gap. The frost lies on the stone and the stems' feet,
+  // so it comes after them, and before the spirits, who walk over it, and the lantern's light, which
+  // keeps it off the floor under it (wait.js). The moonlight is a lift on what lies before it: the
+  // stems, the man, the stone and the frost, not the spirits, the lantern's light or the crystal,
+  // which has its own `light` follow. The spirits come after the stone, which they stand on, and
+  // leave out what the stone and the stem cover while they are behind them (spirits.js).
+  g.sky(0.08);                                          // the gap shows a small part of the sky (C14)
   drawAir(g, S);
+  drawSky(g, S);
+  drawStars(g, S);
+  drawMoon(g, S);
+  drawMeteors(g, S);
   drawCanopy(g, S);
   drawFarStems(g, S);
   drawStems(g, S);
@@ -33,6 +41,7 @@ function generate() {
   drawStone(g, S);
   drawFrost(g, S);
   drawFrostGlints(g, S);
+  drawMoonlight(g, S);
   drawSpirits(g, S);
   drawSunbeams(g, S);
   drawCore(g, S);

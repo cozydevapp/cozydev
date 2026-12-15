@@ -435,4 +435,64 @@ import Testing
             #expect(outside.isEmpty, "\(name): \(outside.count) tone cells outside the core, the first at column \(outside.first?.column ?? 0), row \(outside.first?.row ?? 0)")
         }
     }
+
+    // MARK: The sky
+
+    /// The gap in the crowns as a window of 960 × 600 shows it, in points of the canvas: `PLACE.gap` in wood.js, its top
+    /// held 2 pt under the window's.
+    static let gap = (x0: 154.0, x1: 233.0, u0: 534.0, u1: 598.0)
+
+    /// The middle of the brightest 3 × 3 pt block of a box of the canvas, by the sum of its pixels' channels.
+    static func brightest(_ image: RGBAImage, in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> (x: Double, u: Double) {
+        let scale = Double(GlyphShot.scale), left = Double(image.width) / scale - 256, floor = Double(image.height) / scale
+        let side = 3 * GlyphShot.scale
+        var best = (sum: -1, x: 0.0, u: 0.0)
+        for y in stride(from: Int((floor - box.u1) * scale), through: Int((floor - box.u0) * scale) - side, by: side) {
+            for x in stride(from: Int((left + box.x0) * scale), through: Int((left + box.x1) * scale) - side, by: side) {
+                var sum = 0
+                for dy in 0..<side {
+                    for dx in 0..<side {
+                        let i = ((y + dy) * image.width + x + dx) * 4
+                        sum += Int(image.pixels[i]) + Int(image.pixels[i + 1]) + Int(image.pixels[i + 2])
+                    }
+                }
+                if sum > best.sum {
+                    best = (sum, (Double(x + side / 2)) / scale - left, floor - Double(y + side / 2) / scale)
+                }
+            }
+        }
+        return (best.x, best.u)
+    }
+
+    /// The moon stands where the real one does: on a night with the moon full, at 35° and its light pinned, with its
+    /// bearing near the left end of the gap's span and then near its right end, the brightest 3-pt block of the gap
+    /// lies in its left half and then in its right (read five of the moon's 4-s inertias after the pin).
+    @Test func theMoonCrossesTheGapWithItsBearing() throws {
+        let tick = 20 * 24 + 1, middle = (Self.gap.x0 + Self.gap.x1) / 2
+        let moon = ["moonElevation": 35.0, "moonPhase": 0.5, "moonlight": 0.6]
+        let east = try Self.frames(moon.merging(["moonBearing": -35]) { $1 }, at: [tick])[0]
+        let west = try Self.frames(moon.merging(["moonBearing": 35]) { $1 }, at: [tick])[0]
+        let (rising, setting) = (Self.brightest(east, in: Self.gap), Self.brightest(west, in: Self.gap))
+        #expect(rising.x < middle && setting.x > middle,
+                "the gap's brightest block with the moon at -35°, \(rising), and at 35°, \(setting); the gap's middle at x \(middle)")
+    }
+
+    /// A stem of the wood, the second from the left, below the crowns: `STEMS[1]` in wood.js, its middle x 86 and 20 pt
+    /// wide, from over the stone's top to under its clump.
+    static let stemBox = (x0: 74.0, x1: 98.0, u0: 120.0, u1: 380.0)
+    /// The stone's box under the crystal's (`stoneBox` up to 2 pt under `crystalBox`), since the crystal takes the
+    /// moon's light too, by its own follow.
+    static let stoneUnderTheCrystal = (x0: stoneBox.x0, x1: stoneBox.x1, u0: stoneBox.u0, u1: crystalBox.u0 - 2)
+
+    /// The moon's light lies on the wood while it shines and on nothing at a new moon: with the moon out of the gap
+    /// (bearing 120°) and `moonlight` pinned at 0.6 and then at 0, read five of its 3-s inertias after the pin, the
+    /// stone under the crystal and a stem differ between the two.
+    @Test func theMoonlightLiesOnTheStoneAndTheStemsWhileTheMoonShines() throws {
+        let tick = 20 * 24 + 1
+        let moon = ["moonElevation": 35.0, "moonPhase": 0.5, "moonBearing": 120]
+        let lit = try Self.frames(moon.merging(["moonlight": 0.6]) { $1 }, at: [tick])[0]
+        let dark = try Self.frames(moon.merging(["moonlight": 0]) { $1 }, at: [tick])[0]
+        let stone = Self.differing(lit, dark, in: Self.stoneUnderTheCrystal), stem = Self.differing(lit, dark, in: Self.stemBox)
+        #expect(stone > 0 && stem > 0, "pixels the moonlight changes on the stone, \(stone), and on the stem, \(stem)")
+    }
 }

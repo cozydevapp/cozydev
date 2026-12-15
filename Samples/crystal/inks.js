@@ -16,27 +16,29 @@ const INK = {
   // The air between the stems and its mist: two inks far apart.
   airDark: ["#04070c", "#0b0912", "#0c0710", "#142418"],
   airPale: ["#22364c", "#8c94c4", "#9a7280", "#e4e2a4"],
-  // The gap's sky.
+  // The gap's sky, and the moon's and the stars' white, which their lifts raise the sky's tone toward (sky.js).
   skyDark: ["#0a1222", "#2a2244", "#2c1a34", "#5e92c4"],
   skyPale: ["#3a5078", "#f0aab0", "#f49a70", "#d4ecf4"],
+  skyBright: ["#f2f0e4", "#fff6ea", "#fff0e0", "#f6fbff"],
   // The crowns, high up: needles against the air.
   canopyDark: ["#020407", "#050509", "#060408", "#05100a"],
   canopyPale: ["#284460", "#6a6e9a", "#7a5040", "#86ba56"],
   // The far stems in the mist, paler with distance.
   farDark: ["#060a10", "#110e18", "#120b13", "#0f1c14"],
   farPale: ["#2c4258", "#7c84b0", "#8a6470", "#a8c890"],
-  // The bark, cold, and as the core's light takes it.
+  // The bark, cold, and as the core's light takes it. By night the mids of the bark, the stone and the moss are low,
+  // so a new moon leaves the wood to the lantern; the moonlight's lift (sky.js) carries their lit faces up to the pales.
   barkDark: ["#020305", "#060508", "#070409", "#080b07"],
-  barkMid: ["#243248", "#34283a", "#3a2432", "#4a4a34"],
+  barkMid: ["#18202e", "#34283a", "#3a2432", "#4a4a34"],
   barkPale: ["#7e9cc2", "#b8c8f0", "#9a88b4", "#d4c08a"],
   // The dusk's low rim on the stems' other flank; in the other lights it is the bark's shade.
   barkRim: ["#05070b", "#08070b", "#f0904c", "#0a0d09"],
   // The stone, the moss on it and the floor.
   stoneDark: ["#040507", "#08070a", "#09060a", "#0b0d0b"],
-  stoneMid: ["#2a3240", "#4a3e4e", "#4e3a44", "#5a5e54"],
+  stoneMid: ["#1c222c", "#4a3e4e", "#4e3a44", "#5a5e54"],
   stonePale: ["#8696ae", "#c2a4b0", "#d29c90", "#c4c8b0"],
   mossDark: ["#030705", "#070908", "#090706", "#08140a"],
-  mossMid: ["#1a382c", "#3a4232", "#463e2a", "#3c6e28"],
+  mossMid: ["#12261e", "#3a4232", "#463e2a", "#3c6e28"],
   mossPale: ["#5a8c6c", "#9aa276", "#b29c62", "#c8e070"],
   // Everything warm the core's light makes of what it reaches.
   litDark: ["#2a1206", "#2a1206", "#2a1206", "#2a1406"],
@@ -146,7 +148,9 @@ function makeSurfaces(g, ink) {
   // The air and its mist, in a coarse Bayer weave between two inks far apart, a little warmed near the core.
   S.air = g.surface({ ramp: [ink.airDark, ink.airPale], grain: 0.5, threshold: "bayer", takes: 0.25,
     lit: [ink.litDark, ink.litMid] });
-  S.sky = g.surface({ ramp: [ink.skyDark, ink.skyPale], grain: 0.5, threshold: "blue" });
+  // The gap's sky in a blue scatter; the moon, the stars and the meteors are lifts over it, so its third ink is their
+  // white and they need no surface of their own.
+  S.sky = g.surface({ ramp: [ink.skyDark, ink.skyPale, ink.skyBright], grain: 0.5, threshold: "blue" });
   S.canopy = g.surface({ ramp: [ink.canopyDark, ink.canopyPale], grain: 0.5, threshold: "bayer" });
   S.far = g.surface({ ramp: [ink.farDark, ink.farPale], grain: 0.5, threshold: "bayer", takes: 0.4,
     lit: [ink.litDark, ink.litMid] });
