@@ -48,12 +48,13 @@ const PLACE = {
 PLACE.crystalBox = { x0: ROOT_X - 46, x1: ROOT_X + 46, u0: PLACE.root.u - 2, u1: PLACE.root.u + 118 };
 
 // ---- the stems -----------------------------------------------------------------------------------------------------
-// The stems between the far wood and the stone: middle x at the foot, width, foot, lean (pt across over the height).
+// The stems between the far wood and the stone: middle x at the foot, width, foot, lean (pt across over the height),
+// and for three of them the height where they run up into a clump of their own and its size.
 const STEMS = [
   { x: 42, w: 14, foot: 36, lean: 3, seed: 1 },
-  { x: 86, w: 20, foot: 26, lean: -4, seed: 2 },
-  { x: 176, w: 10, foot: 52, lean: 2, seed: 3 },
-  { x: 210, w: 16, foot: 38, lean: -2, seed: 5 },
+  { x: 86, w: 20, foot: 26, lean: -4, seed: 2, crown: 468, crownR: 28 },
+  { x: 176, w: 10, foot: 52, lean: 2, seed: 3, crown: 446, crownR: 22 },
+  { x: 210, w: 16, foot: 38, lean: -2, seed: 5, crown: 496, crownR: 30 },
 ];
 // The near stem at the right edge, which he comes in behind.
 const NEAR = { x: 252, w: 30, foot: -4, lean: -3, seed: 7 };
@@ -77,17 +78,18 @@ function barkTone(s, x, u, a) {
   const facing = Math.max(0, a * SIDE[0] + round * SIDE[2]);
   const furrow = vnoise(x / 1.6 + s.seed * 7, u / 16);
   const plate = vnoise(x / 3 + s.seed, u / 5);
-  let tone = 0.04 + 0.44 * Math.pow(facing, 1.6) + 0.07 * (plate - 0.5);
+  let tone = 0.04 + 0.56 * Math.pow(facing, 1.6) + 0.07 * (plate - 0.5);
   if (a > 0.55 && a < 0.82) tone += 0.08;                 // the lit edge
   if (furrow < 0.32) tone *= 0.5;
-  return clamp(tone, 0.02, 0.5);
+  return clamp(tone, 0.02, 0.64);
 }
 // A stem's coverage: whole near the core, sinking into dots upward and with its distance from the core, and toward the
-// text.
-function stemCover(x, u) {
+// text; a stem that carries a clump of its own keeps half its dots up to it, so it is seen to run into it.
+function stemCover(s, x, u) {
   const away = Math.abs(x - ROOT_X);
   const up = smooth(110, 520, u + 0.9 * away), inward = smooth(110, 0, x);
-  return clamp(1 - 0.82 * up - 0.35 * inward, 0.1, 1);
+  const carried = s && s.crown ? 0.5 * smooth(s.crown + 12, s.crown - 4, u) : 0;
+  return clamp(Math.max(1 - 0.82 * up - 0.35 * inward, carried), 0.1, 1);
 }
 
 // ---- the floor -----------------------------------------------------------------------------------------------------
@@ -122,29 +124,57 @@ function farStemAt(x, u) {
 }
 
 // ---- the crowns ----------------------------------------------------------------------------------------------------
-// The crowns close high up as separate clumps of boughs, each a ragged rounded mass, lower and smaller toward the edges,
-// the air showing between them. The higher clumps lie behind the lower ones.
+// The crowns close high up as separate clumps of boughs, each a lumpy mass of tufts of its own size, the air showing
+// between them; some far back, darker and sinking into the mist, the near ones over them. Three clumps sit where the
+// stems that carry them run up into them.
+function makeClump(r, x, u, R, far, seed) {
+  // Tufts laid over an ellipse wider than high, the lower ones wider, each a rounded lump lit on its top.
+  const tufts = [], n = 4 + Math.floor(R / 4);
+  for (let t = 0; t < n; t++) {
+    const a = r() * TAU, d = Math.sqrt(r());
+    const tu = u + Math.sin(a) * d * R * 0.42;
+    const low = smooth(u + R * 0.4, u - R * 0.4, tu);
+    tufts.push({ x: x + Math.cos(a) * d * R * (0.7 + 0.25 * low), u: tu, r: R * (0.26 + 0.22 * r()) * (0.85 + 0.3 * low) });
+  }
+  tufts.sort((p, q) => q.u - p.u);                      // the lower tufts lie over the higher
+  const pad = R * 1.3;
+  return { x, u, R, far, seed, tufts, x0: x - pad, x1: x + pad, u0: u - pad * 0.75, u1: u + pad * 0.75 };
+}
 const CROWNS = (() => {
   const r = mulberry(29), out = [];
-  for (let n = 0; n < 26; n++) {
-    const x = -16 + r() * (WIDTH + 32), u = 478 + 180 * r();
-    out.push({ x, u, rx: 16 + 22 * r(), ry: 9 + 10 * r(), seed: n * 3.7 + 1 });
+  // Rows broken: each clump's height and size its own, the far ones higher and smaller on the whole.
+  for (let n = 0; n < 30; n++) {
+    const far = r();
+    const x = -14 + r() * (WIDTH + 28), u = 470 + 170 * r() + 30 * far;
+    const R = (10 + 26 * Math.pow(r(), 1.3)) * (1 - 0.35 * far);
+    out.push(makeClump(r, x, u, R, far, n * 3.7 + 1));
   }
-  return out.sort((a, b) => b.u - a.u);
+  for (const s of STEMS) {
+    if (!s.crown) continue;
+    const mid = s.x + s.lean * (s.crown - s.foot) / HEIGHT + 0.8 * fbm(s.crown / 60, s.seed);
+    out.push(makeClump(r, mid + s.lean * 2, s.crown + s.crownR * 0.3, s.crownR, 0, 90 + s.seed));
+  }
+  out.sort((a, b) => b.far - a.far || b.u - a.u);      // the far drawn first, the near and low over them
+  return out;
 })();
-// How far (x, u) lies inside a clump, under 1 inside: an ellipse whose edge is broken by bough tips.
 function crownIn(c, x, u) {
-  const dx = (x - c.x) / c.rx, du = (u - c.u) / c.ry;
-  const rag = 1 + 0.28 * fbm(x / 7 + c.seed, u / 4) + 0.12 * fbm(x / 2.5, u / 2 + c.seed);
-  return (dx * dx + du * du * (du < 0 ? 1.6 : 1)) * rag;
+  if (x < c.x0 || x > c.x1 || u < c.u0 || u > c.u1) return null;
+  // The tuft that lies in front here, and how far inside it; the edge notched by needles.
+  const rag = 1 + 0.16 * fbm(x / 2.2 + c.seed, u / 1.8) + 0.1 * fbm(x / 6, u / 5 + c.seed);
+  let hit = null;
+  for (const t of c.tufts) {
+    const dx = (x - t.x) / t.r, du = (u - t.u) / t.r;
+    const k = (dx * dx + du * du * (du < 0 ? 1.5 : 1)) * rag;
+    if (k < 1) hit = { t, k, dx, du };
+  }
+  return hit;
 }
-// The nearest clump at (x, u), the lowest drawn last, and how far inside it.
+// The clump in front at (x, u) and its tuft.
 function crownAt(x, u) {
   let hit = null;
   for (const c of CROWNS) {
-    if (Math.abs(x - c.x) > c.rx * 1.5 || Math.abs(u - c.u) > c.ry * 1.6) continue;
-    const k = crownIn(c, x, u);
-    if (k < 1) hit = { c, k };
+    const at = crownIn(c, x, u);
+    if (at) { at.c = c; hit = at; }
   }
   return hit;
 }
@@ -177,7 +207,7 @@ function fullAt(x, u) {
   if (near && Math.abs(near.across) < 0.9) return true;
   for (const s of STEMS) {
     const at = stemAt(s, x, u);
-    if (at && Math.abs(at.across) < 0.9 && stemCover(x, u) >= 0.98 && u > s.foot + 2) return true;
+    if (at && Math.abs(at.across) < 0.9 && stemCover(s, x, u) >= 0.98 && u > s.foot + 2) return true;
   }
   return false;
 }
@@ -216,21 +246,24 @@ function mistTone(x, u) {
 function drawCanopy(g, S) {
   g.toneStill("canopy", { step: 2 }, (f) => {
     eachCell(f, (i, j, x, u) => {
-      // Toward the text the mist thins to the field's dark through dots, over about 40 pt.
-      const open = smooth(-4, 40, x);
+      // Toward the text the mist thins to the field's dark through dots, over about 40 pt from the canvas's edge.
+      const open = smooth(0, 44, x);
       const air = open > h2(x * 1.31, u * 0.77) ? { surface: S.air, tone: mistTone(x, u) * (0.6 + 0.4 * open) }
         : { surface: S.air, tone: 0 };
-      if (u < 470) { f.tone(i, j, air); return; }
+      if (u < 420) { f.tone(i, j, air); return; }
       const { share, hit } = canopyIn(x, u, f.cell.width, f.cell.height);
-      if (share * (1 - 0.3 * smooth(60, 0, x)) <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
+      // The crowns thin toward the text too, more along its top lines, and the far clumps sink into the mist.
+      const thin = smooth(0, 44, x) * (1 - 0.6 * smooth(90, 20, x) * smooth(520, 600, u));
+      if (!hit || share * thin * (1 - 0.35 * hit.c.far) <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
       const c = hit.c;
-      // Lit along its top and its right, where the crowns open to the sky; dark beneath; needles in dots.
-      const du = (u - c.u) / c.ry, dx = (x - c.x) / c.rx;
-      const top = smooth(-0.2, 0.9, du + 0.35 * dx) * smooth(1.05, 0.55, hit.k);
-      const rim = smooth(0.55, 0.95, hit.k) * smooth(-0.3, 0.6, du + 0.5 * dx);
-      const needles = vnoise(x / 2.3 + c.seed, u / 1.6);
-      const tone = 0.04 + 0.42 * top + 0.25 * rim + 0.12 * (needles - 0.5) - 0.03 * smooth(0, -1, du);
-      f.tone(i, j, { surface: S.canopy, tone: clamp(tone, 0.01, 0.6) });
+      // Each tuft lit along its top and its right, where the crowns open to the sky, dark beneath where the next tuft
+      // overhangs it; the clump as a whole darker low; needles in dots; the far clumps dim.
+      const top = smooth(-0.35, 0.75, hit.du + 0.35 * hit.dx) * smooth(1.05, 0.45, hit.k);
+      const rim = smooth(0.6, 0.98, hit.k) * smooth(-0.2, 0.6, hit.du + 0.5 * hit.dx);
+      const whole = smooth(c.u - c.R * 0.5, c.u + c.R * 0.4, u);
+      const needles = vnoise(x / 2.1 + c.seed, u / 1.5);
+      const tone = (0.03 + 0.44 * top + 0.2 * rim + 0.12 * whole + 0.12 * (needles - 0.5)) * (1 - 0.55 * c.far);
+      f.tone(i, j, { surface: S.canopy, tone: clamp(tone, 0.01, 0.62) });
     });
   });
 }
@@ -244,12 +277,12 @@ function drawFarStems(g, S) {
       const { share, stem } = farIn(x, u, f.cell.width, f.cell.height);
       if (share <= 0) return;
       const tone = 0.1 + 0.1 * stem.pale + 0.06 * smooth(160, 420, u) + 0.03 * fbm(x / 3, u / 20);
-      lay(f, i, j, S.far, tone, share * (1 - 0.75 * smooth(200, 500, u)) * smooth(68, 84, u) * (0.3 + 0.7 * smooth(-6, 90, x)));
+      lay(f, i, j, S.far, tone, share * (1 - 0.75 * smooth(200, 500, u)) * smooth(68, 84, u) * smooth(0, 40, x) * (0.3 + 0.7 * smooth(-6, 90, x)));
     });
   });
 }
 
-// 10: the stems and the floor, a still in single points.
+// 10: the stems and the floor, a still in single points; at dusk a low warm rim on the stems' left flank.
 function drawStems(g, S) {
   g.toneStill("stems", {}, (f) => {
     eachCell(f, (i, j, x, u) => {
@@ -263,11 +296,15 @@ function drawStems(g, S) {
         if (Math.abs(at.across) > 1 - 1.2 / at.half) tone = 0.02;
         const root = smooth(s.foot - 3, s.foot + 4, u);
         // Up in the crowns the stem goes in behind the lower clumps.
-        const crowned = u > 480 && crownAt(x, u) ? 0 : 1;
-        if (lay(f, i, j, S.bark, tone, stemCover(x, u) * root * crowned)) laid = true;
+        const crowned = u > 420 && crownAt(x, u) ? 0 : 1;
+        // A low rim on the left flank, in an ink only the dusk gives: the setting sun's last light under the crowns.
+        const flank = smooth(-0.95, -0.82, at.across) * smooth(-0.45, -0.7, at.across) * smooth(320, 40, u);
+        const surface = flank > 0.2 ? S.rim : S.bark;
+        if (flank > 0.2) tone = 0.15 + 0.7 * flank * (0.7 + 0.3 * vnoise(x / 1.4, u / 7));
+        if (lay(f, i, j, surface, tone, stemCover(s, x, u) * root * crowned)) laid = true;
       }
       if (laid || u > 120) return;
-      const cover = floorCover(x, u);
+      const cover = floorCover(x, u) * smooth(0, 40, x);
       if (cover > 0.02) lay(f, i, j, S.moss, floorTone(x, u), cover);
     });
   });
@@ -280,6 +317,9 @@ function drawNearStem(g, S) {
       const at = stemAt(NEAR, x, u);
       if (!at) return;
       let tone = barkTone(NEAR, x, u, at.across) * 0.6;
+      // A faint lit side a few points in from its left edge, so it is a round stem and not a bar.
+      const rim = smooth(-0.92, -0.8, at.across) * smooth(-0.5, -0.7, at.across);
+      tone += 0.16 * rim * (0.6 + 0.4 * vnoise(x / 1.5, u / 9));
       if (at.across < -1 + 1.2 / at.half) tone = 0.02;
       lay(f, i, j, S.bark, tone, 1);
     });
@@ -300,7 +340,7 @@ function stoneTone(x, u) {
 // bare top round the root, where the core warms it.
 function mossOn(x, u) {
   const d = Math.hypot((x - ROOT_X) / 1.4, u - PLACE.root.u);
-  const bare = smooth(10, 26, d);
+  const bare = smooth(5, 16, d);
   const patch = fbm(x / 7 + 3, u / 4) * 0.55 + 0.2 * fbm(x / 2.5, u / 2) + 0.45 * smooth(STONE.foot + STONE.h * 0.6, STONE.foot, u);
   return clamp((patch + 0.3) * bare, 0, 1);
 }
@@ -393,40 +433,56 @@ function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
     dx: tg.dx * width,
     h: height * tg.h * (0.7 + 0.55 * vnoise(Math.cos(turn * 2 + tg.ph) * 1.5 + 3, Math.sin(turn * 2 + tg.ph) * 1.5)),
     lean: 9 * (vnoise(Math.cos(turn + tg.ph) + 7, Math.sin(turn + tg.ph)) - 0.5) + 2 * tg.dx,
-    ph: tg.ph,
+    ph: tg.ph, base: tg.h,
   }));
-  eachCellIn(f, r.x - width * 2.2 * flare - 14, r.x + width * 2.2 * flare + 14, r.u - 3, r.u + height * 1.3 + 18 * flare,
+  eachCellIn(f, r.x - width * 2.2 * flare - 14, r.x + width * 2.2 * flare + 14, r.u - 8, r.u + height * 1.3 + 18 * flare,
     (i, j, x, u) => {
       let body = -1, along = 0;
       for (const tg of now) {
         const t = (u - r.u) / tg.h;                    // 0 at the root, 1 at the tip
-        if (t < 0 || t > 1.1) continue;
+        if (t < -0.12 || t > 1.1) continue;
         // A teardrop: round at its foot, drawn out to a curling point, its waist wavering as it climbs.
         const tt = clamp(t, 0, 1);
         const waver = 1.6 * Math.sin(tt * 7 - turn * 3 + tg.ph) * tt;
-        const half = width * 0.55 * Math.pow(Math.sin(Math.PI * Math.min(1, (tt + 0.18) / 1.18)), 0.7) * Math.pow(1 - tt, 0.45)
+        const half = width * (0.33 + 0.25 * tg.base) * Math.pow(Math.sin(Math.PI * Math.min(1, (tt + 0.18) / 1.18)), 0.7) * Math.pow(1 - tt, 0.45)
           * (1 - 0.35 * tt);
         const dx = (x - r.x - tg.dx - tg.lean * tt * tt - waver) / Math.max(0.4, half);
         const lick = vnoise3(x / 2.2, u / 3 - k / frames * 10, 2.5 + tg.ph);
-        const b = (1 - dx * dx) - (t > 0.45 ? (t - 0.45) * 2 * (1 - lick) : 0);
+        // Its foot rounds off a little into the embers, so no tongue stands on a line.
+        // Its sides lick in and out, so the tongues standing together are no block.
+        const b = (1 - dx * dx) - (t > 0.45 ? (t - 0.45) * 2 * (1 - lick) : 0) - (t < 0 ? -t * 9 * (0.6 + 0.8 * lick) : 0)
+          - 0.6 * (1 - lick) * smooth(0.45, 1, Math.abs(dx));
         if (b > body) { body = b; along = t; }
       }
-      // The bed of embers along the root holds the tongues together.
-      const bed = 0.6 - Math.pow((x - r.x) / (width * 0.95), 2) - Math.pow((u - r.u - 1) / 2.5, 2);
-      if (bed > body) { body = bed; along = 0.05; }
+      // The bed of embers in the stone's hollow round the root: a lumpy heap, higher in the middle, its top uneven and
+      // its foot sinking into the stone, glowing in spots that brighten and dim on their own.
+      const across = (x - r.x) / (width * 1.6);
+      const heap = 1 - across * across;
+      const top = r.u + 0.5 + heap * (2 + 4 * vnoise(x / 2.6 + 11, 3.1));
+      const foot = r.u - 1.5 - heap * (1.5 + 2 * vnoise(x / 3.3 + 4, 7.7));
+      if (heap > 0 && u <= top && u >= foot && (u < r.u + 0.5 + 2.5 * vnoise(x / 1.8, 5.5) || body < 0.55)) {
+        const glow = vnoise3(x / 1.7, u / 1.7, k / frames * 6 + 2);
+        const into = Math.min(top - u, u - foot) / 1.5;
+        const cover = smooth(0, 1, into) * smooth(0, 0.35, heap) * smooth(foot - 0.5, foot + 2.5, u + 2 * glow);
+        if (cover > 0.08) {
+          const tone = clamp(beat * (0.25 + 0.6 * glow * heap), 0, 1);
+          f.tone(i, j, cover >= 0.98 ? { surface, tone } : { surface, tone, coverage: cover });
+          return;
+        }
+      }
       if (body > 0) {
-        // Hottest low in the middle, cooler toward the edges and the tips; the edge sinks into dots.
-        const tone = clamp(beat * (0.1 + 0.85 * Math.sqrt(body) * (1 - 0.7 * along)), 0, 1);
-        const cover = smooth(0, 0.35, body);
+        // Hottest low in the middle, cooler toward the edges and the tips; the edge sinks into dots, never dark.
+        const tone = clamp(beat * (0.04 + 0.96 * Math.pow(body, 0.9) * (1 - 0.6 * along)), 0, 1);
+        const cover = smooth(0, 0.45, body);
         if (cover >= 0.98) f.tone(i, j, { surface, tone });
         else if (cover > 0.08) f.tone(i, j, { surface, tone, coverage: cover });
         return;
       }
-      // The fire's halo, warm dots thinning outward.
-      if (u < r.u - 1) return;
+      // The fire's halo, warm dots thinning outward, and quickly downward over the stone.
       const d = Math.hypot((x - r.x) / 1.3, (u - r.u - height * 0.3) / 1.7);
-      const cover = clamp(0.62 * beat * Math.exp(-d / (7 * flare)), 0, 1);
-      if (cover > 0.1) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
+      const low = Math.exp(-Math.max(0, r.u - u) / 3);
+      const cover = clamp(0.62 * beat * Math.exp(-d / (7 * flare)) * low, 0, 1);
+      if (cover > 0.13) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
     });
 }
 // The fire's light climbing the stems: on the face of each stem turned to the root, warm dots from its foot up, dense
@@ -446,7 +502,7 @@ function climbStems(f, surface, strength, reach) {
       if (toward < -0.3) return;
       const high = Math.max(0, u - r.u);
       const fall = Math.exp(-high / (reach * 0.35)) * smooth(reach, reach * 0.4, high);
-      const cover = clamp(strength * near * fall * smooth(-0.3, 0.7, toward), 0, 0.75);
+      const cover = clamp(strength * near * fall * smooth(-0.3, 0.7, toward), 0, 0.6);
       if (cover < 0.06) return;
       f.tone(i, j, { surface, tone: clamp(0.3 + 0.55 * cover, 0, 1), coverage: cover });
     });

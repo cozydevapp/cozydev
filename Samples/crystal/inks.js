@@ -21,14 +21,16 @@ const INK = {
   skyPale: ["#3a5078", "#f0aab0", "#f49a70", "#d4ecf4"],
   // The crowns, high up: needles against the air.
   canopyDark: ["#020407", "#050509", "#060408", "#05100a"],
-  canopyPale: ["#1c2e3c", "#6a6e9a", "#7a5040", "#7cae50"],
+  canopyPale: ["#284460", "#6a6e9a", "#7a5040", "#86ba56"],
   // The far stems in the mist, paler with distance.
   farDark: ["#060a10", "#110e18", "#120b13", "#0f1c14"],
   farPale: ["#2c4258", "#7c84b0", "#8a6470", "#a8c890"],
   // The bark, cold, and as the core's light takes it.
   barkDark: ["#020305", "#060508", "#070409", "#080b07"],
-  barkMid: ["#1e2a3a", "#34283a", "#3a2432", "#4a4a34"],
-  barkPale: ["#6a84a4", "#a4b4dc", "#e0985a", "#d4c08a"],
+  barkMid: ["#243248", "#34283a", "#3a2432", "#4a4a34"],
+  barkPale: ["#7e9cc2", "#b8c8f0", "#9a88b4", "#d4c08a"],
+  // The dusk's low rim on the stems' other flank; in the other lights it is the bark's shade.
+  barkRim: ["#05070b", "#08070b", "#f0904c", "#0a0d09"],
   // The stone, the moss on it and the floor.
   stoneDark: ["#040507", "#08070a", "#09060a", "#0b0d0b"],
   stoneMid: ["#2a3240", "#4a3e4e", "#4e3a44", "#5a5e54"],
@@ -41,12 +43,12 @@ const INK = {
   litLow: ["#5a3420", "#5a3420", "#5a3420", "#6a4428"],
   // The stone as the core's light takes it: never darker than the stone it lies on, so no warm stain by day.
   stoneLitLow: ["#3c2c26", "#5a4444", "#5e4438", "#8c806a"],
-  stoneLitMid: ["#a0581e", "#b06a3a", "#b46a34", "#c8986a"],
-  stoneLitPale: ["#ffc274", "#ffc88a", "#ffc47c", "#ffdcaa"],
+  stoneLitMid: ["#80502e", "#8a5a40", "#8c563a", "#a8805c"],
+  stoneLitPale: ["#c89a70", "#c8a084", "#cc9a78", "#d4b890"],
   litMid: ["#a0501a", "#a0501a", "#a0501a", "#a8561c"],
   litPale: ["#ffc274", "#ffc274", "#ffc274", "#ffc87c"],
   mossLitMid: ["#8a6a1c", "#8a6a1c", "#8a6a1c", "#8a701e"],
-  mossLitPale: ["#f4dc7c", "#f4dc7c", "#f4dc7c", "#f8e488"],
+  mossLitPale: ["#c8b45c", "#c8b45c", "#c8b45c", "#d4c068"],
   // The crystal's facets and its heart (the druse's, Task 3).
   facetDark: ["#0a0816", "#120c1c", "#140a1a", "#1a1a28"],
   facetMid: ["#3a3462", "#5a4672", "#62406a", "#6a6a96"],
@@ -109,13 +111,16 @@ function makeSurfaces(g, ink) {
   S.canopy = g.surface({ ramp: [ink.canopyDark, ink.canopyPale], grain: 0.5, threshold: "bayer" });
   S.far = g.surface({ ramp: [ink.farDark, ink.farPale], grain: 0.5, threshold: "bayer", takes: 0.4,
     lit: [ink.litDark, ink.litMid] });
-  // The bark and the stone near smooth, a blend more than a step, warm where the core lights them.
-  S.bark = g.surface({ ramp: [ink.barkDark, ink.barkMid, ink.barkPale], dither: 0.35, grain: 0.5, threshold: "blue",
-    takes: 1.8, lit: warm });
-  S.stone = g.surface({ ramp: [ink.stoneDark, ink.stoneMid, ink.stonePale], dither: 0.3, grain: 0.5, threshold: "blue",
-    takes: 0.7, lit: [ink.stoneLitLow, ink.stoneLitMid, ink.stoneLitPale] });
+  // The bark and the stone mostly in dots, warm where the core lights them; the stone's warm light no paler than an
+  // amber grey, so its lit top is lit rock and not a lamp.
+  S.bark = g.surface({ ramp: [ink.barkDark, ink.barkMid, ink.barkPale], dither: 0.7, grain: 0.5, threshold: "blue",
+    takes: 1.3, lit: warm });
+  S.rim = g.surface({ ramp: [ink.barkDark, ink.barkRim], grain: 0.5, threshold: "blue", takes: 1.8,
+    lit: [ink.litDark, ink.litMid] });
+  S.stone = g.surface({ ramp: [ink.stoneDark, ink.stoneMid, ink.stonePale], dither: 0.85, grain: 0.5, threshold: "blue",
+    takes: 0.28, lit: [ink.stoneLitLow, ink.stoneLitMid, ink.stoneLitPale] });
   // The moss in dots, gold-green where the core lights it.
-  S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 1.2,
+  S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 0.6,
     lit: [ink.litLow, ink.mossLitMid, ink.mossLitPale] });
   S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 1.5,
     gloss: { strength: 1, tightness: 16 } });
@@ -125,11 +130,13 @@ function makeSurfaces(g, ink) {
     emits: { strength: 2, reach: "wide" } });
   S.coreNear = g.surface({ ramp: [ink.coreDark, ink.coreDeep, ink.coreHot], grain: 0.5, threshold: "blue",
     emits: { strength: 1.5, reach: "near" } });
-  // The question's flame, and the urgency's.
-  S.flame = g.surface({ ramp: [ink.flameDark, ink.flame, ink.flameHot], dither: 0, emits: { strength: 2, reach: "wide" } });
+  // The question's flame, and the urgency's, in dots of three inks like everything else.
+  S.flame = g.surface({ ramp: [ink.flameDark, ink.flame, ink.flameHot], grain: 0.5, threshold: "blue",
+    emits: { strength: 2, reach: "wide" } });
   S.flameNear = g.surface({ ramp: [ink.flameDark, ink.flame], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
-  S.urgent = g.surface({ ramp: [ink.redDark, ink.red, ink.flame, ink.redHot], dither: 0, emits: { strength: 4, reach: "wide" } });
+  S.urgent = g.surface({ ramp: [ink.red, ink.flame, ink.redHot], grain: 0.5, threshold: "blue",
+    emits: { strength: 4, reach: "wide" } });
   S.spark = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
   // The fire's light where it climbs the stems, in amber dots over the bark.
