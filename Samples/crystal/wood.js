@@ -211,17 +211,34 @@ function farIn(x, u, w, h) {
   return { share: inside / n, stem };
 }
 
-// Whether a full tone cell of the stills lies at (x, u): the stone's body or a stem's (not a sinking edge or bare
-// air), where the frost may lay a cell of its own (Task 6).
+// What full tone cell of the stills lies in front at (x, u), where the frost may lay a cell of its own (wait.js): a
+// cell that sinks into what lies under it would be replaced by a frost cell, not frosted, so only a full one counts.
+// `{what, stem, across}`: `stone` or `moss` on the stone (its moss cushions), `floor` (the moss of the floor), `bark`
+// (a stem's body, `stem` the stem and `across` −1…1 over it); null for a sinking edge, bare air or nothing. Front to
+// back as the stills lie: the stone, then the near stem, then the stems' still (a stem, the nearest over the farther,
+// or the floor).
 function fullAt(x, u) {
-  if (stoneIn(x, u) < 0.92 && smooth(STONE.foot - 9, STONE.foot + 5, u) >= 0.98 && mossOn(x, u) <= 0.5) return true;
-  const near = stemAt(NEAR, x, u);
-  if (near && Math.abs(near.across) < 0.9) return true;
-  for (const s of STEMS) {
-    const at = stemAt(s, x, u);
-    if (at && Math.abs(at.across) < 0.9 && stemCover(s, x, u) >= 0.98 && u > s.foot + 2) return true;
+  if (stoneIn(x, u) < 1) {
+    if (smooth(STONE.foot - 9, STONE.foot + 5, u) < 0.98) return null;
+    return { what: mossOn(x, u) > 0.5 ? "moss" : "stone" };
   }
-  return false;
+  const near = stemAt(NEAR, x, u);
+  if (near) return Math.abs(near.across) < 0.9 ? { what: "bark", stem: NEAR, across: near.across } : null;
+  if (x > 176 && x < 196 && u > 162 && u < 178 && branchAt(x, u) !== null) return null;
+  let front = null;
+  for (const s of STEMS.slice().sort((a, b) => b.foot - a.foot)) {
+    const at = stemAt(s, x, u);
+    if (!at) continue;
+    const crowned = u > 420 && crownAt(x, u) ? 0 : 1;
+    const cover = stemCover(s, x, u) * smooth(s.foot - 3, s.foot + 4, u) * crowned;
+    if (cover > 0.02) front = { s, at, cover };
+  }
+  if (front) {
+    return front.cover >= 0.98 && Math.abs(front.at.across) < 0.9
+      ? { what: "bark", stem: front.s, across: front.at.across } : null;
+  }
+  if (u > 120) return null;
+  return floorCover(x, u) * smooth(0, 40, x) >= 0.98 ? { what: "floor" } : null;
 }
 
 // ---- the drawers ---------------------------------------------------------------------------------------------------
@@ -431,13 +448,18 @@ function drawSunbeams(g, S) {
 // 16: the core, the fire at rest: the lantern's flame low and flickering gently behind the glass as the lantern swings,
 // and the light it sheds lying faintly on the floor under it. Its light reaches the crystal's side, the nearest stems
 // and, from the floor, him, through their `takes` and `lit`. Every 2 ticks, so its swing is the question's, frame for
-// frame.
+// frame. While someone waits its light sinks to a floor and stays there (C11): the light the glass and the pool give
+// the wood (their surfaces' feed to the glow, `S.core` and `S.climb`, which no other layer draws in) sinks, while the
+// glass and its flame are drawn as bright and flicker on, so the lantern is never out; the question's light is
+// surfaces of its own (`S.flame`, `S.flare`), so the floor never dims it.
+const WAIT_LIGHT = [[0, 1], [5, 1], [45, 0.35]], WAIT_INERTIA = 6;
 function drawCore(g, S) {
   g.toneLoop("core", { seconds: 8, every: 2 }, (f, k) => {
     const flicker = 0.5 + 0.5 * vnoise(Math.cos(k / 96 * TAU * 4) * 1.4 + 2, Math.sin(k / 96 * TAU * 4) * 1.4);
     pool(f, S.climb, 0.32 + 0.06 * flicker);
-    lantern(f, S, 2 * k, { glass: S.core, tone: 0.6 + 0.1 * flicker, flame: S.core, height: 2.6 + 0.6 * flicker });
-  });
+    lantern(f, S, 2 * k, { glass: S.core, tone: 0.6 + 0.1 * flicker, flame: S.core, height: 2.6 + 0.6 * flicker,
+      shine: S.climb });
+  }).follows({ what: "emit", of: "waited", line: WAIT_LIGHT, inertia: WAIT_INERTIA });
 }
 
 const FLAME_FRAMES = 24, BEATS = 12;
@@ -446,7 +468,7 @@ const FLAME_FRAMES = 24, BEATS = 12;
 // `tick`: from the hook down, the bail's arch to its pivots on the two side tubes, the vented top and its chimney, the
 // pear-shaped glass globe with two guard wires before it and the flame inside on its wick, and the fount at its foot.
 // The frame is dark metal, its edges catching the glass's light; the glass is lit from within, brightest round the
-// flame. `look`: {glass, tone, flame, height, halo, haloCover, beat}.
+// flame. `look`: {glass, tone, flame, height, shine, halo, haloCover, beat}, `shine` the frame's edges facing the glass.
 function lantern(f, S, tick, look) {
   // At a point a tone cell, a few degrees' swing is under a point at the glass: the lantern is not turned, which would
   // break its small shapes into other cells every frame, but carried whole a point to each side at the swing's ends,
@@ -455,7 +477,7 @@ function lantern(f, S, tick, look) {
   const beat = look.beat === undefined ? 1 : look.beat;
   // The frame in the stone's grey, which takes a little of the light as tin and iron do; where it faces the glass (the
   // top's underside, the tubes' inner edges, the fount's shoulder) it catches the glass's warm light.
-  const frame = S.stone, shine = S.climb;
+  const frame = S.stone, shine = look.shine;
   eachCellIn(f, LANTERN.x - 16, LANTERN.x + 16, LANTERN.u - 34, LANTERN.u + 10, (i, j, x, u) => {
     // Across the lantern (X) and down from the hook (Y), as it hangs now.
     const Y = LANTERN.u - u, X = x - LANTERN.x - shift * clamp(Y / 6.8, 0, 1);
@@ -566,16 +588,16 @@ function drawFlame(g, S) {
     // Red, not amber: the glass held low in the urgency's ramp, between its red and its flame, the flame alone hot
     // at the beat, and the light it throws up the stems in the spark's red.
     climbStems(f, S.spark, 1.9 * beat, 230);
-    pool(f, S.climb, 0.95 * beat);
-    lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, halo: S.spark,
+    pool(f, S.flare, 0.95 * beat);
+    lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, shine: S.flare, halo: S.spark,
       haloCover: 0.95, beat });
     sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
   }).either("flame").when("urgent");
   g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {
     const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
-    climbStems(f, S.climb, 0.9 * flicker, 170);
-    pool(f, S.climb, 0.7 * flicker);
-    lantern(f, S, 2 * k, { glass: S.flame, tone: 0.9 * flicker, flame: S.flame, height: 4.6 * flicker,
+    climbStems(f, S.flare, 0.9 * flicker, 170);
+    pool(f, S.flare, 0.7 * flicker);
+    lantern(f, S, 2 * k, { glass: S.flame, tone: 0.9 * flicker, flame: S.flame, height: 4.6 * flicker, shine: S.flare,
       halo: S.flameNear, haloCover: 0.7 });
   }).either("flame").when("asking");
 }

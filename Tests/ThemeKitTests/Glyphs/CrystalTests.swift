@@ -268,6 +268,83 @@ import Testing
         #expect(split > 0, "under the question \(split) pairs of his \(his) pixels come apart by an ink where he stands")
     }
 
+    // MARK: The wait
+
+    /// The stone and the floor at its foot, in points of the canvas: `PLACE.stoneBox` in wood.js (the stone's middle
+    /// ± its reach, from 10 pt under its foot to 4 over its top).
+    static let stoneBox = (x0: 66.0, x1: 188.0, u0: 4.0, u1: 78.0)
+
+    /// The pixels of a box of the canvas that are of `ink` (each channel within `sameInk` of it).
+    static func ofInk(_ image: RGBAImage, _ ink: RGB, in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
+        let scale = Double(GlyphShot.scale), left = Double(image.width) / scale - 256, floor = Double(image.height) / scale
+        var count = 0
+        for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+            for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                let i = (y * image.width + x) * 4
+                if abs(Int(image.pixels[i]) - Int(ink.r)) <= sameInk, abs(Int(image.pixels[i + 1]) - Int(ink.g)) <= sameInk,
+                   abs(Int(image.pixels[i + 2]) - Int(ink.b)) <= sameInk { count += 1 }
+            }
+        }
+        return count
+    }
+
+    /// The frost's pale ink by night (the night moment's sun is far under the first stop): the last of the ramp of the
+    /// surface the frost's cells are drawn in, which nothing else on the stone is drawn in.
+    static func frostPale() throws -> RGB {
+        let theme = Self.baked
+        let frost = try #require(theme.layers.first { $0.name == "frost" }, "the crystal has no frost")
+        try #require(frost.cells.count >= GlyphToneCell.recordBytes, "the frost lays no cell")
+        let surface = theme.surfaces[GlyphToneCell.at(0, in: frost.cells).surface]
+        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
+        return night.colours[try #require(surface.ramp.last)]
+    }
+
+    /// While a question waits, frost creeps over the stone from its foot, and at the answer it thaws: with `waited`
+    /// pinned at 0, 5, 15 and 45 minutes, read five inertias after the pin, the stone's box holds no pixel of the
+    /// frost's pale ink at 0 and at 5 and more at each wait after; and a wait of 45 minutes answered at 30 s has none
+    /// again 30 s later.
+    @Test func frostSpreadsWithTheWaitAndThawsWhenItEnds() throws {
+        let pale = try Self.frostPale()
+        let tick = 30 * 24 + 1
+        let frost = try [0.0, 5, 15, 45].map { waited in
+            Self.ofInk(try Self.frames(["waited": waited], at: [tick])[0], pale, in: Self.stoneBox)
+        }
+        #expect(frost[0] == 0 && frost[1] == 0 && frost[1] < frost[2] && frost[2] < frost[3],
+                "frost pixels on the stone at 0, 5, 15 and 45 minutes waited: \(frost)")
+        let answered = Moment(name: "answered", at: "2026-10-26T23:30",
+                              steps: [Moment.Step(at: 0, do: "number waited 45"), Moment.Step(at: 30, do: "number waited 0")])
+        let run = try GlyphMomentRun(moment: answered, theme: Self.baked)
+        let frames = try Shot.withRenderer { renderer in try run.frames([30 * 24, 60 * 24], renderer: renderer) }
+        let (before, after) = (Self.ofInk(frames[0], pale, in: Self.stoneBox), Self.ofInk(frames[1], pale, in: Self.stoneBox))
+        #expect(before > 0 && after == 0, "frost pixels on the stone when answered, \(before), and 30 s later, \(after)")
+    }
+
+    /// The question is no weaker over a long wait: the wait's floor sinks the lantern's light at rest, never the
+    /// question's, and the frost lies under it. At one tick, the core's 3-pt blocks that differ between a run that asks
+    /// and one that does not, both with `waited` pinned at 45, are at least nine tenths as many as with it at 0.
+    @Test func theQuestionIsAsStrongOverFullFrost() throws {
+        let tick = 36 * 24
+        func differ(waited: Double) throws -> Int {
+            try Shot.withRenderer { renderer in
+                var cores: [[SIMD3<Float>]] = []
+                for asking in [false, true] {
+                    var steps = [Moment.Step(at: 0, do: "number waited \(waited)")]
+                    if asking { steps.append(Moment.Step(at: 31, do: "signal asking")) }
+                    let run = try GlyphMomentRun(moment: Moment(name: "asked", at: "2026-10-26T23:30", steps: steps),
+                                                 theme: Self.baked)
+                    let image = try run.frames([tick], renderer: renderer)[0]
+                    let core = try GlyphShot.rect("core", theme: Self.baked, options: run.options, tick: tick,
+                                                  scale: GlyphShot.scale)
+                    cores.append(GlyphCheck.coreCells(image, core: core))
+                }
+                return GlyphCheck.difference(cores[0], cores[1]).cells
+            }
+        }
+        let clear = try differ(waited: 0), frosted = try differ(waited: 45)
+        #expect(clear > 0 && 10 * frosted >= 9 * clear,
+                "the core's blocks the question changes: \(clear) with nothing waited, \(frosted) over full frost")
+    }
+
     // MARK: The spirits
 
     /// Where the crystal stands on the stone's crown, in points of the canvas: `PLACE.root` in wood.js (`ROOT_X` and the

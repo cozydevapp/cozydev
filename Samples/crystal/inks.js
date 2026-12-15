@@ -168,11 +168,9 @@ function makeSurfaces(g, ink) {
   // The druse's heart, the milky foot of its thick shafts, warm from the core under it: smooth like the facets, a
   // dark amber in shade up to the core's hot gold where it faces the light.
   S.heart = g.surface({ ramp: [ink.litDark, ink.litMid, ink.coreHot], dither: 0, takes: 0.6 });
-  // The core, smooth and feeding the wide reach; its halo in dots feeding the near one.
+  // The core, smooth and feeding the wide reach.
   S.core = g.surface({ ramp: [ink.coreDark, ink.coreDeep, ink.coreHot, ink.heart], dither: 0,
     emits: { strength: 2, reach: "wide" } });
-  S.coreNear = g.surface({ ramp: [ink.coreDark, ink.coreDeep, ink.coreHot], grain: 0.5, threshold: "blue",
-    emits: { strength: 1.5, reach: "near" } });
   // The question's flame, and the urgency's, in dots of three inks like everything else.
   S.flame = g.surface({ ramp: [ink.flameDark, ink.flame, ink.flameHot], grain: 0.5, threshold: "blue",
     emits: { strength: 2, reach: "wide" } });
@@ -187,6 +185,10 @@ function makeSurfaces(g, ink) {
   // him where he stands under it.
   S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
     emits: { strength: 1.5, reach: "wide" } });
+  // The same light under the question: a surface of its own, since the wait's floor sinks the light of `S.climb`
+  // (wood.js, the core's `emit` follow, which holds for a surface wherever it is drawn), and never the question's.
+  S.flare = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
+    emits: { strength: 1.6, reach: "wide" } });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
   // The new day's dots, smooth: the facets' lavender up to the morning's pale gold.
   S.dawn = g.surface({ ramp: [ink.facetMid, ink.facetPale, ink.dawnPale], dither: 0 });

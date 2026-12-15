@@ -872,6 +872,161 @@
           ]
         }
       ]
+    },
+    {
+      "name": "waited-0",
+      "about": "Monday grown on an autumn night, nobody waiting: no frost, the lantern's light at its full on the stems and the crystal's side.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 0"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:0:0.01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-5",
+      "about": "Monday grown on an autumn night, a question five minutes unanswered: still no frost, the lantern's light a little lower.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 5"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:4.9:5.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-15",
+      "about": "Monday grown on an autumn night, fifteen minutes waited: pale frost on the moss at the stone's foot and on its lowest cushions, the lantern's light sinking.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 15"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:14.9:15.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-45",
+      "about": "Monday grown, an autumn night, 45 minutes waited: the frost whole to a ragged line over the stone's crown, a clear ring round the root; the lantern's light at its floor, flickering on.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 45"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:44.9:45.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-long",
+      "about": "Monday grown on an autumn night, four hours waited: the same as three quarters of an hour, the frost stopped where the cold air ends and the lantern at its floor, never further.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 240"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:239:240"
+          ]
+        }
+      ]
     }
   ]
 }
