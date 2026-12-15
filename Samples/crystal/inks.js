@@ -69,8 +69,9 @@ const INK = {
   // The frost (Task 6).
   frostDark: ["#1c2a3a", "#3a3448", "#3c2c3a", "#3a4a50"],
   frostPale: ["#cfe2f4", "#f4e4f0", "#f4dce4", "#eef6fa"],
-  // The new day's dots as the morning catches them: a pale cream gold.
-  dawnPale: ["#f4e2bc", "#ffe8cc", "#ffe2c4", "#fff4d4"],
+  // The new day's dots as the morning catches them: a pale cream gold, and by day a cool lavender that stands against
+  // the sunbeams' yellow-green.
+  dawnPale: ["#f4e2bc", "#ffe8cc", "#ffe2c4", "#8a80e0"],
 };
 
 // The man's inks as his engine gives them (ManPalette): night at -12, the twilight of dawn or dusk at -2, day at 10.

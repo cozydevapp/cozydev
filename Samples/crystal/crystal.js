@@ -33,6 +33,7 @@ function generate() {
   drawSunbeams(g, S);
   drawCore(g, S);
   drawCrystals(g, S);
+  drawGlints(g, S);
   drawFlame(g, S);
   drawDust(g, S, ink);
   drawNewDay(g, S);

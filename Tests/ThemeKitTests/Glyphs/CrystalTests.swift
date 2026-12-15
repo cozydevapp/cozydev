@@ -42,8 +42,9 @@ import Testing
 
     // MARK: The druse
 
-    /// Where a grown form can reach (`PLACE.crystalBox` in wood.js), in points of the canvas: x from its left, u up
-    /// from its floor; the bake refuses a form that reaches out of it at any angle of its turn (druse.js). And the air
+    /// Where a grown form can reach, in points of the canvas, x from its left and u up from its floor: it mirrors
+    /// `PLACE.crystalBox` in wood.js, `ROOT_X` ± 46 across and from 2 pt under the root (`PLACE.root.u`, 74) to 118 over
+    /// it; the bake refuses a form that reaches within 2 pt of its edge at any angle of its turn (druse.js). And the air
     /// over it, which the dust rises through and no form reaches.
     static let crystalBox = (x0: 76.0, x1: 168.0, u0: 72.0, u1: 192.0)
     static let airOver = (x0: crystalBox.x0, x1: crystalBox.x1, u0: crystalBox.u1, u1: crystalBox.u1 + 68)
@@ -90,17 +91,19 @@ import Testing
     }
 
     /// Points are only ever added, so the first a form draws are its seed: every one of its first 5 % lies in the
-    /// lowest quarter of the form's own height over its root.
+    /// lowest quarter of the tallest form's height over the root. (A low form, the squat cluster or the comb, is under
+    /// four of the rule's first stubs high, so a quarter of its own height would refuse the rule's own seed.)
     @Test func aFormsFirstTwentiethIsASeedAtItsRoot() throws {
         let clouds = Self.baked.layers.filter { $0.cloud != nil }
         #expect(!clouds.isEmpty)
-        for layer in clouds {
-            let count = layer.cells.count / GlyphCloudPoint.bytes
-            let heights = (0..<count).map { GlyphCloudPoint.at($0, in: layer.cells).y }
-            let top = try #require(heights.max())
-            let first = heights.prefix(Int((Double(count) * 0.05).rounded(.up)))
+        let heights = clouds.map { layer in
+            (0..<layer.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: layer.cells).y }
+        }
+        let top = try #require(heights.compactMap { $0.max() }.max())
+        for (layer, form) in zip(clouds, heights) {
+            let first = form.prefix(Int((Double(form.count) * 0.05).rounded(.up)))
             let high = first.filter { 4 * $0 > top }
-            #expect(high.isEmpty, "\(layer.name): \(high.count) of its first \(first.count) points over a quarter of its height")
+            #expect(high.isEmpty, "\(layer.name): \(high.count) of its first \(first.count) points over a quarter of the tallest form's height")
         }
     }
 
@@ -124,9 +127,10 @@ import Testing
     }
 
     /// The new day's dots rise where a grown form stood, inside the canvas's core (its right 240 pt and its lowest
-    /// 600 pt, which every window shows) and clear of the question: no frame of theirs lays a cell on a point where
-    /// the question or the urgency lays one in any of its frames, the lantern's blaze, its halo, its sparks and the
-    /// light it throws on the stems and the floor.
+    /// 600 pt, which every window shows) and clear of the question and of the spirits: no frame of theirs lays a cell
+    /// on a point where the question or the urgency lays one in any of its frames (the lantern's blaze, its halo, its
+    /// sparks and the light it throws on the stems and the floor), nor where the spirits do, who may be out when the
+    /// day turns.
     @Test func theNewDayRisesInsideTheCoreAndClearOfTheQuestion() throws {
         let theme = Self.baked
         let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
@@ -150,12 +154,43 @@ import Testing
             }
         }
         let question = Set(try (boxes("flame-asking") + boxes("flame-urgent")).flatMap(points))
+        let spirits = Set(try boxes("spirits").flatMap(points))
         let dots = try boxes("new-day")
         #expect(!dots.isEmpty, "the new day draws nothing")
         let outside = dots.filter { $0.x0 < canvasWidth - 240 || $0.y0 < canvasHeight - 600 }
         #expect(outside.isEmpty, "\(outside.count) of the new day's cells outside the core")
         let onTheQuestion = dots.filter { points($0).contains(where: question.contains) }
         #expect(onTheQuestion.isEmpty, "\(onTheQuestion.count) of the new day's cells where the question lays one, the first at \(onTheQuestion.first.map { "x \($0.x0), \($0.y0) from the top" } ?? "")")
+        let onTheSpirits = dots.filter { points($0).contains(where: spirits.contains) }
+        #expect(onTheSpirits.isEmpty, "\(onTheSpirits.count) of the new day's cells where the spirits lay one, the first at \(onTheSpirits.first.map { "x \($0.x0), \($0.y0) from the top" } ?? "")")
+    }
+
+    /// The druse glints with the urgent lantern's beat: the glints (the group `glint`, one a weekday and a band of the
+    /// day's hours) lay cells only on the tick before a beat's peak, at its peak and on the tick after (the beat once
+    /// a second, its peak on each second's first tick), and all of them inside the crystal's box; and they glint.
+    @Test func theDruseGlintsOnlyOnTheUrgentBeat() throws {
+        let theme = Self.baked
+        let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
+        let width = Double(tone.width) / theme.density, height = Double(tone.height) / theme.density
+        let canvasHeight = Double(theme.canvas.rows * theme.canvas.cell.height)
+        let glints = theme.layers.filter { $0.name.hasPrefix("glint-") }
+        #expect(!glints.isEmpty, "the druse has no glints")
+        var flashes = 0, offBeat: [String] = [], outside = 0
+        for layer in glints {
+            for (n, frame) in layer.frames.enumerated() where frame.cells > 0 {
+                let tick = n * layer.every
+                if [23, 0, 1].contains(tick % 24) { flashes += 1 } else { offBeat.append("\(layer.name) at tick \(tick)") }
+                for i in frame.first..<(frame.first + frame.cells) {
+                    let cell = GlyphToneCell.at(i, in: layer.cells)
+                    let x = (Double(cell.column) + 0.5) * width, u = canvasHeight - (Double(cell.row) + 0.5) * height
+                    let box = Self.crystalBox
+                    if x < box.x0 || x > box.x1 || u < box.u0 || u > box.u1 { outside += 1 }
+                }
+            }
+        }
+        #expect(flashes > 0, "no glint flashes")
+        #expect(offBeat.isEmpty, "glints off the beat: \(offBeat.prefix(5)) of \(offBeat.count)")
+        #expect(outside == 0, "\(outside) glint cells outside the crystal's box")
     }
 
     /// The growing tip sparks and dust rises while the agents work: over 4 s at three hours worked, the crystal's box

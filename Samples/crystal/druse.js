@@ -8,8 +8,8 @@
 // tips, the foot is milky and dull; light goes in through a face and comes back out of another, so a face is one even
 // tone, a mirror that flashes as the eye moves past it.
 //
-// The rule (`druse(seed, spacing)`): three to seven thick shafts lean outward from one root, each a hexagonal prism and
-// a six-faced tip, and small ones bud at their foot once the thick ones stand. A shaft grows by steps of at most 6 pt:
+// The rule (`druse(seed, spacing, kind)`): thick shafts stand from one root in the silhouette `kind` gives them
+// (`druseShafts`), each a hexagonal prism and a six-faced tip, and small ones bud at their foot once the thick ones stand. A shaft grows by steps of at most 6 pt:
 // each step its ring of wall, row by row from below, then its new tip; the tips it has outgrown stay inside it, hidden
 // by the wall, since the nearest point wins a tone cell. Points are only ever added (a cloud draws its first share), so
 // the order they are written in is the order they grew, and the form is whole at every share: the first steps of the
@@ -35,27 +35,82 @@ if (DRUSE_MOTION !== "sway" && DRUSE_MOTION !== "turn") throw new Error("motion 
 const SWAY_DEGREES = 5, SWAY_SECONDS = 36, TURN_SECONDS = 60;
 // Three quarters of the densest tone cell (C6): density 1's is a point.
 const DRUSE_SPACING = 0.75;
-// The longest a shaft grows in one step, and the share of a thick shaft's prism that is its warm heart.
-const STEP = 6, HEART = 0.22;
+// The longest a shaft grows in one step, and how high over the stone a thick shaft's warm heart reaches: the lowest two
+// to three points of it, its top ragged.
+const STEP = 6, HEART = 2;
 // The front: the last points drawn, the growing tip, lifted and feeding the near reach while the agents work.
 const FRONT = 600;
 
-// The thick shafts' and the small ones' sizes for a seed: where each stands, its lean from upright and the side it
-// leans to (0 toward +x, 90 away from the eye), its circumradius, its prism's length, the turn of its faces and how far
-// its apex lies off its axis (so the large faces of one rhombohedron are larger than the other's).
-function druseShafts(seed) {
+// The thick shafts' and the small ones' sizes for a seed and a silhouette (`kind`): where each stands, its lean from
+// upright and the side it leans to (0 toward +x, 90 away from the eye), its circumradius, its prism's length, the turn of
+// its faces and how far its apex lies off its axis (so the large faces of one rhombohedron are larger than the other's).
+// Each weekday has a silhouette of its own, so the seven are seven forms and not one form seven times:
+// - `lean` and `spire`, the rule as it began: a tallest nearly upright with the others fanning round it a golden turn
+//   apart. Monday's seed leans its others to the left; Sunday's stands as the tall spire.
+// - `squat`: three or four short thick shafts leaning out, under 0.6 of the others' height.
+// - `twin`: two equal tall shafts leaning apart, with a short one or two between them.
+// - `fan`: five of a height leaning across the picture from −30° to +30°, none standing over the rest.
+// - `off`: the largest shaft stands off the root and leans 25° to one side, the short ones on the other.
+// - `comb`: a low row of many short shafts across the root.
+// The small ones bud at the thick ones' foot in every kind.
+function druseShafts(seed, kind = "lean") {
   const r = mulberry(seed * 7919 + 17);
-  const thick = 3 + Math.floor(r() * 5);
   const shafts = [];
+  // The rule as it began draws its count before its turn, so Monday's and Sunday's seeds stand as they were.
+  const thick = kind === "lean" || kind === "spire" ? 3 + Math.floor(r() * 5) : 0;
   const start = r() * 360;
-  for (let k = 0; k < thick; k++) {
-    const tallest = k === 0;
-    // The others fan round the tallest a golden turn apart, so none stands straight behind another.
-    const toward = tallest ? r() * 360 : start + k * 137.5 + (r() - 0.5) * 30;
-    const lean = tallest ? 3 + r() * 5 : 16 + r() * 22;
-    const radius = tallest ? 11 + r() * 2 : 6 + r() * 4.5;
-    const length = tallest ? 80 + r() * 8 : 28 + r() * 36;
-    shafts.push(shaft(toward, lean, radius, length, tallest ? 1.5 : 4 + r() * 4, r, false));
+  if (kind === "lean" || kind === "spire") {
+    for (let k = 0; k < thick; k++) {
+      const tallest = k === 0;
+      // The others fan round the tallest a golden turn apart, so none stands straight behind another.
+      const toward = tallest ? r() * 360 : start + k * 137.5 + (r() - 0.5) * 30;
+      const lean = tallest ? 3 + r() * 5 : 16 + r() * 22;
+      const radius = tallest ? 11 + r() * 2 : 6 + r() * 4.5;
+      // Only the spire stands over the rest; a leaning druse's tallest is four fifths of the spire's, so it never stands
+      // more than half again over its neighbours.
+      const length = (tallest ? 80 + r() * 8 : 28 + r() * 36) * (tallest && kind === "lean" ? 0.8 : 1);
+      shafts.push(shaft(toward, lean, radius, length, tallest ? 1.5 : 4 + r() * 4, r, false));
+    }
+  } else if (kind === "squat") {
+    const count = 3 + Math.floor(r() * 2);
+    for (let k = 0; k < count; k++) {
+      shafts.push(shaft(start + k * 360 / count + (r() - 0.5) * 40, 14 + r() * 20, 8.5 + r() * 2.5, 24 + r() * 16,
+        2.5 + r() * 3, r, false));
+    }
+  } else if (kind === "twin") {
+    const length = 70 + r() * 6;
+    shafts.push(shaft(start, 9 + r() * 4, 10 + r() * 1.5, length, 2.5, r, false));
+    shafts.push(shaft(start + 180 + (r() - 0.5) * 20, 9 + r() * 4, 10 + r() * 1.5, length * (0.97 + r() * 0.06), 2.5, r,
+      false));
+    const between = 1 + Math.floor(r() * 2);
+    for (let k = 0; k < between; k++) {
+      shafts.push(shaft(start + 90 + k * 180 + (r() - 0.5) * 40, 18 + r() * 14, 6 + r() * 2, 20 + r() * 14,
+        3 + r() * 2, r, false));
+    }
+  } else if (kind === "fan") {
+    // Across the picture at rest: lean to +x (toward 0) or −x (toward 180), a little toward or away from the eye.
+    for (const across of [-30, -15, 0, 15, 30]) {
+      const toward = (across < 0 ? 180 : 0) + (r() - 0.5) * 30;
+      shafts.push(shaft(toward, Math.abs(across) + (r() - 0.5) * 6, 7 + r() * 2, 46 + r() * 14, 2 + Math.abs(across) / 8,
+        r, false));
+    }
+  } else if (kind === "off") {
+    shafts.push(shaft(start, 23 + r() * 3, 9.5 + r() * 1, 58 + r() * 8, 3, r, false));
+    const others = 3 + Math.floor(r() * 2);
+    for (let k = 0; k < others; k++) {
+      shafts.push(shaft(start + 180 + (k - (others - 1) / 2) * 45 + (r() - 0.5) * 20, 14 + r() * 22, 6 + r() * 3,
+        26 + r() * 20, 3 + r() * 3, r, false));
+    }
+  } else if (kind === "comb") {
+    // A row across the root, each foot on the stone at its own place, leaning a little out from the row's middle.
+    const count = 9 + Math.floor(r() * 4);
+    for (let k = 0; k < count; k++) {
+      const along = -12 + 24 * (k + 0.5) / count + (r() - 0.5) * 1.5, deep = (r() - 0.5) * 8;
+      shafts.push(shaft(along < 0 ? 180 : 0, 4 + Math.abs(along) * 0.9 + r() * 6, 4.2 + r() * 2, 14 + r() * 14, 0, r,
+        false, [along, deep]));
+    }
+  } else {
+    throw new Error("a druse's kind is lean, spire, squat, twin, fan, off or comb, not " + kind);
   }
   // The small ones bud at the thick ones' foot, pointing out and up.
   const small = 4 + Math.floor(r() * 4);
@@ -65,11 +120,12 @@ function druseShafts(seed) {
   }
   return shafts;
 }
-function shaft(toward, lean, radius, length, out, r, small) {
+function shaft(toward, lean, radius, length, out, r, small, at) {
   const t = toward * Math.PI / 180, l = lean * Math.PI / 180;
   const axis = [Math.sin(l) * Math.cos(t), Math.cos(l), Math.sin(l) * Math.sin(t)];
-  // Its foot a little out from the root the way it leans, and sunk under the stone's top so none stands on a line.
-  const root = [Math.cos(t) * out, -3, Math.sin(t) * out];
+  // Its foot a little out from the root the way it leans (or where it is set), and sunk under the stone's top so none
+  // stands on a line.
+  const root = at ? [at[0], -3, at[1]] : [Math.cos(t) * out, -3, Math.sin(t) * out];
   const u = norm(cross(axis, Math.abs(axis[0]) < 0.9 ? [1, 0, 0] : [0, 0, 1])), w = cross(axis, u);
   const apothem = radius * Math.cos(Math.PI / 6);
   return { root, axis, u, w, radius, length, small, twist: r() * 60,
@@ -105,9 +161,11 @@ function faceShown(n) {
   return false;
 }
 
-// The druse's points in the order they grew: {x, y, z, normal, light, heart} in points about the root.
-function druse(seed, spacing) {
-  const shafts = druseShafts(seed);
+// The druse's points in the order they grew: {x, y, z, normal, light, heart} in points about the root; `shafts`; and
+// `apexes`, every tip a step laid {x, y, z, n, small, laid, until}: it stands whole once `laid` points are drawn, until
+// `until` are, when its shaft grows past it; `tips`, each shaft's last.
+function druse(seed, spacing, kind = "lean") {
+  const shafts = druseShafts(seed, kind);
   // Each step of each shaft, with the time it grows at: the thick ones' first steps together are the seed at 0, their
   // other steps spread over 0…1, the tallest last at a tie; the small ones bud from 0.35 to 0.8.
   const steps = [];
@@ -121,7 +179,7 @@ function druse(seed, spacing) {
   steps.sort((a, b) => a.time - b.time || a.rank - b.rank || a.n - b.n || a.i - b.i);
   // How far each shaft's prism has grown, as the steps are laid.
   const grown = shafts.map(() => 0);
-  const out = [];
+  const out = [], tips = [], apexes = [], current = [];
   // The stone's top under each quarter point across the druse, over the root's height.
   const stoneTop = [];
   for (let q = 0; q <= 480; q++) {
@@ -130,10 +188,15 @@ function druse(seed, spacing) {
   }
   for (const st of steps) {
     const s = shafts[st.n], n = st.n;
-    const lay = (p, normal, light, heart) => {
+    // The tip this shaft showed is outgrown from here on.
+    if (current[n]) current[n].until = out.length;
+    const lay = (p, normal, light, ragged) => {
       // Not under the stone's top, which stands at the root's height there or lower.
-      if (p[1] < stoneTop[clamp(Math.round((p[0] + 60) * 4), 0, 480)] + 0.3) return;
+      const top = stoneTop[clamp(Math.round((p[0] + 60) * 4), 0, 480)];
+      if (p[1] < top + 0.3) return;
       for (let m = 0; m < shafts.length; m++) if (m !== n && insideShaft(shafts[m], grown[m], p, 0.4)) return;
+      // The heart, a thick shaft's milky foot, only its lowest points over the stone.
+      const heart = ragged !== false && p[1] - top < HEART * (0.75 + 0.75 * ragged);
       out.push({ x: p[0], y: p[1], z: p[2], normal, light: clamp(light, 0, 1), heart });
     };
     const from = (st.i - 1) * s.length / s.steps, to = st.i * s.length / s.steps;
@@ -160,8 +223,8 @@ function druse(seed, spacing) {
         const p0 = corner(f.k, t), p1 = corner(f.k + 1, t);
         for (let i = 0; i < across; i++) {
           // The heart's top is ragged, the milky foot thinning into the clear in flecks.
-          const heart = !s.small && t / s.length < HEART * (0.55 + 0.9 * h3(n * 31 + f.k, i * 0.7, t * 0.9));
-          lay(add3(p0, add3(p1, p0, -1), (i + 0.5) / across), f.normal, facetLight(f.k) + stria, heart);
+          const ragged = s.small ? false : h3(n * 31 + f.k, i * 0.7, t * 0.9);
+          lay(add3(p0, add3(p1, p0, -1), (i + 0.5) / across), f.normal, facetLight(f.k) + stria, ragged);
         }
       }
     }
@@ -192,7 +255,12 @@ function druse(seed, spacing) {
         }
       }
     }
+    tips[n] = current[n] = { x: apex[0], y: apex[1], z: apex[2], n, small: s.small, laid: out.length, until: Infinity };
+    apexes.push(current[n]);
   }
+  out.tips = tips;
+  out.apexes = apexes;
+  out.shafts = shafts;
   return out;
 }
 
@@ -207,39 +275,48 @@ function druseOnCanvas(p, angle) {
   const d = [(c * p.x + s * p.z) / DRUSE_SCALE - DRUSE_EYE[0], p.y / DRUSE_SCALE - DRUSE_EYE[1],
     (-s * p.x + c * p.z) / DRUSE_SCALE - DRUSE_EYE[2]];
   const depth = dot(d, DRUSE_FORWARD);
-  return [PLACE.root.x + d[0] / depth * DRUSE_FOCAL, PLACE.root.u + dot(d, DRUSE_UP) / depth * DRUSE_FOCAL];
+  return [PLACE.root.x + d[0] / depth * DRUSE_FOCAL, PLACE.root.u + dot(d, DRUSE_UP) / depth * DRUSE_FOCAL, depth];
 }
 
 // 17: the crystal, the day's druse, growing with the day's work (C8), turning under a light that stays (C7). Each weekday
-// grows its own from a seed of its own, Monday first; Sunday's has no `when` and is the group's last, so a scene with
-// no work day yet shows it. Each was looked at grown and at a quarter, and each has a character of its own: Monday a
-// fan of five leaning left, Tuesday a trident, Wednesday a wide fan of four, Thursday a tall middle over a crowd of six,
-// Friday a broad crowd of seven, Saturday a tight tall bundle, Sunday a sparse three with tufts at its foot. Seeds that
-// gave a single spike with a companion (25) or a twin of another day's (29 of Monday's, 35 of Friday's) were left out.
+// grows its own from a seed and a silhouette of its own (`druseShafts`), Monday first; Sunday's has no `when` and is
+// the group's last, so a scene with no work day yet shows it: Monday leans left, Tuesday is a squat cluster, Wednesday a
+// twin, Thursday a wide fan, Friday's largest shaft stands off the root leaning, Saturday is a low comb and Sunday the
+// tall spire. Only Sunday's middle shaft stands more than half again over its neighbours.
 const FORMS = [
-  { name: "crystal-1", seed: 12 },
-  { name: "crystal-2", seed: 15 },
-  { name: "crystal-3", seed: 18 },
-  { name: "crystal-4", seed: 17 },
-  { name: "crystal-5", seed: 33 },
-  { name: "crystal-6", seed: 13 },
-  { name: "crystal-7", seed: 26 },
+  { name: "crystal-1", seed: 12, kind: "lean" },
+  { name: "crystal-2", seed: 6, kind: "squat" },
+  { name: "crystal-3", seed: 6, kind: "twin" },
+  { name: "crystal-4", seed: 3, kind: "fan" },
+  { name: "crystal-5", seed: 3, kind: "off" },
+  { name: "crystal-6", seed: 3, kind: "comb" },
+  { name: "crystal-7", seed: 26, kind: "spire" },
 ];
-// A form's points, grown once for the bake: the crystal and the new day's outline both read them.
+// A form's points, grown once for the bake: the crystal, the urgency's glints and the new day's outline read them.
 const DRUSE_POINTS = {};
-function formPoints(seed) {
-  if (!DRUSE_POINTS[seed]) DRUSE_POINTS[seed] = druse(seed, DRUSE_SPACING);
-  return DRUSE_POINTS[seed];
+function formPoints(form) {
+  if (!DRUSE_POINTS[form.name]) DRUSE_POINTS[form.name] = druse(form.seed, DRUSE_SPACING, form.kind);
+  return DRUSE_POINTS[form.name];
 }
-// A form keeps to where a grown form can reach (`PLACE.crystalBox`) at every angle of its turn, so the lantern beside it
-// and the air over it, which the dust rises through, are never crossed: refused at the bake, read every 6° on every
-// seventh point.
+// A form keeps to where a grown form can reach (`PLACE.crystalBox`) at every angle of its turn, with room for a point's
+// own size, so the lantern beside it and the air over it, which the dust rises through, are never crossed: refused at
+// the bake, read every 6° on every third point, 2 pt inside the box.
+const BOX_MARGIN = 2;
+// The share of a form's points the day's hours show (C8's line): its seed is the first tenth, so a new day's seed
+// shows every thick shaft's first stub and not one nub.
+const GROWTH = [[0, 0.1], [1, 0.45], [3, 0.8], [6, 1]];
+const grownShare = (worked) => {
+  for (let k = 1; k < GROWTH.length; k++) {
+    if (worked <= GROWTH[k][0]) return mix(GROWTH[k - 1][1], GROWTH[k][1], (worked - GROWTH[k - 1][0]) / (GROWTH[k][0] - GROWTH[k - 1][0]));
+  }
+  return 1;
+};
 function keepsToItsBox(name, points) {
   const box = PLACE.crystalBox;
   for (let a = 0; a < 360; a += 6) {
-    for (let k = 0; k < points.length; k += 7) {
+    for (let k = 0; k < points.length; k += 3) {
       const [x, u] = druseOnCanvas(points[k], a * Math.PI / 180);
-      if (x < box.x0 || x > box.x1 || u > box.u1) {
+      if (x < box.x0 + BOX_MARGIN || x > box.x1 - BOX_MARGIN || u > box.u1 - BOX_MARGIN) {
         throw new Error(`${name}: a point reaches x ${x.toFixed(1)}, u ${u.toFixed(1)} at ${a}° of the turn, outside the crystal's box`);
       }
     }
@@ -251,7 +328,7 @@ function drawCrystals(g, S) {
     : { sway: { degrees: SWAY_DEGREES, period: SWAY_SECONDS } };
   const camera = g.camera({ eye: DRUSE_EYE, look: [0, 0, 0], fov: DRUSE_FOV, centre: [r.x, HEIGHT - r.u], motion });
   FORMS.forEach((form, n) => {
-    const points = formPoints(form.seed);
+    const points = formPoints(form);
     keepsToItsBox(form.name, points);
     const cloud = g.cloud(form.name, {
       camera, sizeAt: DRUSE_DISTANCE, unit: 1 / 2048, fog: [DRUSE_DISTANCE - 0.5, 10], light: DRUSE_LIGHT,
@@ -264,10 +341,73 @@ function drawCrystals(g, S) {
     }).either("crystal");
     if (n < FORMS.length - 1) cloud.when(`in:weekday:${n + 1}:${n + 1}`);
     cloud
-      .follows({ what: "points", of: "worked", line: [[0, 0.03], [1, 0.45], [3, 0.8], [6, 1]], inertia: 4 })
+      .follows({ what: "points", of: "worked", line: GROWTH, inertia: 4 })
       .follows({ what: "front", of: "activity", line: [[0, 0], [0.15, 0.25], [1, 1]], inertia: 1 })
       .follows({ what: "gloss", of: { pulse: "commit", seconds: 2 }, line: [[0, 1], [1, 3.5]] })
       .follows({ what: "light", of: "moonlight", line: [[0, 0.45], [1, 1]], inertia: 3 });
+  });
+}
+
+// 17½: the urgency's glint (C8). At each beat of the urgent lantern two to four tips of the day's druse that face it and
+// stand clear of the eye flash to the spark's lightest ink for three ticks, a few others each beat, so the druse
+// sparkles with the beat rather than pulsing; the spark's light feeds the near reach, so the faces round each tip step
+// toward the lantern's red. A cloud's follows move all of it at once (`gloss`, `light`), so the glints are tone loops
+// drawn where the tips stand: one turn long (60 s, a tick a frame) so they turn with the form, one for each weekday and
+// band of the day's hours, each band glinting only on tips that stand whole and unoutgrown through all of it.
+const GLINT_BANDS = [[6, 24], [3, 6], [2, 3], [1, 2], [0.5, 1]];
+const GLINT_TICKS = 24;                                  // the urgent beat: once a second, its peak at each second's start
+function drawGlints(g, S) {
+  const eye = DRUSE_EYE.map((v) => v * DRUSE_SCALE);
+  // The lantern's glass, about the root.
+  const lamp = [LANTERN.x - PLACE.root.x, LANTERN.u - 12 - PLACE.root.u, 0];
+  const turn = (p, c, s) => [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]];
+  FORMS.forEach((form, day) => {
+    const points = formPoints(form), shafts = points.shafts;
+    for (const [from, to] of GLINT_BANDS) {
+      // The follow nears its share over five inertias and stands a hair under it, so a tip counts as whole only once a
+      // fiftieth of the form short of the band's share.
+      const low = 0.98 * grownShare(from) * points.length, high = grownShare(to) * points.length;
+      const tips = points.apexes.filter((t) => t.laid <= low && t.until >= high);
+      if (!tips.length) continue;
+      g.toneLoop(`glint-${day + 1}-${Math.round(from * 10)}`, { seconds: TURN_SECONDS, every: 1 }, (f, k) => {
+        const phase = (k + 1) % GLINT_TICKS;                // ticks 23, 0 and 1 of each beat
+        if (phase > 2) return;
+        // The loop's last tick is the first beat's lead, so its beats are counted round the loop and the seam is one beat.
+        const beat = Math.floor((k + 1) / GLINT_TICKS) % (TURN_SECONDS * 24 / GLINT_TICKS);
+        // The engine turns a point counter-clockwise seen from above (+x toward +z), the other way to `druseOnCanvas`.
+        const angle = -k / (TURN_SECONDS * 24) * TAU, c = Math.cos(angle), s = Math.sin(angle);
+        const shown = [];
+        for (const t of tips) {
+          const at = turn([t.x, t.y, t.z], c, s), axis = turn(shafts[t.n].axis, c, s);
+          const toLamp = norm([lamp[0] - at[0], lamp[1] - at[1], lamp[2] - at[2]]);
+          const toEye = norm([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]);
+          if (dot(axis, toLamp) < 0.2 || dot(axis, toEye) < -0.1) continue;
+          const [px, pu, pd] = druseOnCanvas({ x: t.x, y: t.y, z: t.z }, angle);
+          // Hidden behind another shaft as it stands grown: any of its axis's points nearer the eye within its radius.
+          let hidden = false;
+          for (let m = 0; m < shafts.length && !hidden; m++) {
+            if (m === t.n) continue;
+            const sh = shafts[m];
+            for (let q = 0; q <= 6 && !hidden; q++) {
+              const along = add3(sh.root, sh.axis, (sh.length + sh.tip) * q / 6);
+              const [qx, qu, qd] = druseOnCanvas({ x: along[0], y: along[1], z: along[2] }, angle);
+              hidden = qd < pd - sh.radius / DRUSE_SCALE && Math.hypot(qx - px, qu - pu) < sh.radius * DRUSE_DISTANCE / qd;
+            }
+          }
+          if (!hidden) shown.push({ x: px, u: pu, key: h2(beat * 7.3 + day, t.n * 3.1 + t.laid * 0.001) });
+        }
+        shown.sort((a, b) => a.key - b.key);
+        const count = 2 + Math.floor(h2(beat, day + 0.5) * 3);
+        for (const t of shown.slice(0, count)) {
+          // The flash: a point and its four arms at the peak, the point alone the tick before and after.
+          const star = phase === 1 ? [[0, 0, 1], [1, 0, 0.8], [-1, 0, 0.8], [0, 1, 0.8], [0, -1, 0.8]] : [[0, 0, 0.9]];
+          for (const [dx, du, tone] of star) {
+            const i = Math.floor((t.x + dx) / f.cell.width), j = Math.floor((HEIGHT - t.u - du) / f.cell.height);
+            if (i >= 0 && j >= 0 && i < f.columns && j < f.rows) f.tone(i, j, { surface: S.spark, tone });
+          }
+        }
+      }).either("glint").when("urgent", `in:weekday:${day + 1}:${day + 1}`, `in:worked:${from}:${to}`);
+    }
   });
 }
 
@@ -286,63 +426,104 @@ function drawDust(g, S, ink) {
 
 // 21: the new day (C15). The work day turns and the forms' follows stand at once at the new day's seed, so yesterday's
 // druse would be gone in a tick; this clip covers that tick. It cannot know which form stood nor how far it had grown,
-// so it is one burst in the rough outline of a grown druse: the canvas's 2-pt cells that at least three of the seven grown
-// forms cover at rest. At its first frame the outline stands in pale lavender dots where the form stood, brighter where
-// more forms stand; they lift off from the top down, rising faster as they go, drifting a little, warming to a pale
-// cream gold as the morning catches them and thinning out, all gone in four seconds, while the new day's seed stands
-// at the root. They keep to the crystal's box across, so they never reach the lantern beside it.
-const NEW_DAY_SECONDS = 4, NEW_DAY_EVERY = 2, NEW_DAY_STEP = 2;
+// so it is one burst in the shape of a grown druse: the one of the seven most like the others (the most of each other's
+// outline shared, read at rest), drawn at rest as the cloud draws it, the nearest point a tone cell, in the facets' own
+// inks shaded by the gap's light, so for its first half second the crystal stays a crystal. Then it breaks from the tips
+// down, each 2-pt cell lifting off as a dot, rising faster as it goes and drifting a little, warming to a pale cream
+// gold as the morning catches it (a cool lavender by day, which stands against the sunbeams) and thinning out. As the
+// last ones leave a soft light blooms on the stone round the root and the new day's seed glints once. All of it in four
+// seconds, kept to the crystal's box across, so it never reaches the lantern beside it.
+const NEW_DAY_SECONDS = 4, NEW_DAY_EVERY = 2, NEW_DAY_HOLD = 0.5;
 function drawNewDay(g, S) {
-  const box = PLACE.crystalBox, cell = NEW_DAY_STEP;
-  // How many of the grown forms cover each 2-pt cell at rest.
-  const cover = new Map();
-  for (const form of FORMS) {
-    const seen = new Set(), points = formPoints(form.seed);
-    for (let k = 0; k < points.length; k += 3) {
-      const [x, u] = druseOnCanvas(points[k], 0);
-      seen.add(Math.floor(x / cell) * 4096 + Math.floor(u / cell));
+  const box = PLACE.crystalBox, root = PLACE.root, light = norm(DRUSE_LIGHT);
+  // The 2-pt cells each form covers at rest, and the form that shares the most of the others' outlines.
+  const outline = FORMS.map((form) => {
+    const seen = new Set();
+    for (const p of formPoints(form)) {
+      const [x, u] = druseOnCanvas(p, 0);
+      seen.add(Math.floor(x / 2) * 4096 + Math.floor(u / 2));
     }
-    for (const key of seen) cover.set(key, (cover.get(key) || 0) + 1);
+    return seen;
+  });
+  const alike = outline.map((a, i) => outline.reduce((sum, b, j) => {
+    if (i === j) return sum;
+    let both = 0;
+    for (const key of a) if (b.has(key)) both++;
+    return sum + both / (a.size + b.size - both);
+  }, 0));
+  const shape = FORMS[alike.indexOf(Math.max(...alike))];
+  // That form at rest, the nearest point a point of the canvas: its tone as the facets take the gap's light.
+  const nearest = new Map();
+  for (const p of formPoints(shape)) {
+    const [x, u, depth] = druseOnCanvas(p, 0);
+    const key = Math.floor(x) * 4096 + Math.floor(u), was = nearest.get(key);
+    if (was && was.depth <= depth) continue;
+    const lit = p.light * (0.12 + 0.88 * Math.max(0, dot(p.normal, light)));
+    nearest.set(key, { depth, surface: p.heart ? S.heart : S.facet, tone: clamp(0.18 + 0.7 * lit, 0, 0.9) });
   }
   let low = Infinity, high = -Infinity;
+  const cells = new Map();
+  for (const [key, look] of nearest) {
+    const px = Math.floor(key / 4096), pu = key - px * 4096, home = Math.floor(px / 2) * 4096 + Math.floor(pu / 2);
+    if (!cells.has(home)) cells.set(home, []);
+    cells.get(home).push({ x: px + 0.5, u: pu + 0.5, look: { surface: look.surface, tone: look.tone } });
+  }
   const homes = [];
-  for (const [key, n] of cover) {
-    if (n < 3) continue;
-    const ci = Math.floor(key / 4096), cu = key - ci * 4096;
-    // About half the outline's cells carry a dot, so it reads as dots and not as the form again.
-    if (h2(ci * 1.37, cu * 0.71) > 0.5) continue;
-    const x = (ci + 0.5) * cell, u = (cu + 0.5) * cell;
-    homes.push({ x, u, ci, cu, n });
+  for (const [key, looks] of cells) {
+    const ci = Math.floor(key / 4096), cu = key - ci * 4096, x = ci * 2 + 1, u = cu * 2 + 1;
+    homes.push({ x, u, ci, cu, looks });
     low = Math.min(low, u); high = Math.max(high, u);
   }
   const dots = homes.map((d) => {
     const a = h2(d.ci + 0.3, d.cu + 7.1), b = h2(d.ci + 5.9, d.cu + 2.3), c = h2(d.ci + 9.4, d.cu + 4.4);
-    // The top leaves first, the foot last.
-    const delay = 0.1 + 1.3 * (1 - (d.u - low) / (high - low)) + 0.3 * a;
-    return {
-      x: d.x, u: d.u, delay, life: Math.min(2.2 + 0.6 * b, NEW_DAY_SECONDS - 0.1 - delay),
-      speed: 7 + 7 * c, drift: (b - 0.5) * 4, phase: a * TAU, keep: c, rest: 0.45 + 0.04 * d.n,
-    };
+    // The tips leave first, the foot last.
+    const delay = NEW_DAY_HOLD + 1.3 * (1 - (d.u - low) / (high - low)) + 0.25 * a;
+    return { ...d, delay, life: Math.min(2.2 + 0.6 * b, NEW_DAY_SECONDS - 0.1 - delay), speed: 7 + 7 * c,
+      drift: (b - 0.5) * 4, phase: a * TAU, keep: c };
   });
-  g.toneClip("new-day", { seconds: NEW_DAY_SECONDS, every: NEW_DAY_EVERY, step: NEW_DAY_STEP }, (f, k) => {
+  // Where the seed stands at the root, and its glint's time.
+  const seed = { x: root.x + 1, u: root.u + 11 }, glint = [3.1, 3.6];
+  g.toneClip("new-day", { seconds: NEW_DAY_SECONDS, every: NEW_DAY_EVERY }, (f, k) => {
     const t = k * NEW_DAY_EVERY / 24;
     const w = f.cell.width, h = f.cell.height;
+    const put = (x, u, look) => {
+      const i = Math.floor(x / w), j = Math.floor((HEIGHT - u) / h);
+      if (i >= 0 && i < f.columns && j >= 0 && j < f.rows) f.tone(i, j, look);
+    };
+    // The light blooming on the stone round the root as the last dots leave: sinking dots, thickest at its middle.
+    const bloom = smooth(2.5, 3.2, t) * smooth(4, 3.4, t);
+    if (bloom > 0.02) {
+      eachCellIn(f, root.x - 22, root.x + 22, root.u - 8, root.u + 4, (i, j, x, u) => {
+        const top = PLACE.stoneTop(x);
+        if (top === null || u > top || u < top - 6) return;
+        const cover = clamp(bloom * 0.7 * Math.exp(-Math.pow((x - root.x) / 13, 2)) * smooth(top - 6, top - 1, u), 0, 0.7);
+        if (cover > 0.06) f.tone(i, j, { surface: S.dawn, tone: 0.9, coverage: cover });
+      });
+    }
     for (const d of dots) {
       const age = t - d.delay;
       if (age > d.life) continue;
-      let x = d.x, u = d.u, tone = d.rest;
-      if (age > 0) {
-        const share = age / d.life;
-        // Thinning: each dot drops out at its own share of its life, the last ones near its end.
-        if (share > 0.45 + 0.55 * d.keep) continue;
-        u += d.speed * age + 6 * age * age;
-        x = clamp(x + d.drift * age + 1.5 * Math.sin(d.phase + age * 2.4), box.x0 + 1, box.x1 - 3);
-        // Up to the morning's gold over the first third of its rise, then paling back as it thins.
-        tone = share < 0.3 ? mix(d.rest, 1, share / 0.3) : 1 - 0.4 * (share - 0.3) / 0.7;
+      if (age <= 0) {
+        // Still where the form stood, in the facets' inks.
+        for (const c of d.looks) put(c.x, c.u, c.look);
+        continue;
       }
-      const i = Math.floor(x / w), j = Math.floor((HEIGHT - u) / h);
-      if (i < 0 || i >= f.columns || j < 0 || j >= f.rows) continue;
-      f.tone(i, j, { surface: S.dawn, tone });
+      const share = age / d.life;
+      // Thinning: each dot drops out at its own share of its life, the last ones near its end.
+      if (share > 0.45 + 0.55 * d.keep) continue;
+      const u = d.u + d.speed * age + 6 * age * age;
+      const x = clamp(d.x + d.drift * age + 1.5 * Math.sin(d.phase + age * 2.4), box.x0 + 2, box.x1 - 4);
+      // From the facets' pale up to the morning's ink over the first third of its rise, then paling back as it thins.
+      const tone = share < 0.3 ? mix(0.5, 1, share / 0.3) : 1 - 0.4 * (share - 0.3) / 0.7;
+      for (const [dx, du] of [[0, 0], [1, 0], [0, 1], [1, 1]]) put(x - 0.5 + dx, u - 0.5 + du, { surface: S.dawn, tone });
+    }
+    // The seed's one glint: a point and its arms in the facets' lightest ink.
+    if (t >= glint[0] && t < glint[1]) {
+      const arm = t < glint[0] + 0.15 || t >= glint[1] - 0.15 ? 0 : 2;
+      put(seed.x, seed.u, { surface: S.facet, tone: 1 });
+      for (let r = 1; r <= arm; r++) {
+        for (const [dx, du] of [[r, 0], [-r, 0], [0, r], [0, -r]]) put(seed.x + dx, seed.u + du, { surface: S.facet, tone: 0.9 });
+      }
     }
   }).on("newDay");
 }

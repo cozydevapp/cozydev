@@ -563,9 +563,11 @@ function drawFlame(g, S) {
   // Both loops are the lantern's swing long, so it swings on unbroken from the calm into the question and the urgency.
   g.toneLoop("flame-urgent", { seconds: 2, every: 2 }, (f, k) => {
     const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
-    climbStems(f, S.climb, 1.9 * beat, 230);
+    // Red, not amber: the glass held low in the urgency's ramp, between its red and its flame, the flame alone hot
+    // at the beat, and the light it throws up the stems in the spark's red.
+    climbStems(f, S.spark, 1.9 * beat, 230);
     pool(f, S.climb, 0.95 * beat);
-    lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.95, flame: S.urgent, height: 5.2 * beat, halo: S.spark,
+    lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, halo: S.spark,
       haloCover: 0.95, beat });
     sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
   }).either("flame").when("urgent");
