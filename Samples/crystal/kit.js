@@ -50,7 +50,9 @@ function eachCellIn(f, x0, x1, u0, u1, draw) {
   for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) draw(i, j, (i + 0.5) * w, HEIGHT - (j + 0.5) * h);
 }
 // A tone cell laid full where it covers all, sinking by its share otherwise, and nothing where it covers nothing.
+// Whether it laid one.
 function lay(f, i, j, surface, tone, cover) {
-  if (cover <= 0.02) return;
+  if (cover <= 0.02) return false;
   f.tone(i, j, cover >= 0.98 ? { surface, tone: clamp(tone, 0, 1) } : { surface, tone: clamp(tone, 0, 1), coverage: cover });
+  return true;
 }

@@ -67,22 +67,27 @@ function stemAt(s, x, u) {
   const half = s.w / 2 * (1 + 0.7 * Math.exp(-rise / 7)) + 0.4 * fbm(u / 9, s.seed + 3);
   const across = (x - mid) / half;
   if (Math.abs(across) > 1) return null;
-  // Under the floor's line the roots sink into it.
   return { across, half, rise };
 }
-// The bark's tone across a stem: a round trunk lit softly from above, darker at both edges, with furrows of bark.
+// The bark's tone across a stem: a round trunk lit from the right, where the crowns open toward the gap, its lit side
+// pale with a bright edge a point in, its shade side dark, with furrows and plates of bark.
+const SIDE = norm([0.75, 0, 0.66]);
 function barkTone(s, x, u, a) {
   const round = Math.sqrt(Math.max(0, 1 - a * a));
+  const facing = Math.max(0, a * SIDE[0] + round * SIDE[2]);
   const furrow = vnoise(x / 1.6 + s.seed * 7, u / 16);
   const plate = vnoise(x / 3 + s.seed, u / 5);
-  let tone = 0.08 + 0.22 * round * (0.75 + 0.25 * a) + 0.08 * (plate - 0.5);
-  if (furrow < 0.32) tone *= 0.45;
-  return clamp(tone, 0.02, 0.4);
+  let tone = 0.04 + 0.44 * Math.pow(facing, 1.6) + 0.07 * (plate - 0.5);
+  if (a > 0.55 && a < 0.82) tone += 0.08;                 // the lit edge
+  if (furrow < 0.32) tone *= 0.5;
+  return clamp(tone, 0.02, 0.5);
 }
-// A stem's coverage: whole near the core, sinking into dots upward and inward, toward the text.
+// A stem's coverage: whole near the core, sinking into dots upward and with its distance from the core, and toward the
+// text.
 function stemCover(x, u) {
-  const up = smooth(150, 600, u), inward = smooth(110, 0, x);
-  return clamp(1 - 0.62 * up - 0.4 * inward, 0.18, 1);
+  const away = Math.abs(x - ROOT_X);
+  const up = smooth(110, 520, u + 0.9 * away), inward = smooth(110, 0, x);
+  return clamp(1 - 0.82 * up - 0.35 * inward, 0.1, 1);
 }
 
 // ---- the floor -----------------------------------------------------------------------------------------------------
@@ -117,22 +122,41 @@ function farStemAt(x, u) {
 }
 
 // ---- the crowns ----------------------------------------------------------------------------------------------------
-// The crowns close high up: a ragged lower edge of drooping boughs, thinner toward the text.
-function canopyLow(x) {
-  return 470 + 26 * fbm(x / 46, 4.4) + 18 * smooth(120, 0, x)
-    - 14 * Math.pow(Math.abs(Math.sin(x / 13 + 1.7 * fbm(x / 30, 1.1))), 3);
-}
-// A block's share under the crowns, from its 4 × 4 samples.
-function canopyIn(x, u, w, h) {
-  let n = 0, inside = 0;
-  for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
-    const px = x + (sx - 1.5) / 4 * w, pu = u + (sy - 1.5) / 4 * h;
-    n++;
-    // Boughs hang below the edge in tiers, ragged.
-    const hang = 12 * smooth(0.45, 0.8, vnoise(px / 7, pu / 4 + 3));
-    if (pu >= canopyLow(px) - hang) inside++;
+// The crowns close high up as separate clumps of boughs, each a ragged rounded mass, lower and smaller toward the edges,
+// the air showing between them. The higher clumps lie behind the lower ones.
+const CROWNS = (() => {
+  const r = mulberry(29), out = [];
+  for (let n = 0; n < 26; n++) {
+    const x = -16 + r() * (WIDTH + 32), u = 478 + 180 * r();
+    out.push({ x, u, rx: 16 + 22 * r(), ry: 9 + 10 * r(), seed: n * 3.7 + 1 });
   }
-  return inside / n;
+  return out.sort((a, b) => b.u - a.u);
+})();
+// How far (x, u) lies inside a clump, under 1 inside: an ellipse whose edge is broken by bough tips.
+function crownIn(c, x, u) {
+  const dx = (x - c.x) / c.rx, du = (u - c.u) / c.ry;
+  const rag = 1 + 0.28 * fbm(x / 7 + c.seed, u / 4) + 0.12 * fbm(x / 2.5, u / 2 + c.seed);
+  return (dx * dx + du * du * (du < 0 ? 1.6 : 1)) * rag;
+}
+// The nearest clump at (x, u), the lowest drawn last, and how far inside it.
+function crownAt(x, u) {
+  let hit = null;
+  for (const c of CROWNS) {
+    if (Math.abs(x - c.x) > c.rx * 1.5 || Math.abs(u - c.u) > c.ry * 1.6) continue;
+    const k = crownIn(c, x, u);
+    if (k < 1) hit = { c, k };
+  }
+  return hit;
+}
+// A block's share of crown, from its 4 × 4 samples, and the clump that covers most of it.
+function canopyIn(x, u, w, h) {
+  let n = 0, inside = 0, hit = null;
+  for (let sy = 0; sy < 4; sy++) for (let sx = 0; sx < 4; sx++) {
+    const at = crownAt(x + (sx - 1.5) / 4 * w, u + (sy - 1.5) / 4 * h);
+    n++;
+    if (at) { inside++; hit = at; }
+  }
+  return { share: inside / n, hit };
 }
 // A block's share of a far stem, from its 4 × 4 samples.
 function farIn(x, u, w, h) {
@@ -148,8 +172,9 @@ function farIn(x, u, w, h) {
 // Whether a full tone cell of the stills lies at (x, u): the stone's body or a stem's (not a sinking edge or bare
 // air), where the frost may lay a cell of its own (Task 6).
 function fullAt(x, u) {
-  if (stoneIn(x, u) < 0.92 && u > STONE.foot + 1) return true;
-  if (stemAt(NEAR, x, u) && Math.abs(stemAt(NEAR, x, u).across) < 0.9) return true;
+  if (stoneIn(x, u) < 0.92 && smooth(STONE.foot - 9, STONE.foot + 5, u) >= 0.98 && mossOn(x, u) <= 0.5) return true;
+  const near = stemAt(NEAR, x, u);
+  if (near && Math.abs(near.across) < 0.9) return true;
   for (const s of STEMS) {
     const at = stemAt(s, x, u);
     if (at && Math.abs(at.across) < 0.9 && stemCover(x, u) >= 0.98 && u > s.foot + 2) return true;
@@ -160,8 +185,8 @@ function fullAt(x, u) {
 // ---- the drawers ---------------------------------------------------------------------------------------------------
 // The air's tones from the canvas's top down, [u, tone]: under the crowns, a mist band low between the far stems' feet,
 // dark again at the floor. The field under everything is the air's dark ink alone, so the ground under the text is dark
-// at every hour and the field's edge past the canvas never shows; the mist itself is laid over the canvas in the
-// crowns' still, fading toward the text.
+// at every hour and the field's edge past the canvas never shows (`UNDER` is 0); the mist itself, `airTone`, feeds
+// only the crowns' still, which lays it over the canvas, fading toward the text.
 const AIR = [[HEIGHT, 0.03], [500, 0.06], [320, 0.14], [180, 0.24], [110, 0.31], [70, 0.24], [0, 0.06]];
 function airTone(u) {
   for (let k = 1; k < AIR.length; k++) {
@@ -179,19 +204,33 @@ function drawAir(g, S) {
   });
 }
 
-// 8: the crowns and the air under them, a still in steps of 2 over the canvas: the air's mist, fading toward the text
-// to the field's dark, and high up the crowns closing, their ragged edge standing in the mist as dots by the share of
-// its block they cover.
+// 8: the crowns and the air under them, a still in steps of 2 over the canvas: the air's mist, denser low and round the
+// core, thinner up among the stems, in slow horizontal drifts, fading toward the text through dots to the field's
+// dark; and high up the crowns, clumps with their tops lit in dots and their undersides dark, their ragged edges
+// standing in the air as dots by the share of their block they cover.
+function mistTone(x, u) {
+  const drift = 0.07 * fbm(x / 70 + 3, u / 16) + 0.03 * fbm(x / 22, u / 7 + 5);
+  const core = 0.06 * Math.exp(-Math.hypot((x - ROOT_X) / 1.4, u - PLACE.root.u - 30) / 70);
+  return Math.max(0, airTone(u) + drift + core);
+}
 function drawCanopy(g, S) {
   g.toneStill("canopy", { step: 2 }, (f) => {
     eachCell(f, (i, j, x, u) => {
-      const air = airTone(u) * mix(UNDER, 1, smooth(-6, 90, x));
-      const share = u < 430 ? 0 : canopyIn(x, u, f.cell.width, f.cell.height) * (1 - 0.35 * smooth(80, 0, x));
-      if (share <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, { surface: S.air, tone: air }); return; }
-      // Tiers of boughs: needles paler along each bough's top, dark under it.
-      const tier = vnoise(x / 9 + 2, u / 3.2), fine = vnoise(x / 2.2, u / 1.8);
-      const tone = 0.04 + 0.4 * smooth(0.45, 0.85, tier) * (0.55 + 0.45 * fine) * (1 - 0.4 * smooth(560, 660, u));
-      f.tone(i, j, { surface: S.canopy, tone });
+      // Toward the text the mist thins to the field's dark through dots, over about 40 pt.
+      const open = smooth(-4, 40, x);
+      const air = open > h2(x * 1.31, u * 0.77) ? { surface: S.air, tone: mistTone(x, u) * (0.6 + 0.4 * open) }
+        : { surface: S.air, tone: 0 };
+      if (u < 470) { f.tone(i, j, air); return; }
+      const { share, hit } = canopyIn(x, u, f.cell.width, f.cell.height);
+      if (share * (1 - 0.3 * smooth(60, 0, x)) <= h2(x * 0.71, u * 1.37)) { f.tone(i, j, air); return; }
+      const c = hit.c;
+      // Lit along its top and its right, where the crowns open to the sky; dark beneath; needles in dots.
+      const du = (u - c.u) / c.ry, dx = (x - c.x) / c.rx;
+      const top = smooth(-0.2, 0.9, du + 0.35 * dx) * smooth(1.05, 0.55, hit.k);
+      const rim = smooth(0.55, 0.95, hit.k) * smooth(-0.3, 0.6, du + 0.5 * dx);
+      const needles = vnoise(x / 2.3 + c.seed, u / 1.6);
+      const tone = 0.04 + 0.42 * top + 0.25 * rim + 0.12 * (needles - 0.5) - 0.03 * smooth(0, -1, du);
+      f.tone(i, j, { surface: S.canopy, tone: clamp(tone, 0.01, 0.6) });
     });
   });
 }
@@ -223,8 +262,9 @@ function drawStems(g, S) {
         // A dark point along each edge, so the trunk stands off the air.
         if (Math.abs(at.across) > 1 - 1.2 / at.half) tone = 0.02;
         const root = smooth(s.foot - 3, s.foot + 4, u);
-        lay(f, i, j, S.bark, tone, stemCover(x, u) * root);
-        laid = root > 0.5;
+        // Up in the crowns the stem goes in behind the lower clumps.
+        const crowned = u > 480 && crownAt(x, u) ? 0 : 1;
+        if (lay(f, i, j, S.bark, tone, stemCover(x, u) * root * crowned)) laid = true;
       }
       if (laid || u > 120) return;
       const cover = floorCover(x, u);
@@ -302,13 +342,13 @@ function drawSunbeams(g, S) {
   g.toneLoop("sunbeams", { seconds: 8, every: 4, step: 4, lift: true }, (f, k) => {
     const turn = k / BEAM_FRAMES * TAU;
     eachCell(f, (i, j, x, u) => {
-      if (u > 500 || u < 12 || x < 30) return;
+      if (u > 500 || u < 12 || x < 30 || x > NEAR.x - NEAR.w * 0.75) return;
       // Across the beams and along them.
       const across = x * -BEAM[1] + u * BEAM[0], along = -(x * BEAM[0] + u * BEAM[1]);
       const band = vnoise(across / 16 + 4, 1.5);
       const shimmer = vnoise3(across / 7, along / 90 + Math.cos(turn) * 0.4, Math.sin(turn) * 0.4);
       const strength = smooth(0.65, 0.84, band) * (0.45 + 0.55 * shimmer);
-      const fall = smooth(520, 400, u) * (0.55 + 0.45 * smooth(0, 140, u)) * smooth(10, 70, x);
+      const fall = smooth(520, 400, u) * (0.55 + 0.45 * smooth(0, 140, u)) * smooth(30, 130, x);
       const tone = 0.6 * strength * fall;
       if (tone > 0.07) f.tone(i, j, { tone });
     });
@@ -338,60 +378,77 @@ function drawCore(g, S) {
   });
 }
 
-// 19: the flame, one at a time. While the agent asks, the core flames: a tongue of fire rising from the root, hottest
-// at its heart and flickering, its light reaching far up the stems. When the question is urgent the flame burns red,
-// taller, and beats once a second, never below a floor, red sparks rising from it.
+// 19: the flame, one at a time. While the agent asks, the core flames: a fire of five tongues of uneven height rising
+// from the root, each flickering and leaning at its own phase, white-yellow at its heart, orange and red only at the
+// tips, its edge breaking into dots; its light climbs the nearest stems. When the question is urgent it is the same fire
+// taller, redder at the tips and beating once a second, never below a floor, sparks rising from it.
 const FLAME_FRAMES = 24, BEATS = 12;
-function flameTongue(f, surface, near, height, width, beat, heat, k, frames, flare = 1) {
+const TONGUES = [{ dx: -0.75, h: 0.5, ph: 1.3 }, { dx: -0.38, h: 0.8, ph: 3.7 }, { dx: 0, h: 1, ph: 0 },
+  { dx: 0.36, h: 0.72, ph: 5.1 }, { dx: 0.72, h: 0.45, ph: 2.4 }];
+function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
   const r = PLACE.root;
   const turn = k / frames * TAU;
-  // Three tongues from one bed of embers, the middle one tallest, each licking at its own phase.
-  const tongues = [{ dx: 0, h: 1, w: 1, ph: 0 }, { dx: -0.55, h: 0.62, w: 0.6, ph: 2.1 }, { dx: 0.5, h: 0.72, w: 0.62, ph: 4.2 }];
-  eachCellIn(f, r.x - width * 2 * flare - 14, r.x + width * 2 * flare + 14, r.u - 3, r.u + height + 18 * flare, (i, j, x, u) => {
-    let body = -1, along = 0;
-    for (const tg of tongues) {
-      const hh = height * tg.h * (0.85 + 0.3 * vnoise(Math.cos(turn + tg.ph) + 3, Math.sin(turn + tg.ph)));
-      const t = (u - r.u) / hh;                        // 0 at the root, 1 at the tip
-      if (t < 0 || t > 1.05) continue;
-      const sway = 4 * (vnoise3(t * 2 + tg.ph, Math.cos(turn), Math.sin(turn)) - 0.5) * t;
-      const half = width * tg.w * (1 - Math.pow(clamp(t, 0, 1), 0.75)) * (0.8 + 0.35 * Math.sqrt(clamp(t * 4, 0, 1)));
-      const dx = (x - r.x - tg.dx * width - sway) / Math.max(0.5, half);
-      const lick = vnoise3(x / 2.5, u / 3.5 - k / frames * 8, 2.5 + tg.ph);
-      const b = (1 - dx * dx) - (t > 0.55 ? (t - 0.55) * 2.2 * (1 - lick) : 0);
-      if (b > body) { body = b; along = t; }
-    }
-    if (body > 0) {
-      // Hottest low in the middle, darker toward the edges and the tips.
-      const tone = clamp(beat * heat * (0.4 + 0.65 * Math.sqrt(body) * (1 - 0.55 * along)), 0, 1);
-      f.tone(i, j, { surface, tone });
-      return;
-    }
-    // The flame's halo, warm dots thinning outward.
-    if (u < r.u - 1) return;
-    const d = Math.hypot((x - r.x) / 1.3, (u - r.u - height * 0.3) / 1.7);
-    const cover = clamp(0.62 * beat * Math.exp(-d / (7 * flare)), 0, 1);
-    if (cover > 0.1) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
-  });
+  // Each tongue's height and lean on this frame, looping with the frames.
+  const now = TONGUES.map((tg) => ({
+    dx: tg.dx * width,
+    h: height * tg.h * (0.7 + 0.55 * vnoise(Math.cos(turn * 2 + tg.ph) * 1.5 + 3, Math.sin(turn * 2 + tg.ph) * 1.5)),
+    lean: 9 * (vnoise(Math.cos(turn + tg.ph) + 7, Math.sin(turn + tg.ph)) - 0.5) + 2 * tg.dx,
+    ph: tg.ph,
+  }));
+  eachCellIn(f, r.x - width * 2.2 * flare - 14, r.x + width * 2.2 * flare + 14, r.u - 3, r.u + height * 1.3 + 18 * flare,
+    (i, j, x, u) => {
+      let body = -1, along = 0;
+      for (const tg of now) {
+        const t = (u - r.u) / tg.h;                    // 0 at the root, 1 at the tip
+        if (t < 0 || t > 1.1) continue;
+        // A teardrop: round at its foot, drawn out to a curling point, its waist wavering as it climbs.
+        const tt = clamp(t, 0, 1);
+        const waver = 1.6 * Math.sin(tt * 7 - turn * 3 + tg.ph) * tt;
+        const half = width * 0.55 * Math.pow(Math.sin(Math.PI * Math.min(1, (tt + 0.18) / 1.18)), 0.7) * Math.pow(1 - tt, 0.45)
+          * (1 - 0.35 * tt);
+        const dx = (x - r.x - tg.dx - tg.lean * tt * tt - waver) / Math.max(0.4, half);
+        const lick = vnoise3(x / 2.2, u / 3 - k / frames * 10, 2.5 + tg.ph);
+        const b = (1 - dx * dx) - (t > 0.45 ? (t - 0.45) * 2 * (1 - lick) : 0);
+        if (b > body) { body = b; along = t; }
+      }
+      // The bed of embers along the root holds the tongues together.
+      const bed = 0.6 - Math.pow((x - r.x) / (width * 0.95), 2) - Math.pow((u - r.u - 1) / 2.5, 2);
+      if (bed > body) { body = bed; along = 0.05; }
+      if (body > 0) {
+        // Hottest low in the middle, cooler toward the edges and the tips; the edge sinks into dots.
+        const tone = clamp(beat * (0.1 + 0.85 * Math.sqrt(body) * (1 - 0.7 * along)), 0, 1);
+        const cover = smooth(0, 0.35, body);
+        if (cover >= 0.98) f.tone(i, j, { surface, tone });
+        else if (cover > 0.08) f.tone(i, j, { surface, tone, coverage: cover });
+        return;
+      }
+      // The fire's halo, warm dots thinning outward.
+      if (u < r.u - 1) return;
+      const d = Math.hypot((x - r.x) / 1.3, (u - r.u - height * 0.3) / 1.7);
+      const cover = clamp(0.62 * beat * Math.exp(-d / (7 * flare)), 0, 1);
+      if (cover > 0.1) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
+    });
 }
-// The flame's light climbing the stems: on the side of each stem that faces the root, warm dots from its foot up,
-// dense low and near, thinning with the height and the distance, so the light reaches far up the nearest trunks.
-function climbStems(f, surface, strength, reach, spread = 70) {
+// The fire's light climbing the stems: on the face of each stem turned to the root, warm dots from its foot up, dense
+// low and on the nearest stems, thinning with the height and with each stem's distance to a few dots and to none,
+// never a hard top.
+function climbStems(f, surface, strength, reach) {
   const r = PLACE.root;
   for (const s of STEMS) {
     const away = Math.abs(s.x - r.x);
-    if (away > 110) continue;
-    const near = Math.exp(-away / spread);
-    eachCellIn(f, s.x - s.w * 1.4, s.x + s.w * 1.4, s.foot, s.foot + reach, (i, j, x, u) => {
+    const near = Math.exp(-Math.pow(away / 55, 1.6));
+    if (strength * near < 0.12) continue;
+    eachCellIn(f, s.x - s.w * 1.4, s.x + s.w * 1.4, s.foot, r.u + reach, (i, j, x, u) => {
       const at = stemAt(s, x, u);
       if (!at) return;
       // The face turned to the root: across −1…1 toward it.
       const toward = at.across * Math.sign(r.x - s.x);
-      if (toward < -0.2) return;
+      if (toward < -0.3) return;
       const high = Math.max(0, u - r.u);
-      const fall = Math.exp(-high / (reach * 0.42));
-      const cover = clamp(strength * near * fall * (0.3 + 0.7 * smooth(-0.2, 0.8, toward)), 0, 0.85);
-      if (cover < 0.1) return;
-      f.tone(i, j, { surface, tone: clamp(0.35 + 0.5 * cover, 0, 1), coverage: cover });
+      const fall = Math.exp(-high / (reach * 0.35)) * smooth(reach, reach * 0.4, high);
+      const cover = clamp(strength * near * fall * smooth(-0.3, 0.7, toward), 0, 0.75);
+      if (cover < 0.06) return;
+      f.tone(i, j, { surface, tone: clamp(0.3 + 0.55 * cover, 0, 1), coverage: cover });
     });
   }
 }
@@ -403,12 +460,12 @@ const SPARKS = (() => {
 function drawFlame(g, S) {
   const r = PLACE.root;
   g.toneLoop("flame-urgent", { seconds: 1, every: 2 }, (f, k) => {
-    const beat = 0.7 + 0.3 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
-    climbStems(f, S.climbRed, 2.2 * beat, 190, 100);
-    flameTongue(f, S.urgent, S.spark, 50 * beat + 6, 12 * (0.8 + 0.2 * beat), beat, 0.9, k, BEATS, 1.3);
+    const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
+    climbStems(f, S.climb, 1.9 * beat, 230);
+    fire(f, S.urgent, S.spark, 58 * beat, 15, beat, k, BEATS, 1.3);
     for (const sp of SPARKS) {
       const t = (k / BEATS + sp.phase) % 1;
-      const x = r.x + sp.x + sp.lean * t * t, u = r.u + 30 + sp.rise * t;
+      const x = r.x + sp.x + sp.lean * t * t, u = r.u + 36 + sp.rise * t;
       const i = Math.floor(x / f.cell.width), j = Math.floor((HEIGHT - u) / f.cell.height);
       if (i < 0 || j < 0 || i >= f.columns || j >= f.rows) continue;
       f.tone(i, j, { surface: S.spark, tone: clamp(1 - t, 0.25, 1) });
@@ -416,7 +473,7 @@ function drawFlame(g, S) {
   }).either("flame").when("urgent");
   g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {
     const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
-    climbStems(f, S.climb, 0.75 * flicker, 170);
-    flameTongue(f, S.flame, S.flameNear, 40, 10, 1, 1, k, FLAME_FRAMES);
+    climbStems(f, S.climb, 0.9 * flicker, 170);
+    fire(f, S.flame, S.flameNear, 38, 12, 1, k, FLAME_FRAMES);
   }).either("flame").when("asking");
 }

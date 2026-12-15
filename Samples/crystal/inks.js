@@ -15,20 +15,20 @@ const INK = {
   under: ["#030406", "#06050a", "#07050a", "#050806"],
   // The air between the stems and its mist: two inks far apart.
   airDark: ["#04070c", "#0b0912", "#0c0710", "#142418"],
-  airPale: ["#22364c", "#8a7cb0", "#b86c5c", "#d2e2a8"],
+  airPale: ["#22364c", "#8c94c4", "#9a7280", "#e4e2a4"],
   // The gap's sky.
   skyDark: ["#0a1222", "#2a2244", "#2c1a34", "#5e92c4"],
   skyPale: ["#3a5078", "#f0aab0", "#f49a70", "#d4ecf4"],
   // The crowns, high up: needles against the air.
   canopyDark: ["#020407", "#050509", "#060408", "#05100a"],
-  canopyPale: ["#1c2e3c", "#4a4466", "#5a3430", "#6c9e48"],
+  canopyPale: ["#1c2e3c", "#6a6e9a", "#7a5040", "#7cae50"],
   // The far stems in the mist, paler with distance.
   farDark: ["#060a10", "#110e18", "#120b13", "#0f1c14"],
-  farPale: ["#2c4258", "#7a6c98", "#9a5a52", "#a8c890"],
+  farPale: ["#2c4258", "#7c84b0", "#8a6470", "#a8c890"],
   // The bark, cold, and as the core's light takes it.
   barkDark: ["#020305", "#060508", "#070409", "#080b07"],
-  barkMid: ["#18222e", "#34283a", "#3a2432", "#4a4a34"],
-  barkPale: ["#506680", "#8c7490", "#a06a72", "#b8b088"],
+  barkMid: ["#1e2a3a", "#34283a", "#3a2432", "#4a4a34"],
+  barkPale: ["#6a84a4", "#a4b4dc", "#e0985a", "#d4c08a"],
   // The stone, the moss on it and the floor.
   stoneDark: ["#040507", "#08070a", "#09060a", "#0b0d0b"],
   stoneMid: ["#2a3240", "#4a3e4e", "#4e3a44", "#5a5e54"],
@@ -38,6 +38,11 @@ const INK = {
   mossPale: ["#5a8c6c", "#9aa276", "#b29c62", "#c8e070"],
   // Everything warm the core's light makes of what it reaches.
   litDark: ["#2a1206", "#2a1206", "#2a1206", "#2a1406"],
+  litLow: ["#5a3420", "#5a3420", "#5a3420", "#6a4428"],
+  // The stone as the core's light takes it: never darker than the stone it lies on, so no warm stain by day.
+  stoneLitLow: ["#3c2c26", "#5a4444", "#5e4438", "#8c806a"],
+  stoneLitMid: ["#a0581e", "#b06a3a", "#b46a34", "#c8986a"],
+  stoneLitPale: ["#ffc274", "#ffc88a", "#ffc47c", "#ffdcaa"],
   litMid: ["#a0501a", "#a0501a", "#a0501a", "#a8561c"],
   litPale: ["#ffc274", "#ffc274", "#ffc274", "#ffc87c"],
   mossLitMid: ["#8a6a1c", "#8a6a1c", "#8a6a1c", "#8a701e"],
@@ -53,12 +58,12 @@ const INK = {
   coreHot: ["#ffb050", "#ffb050", "#ffb050", "#ffb458"],
   heart: ["#fff2d0", "#fff2d0", "#fff2d0", "#fff4d8"],
   // The question's flame and the urgency's red.
-  flameDark: ["#5a1a04", "#5a1a04", "#5a1a04", "#5a1c06"],
+  flameDark: ["#c8400e", "#c8400e", "#c8400e", "#cc4410"],
   flame: ["#ff9430", "#ff9430", "#ff9430", "#ff9838"],
   flameHot: ["#fff0c0", "#fff0c0", "#fff0c0", "#fff4cc"],
-  redDark: ["#4a0604", "#4a0604", "#4a0604", "#4a0806"],
+  redDark: ["#a01006", "#a01006", "#a01006", "#a41208"],
   red: ["#ff3418", "#ff3418", "#ff3418", "#ff3a20"],
-  redHot: ["#ffc060", "#ffc060", "#ffc060", "#ffc468"],
+  redHot: ["#fff0c0", "#fff0c0", "#fff0c0", "#fff4cc"],
   // The frost (Task 6).
   frostDark: ["#1c2a3a", "#3a3448", "#3c2c3a", "#3a4a50"],
   frostPale: ["#cfe2f4", "#f4e4f0", "#f4dce4", "#eef6fa"],
@@ -108,10 +113,10 @@ function makeSurfaces(g, ink) {
   S.bark = g.surface({ ramp: [ink.barkDark, ink.barkMid, ink.barkPale], dither: 0.35, grain: 0.5, threshold: "blue",
     takes: 1.8, lit: warm });
   S.stone = g.surface({ ramp: [ink.stoneDark, ink.stoneMid, ink.stonePale], dither: 0.3, grain: 0.5, threshold: "blue",
-    takes: 0.7, lit: warm });
+    takes: 0.7, lit: [ink.stoneLitLow, ink.stoneLitMid, ink.stoneLitPale] });
   // The moss in dots, gold-green where the core lights it.
   S.moss = g.surface({ ramp: [ink.mossDark, ink.mossMid, ink.mossPale], grain: 0.5, threshold: "blue", takes: 1.2,
-    lit: [ink.litDark, ink.mossLitMid, ink.mossLitPale] });
+    lit: [ink.litLow, ink.mossLitMid, ink.mossLitPale] });
   S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], dither: 0, takes: 1.5,
     gloss: { strength: 1, tightness: 16 } });
   S.heart = g.surface({ ramp: [ink.coreHot, ink.heart], dither: 0 });
@@ -124,12 +129,11 @@ function makeSurfaces(g, ink) {
   S.flame = g.surface({ ramp: [ink.flameDark, ink.flame, ink.flameHot], dither: 0, emits: { strength: 2, reach: "wide" } });
   S.flameNear = g.surface({ ramp: [ink.flameDark, ink.flame], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
-  S.urgent = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], dither: 0, emits: { strength: 4, reach: "wide" } });
+  S.urgent = g.surface({ ramp: [ink.redDark, ink.red, ink.flame, ink.redHot], dither: 0, emits: { strength: 4, reach: "wide" } });
   S.spark = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
-  // The flame's light where it climbs the stems, in dots over the bark: warm while it asks, red when urgent.
+  // The fire's light where it climbs the stems, in amber dots over the bark.
   S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" });
-  S.climbRed = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue" });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
   // The man: smooth ramps shadow, flat, highlight and a warm highlight, so the core's light lifts a flat ink toward the
   // warm one (C9's `ramp`; Task 2 rules on it).
