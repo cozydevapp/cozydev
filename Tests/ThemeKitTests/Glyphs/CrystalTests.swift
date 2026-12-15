@@ -107,10 +107,12 @@ import Testing
     /// and the air over it differ from the quiet frame at the same tick more with the agents busy than with a tab
     /// working in silence, and somewhat even then; and while all is quiet nothing rises through the air over it. The
     /// lantern hangs beside that air and its light swings and flickers on it once in two seconds, so the quiet frames
-    /// are held alike two seconds apart, where the light is the same and only what rises would differ.
+    /// are held alike two seconds apart, four of them, where the light is the same and only what rises would differ.
     @Test func sparksAndDustThinOutWhenTheAgentsGoQuiet() throws {
         let ticks = Array(stride(from: 20 * 24, through: 24 * 24, by: 12))
-        let quiet = try Self.frames(["worked": 3, "activity": 0], at: ticks)
+        let swingTicks = 2 * 24
+        let quiet = try Self.frames(["worked": 3, "activity": 0], at: ticks + [ticks[0] + 3 * swingTicks])
+        let alike = zip(ticks + [ticks[0] + 3 * swingTicks], quiet).filter { ($0.0 - ticks[0]) % swingTicks == 0 }.map(\.1)
         func moved(_ activity: Double) throws -> Int {
             let frames = try Self.frames(["worked": 3, "activity": activity], at: ticks)
             return zip(quiet, frames).reduce(0) { sum, pair in
@@ -119,9 +121,8 @@ import Testing
         }
         let busy = try moved(1), silent = try moved(0.15)
         #expect(busy > silent && silent > 0, "busy \(busy), silent \(silent)")
-        let swing = zip(ticks, quiet).filter { ($0.0 - ticks[0]) % (2 * 24) == 0 }.map(\.1)
-        let still = swing.dropFirst().map { Self.differing(swing[0], $0, in: Self.airOver) }
-        #expect(still.allSatisfy { $0 == 0 }, "the air over the crystal moves while all is quiet: \(still)")
+        let still = alike.dropFirst().map { Self.differing(alike[0], $0, in: Self.airOver) }
+        #expect(still.count == 3 && still.allSatisfy { $0 == 0 }, "the air over the crystal moves while all is quiet: \(still)")
     }
 
     // MARK: The fire beside the crystal
@@ -136,7 +137,7 @@ import Testing
     /// Two pixels are of one ink while each channel lies within this of the other (the plan's rule for "of an ink").
     static let sameInk = 12
 
-    /// The fire stands beside the crystal on the stone's shoulder, near enough to where he stands that its light lies on
+    /// The lantern hangs beside the crystal over where he stands, and the light it sheds on the floor round him lies on
     /// him and his own surfaces take it. During a visit, read while he stands by the stone at the same tick on a night
     /// on which the agent asks and one on which it does not: of his own pixels (those the visit draws in his box), pairs
     /// side by side that are of one colour without the question come apart by more than an ink under it. The glow's

@@ -2,7 +2,7 @@
   "moments": [
     {
       "name": "night",
-      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the fire at rest (the lantern in the tree by default).",
+      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
       "at": "2026-10-26T23:30",
       "watch": {
         "from": 0,
@@ -25,7 +25,7 @@
     },
     {
       "name": "asking-night",
-      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the fire flames (the lantern blazes by default) and its light climbs the stems beside it.",
+      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the lantern blazes and its light climbs the stems beside it.",
       "at": "2026-10-26T23:30",
       "steps": [
         {
@@ -92,7 +92,7 @@
     },
     {
       "name": "dawn",
-      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the fire at rest (the lantern in the tree by default).",
+      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
       "at": "2026-10-26T06:42",
       "watch": {
         "from": 0,
@@ -115,7 +115,7 @@
     },
     {
       "name": "asking-dawn",
-      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the fire flames (the lantern blazes by default) and its light climbs the stems beside it.",
+      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the lantern blazes and its light climbs the stems beside it.",
       "at": "2026-10-26T06:42",
       "steps": [
         {
@@ -182,7 +182,7 @@
     },
     {
       "name": "day",
-      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the fire at rest (the lantern in the tree by default).",
+      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
       "at": "2026-10-26T12:30",
       "watch": {
         "from": 0,
@@ -205,7 +205,7 @@
     },
     {
       "name": "asking-day",
-      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the fire flames (the lantern blazes by default) and its light climbs the stems beside it.",
+      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the lantern blazes and its light climbs the stems beside it.",
       "at": "2026-10-26T12:30",
       "steps": [
         {
@@ -272,7 +272,7 @@
     },
     {
       "name": "dusk",
-      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the fire at rest (the lantern in the tree by default).",
+      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
       "at": "2026-10-26T16:20",
       "watch": {
         "from": 0,
@@ -295,7 +295,7 @@
     },
     {
       "name": "asking-dusk",
-      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the fire flames (the lantern blazes by default) and its light climbs the stems beside it.",
+      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the lantern blazes and its light climbs the stems beside it.",
       "at": "2026-10-26T16:20",
       "steps": [
         {
@@ -419,7 +419,7 @@
     },
     {
       "name": "visit-walks-on-through-a-question",
-      "about": "The visit fired at 1 s on an autumn night and the agent asks at 12 s, while he stands by the stone: he walks on to his end while the fire flames.",
+      "about": "The visit fired at 1 s on an autumn night and the agent asks at 12 s, while he stands by the stone: he walks on to his end while the lantern blazes.",
       "at": "2026-10-26T23:30",
       "steps": [
         {

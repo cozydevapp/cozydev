@@ -86,8 +86,8 @@ function manLetter(state, bx, by) {
 const PART = { cap: "bcdefgh", face: "ijkl", body: "mno" };
 const partOf = (c) => c === "a" ? "line" : PART.cap.includes(c) ? "cap" : PART.face.includes(c) ? "face" : "body";
 // Where his light comes from, in the window (x right, y up, z toward the eye), so it stays on his left whichever way
-// he faces: the fire's side (the lantern above him, the campfire low at his left, or the shelf up at his left), and the
-// light he is shaded by, the fire's and the gap's above it together (`PLACE.manLight`, wood.js).
+// he faces: the lantern's side, above him and a little to his left, and the light he is shaded by, the lantern's and the
+// gap's above it together (`PLACE.manLight`, wood.js).
 const MAN_FIRE = PLACE.manLight.fire;
 const MAN_KEY = PLACE.manLight.key;
 // How much of a pixel's tone is his sheet's own three tones (shadow, base, highlight), the rest the light on his form;

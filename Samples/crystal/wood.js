@@ -1,6 +1,6 @@
 // The wood: the air and its mist, the crowns high up, the far stems in the mist, the stems, the near stem he comes in
-// behind, the floor, the mossy stone, the sunbeams by day, the fire at rest (the core) and the question's flame, in the
-// lantern, the campfire or on the shelf; and the places the other sources stand on.
+// behind, the floor, the mossy stone, the sunbeams by day, the lantern at rest (the core) and under the question (the
+// flame); and the places the other sources stand on.
 //
 // Things come out of the dark through dots: the air is a weave of two inks far apart; the far stems and the crowns are
 // stills in steps of 2 whose edges sink by the share of their block they cover; the stems are smooth near the core and
@@ -8,22 +8,9 @@
 // into moss and dark. No moonlight is drawn into a still: the moon's light is a lift of its own (Task 7), so a new moon
 // leaves the core alone to light the wood.
 
-// ---- the fire ------------------------------------------------------------------------------------------------------
-// Where the fire burns, three ways to choose from (`cozy.value("fire")`): `lantern`, a hurricane lantern hanging from a
-// dead stub branch of the stem right of the crystal, level with a grown crystal's top; `campfire`, a small fire in a
-// ring of fieldstones on the floor at the stone's right foot, where he stands warming himself; and `shelf`, the
-// ember on a shelf of the stone's right flank (Task 4a), kept to compare.
-const FIRE = cozy.value("fire", "lantern");
-if (!["lantern", "campfire", "shelf"].includes(FIRE)) {
-  throw new Error("wood: the fire is a lantern, a campfire or a shelf, not " + JSON.stringify(FIRE));
-}
-
 // ---- the stone -----------------------------------------------------------------------------------------------------
 // A rounded granite boulder low in the strip, its foot in the floor, its crown a little flattened.
 const STONE = { x: 126, foot: 14, rx: 58, h: 60, lean: -0.12, seed: 4 };
-// The shelf on its right shoulder, a lower step of the same rock, where the fire sits in `shelf`: its middle, half width
-// and top. The lantern and the campfire leave the stone its dome.
-const SHELF = { x: 178, rx: 14, top: 44 };
 // How far (x, u) lies inside the stone, the outline ragged; under 1 is inside. Under the foot it goes on a little
 // into the floor, drawing in.
 function stoneIn(x, u) {
@@ -32,12 +19,7 @@ function stoneIn(x, u) {
   if (u >= b.foot) {
     const du = (u - b.foot) / b.h;
     const dx = (x - b.x - b.lean * b.rx * du) / b.rx;
-    const dome = Math.pow(Math.abs(dx), 2.1) + Math.pow(du, 2.3);
-    // The shelf: nearly flat on top, rounding over at its outer edge into the dome's flank.
-    if (FIRE !== "shelf") return dome * rag;
-    const sx = (x - SHELF.x) / SHELF.rx, su = (u - b.foot) / (SHELF.top - b.foot);
-    const shelf = Math.pow(Math.abs(sx), 2.6) + Math.pow(su, 4);
-    return Math.min(dome, shelf) * rag;
+    return (Math.pow(Math.abs(dx), 2.1) + Math.pow(du, 2.3)) * rag;
   }
   const dx = (x - b.x) / b.rx, du = (b.foot - u) / 10;
   return (Math.pow(Math.abs(dx) * (1 + 0.4 * du), 2.4) + du * du) * rag;
@@ -55,20 +37,14 @@ const ROOT_X = 122;
 // far below the hook its glass hangs. A lantern on a short bail swings as a pendulum of about a metre would, once in 2 s
 // (2π√(l/g)), a few degrees in the wood's still air; 2 s is the question's loop, so its frames meet the calm's.
 const LANTERN = { x: 190, u: 167, sway: 3 * Math.PI / 180, period: 48, reach: 12 };
-// The campfire's ring of fieldstones on the floor at the stone's right foot, left of where he stands: its middle, half
-// width across and half depth (seen from a little above, the ring is a flat ellipse).
-const RING = { x: 166, u: 6.5, rx: 12, ru: 3.4 };
-// The fire (the core and the flame), beside the crystal and toward where he stands, so its light reaches him and the
-// grown form, at every angle of its turn, stands clear of it: the flame in the lantern's glass, the fire in the ring,
-// or the ember on the shelf.
-const FIRE_AT = { lantern: { x: LANTERN.x, u: LANTERN.u - 12 }, campfire: { x: RING.x, u: RING.u }, shelf: null }[FIRE];
-const FIRE_X = FIRE_AT ? FIRE_AT.x : SHELF.x;
+// The fire, the flame in the lantern's glass, beside the crystal's top and over where he stands: the grown form, at every
+// angle of its turn, stands clear of it.
+const FIRE_X = LANTERN.x;
 const PLACE = {
   root: { x: ROOT_X, u: stoneTopAt(ROOT_X) },
-  fire: FIRE_AT || { x: FIRE_X, u: stoneTopAt(FIRE_X) },
+  fire: { x: LANTERN.x, u: LANTERN.u - 12 },
   stoneTop: (x) => stoneTopAt(x),
-  stoneBox: { x0: STONE.x - STONE.rx - 2, x1: FIRE === "shelf" ? SHELF.x + SHELF.rx + 4 : STONE.x + STONE.rx + 4,
-    u0: STONE.foot - 10, u1: STONE.foot + STONE.h + 4 },
+  stoneBox: { x0: STONE.x - STONE.rx - 2, x1: STONE.x + STONE.rx + 4, u0: STONE.foot - 10, u1: STONE.foot + STONE.h + 4 },
   // The gap in the crowns, facing the moon's highest stand; everything bright in it lies in the strip's right 150 pt
   // (C4). Task 7 cuts it.
   gap: { x0: 150, x1: 236, u0: 548, u1: 646 },
@@ -77,14 +53,9 @@ const PLACE = {
   manStands: { x: 206, u: 12 },
 };
 // Where his light comes from, in the window (x right, y up, z toward the eye), from the middle of his box at (206, 23):
-// `fire`, the side of him that takes the fire's warm light, and `key`, the light he is shaded by, the fire's and the
-// gap's above it together (visit.js). The shelf's are Task 4b's, toward (178, 55); the lantern hangs above him and a
-// little to his left; the campfire burns low at his left.
-PLACE.manLight = {
-  shelf: { fire: norm([-0.66, 0.75, 0.3]), key: norm([-0.5, 0.72, 0.48]) },
-  lantern: { fire: norm([-0.13, 0.95, 0.3]), key: norm([-0.2, 0.85, 0.48]) },
-  campfire: { fire: norm([-0.95, -0.12, 0.3]), key: norm([-0.62, 0.42, 0.55]) },
-}[FIRE];
+// `fire`, the side of him that takes the lantern's warm light, above him and a little to his left, and `key`, the light
+// he is shaded by, the lantern's and the gap's above it together (visit.js).
+PLACE.manLight = { fire: norm([-0.13, 0.95, 0.3]), key: norm([-0.2, 0.85, 0.48]) };
 // Where a grown form can reach: up from the root, leaning outward to each side.
 PLACE.crystalBox = { x0: ROOT_X - 46, x1: ROOT_X + 46, u0: PLACE.root.u - 2, u1: PLACE.root.u + 118 };
 
@@ -341,12 +312,12 @@ function branchAt(x, u) {
   return null;
 }
 
-// 10: the stems and the floor, a still in single points; at dusk a low warm rim on the stems' left flank; with the
-// lantern, its branch.
+// 10: the stems and the floor, a still in single points; at dusk a low warm rim on the stems' left flank; and the
+// lantern's branch.
 function drawStems(g, S) {
   g.toneStill("stems", {}, (f) => {
     eachCell(f, (i, j, x, u) => {
-      const branch = FIRE === "lantern" && x > 176 && x < 196 && u > 162 && u < 178 ? branchAt(x, u) : null;
+      const branch = x > 176 && x < 196 && u > 162 && u < 178 ? branchAt(x, u) : null;
       if (branch !== null) { lay(f, i, j, S.bark, branch, 1); return; }
       // The stems, the nearer over the farther (the list runs far to near by foot).
       let laid = false;
@@ -399,11 +370,10 @@ function stoneTone(x, u) {
   return clamp(0.08 + 0.42 * Math.pow(up, 1.4) + mottle, 0.02, 0.7);
 }
 // How much moss lies at (x, u) of the stone: on its faces that turn up and down its flanks in cushions, never on the
-// bare top round the root, where the crystal stands, nor round the fire on the shoulder, which warms it.
+// bare top round the root, where the crystal stands.
 function mossOn(x, u) {
   const d = Math.hypot((x - ROOT_X) / 1.4, u - PLACE.root.u);
-  const f = Math.hypot((x - FIRE_X) / 1.4, u - PLACE.fire.u);
-  const bare = smooth(5, 16, d) * (FIRE === "lantern" ? 1 : smooth(6, 18, f));
+  const bare = smooth(5, 16, d);
   const patch = fbm(x / 7 + 3, u / 4) * 0.55 + 0.2 * fbm(x / 2.5, u / 2) + 0.45 * smooth(STONE.foot + STONE.h * 0.6, STONE.foot, u);
   return clamp((patch + 0.3) * bare, 0, 1);
 }
@@ -434,41 +404,8 @@ function drawStone(g, S) {
       }
       lay(f, i, j, S.stone, tone, cover);
     });
-    if (FIRE !== "campfire") return;
-    eachCellIn(f, RING.x - RING.rx - 4, RING.x + RING.rx + 4, RING.u - RING.ru - 3, RING.u + RING.ru + 4,
-      (i, j, x, u) => {
-        const st = ringStoneAt(x, u);
-        if (st) lay(f, i, j, S.stone, st.tone, 1);
-      });
   });
 }
-
-// The campfire's ring: fieldstones the size of a fist or two laid round the fire, each a rounded lump lit on its top
-// and dark at its foot, the far ones behind the fire, the near ones before it.
-const RING_STONES = (() => {
-  const r = mulberry(53), out = [];
-  const n = 11;
-  for (let k = 0; k < n; k++) {
-    const a = (k + 0.3 * (r() - 0.5)) / n * TAU;
-    out.push({ x: RING.x + Math.cos(a) * RING.rx, u: RING.u + Math.sin(a) * RING.ru, rx: 2.4 + 1.0 * r(),
-      ru: 1.6 + 0.7 * r(), front: Math.sin(a) < -0.05, seed: r() * 9 });
-  }
-  return out.sort((p, q) => q.u - p.u);                 // the far stones first, the near over them
-})();
-// The stone of the ring at (x, u), the nearest laid last, with its tone; null between them.
-function ringStoneAt(x, u) {
-  let hit = null;
-  for (const s of RING_STONES) {
-    const dx = (x - s.x) / s.rx, du = (u - s.u) / s.ru;
-    const k = dx * dx + du * du * (du < 0 ? 0.8 : 1.15) + 0.12 * fbm(x / 1.4 + s.seed, u / 1.2);
-    if (k >= 1) continue;
-    const top = smooth(-0.6, 0.8, du - 0.25 * dx);
-    hit = { s, tone: clamp(0.1 + 0.55 * top + 0.06 * (vnoise(x / 1.1 + s.seed, u / 1.1) - 0.5), 0.03, 0.7) };
-  }
-  return hit;
-}
-// Whether a near stone of the ring lies at (x, u), before the fire.
-const ringFront = (x, u) => { const st = ringStoneAt(x, u); return st !== null && st.s.front; };
 
 // 15: the sunbeams by day, a lift loop in steps of 4: shafts falling slant through the crowns from the upper right,
 // dithered, shimmering slowly as the boughs move, fading with the cloud cover.
@@ -491,166 +428,19 @@ function drawSunbeams(g, S) {
   }).when("day").follows({ what: "lift", of: "cover", line: [[0, 1], [1, 0.12]], inertia: 2 });
 }
 
-// The ground under x the fire's bed lies on: the stone's top over the shelf, read from a table every half point over
-// the fire's reach, or the floor inside the campfire's ring; null off them.
-const TOPS = (() => {
-  const out = [];
-  for (let q = 0; q <= 240; q++) out.push(stoneTopAt(FIRE_X - 60 + q / 2));
-  return out;
-})();
-function topUnder(x) {
-  if (FIRE === "campfire") return Math.abs(x - RING.x) < RING.rx - 2 ? RING.u : null;
-  const q = Math.round((x - FIRE_X + 60) * 2);
-  return q < 0 || q >= TOPS.length ? null : TOPS[q];
-}
-
-// 16: the core, the fire at rest. On the shelf, an ember breathing slowly: a smooth hot heart and a halo of warm dots
-// round it, never below its floor. In the ring, the campfire burnt low: embers under two charred sticks and small
-// tongues licking up between them, breathing. In the lantern, its flame low and flickering gently behind the glass
-// as the lantern swings, and the light it sheds lying faintly on the floor under it. Its light reaches the stone, the
-// moss, the nearest stems and him through their `takes` and `lit`.
-const CORE_FRAMES = 48;
+// 16: the core, the fire at rest: the lantern's flame low and flickering gently behind the glass as the lantern swings,
+// and the light it sheds lying faintly on the floor under it. Its light reaches the crystal's side, the nearest stems
+// and, from the floor, him, through their `takes` and `lit`. Every 2 ticks, so its swing is the question's, frame for
+// frame.
 function drawCore(g, S) {
-  const r = PLACE.fire;
-  STICK = S.stone;
-  if (FIRE === "lantern") {
-    // Every 2 ticks, so its swing is the question's, frame for frame.
-    g.toneLoop("core", { seconds: 8, every: 2 }, (f, k) => {
-      const flicker = 0.5 + 0.5 * vnoise(Math.cos(k / 96 * TAU * 4) * 1.4 + 2, Math.sin(k / 96 * TAU * 4) * 1.4);
-      pool(f, S.climb, 0.32 + 0.06 * flicker);
-      lantern(f, S, 2 * k, { glass: S.core, tone: 0.6 + 0.1 * flicker, flame: S.core, height: 2.6 + 0.6 * flicker });
-    });
-    return;
-  }
-  if (FIRE === "campfire") {
-    g.toneLoop("core", { seconds: 8, every: 4 }, (f, k) => {
-      const breath = 0.5 + 0.5 * Math.cos(k / CORE_FRAMES * TAU);
-      fire(f, S.core, S.coreNear, 6 + 2 * breath, 6.5, 0.72 + 0.12 * breath, k, CORE_FRAMES, 0.8);
-    });
-    return;
-  }
-  g.toneLoop("core", { seconds: 8, every: 4 }, (f, k) => {
-    const breath = 0.5 + 0.5 * Math.cos(k / CORE_FRAMES * TAU);
-    eachCellIn(f, r.x - 18, r.x + 18, r.u - 6, r.u + 16, (i, j, x, u) => {
-      const dx = (x - r.x) / 6, du = (u - r.u - 1.5) / 3.2;
-      const d = Math.hypot(dx, du);
-      if (d < 1) {
-        f.tone(i, j, { surface: S.core, tone: clamp(0.6 + 0.12 * breath + 0.28 * (1 - d), 0, 1) });
-        return;
-      }
-      // The halo in dots, its reach breathing a little.
-      const halo = Math.hypot((x - r.x) / 1.3, u - r.u - 1);
-      const cover = clamp(0.75 * Math.exp(-(halo - 4) / (3.5 + 2 * breath)), 0, 1);
-      if (u < r.u - 2 && stoneIn(x, u) < 1) return;
-      if (cover > 0.08) f.tone(i, j, { surface: S.coreNear, tone: 0.55 + 0.3 * breath, coverage: cover });
-    });
+  g.toneLoop("core", { seconds: 8, every: 2 }, (f, k) => {
+    const flicker = 0.5 + 0.5 * vnoise(Math.cos(k / 96 * TAU * 4) * 1.4 + 2, Math.sin(k / 96 * TAU * 4) * 1.4);
+    pool(f, S.climb, 0.32 + 0.06 * flicker);
+    lantern(f, S, 2 * k, { glass: S.core, tone: 0.6 + 0.1 * flicker, flame: S.core, height: 2.6 + 0.6 * flicker });
   });
 }
 
-// The campfire's sticks: two charred branches crossed over the embers and a short one leaning in, round, lit on top,
-// their ends glowing where they burn. Their tone and whether a cell is a glowing end, or null off them.
-const STICKS = [
-  { a: [RING.x - 9, RING.u - 1.2], b: [RING.x + 7, RING.u + 3.2], r: 1.25 },
-  { a: [RING.x + 9.5, RING.u - 1.6], b: [RING.x - 6, RING.u + 3.6], r: 1.1 },
-  { a: [RING.x - 2.5, RING.u - 2.2], b: [RING.x + 1.5, RING.u + 4.5], r: 0.85 },
-];
-function stickAt(x, u, turn) {
-  let hit = null;
-  for (const s of STICKS) {
-    const dx = s.b[0] - s.a[0], du = s.b[1] - s.a[1], n = dx * dx + du * du;
-    const t = clamp(((x - s.a[0]) * dx + (u - s.a[1]) * du) / n, 0, 1);
-    const cx = s.a[0] + dx * t, cu = s.a[1] + du * t;
-    if (Math.hypot(x - cx, u - cu) > s.r) continue;
-    // Toward the middle of the ring a stick burns: embers along it, brightening and dimming on their own.
-    const mid = smooth(7, 2, Math.abs(cx - RING.x));
-    const ember = mid * vnoise3(x / 1.4 + Math.cos(turn), u / 1.4 + Math.sin(turn), 5);
-    hit = { tone: clamp(0.04 + 0.3 * smooth(-s.r, s.r, u - cu), 0.02, 0.4), ember: ember > 0.55 ? ember : 0 };
-  }
-  return hit;
-}
-
-// The fire on the shelf or in the ring: tongues of uneven height rising from a bed of embers, each flickering and
-// leaning at its own phase, white-yellow at the heart, orange and red only at the tips, its edge breaking into dots,
-// and its halo. In the ring the near stones stand before it, the sticks lie in it, and nothing of it lies right of
-// where he stands, so the fire never covers him.
 const FLAME_FRAMES = 24, BEATS = 12;
-const TONGUES = [{ dx: -0.75, h: 0.5, ph: 1.3 }, { dx: -0.38, h: 0.8, ph: 3.7 }, { dx: 0, h: 1, ph: 0 },
-  { dx: 0.36, h: 0.72, ph: 5.1 }, { dx: 0.72, h: 0.45, ph: 2.4 }];
-const CLEAR_OF_HIM = PLACE.manStands.x - 12;
-function fire(f, surface, near, height, width, beat, k, frames, flare = 1) {
-  const r = PLACE.fire;
-  const turn = k / frames * TAU;
-  const ring = FIRE === "campfire";
-  // Each tongue's height and lean on this frame, looping with the frames.
-  const now = TONGUES.map((tg) => ({
-    dx: tg.dx * width,
-    h: height * tg.h * (0.7 + 0.55 * vnoise(Math.cos(turn * 2 + tg.ph) * 1.5 + 3, Math.sin(turn * 2 + tg.ph) * 1.5)),
-    lean: 9 * (vnoise(Math.cos(turn + tg.ph) + 7, Math.sin(turn + tg.ph)) - 0.5) + 2 * tg.dx,
-    ph: tg.ph, base: tg.h,
-  }));
-  eachCellIn(f, r.x - width * 2.2 * flare - 14, r.x + width * 2.2 * flare + 14, r.u - 8, r.u + height * 1.3 + 18 * flare,
-    (i, j, x, u) => {
-      if (ring && (x > CLEAR_OF_HIM || u < 0.5 || ringFront(x, u))) return;
-      let body = -1, along = 0;
-      for (const tg of now) {
-        const t = (u - r.u) / tg.h;                    // 0 at its foot, 1 at the tip
-        if (t < -0.12 || t > 1.1) continue;
-        // A teardrop: round at its foot, drawn out to a curling point, its waist wavering as it climbs.
-        const tt = clamp(t, 0, 1);
-        const waver = 1.6 * Math.sin(tt * 7 - turn * 3 + tg.ph) * tt;
-        const half = width * (0.33 + 0.25 * tg.base) * Math.pow(Math.sin(Math.PI * Math.min(1, (tt + 0.18) / 1.18)), 0.7) * Math.pow(1 - tt, 0.45)
-          * (1 - 0.35 * tt);
-        const dx = (x - r.x - tg.dx - tg.lean * tt * tt - waver) / Math.max(0.4, half);
-        // Sampled round a circle as the loop turns, so its last frame runs into its first.
-        const lick = vnoise3(x / 2.2 + 1.6 * Math.cos(turn), u / 3 + 1.6 * Math.sin(turn), 2.5 + tg.ph);
-        // Its foot rounds off a little into the embers, so no tongue stands on a line.
-        // Its sides lick in and out, so the tongues standing together are no block.
-        const b = (1 - dx * dx) - (t > 0.45 ? (t - 0.45) * 2 * (1 - lick) : 0) - (t < 0 ? -t * 9 * (0.6 + 0.8 * lick) : 0)
-          - 0.6 * (1 - lick) * smooth(0.45, 1, Math.abs(dx));
-        if (b > body) { body = b; along = t; }
-      }
-      // The sticks lie in the fire, over its bed, under its hot heart.
-      if (ring && body < 0.55) {
-        const st = stickAt(x, u, turn);
-        if (st) {
-          f.tone(i, j, st.ember ? { surface, tone: clamp(beat * (0.3 + 0.6 * st.ember), 0, 1) } : { surface: STICK, tone: st.tone });
-          return;
-        }
-      }
-      // The bed of embers: a lumpy heap, higher in the middle, its top uneven and its foot sinking into the ground,
-      // glowing in spots that brighten and dim on their own. It lies on the ground under it, and nowhere past it.
-      const across = (x - r.x) / (width * (ring ? 1.15 : 1.6));
-      const ground = topUnder(x);
-      const heap = ground === null ? 0 : 1 - across * across;
-      const top = ground + 0.5 + heap * (ring ? 0.8 + 1.6 * vnoise(x / 2.6 + 11, 3.1) : 2 + 4 * vnoise(x / 2.6 + 11, 3.1));
-      const foot = ground - 1.5 - heap * (1.5 + 2 * vnoise(x / 3.3 + 4, 7.7));
-      if (heap > 0 && u <= top && u >= foot && (u < ground + 0.5 + 2.5 * vnoise(x / 1.8, 5.5) || body < 0.55)) {
-        const glow = vnoise3(x / 1.7 + Math.cos(turn), u / 1.7 + Math.sin(turn), 2);
-        const into = Math.min(top - u, u - foot) / 1.5;
-        const cover = smooth(0, 1, into) * smooth(0, 0.35, heap) * smooth(foot - 0.5, foot + 2.5, u + 2 * glow);
-        if (cover > 0.08) {
-          const tone = clamp(beat * (0.25 + 0.6 * glow * heap), 0, 1);
-          f.tone(i, j, cover >= 0.98 ? { surface, tone } : { surface, tone, coverage: cover });
-          return;
-        }
-      }
-      if (body > 0) {
-        // Hottest low in the middle, cooler toward the edges and the tips; the edge sinks into dots, never dark.
-        const tone = clamp(beat * (0.04 + 0.96 * Math.pow(body, 0.9) * (1 - 0.6 * along)), 0, 1);
-        const cover = smooth(0, 0.45, body);
-        if (cover >= 0.98) f.tone(i, j, { surface, tone });
-        else if (cover > 0.08) f.tone(i, j, { surface, tone, coverage: cover });
-        return;
-      }
-      // The fire's halo, warm dots thinning outward, and quickly downward over the stone or the floor.
-      const d = Math.hypot((x - r.x) / 1.3, (u - r.u - height * 0.3) / 1.7);
-      const low = Math.exp(-Math.max(0, r.u - u) / 3);
-      const cover = clamp(0.62 * beat * Math.exp(-d / (7 * flare)) * low, 0, 1);
-      if (cover > 0.13) f.tone(i, j, { surface: near, tone: 0.4 + 0.5 * beat, coverage: cover });
-    });
-}
-// The sticks' own surface, set by drawCore and drawFlame: the stone's grey, charred wood taking a little warm light.
-let STICK = null;
 
 // The lantern, a hurricane lantern hanging from its hook by its wire bail, swinging a few degrees as a pendulum at
 // `tick`: from the hook down, the bail's arch to its pivots on the two side tubes, the vented top and its chimney, the
@@ -727,8 +517,8 @@ function pool(f, surface, strength) {
 }
 
 // The fire's light climbing the stems: on the face of each stem turned to the fire, warm dots, dense near the fire and
-// on the nearest stems, thinning with the distance along the stem (from the shelf or the ring, upward; from the
-// lantern, up and down) and with each stem's distance to a few dots and to none, never a hard top.
+// on the nearest stems, thinning with the distance along the stem from the lantern's height, up and down, and with each
+// stem's distance to a few dots and to none, never a hard top.
 function climbStems(f, surface, strength, reach) {
   const r = PLACE.fire;
   for (const s of STEMS) {
@@ -742,7 +532,7 @@ function climbStems(f, surface, strength, reach) {
       // The face turned to the fire: across −1…1 toward it.
       const toward = at.across * Math.sign(r.x - s.x);
       if (toward < -0.3) return;
-      const high = FIRE === "lantern" ? Math.abs(u - r.u) : Math.max(0, u - r.u);
+      const high = Math.abs(u - r.u);
       const fall = Math.exp(-high / (reach * 0.35)) * smooth(reach, reach * 0.4, high);
       const cover = clamp(strength * near * fall * smooth(-0.3, 0.7, toward), 0, 0.6);
       if (cover < 0.06) return;
@@ -755,55 +545,35 @@ const SPARKS = (() => {
   for (let n = 0; n < 26; n++) out.push({ x: (r() - 0.5) * 12, phase: r(), lean: (r() - 0.5) * 22, rise: 40 + 40 * r() });
   return out;
 })();
-// The urgency's sparks, rising from `from` {x, u}, `spread` times as wide as from the fire, `rise` times as high.
+// The urgency's sparks, rising from `from` {x, u}, `spread` times as wide as their own spread, `rise` times as high.
 function sparks(f, S, k, from, spread, rise) {
   for (const sp of SPARKS) {
     const t = (k / BEATS + sp.phase) % 1;
     const x = from.x + spread * (sp.x + sp.lean * t * t), u = from.u + rise * sp.rise * t;
-    if (FIRE === "campfire" && x > CLEAR_OF_HIM) continue;
     const i = Math.floor(x / f.cell.width), j = Math.floor((HEIGHT - u) / f.cell.height);
     if (i < 0 || j < 0 || i >= f.columns || j >= f.rows) continue;
     f.tone(i, j, { surface: S.spark, tone: clamp(1 - t, 0.25, 1) });
   }
 }
 
-// 19: the flame, one at a time. While the agent asks, the fire flames and its light climbs the nearest stems: on the
-// shelf and in the ring, a fire of five tongues; in the lantern, its flame rises and brightens behind the glass, the
-// glass blazes and warm dots ring it, and its light lies brighter on the floor under it. When the question is urgent
-// it is the same fire taller and redder, beating once a second and never below a floor, sparks rising from it (from
-// the lantern's chimney).
+// 19: the flame, one at a time. While the agent asks, the lantern's flame rises and brightens behind the glass, the glass
+// blazes and warm dots ring it, its light lies brighter on the floor under it and climbs the nearest stems. When the
+// question is urgent it burns red, beating once a second and never below a floor, sparks rising from its chimney.
 function drawFlame(g, S) {
-  const r = PLACE.fire;
-  STICK = S.stone;
-  if (FIRE === "lantern") {
-    // Both loops are the lantern's swing long, so it swings on unbroken from the calm into the question and the urgency.
-    g.toneLoop("flame-urgent", { seconds: 2, every: 2 }, (f, k) => {
-      const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
-      climbStems(f, S.climb, 1.9 * beat, 230);
-      pool(f, S.climb, 0.95 * beat);
-      lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.95, flame: S.urgent, height: 5.2 * beat, halo: S.spark,
-        haloCover: 0.95, beat });
-      sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
-    }).either("flame").when("urgent");
-    g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {
-      const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
-      climbStems(f, S.climb, 0.9 * flicker, 170);
-      pool(f, S.climb, 0.7 * flicker);
-      lantern(f, S, 2 * k, { glass: S.flame, tone: 0.9 * flicker, flame: S.flame, height: 4.6 * flicker,
-        halo: S.flameNear, haloCover: 0.7 });
-    }).either("flame").when("asking");
-    return;
-  }
-  const ring = FIRE === "campfire";
-  g.toneLoop("flame-urgent", { seconds: 1, every: 2 }, (f, k) => {
+  // Both loops are the lantern's swing long, so it swings on unbroken from the calm into the question and the urgency.
+  g.toneLoop("flame-urgent", { seconds: 2, every: 2 }, (f, k) => {
     const beat = 0.75 + 0.25 * (0.5 + 0.5 * Math.cos(k / BEATS * TAU));
     climbStems(f, S.climb, 1.9 * beat, 230);
-    fire(f, S.urgent, S.spark, (ring ? 44 : 58) * beat, ring ? 13 : 15, beat, k, BEATS, ring ? 1.15 : 1.3);
-    sparks(f, S, k, { x: r.x, u: r.u + (ring ? 28 : 36) }, 1, 1);
+    pool(f, S.climb, 0.95 * beat);
+    lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.95, flame: S.urgent, height: 5.2 * beat, halo: S.spark,
+      haloCover: 0.95, beat });
+    sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
   }).either("flame").when("urgent");
   g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {
     const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
     climbStems(f, S.climb, 0.9 * flicker, 170);
-    fire(f, S.flame, S.flameNear, ring ? 30 : 38, ring ? 11 : 12, 1, k, FLAME_FRAMES);
+    pool(f, S.climb, 0.7 * flicker);
+    lantern(f, S, 2 * k, { glass: S.flame, tone: 0.9 * flicker, flame: S.flame, height: 4.6 * flicker,
+      halo: S.flameNear, haloCover: 0.7 });
   }).either("flame").when("asking");
 }

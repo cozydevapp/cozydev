@@ -54,7 +54,7 @@ const INK = {
   facetMid: ["#3a3462", "#5a4672", "#62406a", "#6a6a96"],
   facetPale: ["#9a92cc", "#d2a8d0", "#dca4c0", "#c8c8ec"],
   facetBright: ["#e8e4ff", "#fff0f6", "#ffe8e8", "#f4f4ff"],
-  // The core: an ember on the stone's shoulder, beside the crystal.
+  // The lantern's glass and flame at rest.
   coreDark: ["#2a0c04", "#2a0c04", "#2a0c04", "#2a0e04"],
   coreDeep: ["#a03a0c", "#a03a0c", "#a03a0c", "#a8400e"],
   coreHot: ["#ffb050", "#ffb050", "#ffb050", "#ffb458"],
@@ -179,11 +179,11 @@ function makeSurfaces(g, ink) {
     emits: { strength: 4, reach: "wide" } });
   S.spark = g.surface({ ramp: [ink.redDark, ink.red, ink.redHot], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "near" } });
-  // The fire's light where it climbs the stems, in amber dots over the bark. The lantern hangs too high for its glow to
-  // reach the floor, so there the light it sheds on the floor and the stems gives light again, as lit ground does:
-  // it is what lights him where he stands under it.
-  S.climb = g.surface(Object.assign({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue" },
-    FIRE === "lantern" ? { emits: { strength: 1.5, reach: "wide" } } : {}));
+  // The lantern's light where it climbs the stems and lies on the floor, in amber dots. The lantern hangs too high for
+  // its glow to reach the floor, so the light it sheds there gives light again, as lit ground does: it is what lights
+  // him where he stands under it.
+  S.climb = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
+    emits: { strength: 1.5, reach: "wide" } });
   S.frost = g.surface({ ramp: [ink.frostDark, ink.frostPale], grain: 0.5, threshold: "blue" });
   S.man = manSurfaces(g, ink);
   S.spirit = spiritSurfaces(g, ink, S.moss);
