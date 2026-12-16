@@ -180,6 +180,29 @@ import Testing
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
 
+    static let signals = repo.appendingPathComponent("Samples/signals")
+
+    /// The board that shows every signal by itself, a test piece and no theme: it bakes, fits its caps, and passes its
+    /// check, each of its moments held to what it must and must never show: a failed turn apart from a finish, the
+    /// limit with a reset known apart from one nobody knows, a stall, the plan and a step of it done, the sessions by
+    /// what they do, the background tasks, and the flashes of an interruption and of a session that went on.
+    @Test func theSignalsBoardShowsEverySignalByItselfAndPassesItsCheck() throws {
+        let theme = try GlyphBake.theme(folder: Self.signals)
+        let file = try GlyphFile.write(theme)
+        let over = GlyphCaps.use(of: theme, fileBytes: file.count).filter { $0.used > $0.cap }
+        #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
+        let moments = try JSONSerialization.jsonObject(
+            with: Data(contentsOf: Self.signals.appendingPathComponent("moments.json"))) as? [String: Any]
+        let named = (moments?["moments"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        let board = [
+            "failed", "done-not-failed", "limited-45", "limited-unknown", "stalled", "plan-2-of-5", "plan-step-done",
+            "sessions-3-one-asks", "background-2", "interrupted", "resumed", "fails-in-a-tab",
+        ]
+        #expect(Set(board).isSubset(of: named), "the board's moments: \(named)")
+        let fails = try GlyphCheck.run(folder: Self.signals).filter { $0.severity == .fail }
+        #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
+    }
+
     static let tarn = repo.appendingPathComponent("Samples/tarn")
 
     /// The tarn among boulders under a low mist, the sample of drawing in tone: its density 1 bakes, every tone loop's

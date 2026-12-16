@@ -1,0 +1,184 @@
+{
+  "moments": [
+    {
+      "name": "asking",
+      "about": "The question at 1 s on an autumn night: the amber lantern, top left, lit and nothing else.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "signal asking"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "shows:lamp-asking"]},
+        {"never": true, "holds": ["shows:lamp-urgent"]},
+        {"never": true, "holds": ["shows:lamp-done"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago, so urgent from the first: the red lantern beats once a second beside the amber one.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:lamp-asking", "shows:lamp-urgent", "!shows:lamp-done"]}]
+    },
+    {
+      "name": "failed",
+      "about": "A turn that failed at 1 s: the crossed red lantern, middle row left, and never the white one of a finish.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "signal failed"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["failed", "done", "shows:lamp-failed", "!shows:lamp-done"]},
+        {"never": true, "holds": ["shows:lamp-done"]}
+      ]
+    },
+    {
+      "name": "done-not-failed",
+      "about": "A turn that finished at 1 s: the white lantern, top right, and never the crossed red one.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "signal done"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["done", "!failed", "shows:lamp-done"]},
+        {"never": true, "holds": ["shows:lamp-failed"]}
+      ]
+    },
+    {
+      "name": "limited-45",
+      "about": "A session rests against the usage limit with its reset 45 minutes ahead: the blue lantern, and under it three of the twelve quarter hours of a reset that is known.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "limit 45"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["limited", "in:reset:44:45", "shows:lamp-limited", "shows:reset-known"]},
+        {"never": true, "holds": ["shows:reset-unknown"]}
+      ]
+    },
+    {
+      "name": "limited-unknown",
+      "about": "A session rests against the usage limit and nobody knows when it lets go: the blue lantern, and under it a still dashed line, never a count of time.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "limit unknown"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["limited", "shows:lamp-limited", "shows:reset-unknown"]},
+        {"never": true, "holds": ["shows:reset-known"]}
+      ]
+    },
+    {
+      "name": "stalled",
+      "about": "A session that works has been quiet twelve minutes: the dim green lantern, middle row right, calm and steady, since a quiet is no fault.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 1, "do": "number quiet 12"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["stalled", "shows:lamp-stalled"]},
+        {"never": true, "holds": ["shows:lamp-failed"]}
+      ]
+    },
+    {
+      "name": "plan-2-of-5",
+      "about": "A plan of five steps, two done: five slots in the plan's row, two of them lit, and the bar under them two fifths long.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "count steps 5"}, {"at": 0, "do": "count stepsDone 2"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["planned", "in:progress:0.4:0.4", "shows:plan-steps", "shows:plan-done", "shows:plan-bar"]}]
+    },
+    {
+      "name": "plan-step-done",
+      "about": "A plan of five steps, two done, and at 2 s the third is done: a short flash round the plan's row, the third slot lit and the bar three fifths long.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {"at": 0, "do": "count steps 5"}, {"at": 0, "do": "count stepsDone 2"},
+        {"at": 2, "do": "count stepsDone 3"}, {"at": 2, "do": "fire stepDone"}
+      ],
+      "watch": {"from": 1.5, "to": 4},
+      "expect": [
+        {"at": 1, "holds": ["in:progress:0.4:0.4", "!playing:flash-step"]},
+        {"after": 3, "within": 0.2, "holds": ["in:progress:0.6:0.6", "playing:flash-step"]},
+        {"at": 3.5, "holds": ["!playing:flash-step", "shows:plan-done"]}
+      ]
+    },
+    {
+      "name": "sessions-3-one-asks",
+      "about": "Three sessions, one asking and two at work: three rings in the sessions' row, the first filled amber, and two green dashes of work under the first two.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {"at": 0, "do": "count sessions 3"}, {"at": 0, "do": "count sessionsAsking 1"},
+        {"at": 0, "do": "count sessionsWorking 2"}
+      ],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 1, "holds": ["shows:sessions", "shows:sessions-asking", "shows:sessions-working"]},
+        {"never": true, "holds": ["shows:sessions-failed"]},
+        {"never": true, "holds": ["shows:sessions-done"]}
+      ]
+    },
+    {
+      "name": "sessions-done-and-failed",
+      "about": "Four sessions, two at work and two whose turn is over, one of them failed: four rings, a red cross under the first, and green dashes and white squares under the first two.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {"at": 0, "do": "count sessions 4"}, {"at": 0, "do": "count sessionsFailed 1"},
+        {"at": 0, "do": "count sessionsDone 2"}, {"at": 0, "do": "count sessionsWorking 2"}
+      ],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 1, "holds": ["shows:sessions", "shows:sessions-failed", "shows:sessions-done", "shows:sessions-working"]},
+        {"never": true, "holds": ["shows:sessions-asking"]}
+      ]
+    },
+    {
+      "name": "background-2",
+      "about": "Two tasks run in the background: two small violet marks in the lowest row, and nothing else.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "count background 2"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [
+        {"at": 1, "holds": ["shows:background", "in:background:2:2"]},
+        {"never": true, "holds": ["shows:sessions"]}
+      ]
+    },
+    {
+      "name": "interrupted",
+      "about": "A turn interrupted at 2 s: a short warm flash along the lanterns' top, gone within a second.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 2, "do": "fire interrupted"}],
+      "watch": {"from": 1.5, "to": 4},
+      "expect": [
+        {"at": 1, "holds": ["!playing:flash-interrupted"]},
+        {"after": 0, "within": 0.2, "holds": ["playing:flash-interrupted"]},
+        {"at": 3.5, "holds": ["!playing:flash-interrupted"]}
+      ]
+    },
+    {
+      "name": "resumed",
+      "about": "A session resting against the limit goes on at 2 s: the blue lantern goes out and a short pale flash rings where it stood.",
+      "at": "2026-10-26T23:30",
+      "steps": [{"at": 0, "do": "limit 45"}, {"at": 2, "do": "limit off"}, {"at": 2, "do": "fire resumed"}],
+      "watch": {"from": 1.5, "to": 4},
+      "expect": [
+        {"at": 1, "holds": ["limited", "shows:lamp-limited", "!playing:flash-resumed"]},
+        {"after": 2, "within": 0.2, "holds": ["!limited", "!shows:lamp-limited", "playing:flash-resumed"]},
+        {"at": 3.5, "holds": ["!playing:flash-resumed"]}
+      ]
+    },
+    {
+      "name": "fails-in-a-tab",
+      "about": "An agent in a tab whose turn fails: it starts, works a tool, its request fails and the program reports the error, as Claude Code does (P5). The crossed red lantern lights, not the white one.",
+      "hours": "00-24",
+      "agent": [
+        {"at": 0.2, "hook": "SessionStart"},
+        {"at": 0.5, "hook": "UserPromptSubmit"},
+        {"at": 0.6, "report": "state=working:app=claude-code"},
+        {"at": 1, "hook": "PreToolUse", "tool": "Bash"},
+        {"at": 3, "hook": "PostToolUse", "tool": "Bash"},
+        {"at": 4, "hook": "StopFailure"},
+        {"at": 4.1, "report": "state=error:app=claude-code"}
+      ],
+      "watch": {"from": 0, "to": 8},
+      "expect": [
+        {"by": 7, "holds": ["failed", "shows:lamp-failed", "!shows:lamp-done"]}
+      ]
+    }
+  ]
+}
