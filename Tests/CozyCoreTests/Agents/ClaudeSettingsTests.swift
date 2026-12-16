@@ -49,12 +49,43 @@ import Testing
         #expect(top.map(\.0) == ["hooks"])
         guard case .object(let hooks)? = member(v, "hooks") else { Issue.record("no hooks"); return }
         #expect(hooks.map(\.0) == ClaudeSettings.events)
-        #expect(ClaudeSettings.events.count == 12)
         let g = try groups(out, "Stop")
         #expect(g == [.object([("hooks", .array([.object([
             ("type", .string("command")), ("command", .string(ClaudeSettings.hookCommand(helper: helper))),
             ("async", .bool(true)), ("timeout", .number("5"))])]))])])
         #expect(out.hasSuffix("\n"))
+    }
+
+    @Test func everyEventCozydevReadsHasItsEntry() throws {
+        let installed = try ClaudeSettings.installing(into: nil, helper: helper)
+        for name in CodexHooksTests.names where CodexHooksTests.reads(name, ClaudeAdapter.event) {
+            #expect(ClaudeSettings.events.contains(name), "\(name)")
+            #expect(try commands(installed, name) == [ClaudeSettings.hookCommand(helper: helper)], "\(name)")
+        }
+    }
+
+    @Test func theTwelveOfBeforeReadAsInstalledAndAreNotComplete() throws {
+        let entry = OrderedJSON.object([("hooks", .array([.object([
+            ("type", .string("command")), ("command", .string(ClaudeSettings.hookCommand(helper: helper))),
+            ("async", .bool(true)), ("timeout", .number("5"))])]))])
+        let twelve = OrderedJSON.object([("hooks", .object(ClaudeSettings.baseEvents.map { ($0, .array([entry])) }))]).pretty()
+        #expect(ClaudeSettings.isInstalled(in: twelve, helper: helper))
+        #expect(!ClaudeSettings.isComplete(in: twelve, helper: helper))
+        let all = try ClaudeSettings.installing(into: twelve, helper: helper)
+        #expect(ClaudeSettings.isComplete(in: all, helper: helper))
+        #expect(ClaudeSettings.isInstalled(in: all, helper: helper))
+        // A second entry of ours under a new event is not what cozydev wrote.
+        let doubled = all.replacingOccurrences(of: "\"Notification\": [", with: "\"Notification\": [\n" + entry.pretty() + ",")
+        #expect(!ClaudeSettings.isInstalled(in: doubled, helper: helper))
+    }
+
+    @Test func turningOnWritesTheNewEventsAndKeepsEveryOtherEntry() throws {
+        let out = try ClaudeSettings.installing(into: solarClawd, helper: helper)
+        for event in ["PermissionRequest", "Notification", "Interrupt", "TaskCreated", "TaskCompleted"] {
+            #expect(try commands(out, event) == [ClaudeSettings.hookCommand(helper: helper)], "\(event)")
+        }
+        #expect(try groups(out, "PostToolUse").first == (try groups(solarClawd, "PostToolUse")).first)
+        #expect(try ClaudeSettings.removing(from: out) == solarClawd)
     }
 
     @Test func installKeepsOtherHooksAndKeys() throws {
@@ -122,14 +153,15 @@ import Testing
     }
 
     @Test func whatIsOurs() throws {
-        let ours = ["/a/cozydev-hook", "'/a b/cozydev-hook'", "\"/a b/cozydev-hook\"", "  /a/cozydev-hook --x",
+        let ours = ["/a/cozydev-hook", "'/a b/cozydev-hook'", "\"/a b/cozydev-hook\"", "  /a/cozydev-hook ",
                     "/a\\ b/cozydev-hook", "'/it'\\''s/cozydev-hook'",
                     ClaudeSettings.hookCommand(helper: "/it's a/cozydev-hook")]
         for c in ours {
             let text = "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\(jsonString(c))}]}]}}"
             #expect(try ClaudeSettings.removing(from: text).contains("cozydev-hook") == false, "\(c)")
         }
-        for c in ["/a/not-cozydev-hook", "/a/cozydev-hook-x", "echo /a/cozydev-hook", "cozydev-hook", ""] {
+        // No cozydev ever wrote a hook with words after the helper: such a line is someone's own.
+        for c in ["/a/not-cozydev-hook", "/a/cozydev-hook-x", "echo /a/cozydev-hook", "cozydev-hook", "", "/a/cozydev-hook --x"] {
             let text = "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\(jsonString(c))}]}]}}"
             #expect(try ClaudeSettings.removing(from: text).contains("\"Stop\"") == true, "\(c)")
         }
@@ -437,6 +469,16 @@ import Testing
             #expect(statusLine(of: again)?["command"] == .string(ClaudeSettings.statusLineCommand(helper: "/c/cozydev-hook", previous: "mine")), "\(command)")
             #expect(statusLine(of: try ClaudeSettings.unwrappingStatusLine(in: text))?["command"] == .string("mine"), "\(command)")
         }
+    }
+
+    /// The second reader's case: an older line someone made their own, with a command after the helper, is theirs.
+    /// Turning the new signals on, or the hooks off, never takes it out.
+    @Test func anOlderLineWithACommandAfterItIsTheirsAndStays() throws {
+        let theirs = "'/h/cozydev-hook' && my-session-logger"
+        let text = withHooks(theirs)
+        #expect(try commands(ClaudeSettings.removing(from: text), "Stop") == [theirs])
+        let upgraded = try ClaudeSettings.installing(into: text, helper: "/h/cozydev-hook")
+        #expect(try commands(upgraded, "Stop").contains(theirs))
     }
 
     @Test func aLineThatOnlyBeginsLikeOursIsNotOurs() throws {

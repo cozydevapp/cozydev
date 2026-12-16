@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private var motionWatch: AnyObject?
     /// Hears the window's font, size and thickness, which open tabs take through a reload of the config.
     private var textWatch: AnyObject?
+    /// What the scenes follow (`SceneSourceSetting`): the work day and the garden follow it too.
+    private var sourceWatch: AnyObject?
     /// A dragged control reloads a few times a second, never on a repeating timer.
     private var textPace = ReloadPace(least: 0.2)
     /// Hears the look's shadow and sky per part of the day, which the scene takes at its own pace.
@@ -134,9 +136,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             saves: SessionPolicy(arguments: CommandLine.arguments, environment: environment).saves,
             calendar: .autoupdatingCurrent)
     }()
-    /// The tabs at work when the work day last heard them, each with the moment its turn's work began: a tab new to
-    /// it, or one whose work began again, is a start.
-    private var workingTabs: [Tab.ID: Date?] = [:]
+    /// The sessions at work when the work day last heard them, each with the moment its turn's work began: one new
+    /// to it, or one whose work began again, is a start. A tab's id, or with every agent followed a session's key.
+    private var workingTabs: [String: Date?] = [:]
+    /// Today's commits made outside any tab while the scenes follow every agent, in a file of their own beside the
+    /// garden: a glyph scene's garden grows by them, the man's never does.
+    let outsideGarden: OutsideCommitsStore = {
+        let environment = ProcessInfo.processInfo.environment
+        return OutsideCommitsStore(
+            directory: SessionPolicy.directory(
+                environment: environment, home: FileManager.default.homeDirectoryForCurrentUser),
+            saves: SessionPolicy(arguments: CommandLine.arguments, environment: environment).saves,
+            calendar: .autoupdatingCurrent)
+    }()
+
+    var outsideCommits: Int { outsideGarden.commits }
+
+    /// Whether the scenes follow every agent on the Mac, not only their windows' tabs.
+    private var followsEveryAgent: Bool { SceneSourceSetting.source(store.defaults) == .all }
+
+    /// Whether the work day counts every session: the scenes follow every agent and the app's scene is a glyph theme.
+    /// The man's themes follow the window's tabs, and so does the day's work under them.
+    private var workDayFollowsEveryAgent: Bool { followsEveryAgent && scene?.engine.contentIsGlyphs == true }
+
+    /// The app's scene became another theme: the work day may follow other sessions now.
+    func sceneContentChanged() { workMayHaveChanged() }
     /// The Mac sleeps: no tab works for the work day until it wakes.
     private var asleep = false
     /// Saves the work day once a minute while a tab works.
@@ -233,6 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
             // A colour goes the way the pane's well sends it, through the gate.
             if let role = LookRole.allCases.first(where: { $0.key == key }) { return self.setLook(role, value) }
+            if key == SceneSourceSetting.key, SceneSourceSetting.Source(rawValue: value) == nil {
+                return "error: setting: \(key) takes tabs or all, not \(value)"
+            }
             if key == LookValues.partKey, DayPart(rawValue: value) == nil {
                 return "error: setting: \(key) takes dawn, day, dusk or night, not \(value)"
             }
@@ -283,7 +310,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
         agents.onChange = { [weak self] tabs in self?.agentsChanged(tabs) }
         agents.onDrop = { [weak self] in self?.writeAgentStatsSoon() }
+        agents.onReading = { [weak self] in self?.writeAgentStatsSoon() }
         agents.onCommit = { [weak self] _ in self?.committed() }
+        agents.onOutsideChange = { [weak self] in self?.outsideChanged() }
+        agents.onOutsideCommit = { [weak self] in self?.outsideCommitted() }
+        agents.onClock = { [weak self] in
+            guard let self else { return }
+            for controller in self.controllers { controller.clockTurned() }
+        }
+        // The windows follow the setting themselves; the work day counts afresh at once.
+        sourceWatch = store.observe([SceneSourceSetting.key]) { [weak self] _ in
+            guard Thread.isMainThread else {
+                DispatchQueue.main.async { self?.workMayHaveChanged() }
+                return
+            }
+            self?.workMayHaveChanged()
+        }
         agents.onTyped = { [weak self] in
             guard let self else { return }
             for controller in self.controllers { controller.typedChanged() }
@@ -310,6 +352,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // idle until a line comes.
         agents.listen(at: AgentStore.socketPath)
         hooks.refreshHelperIfInstalled()
+        agents.tabForegroundPIDs = { [weak self] in
+            self?.controllers.filter { !$0.isClosed }.flatMap { $0.surfaces.values.compactMap(\.foregroundPID) } ?? []
+        }
+        // Claude Code's sessions that already live are found now, with the hooks' switch on, and again on waking.
+        hooks.onToolsMayHaveChanged = { [weak self] in
+            guard let self else { return }
+            self.agents.readsClaude = self.hooks.toolsOn
+        }
+        agents.readsClaude = hooks.toolsOn
+        // Codex's sessions outside tabs are taken while its switch is on; its row waits for the first line heard after.
+        hooks.onCodexMayHaveChanged = { [weak self] in
+            guard let self else { return }
+            self.agents.readsCodex = self.hooks.codexOn
+        }
+        agents.readsCodex = hooks.codexOn
+        hooks.codexHeardAt = { [weak self] in self?.agents.codexHeardAt }
+        agents.onCodexHeard = { [weak self] date in self?.hooks.codexHeard(at: date) }
         hooks.lookInUse = { [weak self] in
             guard let self else { return (.cozydev, LookPalette.ink) }
             let ink = self.configSource.ink
@@ -337,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             guard let self else { return }
             self.asleep = false
             self.agents.catchUp()
+            self.agents.findClaudeSessions()
             self.workMayHaveChanged()
             self.gardenMayHaveTurned()
             for controller in self.controllers { controller.systemDidWake() }
@@ -407,6 +467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // The Look pane's preview takes its child and its sample with it.
         lookModel?.hide()
         agents.stopListening()
+        agents.stopReading()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -1018,6 +1079,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         writeAgentStats()
     }
 
+    /// A session outside any tab changed: the stats are written, and with every agent followed the work day and the
+    /// windows hear it.
+    private func outsideChanged() {
+        writeAgentStats()
+        guard followsEveryAgent else { return }
+        if workDayFollowsEveryAgent { workMayHaveChanged() }
+        for controller in controllers { controller.outsideChanged() }
+    }
+
+    /// An agent outside any tab made a commit: with every agent followed it grows the garden of a glyph scene, never
+    /// the man's, and is otherwise not counted.
+    private func outsideCommitted() {
+        guard followsEveryAgent, garden.commits + outsideGarden.commits < GardenState.full, outsideGarden.commit()
+        else { return }
+        // Past a full garden nothing shows, so a flood of commits moves no scene.
+        let now = Date()
+        for controller in controllers { controller.outsideCommitted(at: now) }
+    }
+
     /// What was last posted for each tab: the wait, its since and when.
     private var lastPosted: [Tab.ID: (AgentWait, Date, Date)] = [:]
 
@@ -1055,12 +1135,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         }
     }
 
-    /// `COZYDEV_AGENT_STATS`: every tab's agent, replaced whole and
-    /// atomically, so a reader never sees half a file.
+    /// `COZYDEV_AGENT_STATS`: every tab's agent and every session outside any
+    /// tab, replaced whole and atomically, so a reader never sees half a file.
     private func writeAgentStats() {
         guard let path = Debug.agentStatsPath else { return }
         let all = controllers.filter { !$0.isClosed }.flatMap(\.strip.tabs).map { agents.agent($0.id) }
-        let json = AgentStats.json(all, at: Date(), hooks: agents.hookCounts)
+        let now = Date()
+        let outside = AgentStats.Outside(accepted: agents.outsideAccepted, sessions: agents.outside.phases(at: now))
+        let json = AgentStats.json(all, at: now, hooks: agents.hookCounts, outside: outside, readings: agents.readings)
         try? json.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
@@ -1079,16 +1161,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     // MARK: Work day
 
-    /// Tells the work day whether any tab of any window works, and whether one just started: a tab that was not at
-    /// work and is, or one whose work began again. A wake with the tabs still at work is no start. Every window reads
-    /// its signals again when work began or ended or the day turned; a minute's timer saves while work runs.
+    /// Tells the work day whether any tab of any window works, or with every agent followed by a glyph scene any
+    /// session in a tab or outside any, and whether one just started: one that was not at work and is, or one whose
+    /// work began again. A wake with the tabs still at work is no start. Every window reads its signals again when
+    /// work began or ended or the day turned; a minute's timer saves while work runs.
     private func workMayHaveChanged() {
         let now = Date()
-        var working: [Tab.ID: Date?] = [:]
-        if !asleep {
+        var working: [String: Date?] = [:]
+        if !asleep, workDayFollowsEveryAgent {
+            // Every session, in a tab or outside any.
+            for view in agents.views(at: now) where view.works { working[view.key] = view.workingSince }
+        } else if !asleep {
             for tab in controllers.filter({ !$0.isClosed }).flatMap(\.strip.tabs) {
                 let agent = agents.agent(tab.id)
-                if agent.works(at: now) { working[tab.id] = agent.workingSince }
+                if agent.works(at: now) { working[tab.id.uuidString] = agent.workingSince }
             }
         }
         // While the Mac sleeps the tabs are kept as they were, so the wake does not count as a start.

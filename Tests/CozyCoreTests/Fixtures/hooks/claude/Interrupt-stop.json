@@ -1,0 +1,19 @@
+{
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "Interrupt",
+ "model": "x",
+ "permission_mode": "default",
+ "prompt_id": "8a38a603-1e91-f3c9-83c5-9c80f1e3f6ec",
+ "reason": "stop",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "source": "user",
+ "transcript_path": "x",
+ "via": "x"
+}

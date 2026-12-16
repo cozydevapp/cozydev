@@ -60,6 +60,33 @@ import Testing
         #expect(rows(true) == (.off, .off))
     }
 
+    @Test func aFileWithTheOldHooksSaysThereIsMoreToTurnOn() throws {
+        let h = "/h/cozydev-hook"
+        let entry = OrderedJSON.object([("hooks", .array([.object([
+            ("type", .string("command")), ("command", .string(ClaudeSettings.hookCommand(helper: h))),
+            ("async", .bool(true)), ("timeout", .number("5"))])]))])
+        let twelve = OrderedJSON.object([("model", .string("opus")),
+            ("hooks", .object(ClaudeSettings.baseEvents.map { ($0, .array([entry])) }))]).pretty()
+        let file = try scratchFile(twelve)
+        func tools() -> ClaudeOffer.Row {
+            ClaudeOffer.rows(hooks: file.state(helper: h), meter: file.meter(helper: h), saidYesToContext: false,
+                complete: file.isComplete(helper: h)).tools
+        }
+        #expect(file.state(helper: h) == .installed)
+        #expect(tools() == .onWithMore)
+        // The switch's own install leaves an older file alone; the row's "Turn on" writes the rest.
+        #expect(try file.install(helper: h) == .unchanged)
+        #expect(try file.upgrade(helper: h) == .wrote(backedUp: true))
+        let now = String(data: FileManager.default.contents(atPath: file.path) ?? Data(), encoding: .utf8) ?? ""
+        #expect(ClaudeSettings.isComplete(in: now, helper: h))
+        let ours = ClaudeSettings.events.filter { event in
+            now.components(separatedBy: "\"\(event)\": [").count == 2
+        }
+        #expect(ours == ClaudeSettings.events)
+        #expect(tools() == .on)
+        #expect(try file.upgrade(helper: h) == .unchanged)
+    }
+
     @Test func anotherStatusLineOverOursIsTakenOverOnlyForWhoSaidYes() {
         #expect(ClaudeOffer.rows(hooks: .installed, meter: .other, saidYesToContext: true).context == .takenOver)
         #expect(ClaudeOffer.rows(hooks: .installed, meter: .other, saidYesToContext: false).context == .off)

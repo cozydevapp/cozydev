@@ -1,0 +1,22 @@
+{
+ "agent_id": "2995bb3006d39abbd",
+ "agent_transcript_path": "x",
+ "agent_type": "",
+ "background_tasks": [],
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "SubagentStop",
+ "model": "x",
+ "permission_mode": "default",
+ "prompt_id": "77e71c8e-f0ae-2f1b-e714-ab84c75dfc1b",
+ "scratchpad_dir": "x",
+ "session_crons": [],
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "stop_hook_active": false,
+ "transcript_path": "x"
+}

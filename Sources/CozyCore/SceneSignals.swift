@@ -108,12 +108,44 @@ public struct SceneSignals: Equatable, Sendable {
     /// Events fired by name, at the moment the studio or the remote fired them.
     public var fired: [String: Date] = [:]
 
+    /// How many sessions there are and what each does, each 0...7 (`TabAgent.agentCap`): those at work, those that
+    /// ask, those whose turn is over (a failed one too), those whose turn failed, and the tasks that run on in the
+    /// background behind them all, which may be more than the sessions.
+    public struct SessionCounts: Equatable, Sendable {
+        public var all = 0, working = 0, asking = 0, done = 0, failed = 0, background = 0
+        public init() {}
+    }
+
+    /// The wait is a turn that failed; `waiting` is then `.done`, so a theme that does not ask for a failure shows it
+    /// as a finish.
+    public var failed = false
+    /// Since when a session has rested against the usage limit; nil while none does.
+    public var limitedSince: Date?
+    /// When the limit lets go; nil when nobody knows.
+    public var limitResetAt: Date?
+    /// Since when the quietest session that works has said nothing; nil while none works.
+    public var quietSince: Date?
+    /// The front's plan: its steps and those done, the true values 0...99. A theme counts at most `stepCap` of them.
+    public var steps = 0, stepsDone = 0
+    public var sessions = SessionCounts()
+    /// When a turn was interrupted, a step of the plan was done, and a session that rested against the limit went on.
+    public var interruptedAt: Date?, stepDoneAt: Date?, resumedAt: Date?
+    /// Counts pinned by name (`GlyphCount`), for the studio and the remote, as `numbers` pins a number.
+    public var counts: [String: Int] = [:]
+
+    /// The minutes of quiet after which a session that works is stalled.
+    public static let stalledAfter: Double = 10
+    /// The minutes `reset` stands at when nobody knows when the limit lets go: a week.
+    public static let longestReset: Double = 10_080
+    /// The most steps of a plan a theme counts.
+    public static let stepCap = 12
+
     public init() {}
 
     /// Whether these signals are `other` but for the stamps a glyph theme's numbers alone are worked out from, which
-    /// move on every hook event: the wait's, the activity's, whether a tab works, and the work day's sum and since when
-    /// it counts, both folded again at every event while work runs. A window whose scene reads no number need not ask
-    /// it again for such a change.
+    /// move on every hook event: the wait's, the activity's, whether a tab works, the work day's sum and since when
+    /// it counts, both folded again at every event while work runs, and since when the quietest session has been quiet.
+    /// A window whose scene reads no number need not ask it again for such a change.
     public func differsOnlyInNumbers(from other: SceneSignals) -> Bool {
         var same = self
         same.waitedSince = other.waitedSince
@@ -121,6 +153,7 @@ public struct SceneSignals: Equatable, Sendable {
         same.tabsWorking = other.tabsWorking
         same.worked = other.worked
         same.workedSince = other.workedSince
+        same.quietSince = other.quietSince
         return same == other
     }
 
@@ -145,8 +178,20 @@ public struct SceneSignals: Equatable, Sendable {
 
     /// The numbers the studio's words pin by name (`waited=12`); any other number is refused as an unknown word is.
     public static let pinned: Set<String> = Set(
-        [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday]
+        [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday,
+         .progress, .quiet, .reset]
             .map(\.rawValue))
+
+    /// The counts the remote pins by name (`count steps 5`), with the values each takes: the sessions' 0...7 and the
+    /// plan's true values 0...99. The garden's, the fish and the subagents have words of their own.
+    public static let pinnedCounts: [String: ClosedRange<Int>] = [
+        GlyphCount.sessions, .sessionsWorking, .sessionsAsking, .sessionsDone, .sessionsFailed, .background,
+    ].reduce(into: [GlyphCount.steps.rawValue: 0...mostSteps, GlyphCount.stepsDone.rawValue: 0...mostSteps]) {
+        $0[$1.rawValue] = 0...TabAgent.agentCap
+    }
+
+    /// The most steps a plan says it has, or has done.
+    public static let mostSteps = 99
 
     /// How long a question waits before it is urgent.
     public static let urgentAfter: TimeInterval = 120
@@ -181,11 +226,15 @@ public struct SceneSignals: Equatable, Sendable {
     /// an end as over. "home=6" is the subagents done 6 s after `now`, over 0 and at most 3600, for such a run
     /// too: with "agents=7" the small klumps leave from `now` and come home from then. Signals that are not
     /// walked keep the count as it is. "waited=12" pins a number a glyph theme asks (`pinned`, any finite value; the
-    /// theme holds it to its span), and "on=meteor" fires the event of that name at `now`.
+    /// theme holds it to its span), and "on=meteor" fires the event of that name at `now`. "failed" is a wait done at
+    /// `now` that is a failed turn; "limited" is a session resting against the usage limit from `now`, and
+    /// "limited=45" the same with the reset 45 minutes ahead (0...`longestReset`); "steps=5" and "stepsDone=2" are the
+    /// front's plan, 0...99, the steps done at most the steps (more is an error); and "sessions=4", "sessionsWorking",
+    /// "sessionsAsking", "sessionsDone", "sessionsFailed" and "background" are the sessions' counts, 0...7.
     public static func parse(_ text: String, now: Date) throws -> SceneSignals {
         var signals = SceneSignals()
         var swarm = false
-        var up: String?
+        var up: String?, stepsDone: String?
         for part in text.split(separator: ",") {
             let word = part.trimmingCharacters(in: .whitespaces)
             if word.isEmpty { continue }
@@ -205,6 +254,11 @@ public struct SceneSignals: Equatable, Sendable {
             case "typed": signals.typedAt = now
             case "welcome": signals.welcomeAt = now
             case "yawn": signals.yawnAt = now
+            case "failed":
+                signals.waiting = .done
+                signals.waitingSince = now
+                signals.failed = true
+            case "limited": signals.limitedSince = now
             default:
                 let pair = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2 else { throw SceneSignalsError(word: word) }
@@ -249,6 +303,28 @@ public struct SceneSignals: Equatable, Sendable {
                 case "on":
                     guard !value.isEmpty else { throw SceneSignalsError(word: word) }
                     signals.fired[value] = now
+                case "limited":
+                    guard let minutes = Double(value), minutes.isFinite, (0...longestReset).contains(minutes) else {
+                        throw SceneSignalsError(word: word)
+                    }
+                    signals.limitedSince = now
+                    signals.limitResetAt = now.addingTimeInterval(minutes * 60)
+                case let name where pinnedCounts[name] != nil:
+                    guard let n = Int(value), pinnedCounts[name]?.contains(n) == true else {
+                        throw SceneSignalsError(word: word)
+                    }
+                    switch name {
+                    case "steps": signals.steps = n
+                    case "stepsDone":
+                        signals.stepsDone = n
+                        stepsDone = word
+                    case "sessions": signals.sessions.all = n
+                    case "sessionsWorking": signals.sessions.working = n
+                    case "sessionsAsking": signals.sessions.asking = n
+                    case "sessionsDone": signals.sessions.done = n
+                    case "sessionsFailed": signals.sessions.failed = n
+                    default: signals.sessions.background = n
+                    }
                 case let name where pinned.contains(name):
                     guard let number = Double(value), number.isFinite else { throw SceneSignalsError(word: word) }
                     signals.numbers[name] = number
@@ -258,6 +334,8 @@ public struct SceneSignals: Equatable, Sendable {
         }
         // More standing than there are commits is no garden, wherever the two words stand.
         if let up, let stood = signals.gardenUp, stood > signals.commits { throw SceneSignalsError(word: up) }
+        // More steps done than the plan has is no plan, wherever the two words stand.
+        if let stepsDone, signals.stepsDone > signals.steps { throw SceneSignalsError(word: stepsDone) }
         if swarm {
             guard var beckon = signals.beckon else { throw SceneSignalsError(word: "swarm") }
             beckon.cue = LightCue(

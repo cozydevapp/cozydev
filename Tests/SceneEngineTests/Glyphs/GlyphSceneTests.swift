@@ -106,6 +106,27 @@ import CozyCore
         #expect(state.filter { $0.hasPrefix(GlyphScene.numberPrefix) }.count == GlyphNumber.allCases.count, "\(state)")
     }
 
+    /// The state the app's `state` and a moment's expectations read names every new signal: a failed turn, the limit,
+    /// a stall and a plan as atoms, and the reset, the quiet, the share done and each count as numbers.
+    @Test func theStateNamesEveryNewSignal() {
+        let scene = GlyphScene(theme: Self.flat(), world: { WorldInputs() })
+        var signals = SceneSignals()
+        signals.waiting = .done
+        signals.waitingSince = Self.noon
+        signals.failed = true
+        signals.limitedSince = Self.noon.addingTimeInterval(-60)
+        signals.limitResetAt = Self.noon.addingTimeInterval(45 * 60)
+        signals.quietSince = Self.noon.addingTimeInterval(-12 * 60)
+        signals.counts = ["steps": 5, "stepsDone": 2, "sessionsAsking": 2]
+        let state = scene.state(view: 1, frame: Self.frame(960, 600, textRight: 720, signals: signals))
+        for line in [
+            "done", "failed", "limited", "stalled", "planned", "number:reset=45", "number:quiet=12", "number:progress=0.4",
+            "number:steps=5", "number:stepsDone=2", "number:sessionsAsking=2",
+        ] {
+            #expect(state.contains(line), "\(line): \(state)")
+        }
+    }
+
     @Test func aMotifIsDrawnInItsCellAtTheRightEdge() throws {
         let scene = GlyphScene(theme: Self.flat(), world: { WorldInputs() })
         let image = try render(scene, Self.frame(960, 600, textRight: 720))

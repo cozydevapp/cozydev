@@ -17,8 +17,8 @@ public struct RemoteMoment: Sendable {
 /// What the remote holds the scene at, over what the world feed and the signals give, until `reset`.
 ///
 /// The times it keeps (since when the agent asks, when the fish were caught, when the garden grew, since when the
-/// agent has worked, the last key, a welcome, a yawn and a conjuring asked for, a compaction's start and end, when a
-/// forced event began) are on the
+/// agent has worked, the last key, a welcome, a yawn and a conjuring asked for, a compaction's start and end, since
+/// when the limit has held and when it lets go, when a forced event began) are on the
 /// scene's day, so the man answers them as he answers the hooks' own. When `at` or `now` moves the day, they move
 /// with it, so a question asked a minute ago is still a minute old at the new moment.
 public struct SceneOverrides: Equatable, Sendable {
@@ -27,6 +27,8 @@ public struct SceneOverrides: Equatable, Sendable {
         public var since: Date
         /// Set by `signal urgent`: the overrides have no clock, so a wait is urgent only by its word.
         public var urgent = false
+        /// Set by `signal failed`: the wait is done, and a failed turn.
+        public var failed = false
 
         /// How much the wait weighs in who goes first, as `AlarmChoice` ranks them.
         var weight: Int { waiting == .none ? 0 : urgent ? 3 : waiting == .asking ? 2 : 1 }
@@ -53,6 +55,13 @@ public struct SceneOverrides: Equatable, Sendable {
     public struct Garden: Equatable, Sendable {
         public var commits: Int
         public var roseAt: Date?
+    }
+
+    /// Since when a session has rested against the usage limit, nil for `limit off`, and when it lets go, nil when
+    /// nobody knows.
+    public struct Limit: Equatable, Sendable {
+        public var since: Date?
+        public var resetAt: Date?
     }
 
     /// Since when the agent has worked without a break; nil for `work off`, an agent not at work.
@@ -122,6 +131,10 @@ public struct SceneOverrides: Equatable, Sendable {
     public var numbers: [String: Double] = [:]
     /// Events fired by name (`fire meteor`), each at the moment on the scene's day it was fired.
     public var fired: [String: Date] = [:]
+    /// The usage limit, in place of the feed's.
+    public var limit: Limit?
+    /// Counts a glyph theme reads, pinned by name (`count steps 5`), over the signals' own.
+    public var counts: [String: Int] = [:]
 
     public init() {}
 
@@ -161,12 +174,12 @@ public struct SceneOverrides: Equatable, Sendable {
         case .step:
             clock.step(real: moment.real, live: moment.live, engine: moment.engine)
             return "stepped to \(Self.format(clock.date(real: moment.real, live: moment.live), calendar: calendar))"
-        case .signal(let waiting, let urgent, let ago):
+        case .signal(let waiting, let urgent, let ago, let failed):
             let since = urgent ? day.addingTimeInterval(-SceneSignals.urgentAfter) : day.addingTimeInterval(-ago)
             // A wait staged as old as the alarm is urgent by its age, as the app ranks it.
             let urgentNow = urgent || (waiting == .asking && ago >= SceneSignals.urgentAfter)
-            self.waiting = Waiting(waiting: waiting, since: since, urgent: urgentNow)
-            return "signal \(urgent ? "urgent" : waiting == .none ? "off" : waiting.rawValue)"
+            self.waiting = Waiting(waiting: waiting, since: since, urgent: urgentNow, failed: failed && waiting == .done)
+            return "signal \(urgent ? "urgent" : failed ? "failed" : waiting == .none ? "off" : waiting.rawValue)"
         case .swarm(let x, let light):
             swarm = Swarm(x: x, light: light, start: moment.real, since: day)
             return "swarm \(Self.number(x)) \(Self.name(light))"
@@ -249,6 +262,21 @@ public struct SceneOverrides: Equatable, Sendable {
         case .caption(let text):
             caption = text
             return "caption"
+        case .limit(let word):
+            switch word {
+            case .resetIn(let minutes):
+                limit = Limit(since: day, resetAt: day.addingTimeInterval(minutes * 60))
+                return "limit \(Self.number(minutes))"
+            case .unknown:
+                limit = Limit(since: day, resetAt: nil)
+                return "limit unknown"
+            case .off:
+                limit = Limit(since: nil, resetAt: nil)
+                return "limit off"
+            }
+        case .count(let name, let value):
+            counts[name] = value
+            return "count \(name) \(value.map(String.init) ?? "off")"
         case .number(let name, let value):
             numbers[name] = value
             return "number \(name) \(value.map(Self.number) ?? "off")"
@@ -282,6 +310,8 @@ public struct SceneOverrides: Equatable, Sendable {
         yawn?.addTimeInterval(delta)
         compaction?.since?.addTimeInterval(delta)
         compaction?.endedAt?.addTimeInterval(delta)
+        limit?.since?.addTimeInterval(delta)
+        limit?.resetAt?.addTimeInterval(delta)
         fired = fired.mapValues { $0.addingTimeInterval(delta) }
         if case .forced(let kind, let since, let once, let slot) = event {
             event = .forced(kind: kind, since: since.addingTimeInterval(delta), once: once, slot: slot)
@@ -302,10 +332,12 @@ public struct SceneOverrides: Equatable, Sendable {
         if let waiting {
             signals.waiting = swarmGoes ? .none : waiting.waiting
             signals.waitingSince = swarmGoes || waiting.waiting == .none ? nil : waiting.since
+            signals.failed = !swarmGoes && waiting.failed
         }
         if swarmGoes, let swarm {
             signals.waiting = .none
             signals.waitingSince = nil
+            signals.failed = false
             signals.beckon = Beckon(
                 x: swarm.x, light: swarm.light, since: swarm.start, moving: true, top: Beckon.tabBottom,
                 cue: LightCue(
@@ -333,6 +365,11 @@ public struct SceneOverrides: Equatable, Sendable {
         if let tool { signals.tool = tool }
         signals.numbers.merge(numbers) { _, pinned in pinned }
         signals.fired.merge(fired) { _, given in given }
+        if let limit {
+            signals.limitedSince = limit.since
+            signals.limitResetAt = limit.resetAt
+        }
+        signals.counts.merge(counts) { _, pinned in pinned }
         return signals
     }
 
@@ -402,7 +439,7 @@ public struct SceneOverrides: Equatable, Sendable {
         if let waiting {
             let urgent = waiting.waiting == .asking
                 && clock.date(real: moment.real, live: moment.live).timeIntervalSince(waiting.since) >= SceneSignals.urgentAfter
-            signal = urgent ? "urgent" : waiting.waiting == .none ? "off" : waiting.waiting.rawValue
+            signal = urgent ? "urgent" : waiting.failed ? "failed" : waiting.waiting == .none ? "off" : waiting.waiting.rawValue
         } else {
             signal = "-"
         }

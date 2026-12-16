@@ -409,7 +409,7 @@ public enum GlyphStudio {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
         let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
-        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme, agents: true)
         let played = Expectations.seconds(moment)
         if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
             throw StudioError(
@@ -427,6 +427,9 @@ public enum GlyphStudio {
             options.end = end
             options.anyway = anyway
             options.idle = idle
+            // The player runs on the wall clock, so the window must stay on screen for the whole play.
+            let awake = moment.isAgents ? DisplayAwake("cozydev-theme stage of an agent's moment") : nil
+            defer { awake?.release() }
             record = try GlyphMoments.play(moment, transport: SocketTransport(socket: socket), options: options)
         } catch let error as StageError {
             throw StudioError(error.message)
@@ -445,6 +448,7 @@ public enum GlyphStudio {
             lines.append("step \(i) sent at \(Expectations.plain(at)) s: \(Printable.quoted(steps[i].do))")
         }
         lines += Studio.gaveUpLines(record.gaveUp)
+        lines += Studio.agentLines(record, moment: moment)
         lines += record.unsent.map { "step \($0) was not sent: the play ended first" }
         lines += record.expectations.map { "expect[\($0.index)] \($0.verdict): \($0.detail)" }
         var verdicts: [Studio.ShotVerdict] = []
@@ -454,6 +458,8 @@ public enum GlyphStudio {
             try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
             let state = URL(fileURLWithPath: socket).deletingLastPathComponent()
             let size = "\(record.size[0])x\(record.size[1])"
+            // An agent's moment is not run in the tool, so `Studio.shot` never asks the tool for its picture.
+            if moment.isAgents { lines.append("shots: \(Studio.agentShots)") }
             for shot in record.shots {
                 let (verdict, made) = try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into) {
                     aligned, tick in
@@ -472,8 +478,8 @@ public enum GlyphStudio {
             }
             lines += pictures.map { "\($0.path)  \($0.line)" }
             lines.append(
-                "shots: a shot's tick is the app's scene seconds × 24 rounded down, the tick its director stood at, "
-                    + "and the tool is run to it")
+                "shots: a shot's tick is the app's scene seconds × 24 rounded down, the tick its director stood at"
+                    + (moment.isAgents ? "" : ", and the tool is run to it"))
             lines.append("shots: " + AppFrames.lacks)
         }
         lines.append(end ? "stage: the remote is reset" : "stage: the scene stays as staged (--end resets it)")
@@ -481,6 +487,7 @@ public enum GlyphStudio {
             var record: StageRecord, ended: Bool, notes: [String], shots: [Studio.ShotVerdict], pictures: [Picture]
         }
         let failed = record.expectations.contains { $0.judged && !$0.holds } || !record.gaveUp.isEmpty || !record.unsent.isEmpty
+            || record.agentSent.contains { $0 == nil }
         return StudioOutput(
             text: lines.joined(separator: "\n"),
             json: try Studio.json(Output(record: record, ended: end, notes: notes, shots: verdicts, pictures: pictures)),

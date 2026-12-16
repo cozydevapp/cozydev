@@ -1023,6 +1023,41 @@ tab works), `moonlight` (0...1, the moon's light on the ground: its lit share, i
 `commits`, `contextTenths` and `agents`. The moon's numbers, the wind and the cover are the world's, the same in every
 window.
 
+**The agents' signals**, beside `asking`, `urgent`, `done` and `working`. A theme never learns which agent, project or
+session: it reads only these conditions, numbers, counts and events.
+- Conditions, in any `when` and a moment's `holds`: `failed` (the wait is a turn that failed; `done` holds then too,
+  so a theme that does not ask for a failure shows it as a finish, and one that draws both writes `.when("done",
+  "!failed")` for the finish), `limited` (a session rests against the usage limit), `stalled` (a session that works has
+  said nothing for 10 minutes or more, read through `quiet`) and `planned` (a plan of one step or more).
+- Numbers, each held to its span: `progress` (0...1, the plan's share done, worked out from its true counts),
+  `quiet` (0...60, the minutes the quietest session at work has said nothing; 0 while none works) and `reset`
+  (0...10 080, the minutes until the limit lets go; 10 080, a week, while no session is limited or nobody knows the
+  reset, and 0 once a known reset has passed and the session still rests). The number is held to its span, so a
+  known reset a week or more away reads 10 080 too, the same as one nobody knows: `in:reset:0:10079` holds for a
+  known reset up to 10 079 minutes away, and `in:reset:10080:10080` for an unknown one and for a known one a week or
+  more away alike.
+- Counts, which a parts layer shows the first so many of with `layer.count(name)` (and which are numbers too, for
+  `in:` and a follow): `sessions`, `sessionsWorking`, `sessionsAsking`, `sessionsDone` (those whose turn is over, a
+  failed one too), `sessionsFailed` and `background` (tasks that run on behind a session), each 0...7; and the plan's
+  `steps` and `stepsDone`, 0...12 as counts. `progress` reads the plan's true values, up to 99 steps.
+- Events, which a clip plays on: `interrupted` (a turn ended by Esc or a denial), `stepDone` (a step of the plan
+  done) and `resumed` (a session that rested against the limit went on).
+- In a moment and through the remote: `signal failed [seconds]`, `limit <minutes>|unknown|off`, `count <name> <n>|off`
+  (the sessions' counts 0...7, `steps` and `stepsDone` 0...99), `number quiet|progress|reset <value>` and
+  `fire interrupted|stepDone|resumed`. `Samples/signals`, in cozydev's repository, is a board that shows each of them
+  by itself, with a moment for each.
+
+Four pieces of advice, each with its reason:
+- **Show few of them at a time.** Every signal drawn at once is a dashboard, not a scene; pick the two or three the
+  theme's story can carry, and let the rest go unsaid.
+- **A theme is whole without the plan.** A plan is there only sometimes, and almost never from Claude Code; draw it
+  as something extra that may come, never as a hole when it is missing.
+- **Never draw a countdown for what is not known.** `reset` is known when the agent said it, so a dawn may come up
+  toward it; a subagent's remaining time, or a reset nobody knows, is not, so draw it as a still state and never as
+  a clock (`reset` is a week then, so a line over it never moves).
+- **"Has not been heard from" is no fault.** A stalled session is an agent thinking or a long tool running as often
+  as one that hangs; draw `stalled` calm, a dimming or a stillness, never in the alarm's colours.
+
 **An atom**, `in:<number>:<from>:<to>` in any `when` (and in a moment's `holds`): the number lies within the span,
 `from` not over `to`; `!` before it negates it. `.when("!day", "in:moonlight:0.02:1")` shows a moon only when it
 lights anything.
@@ -1042,13 +1077,14 @@ lights anything.
 - A field follows the same way with `param` in place of `what`: a waves field's `live` 0...1, only by the world's
   numbers; a particles field's `count` and `velocity`.
 
-**The events**, which a clip plays on with `.on(event)`: `commit`, `tenth`, `welcome`, `typed`, `meteor` and
-`newDay`, and the theme's own. A meteor comes as the sky gives it: the showers of the date, the night, the moonlight
-and the cover thin or thicken it, and `g.sky(share)` 0...1 (1), once, says how much of the sky the scene shows. `newDay`
-is the work day turning, at the first work after 06:00 of a new day. `g.event(name, {every})` makes an event of the
-theme's own: one moment in each slot of `every` 30...86 400 s, its place in the slot's first half settled by the date
-and the name; its name is none of the engine's words. `.on(event, {finishes: true})` on a clip with a `when` begins
-it only while the when holds and plays it to its end once begun.
+**The events**, which a clip plays on with `.on(event)`: `commit`, `tenth`, `welcome`, `typed`, `meteor`, `newDay`,
+`interrupted`, `stepDone` and `resumed`, and the theme's own. A meteor comes as the sky gives it: the showers of the
+date, the night, the moonlight and the cover thin or thicken it, and `g.sky(share)` 0...1 (1), once, says how much of
+the sky the scene shows. `newDay` is the work day turning, at the first work after 06:00 of a new day.
+`g.event(name, {every})` makes an event of the theme's own: one moment in each slot of `every` 30...86 400 s, its
+place in the slot's first half settled by the date and the name; its name is none of the engine's words.
+`.on(event, {finishes: true})` on a clip with a `when` begins it only while the when holds and plays it to its end
+once begun.
 
 **Either groups**, `layer.either(group)`: of a group's members only the first whose `when` holds shows, so a lantern
 lit and a lantern urgent are one picture at a time. They stand next to each other in the stack, one without `when` is

@@ -12,7 +12,9 @@ public enum ClaudeOffer {
         }
     }
 
-    public enum Row: Equatable, Sendable { case off, on, takenOver, refused(String) }
+    /// A row's state. `onWithMore` is the tools' row over hooks written before the newer events: on, with new
+    /// signals to turn on.
+    public enum Row: Equatable, Sendable { case off, on, onWithMore, takenOver, refused(String) }
 
     /// Context needs the tools: without them it is off, and its box is disabled.
     public static func settled(_ picks: Picks) -> Picks {
@@ -31,11 +33,12 @@ public enum ClaudeOffer {
     }
 
     /// The pane's two rows. A status line that is another's is "taken over" only for someone who said yes to
-    /// the context: the file alone cannot tell that from a status line that was always theirs.
-    public static func rows(hooks: ClaudeSettingsFile.State, meter: ClaudeSettingsFile.MeterState, saidYesToContext: Bool) -> (tools: Row, context: Row) {
+    /// the context: the file alone cannot tell that from a status line that was always theirs. Hooks that are in
+    /// but not `complete` (`ClaudeSettings.isComplete`) have new signals to offer.
+    public static func rows(hooks: ClaudeSettingsFile.State, meter: ClaudeSettingsFile.MeterState, saidYesToContext: Bool, complete: Bool = true) -> (tools: Row, context: Row) {
         let tools: Row
         switch hooks {
-        case .installed: tools = .on
+        case .installed: tools = complete ? .on : .onWithMore
         case .notInstalled: tools = .off
         case .refused(let why): tools = .refused(why)
         }

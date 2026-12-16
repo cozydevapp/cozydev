@@ -1,8 +1,8 @@
 import AppKit
 import CozyCore
 
-/// cozydev's hooks, its context meter and its colours in Claude Code's settings: the one sheet that asks once, the
-/// settings window's three switches, and the alerts. The file work is `ClaudeSettingsFile`'s, the sheet's decisions
+/// cozydev's hooks, its context meter and its colours in Claude Code's settings, and its hooks in Codex's hooks file:
+/// the one sheet that asks once, the settings window's switches, and the alerts. The file work is `ClaudeSettingsFile`'s, the sheet's decisions
 /// `ClaudeOffer`'s; this only asks and writes. The file is the person's, so it is written only after a yes that
 /// names it: the sheet's "Continue", or a switch whose line names the file. Main thread only.
 final class HookInstaller {
@@ -15,6 +15,10 @@ final class HookInstaller {
     static let meterOfferKey = "contextMeterOffer"
     /// The `theme` that stood before the colours' switch set cozydev's: `=<value>`, or `-` for none (`ClaudeColors`).
     static let themeBeforeKey = "claudeThemeBefore"
+    /// When Codex's switch was last turned on, and when a Codex line was first heard after it, as seconds since 1970:
+    /// the row waits for a line heard since the switch went on.
+    static let codexOnKey = "codexHooksOnAt"
+    static let codexHeardKey = "codexHooksHeardAt"
 
     let file: ClaudeSettingsFile
     /// The copy of the helper that the hooks run (`HelperCopy`).
@@ -25,6 +29,11 @@ final class HookInstaller {
     let themeFile: ClaudeThemeFile
     /// The themes folder as the colours' line names it, with `~`.
     let themesDisplayPath: String
+    /// Codex's hooks file (`CodexHooksFile.location`), and as its line names it, with `~`.
+    let codexFile: CodexHooksFile
+    let codexDisplayPath: String
+    /// When the store last let in a Codex line, since the app started or the switch went on. Set by the app delegate.
+    var codexHeardAt: () -> Date? = { nil }
     /// The colours in use and the ink they are held against, as the config last made has them. Set by the app
     /// delegate; until then cozydev's own.
     var lookInUse: () -> (colors: LookColors, ink: RGB) = { (.cozydev, LookPalette.ink) }
@@ -53,6 +62,9 @@ final class HookInstaller {
         let themePath = ClaudeThemeFile.location(home: home, environment: environment)
         themeFile = ClaudeThemeFile(path: themePath)
         themesDisplayPath = ((themePath as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath
+        let codexPath = CodexHooksFile.location(home: home, environment: environment)
+        codexFile = CodexHooksFile(path: codexPath)
+        codexDisplayPath = (codexPath as NSString).abbreviatingWithTildeInPath
         helper = HelperCopy.location(home: home, environment: environment)
         helperSource = Self.bundledHelper()
         self.store = store
@@ -79,12 +91,18 @@ final class HookInstaller {
 
     private var state: ClaudeSettingsFile.State { file.state(helper: helper) }
 
+    /// Whether cozydev's hooks are in Claude Code's settings: the tools' switch is on.
+    var toolsOn: Bool { state == .installed }
+    /// The tools' switch or the sheet may have added or taken out the hooks.
+    var onToolsMayHaveChanged: (() -> Void)?
+
     /// The status line as the meter sees it.
     private var meter: ClaudeSettingsFile.MeterState { file.meter(helper: helper) }
 
     /// The pane's two rows, read from the file each time they are asked for.
     var rows: (tools: ClaudeOffer.Row, context: ClaudeOffer.Row) {
-        ClaudeOffer.rows(hooks: state, meter: meter, saidYesToContext: kept(Self.meterOfferKey) == "accepted")
+        ClaudeOffer.rows(hooks: state, meter: meter, saidYesToContext: kept(Self.meterOfferKey) == "accepted",
+                         complete: file.isComplete(helper: helper))
     }
 
     /// Whether the context's switch takes a change now: not while the tools are off or the file cannot be read,
@@ -114,6 +132,7 @@ final class HookInstaller {
     /// written, else why the file was left alone.
     func setTools(_ on: Bool) -> String? {
         store.set("answered", for: Self.answeredKey)
+        defer { onToolsMayHaveChanged?() }
         do {
             if on {
                 try install()
@@ -126,6 +145,76 @@ final class HookInstaller {
         } catch {
             return Self.reason(error)
         }
+    }
+
+    /// The tools' row's "Turn on" beside "New signals are available": the helper's copy refreshed, then every event
+    /// cozydev reads written over the hooks an older cozydev wrote. Nil when written, else why the file was left alone.
+    func turnOnNewSignals() -> String? {
+        defer { onToolsMayHaveChanged?() }
+        do {
+            try HelperCopy.refresh(from: helperSource, to: helper)
+            try file.upgrade(helper: helper)
+            return nil
+        } catch {
+            return Self.reason(error)
+        }
+    }
+
+    // MARK: Codex
+
+    private var codexState: ClaudeSettingsFile.State { codexFile.state(helper: helper) }
+
+    /// Whether cozydev's hooks are in Codex's hooks file: Codex's switch is on.
+    var codexOn: Bool { codexState == .installed }
+    /// Codex's switch may have added or taken out the hooks.
+    var onCodexMayHaveChanged: (() -> Void)?
+
+    /// A time kept under `key`, nil when none is.
+    private func keptDate(_ key: String) -> Date? {
+        kept(key).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+    }
+
+    /// Codex's row, read from the file each time it is asked for: on only once a Codex line was heard since the switch
+    /// went on, in this run or an earlier one.
+    var codexRow: AgentRow.Codex {
+        let heard = [keptDate(Self.codexHeardKey), codexHeardAt()].compactMap { $0 }.max()
+        return AgentRow.codex(file: codexState, turnedOnAt: keptDate(Self.codexOnKey), heardAt: heard)
+    }
+
+    /// The store let in its first Codex line since the app started or the switch went on: kept, once, while the
+    /// switch is on and none was kept since it went on, so the row is on after a restart too.
+    func codexHeard(at date: Date) {
+        guard codexOn else { return }
+        if let heard = keptDate(Self.codexHeardKey), heard >= (keptDate(Self.codexOnKey) ?? .distantPast) { return }
+        store.set(String(date.timeIntervalSince1970), for: Self.codexHeardKey)
+    }
+
+    /// Codex's switch: puts the helper in place and adds the hooks that run it, or takes them out. Codex's approvals
+    /// of them, kept in its own `config.toml`, are left there. Nil when written, else why the file was left alone.
+    func setCodex(_ on: Bool) -> String? {
+        defer { onCodexMayHaveChanged?() }
+        do {
+            if on {
+                try HelperCopy.refresh(from: helperSource, to: helper)
+                let outcome = try codexFile.install(helper: helper)
+                // Hooks that were in already keep the moment they went in, and what was heard since.
+                if outcome != .unchanged || keptDate(Self.codexOnKey) == nil {
+                    store.set(String(Date().timeIntervalSince1970), for: Self.codexOnKey)
+                }
+            } else {
+                try codexFile.uninstall()
+                store.set(nil, for: Self.codexOnKey)
+                store.set(nil, for: Self.codexHeardKey)
+            }
+            return nil
+        } catch {
+            return Self.reason(error)
+        }
+    }
+
+    /// The line under Codex's switch, naming the file and the approval Codex asks for.
+    var codexCaption: String {
+        String(localized: "Adds small hooks to \(codexDisplayPath). They send only the kind of event, never your prompts, commands or files. Codex runs them once you approve them under /hooks, and asks again when cozydev changes them. Turning this off takes them out; when other hooks come after cozydev's, their approvals in Codex's config.toml move with them.")
     }
 
     /// The context's switch: wraps the status line (adding, or reconnecting whatever status line is there now) or
@@ -195,9 +284,10 @@ final class HookInstaller {
     /// the app's, off the main thread: an old copy run as a status line would print nothing. A failure is one
     /// line on stderr.
     func refreshHelperIfInstalled() {
-        let (file, helper, source) = (file, helper, helperSource)
+        let (file, codexFile, helper, source) = (file, codexFile, helper, helperSource)
         DispatchQueue.global(qos: .utility).async {
-            guard file.state(helper: helper) == .installed || file.meter(helper: helper) == .ours else { return }
+            guard file.state(helper: helper) == .installed || file.meter(helper: helper) == .ours
+                || codexFile.state(helper: helper) == .installed else { return }
             do {
                 try HelperCopy.refresh(from: source, to: helper)
             } catch {
@@ -263,6 +353,7 @@ final class HookInstaller {
     /// colours' refusal is said only when nothing before it was.
     private func write(_ picks: ClaudeOffer.Picks, on window: NSWindow?) {
         var said = false
+        defer { onToolsMayHaveChanged?() }
         if picks.tools || picks.context {
             do {
                 try HelperCopy.refresh(from: helperSource, to: helper)
@@ -330,7 +421,7 @@ final class HookInstaller {
 
     // MARK: The alerts
 
-    enum Switch { case tools, context, colors }
+    enum Switch { case tools, context, colors, codex }
 
     /// The by-hand alert for a refused write: why the file was left alone, and what to do instead.
     func showRefusal(_ reason: String, of which: Switch, turningOn on: Bool, on window: NSWindow?) {
@@ -338,7 +429,28 @@ final class HookInstaller {
         case .tools: showRefusal(reason, installing: on, on: window)
         case .context: showMeterRefusal(reason, removing: !on, on: window)
         case .colors: showColorsRefusal(reason, on: window)
+        case .codex: showCodexRefusal(reason, installing: on, on: window)
         }
+    }
+
+    /// Why Codex's hooks file was left alone, and what to add or take out by hand instead.
+    private func showCodexRefusal(_ reason: String, installing: Bool, on window: NSWindow?) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        // A put-back that failed has left the hooks file changed, and the headline says so.
+        alert.messageText = reason.contains("could not put it back")
+            ? String(localized: "cozydev changed \(codexDisplayPath) and could not put it back")
+            : String(localized: "cozydev left \(codexDisplayPath) as it was")
+        let why = reason.prefix(1).uppercased() + reason.dropFirst() + "."
+        if installing {
+            alert.informativeText = why + "\n\n" + String(localized: "To show Codex in the scene, add these hooks to the file by hand, inside its \"hooks\" if it has one:")
+            alert.accessoryView = Self.codeView(CodexHooksFile.snippet(helper: helper))
+        } else {
+            alert.informativeText = why + "\n\n" + String(localized: "To stop, remove by hand every hook in the file whose command is this:")
+            alert.accessoryView = Self.codeView(CodexHooks.command(helper: helper))
+        }
+        alert.addButton(withTitle: String(localized: "OK"))
+        show(alert, on: window) { _ in }
     }
 
     /// Why the settings and the themes folder were left alone.

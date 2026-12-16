@@ -127,5 +127,16 @@ scene belongs to its step; a later step redraws its own.
   gap and the visit fired at 1 s and then asked at 12 s, so the grown form, the moon and the visitor are all in the
   window that is measured.
 
+- `signals/`: a board that shows every signal a glyph theme can read about its agents, each by itself, a test piece
+  and no theme (the step of signals without the terminal). In the strip, over the calm sky that lies under the text:
+  six lanterns, one a state, each its own colour and mark (the question amber, its urgency red and beating, a finish
+  white, a failed turn a red cross, the usage limit blue bars, a quiet session dim green and steady); under the
+  limit's lantern a reset that is known counted in quarter hours, and one nobody knows as a still dashed line; the
+  plan's steps, those done lit, and a bar of the share done; the sessions as rings with those asking filled, and rows
+  under them for those failed, at work and finished; a mark a background task; and a short flash for a turn
+  interrupted, a step done and a session that goes on after the limit. Its moments set each signal with the studio's
+  words, and `fails-in-a-tab` is an agent's moment for the app, whose turn fails in a tab. `SampleTests` holds it to
+  its caps, its check and its moments.
+
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.

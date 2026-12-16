@@ -1,0 +1,10 @@
+{
+ "cwd": "x",
+ "hook_event_name": "Notification",
+ "message": "x",
+ "notification_type": "permission_prompt",
+ "prompt_id": "77e71c8e-f0ae-2f1b-e714-ab84c75dfc1b",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "transcript_path": "x"
+}

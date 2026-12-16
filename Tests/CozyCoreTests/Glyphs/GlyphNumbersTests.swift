@@ -124,4 +124,54 @@ import Testing
         #expect(Self.value(.worked, signals) >= 3)
         #expect(GlyphNumber.worked.span.contains(Self.value(.worked, signals)))
     }
+
+    /// `progress` is the share of the plan's steps that are done, from the true counts though a theme counts at most
+    /// twelve; nothing without a plan.
+    @Test func progressIsTheShareOfStepsDoneAndNothingWithoutAPlan() {
+        var signals = SceneSignals()
+        #expect(Self.value(.progress, signals) == 0)
+        signals.steps = 5
+        signals.stepsDone = 2
+        #expect(Self.value(.progress, signals) == 0.4)
+        signals.steps = 40
+        signals.stepsDone = 30
+        #expect(Self.value(.progress, signals) == 0.75)
+        // A plan pinned by the studio moves the share with it.
+        signals.counts = ["steps": 4, "stepsDone": 1]
+        #expect(GlyphConditions(world: Self.world(), signals: signals, at: Self.now).number(.progress) == 0.25)
+    }
+
+    /// While a session rests against the limit, `reset` is the minutes until it lets go, and a week when nobody knows,
+    /// so a theme whose dawn comes in the last minutes never brings it on a guess; with no limit it is a week too.
+    @Test func aResetNobodyKnowsIsAWeekAwaySoNoDawnComesOnAGuess() {
+        var signals = SceneSignals()
+        #expect(Self.value(.reset, signals) == SceneSignals.longestReset)
+        signals.limitedSince = Self.ago(60)
+        #expect(Self.value(.reset, signals) == SceneSignals.longestReset)
+        signals.limitResetAt = Self.now.addingTimeInterval(45 * 60)
+        #expect(Self.value(.reset, signals) == 45)
+    }
+
+    /// Once the reset has passed and the session still rests, the dawn has come and stays: nothing, not a week.
+    @Test func aResetThatHasPassedStaysAtNothingWhileTheSessionStillRests() {
+        var signals = SceneSignals()
+        signals.limitedSince = Self.ago(3600)
+        signals.limitResetAt = Self.ago(60)
+        #expect(Self.value(.reset, signals) == 0)
+    }
+
+    /// A stamp after now (a clock set back, a stamp kept across a restart) is no quiet at all, and a reset ahead of
+    /// now never gives a negative quiet or reset.
+    @Test func aStampAfterNowIsNoQuietAndNoNegativeReset() {
+        var signals = SceneSignals()
+        signals.quietSince = Self.now.addingTimeInterval(600)
+        #expect(Self.value(.quiet, signals) == 0)
+        signals.quietSince = Self.ago(5 * 60)
+        #expect(Self.value(.quiet, signals) == 5)
+        signals.limitedSince = Self.now.addingTimeInterval(600)
+        signals.limitResetAt = Self.now.addingTimeInterval(30 * 60)
+        #expect(Self.value(.reset, signals) == 30)
+        signals.limitResetAt = Self.ago(10)
+        #expect(Self.value(.reset, signals) == 0)
+    }
 }

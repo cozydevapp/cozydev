@@ -48,9 +48,10 @@ public enum AlarmChoice {
         var signals = tabs.first { $0.id == selected }?.agent.signals(at: date) ?? SceneSignals()
         guard case .tab(let id) = choose(tabs: tabs, selected: selected, at: date),
               let agent = tabs.first(where: { $0.id == id })?.agent else { return signals }
-        // The man goes elsewhere, so the selected tab's lower wait lights nothing.
+        // The man goes elsewhere, so the selected tab's lower wait lights nothing, and a failure it was is not shown.
         signals.waiting = .none
         signals.waitingSince = nil
+        signals.failed = false
         guard let place = spot(id), let since = agent.waitingSince else { return signals }
         let light: AlarmLight
         switch agent.waiting(at: date) {

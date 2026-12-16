@@ -387,6 +387,8 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try parse("setting tabLook clear") == .setting(key: "tabLook", value: "clear"))
     #expect(try parse("setting textColumns 80") == .setting(key: "textColumns", value: "80"))
     #expect(try parse("setting city New York") == .setting(key: "city", value: "New York"))
+    // What the scene follows is a choice of the Scene pane's, so the remote can stage a scene that follows every agent.
+    #expect(try parse("setting sceneFollows all") == .setting(key: "sceneFollows", value: "all"))
     #expect(try !parse("setting motion still").isForRecipes)
     for bad in ["setting", "setting tabLook", "setting fontSize 16", "setting tablook clear", "setting font-size=16",
                 "setting tabLook cl\u{1B}ear"] {
@@ -468,6 +470,46 @@ private func parse(_ line: String) throws -> RemoteCommand {
             Issue.record("\(line) was taken")
         } catch let error as RemoteCommandError {
             #expect(error.message.contains(said), "\(line): \(error.message)")
+        }
+    }
+}
+
+/// The words that set the signals from outside the terminal: a failed turn, the limit with its reset ahead, unknown or
+/// off, a count pinned by name or given back, and the three new events through `fire`. Each may stand in a recipe.
+@Test func theRemoteSetsAFailureTheLimitACountAndTheNewEvents() throws {
+    #expect(try parse("signal failed") == .signal(.done, urgent: false, ago: 0, failed: true))
+    #expect(try parse("signal failed 30") == .signal(.done, urgent: false, ago: 30, failed: true))
+    #expect(try parse("limit 45") == .limit(.resetIn(minutes: 45)))
+    #expect(try parse("limit unknown") == .limit(.unknown))
+    #expect(try parse("limit off") == .limit(.off))
+    #expect(try parse("count steps 5") == .count("steps", 5))
+    #expect(try parse("count steps off") == .count("steps", nil))
+    #expect(try parse("count sessionsAsking 2") == .count("sessionsAsking", 2))
+    for event in ["interrupted", "stepDone", "resumed"] { #expect(try parse("fire \(event)") == .fire(event)) }
+    for line in ["signal failed", "limit 45", "count steps 5"] { #expect(try parse(line).isForRecipes, "\(line)") }
+    for word in ["limit <minutes>|unknown|off", "count <name> <n>|off", "signal asking|urgent|done|failed|off"] {
+        #expect(RemoteCommand.usage.contains(word), "\(word)")
+    }
+}
+
+/// A count nobody reads, a count past its span, a limit past a week and a failure older than a wait may be are refused
+/// with a line, and the lines about a count name the counts.
+@Test func aCountTheRemoteDoesNotTakeIsRefusedWithTheCountsNamed() {
+    for (line, said) in [
+        ("count widgets 3", "sessionsAsking"), ("count steps 100", "steps"), ("count sessions 8", "sessions"),
+        ("count steps", "count takes"), ("count commits 3", "sessionsAsking"), ("limit 10081", "limit"),
+        ("limit soon", "limit"), ("limit", "limit takes"), ("signal failed 4000", "failed"),
+    ] {
+        do {
+            _ = try parse(line)
+            Issue.record("\(line) was taken")
+        } catch let error as RemoteCommandError {
+            #expect(error.message.contains(said), "\(line): \(error.message)")
+            if line.hasPrefix("count ") && line != "count steps" {
+                #expect(error.message.contains("sessionsAsking") && error.message.contains("stepsDone"), "\(error.message)")
+            }
+        } catch {
+            Issue.record("\(line): \(error)")
         }
     }
 }

@@ -8,14 +8,24 @@ import Foundation
 public struct ClaudeSettingsFile {
     /// Beside the real file: `settings.json.cozydev-backup`.
     public static let backupSuffix = ".cozydev-backup"
-    static let conflict = "Claude Code changed the file while cozydev was writing it; try again"
+    static func conflict(_ writer: String) -> String { "\(writer) changed the file while cozydev was writing it; try again" }
     static let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
 
     /// The path as the user knows it, which may be a symbolic link.
     public let path: String
+    /// The file as a refusal names it: "the settings file", or Codex's hooks file (`CodexHooksFile`).
+    let noun: String
+    /// Who else writes the file, as the refusal of a write that met another names them.
+    let writer: String
 
     public init(path: String) {
+        self.init(path: path, noun: ClaudeSettings.settingsFile, writer: "Claude Code")
+    }
+
+    init(path: String, noun: String, writer: String) {
         self.path = path
+        self.noun = noun
+        self.writer = writer
     }
 
     /// `COZYDEV_CLAUDE_SETTINGS` when it is set, so a check can point cozydev at a scratch copy; else, in a run
@@ -47,7 +57,11 @@ public struct ClaudeSettingsFile {
     }
 
     public enum Change: Equatable {
+        /// Adds the hooks, unless the file holds them as an older cozydev wrote them (`ClaudeSettings.isInstalled`).
         case install(helper: String)
+        /// Adds the hooks unless every event cozydev reads has its entry (`ClaudeSettings.isComplete`): the new
+        /// signals turned on over an older file.
+        case upgrade(helper: String)
         /// Takes out the hooks and unwraps the status line.
         case uninstall
         case wrapStatusLine(helper: String)
@@ -111,6 +125,9 @@ public struct ClaudeSettingsFile {
             case .install(let helper):
                 if let text, ClaudeSettings.isInstalled(in: text, helper: helper) { return none }
                 edited = try ClaudeSettings.installing(into: text, helper: helper)
+            case .upgrade(let helper):
+                if let text, ClaudeSettings.isComplete(in: text, helper: helper) { return none }
+                edited = try ClaudeSettings.installing(into: text, helper: helper)
             case .uninstall:
                 guard let text else { return none }
                 edited = try ClaudeSettings.removing(from: text)
@@ -140,14 +157,14 @@ public struct ClaudeSettingsFile {
     }
 
     /// The byte order mark, if any, and the text after it; no text when there is no file.
-    private static func decode(_ original: Data?) throws -> (Data, String?) {
+    static func decode(_ original: Data?, noun: String = ClaudeSettings.settingsFile) throws -> (Data, String?) {
         guard var body = original else { return (Data(), nil) }
         var mark = Data()
         if body.starts(with: byteOrderMark) {
             mark = Data(byteOrderMark)
             body = Data(body.dropFirst(byteOrderMark.count))
         }
-        guard let text = String(data: body, encoding: .utf8) else { throw Refusal("the settings file is not UTF-8 text") }
+        guard let text = String(data: body, encoding: .utf8) else { throw Refusal("\(noun) is not UTF-8 text") }
         return (mark, text)
     }
 
@@ -216,6 +233,19 @@ public struct ClaudeSettingsFile {
         try apply(.install(helper: helper), beforeCommit: {})
     }
 
+    /// Whether every event cozydev reads has its entry for `helper`. Reads only; false for a file it cannot read.
+    public func isComplete(helper: String) -> Bool {
+        guard let original = (try? load(try resolved()))?.0 else { return false }
+        return (try? Self.plan(.upgrade(helper: helper), original: original, backupExists: true))?.text == nil
+    }
+
+    /// The row's "Turn on" beside the new signals: every event cozydev reads is written, over hooks an older
+    /// cozydev wrote.
+    @discardableResult
+    public func upgrade(helper: String) throws -> Outcome {
+        try apply(.upgrade(helper: helper), beforeCommit: {})
+    }
+
     @discardableResult
     public func uninstall() throws -> Outcome {
         try apply(.uninstall, beforeCommit: {})
@@ -236,8 +266,13 @@ public struct ClaudeSettingsFile {
         try apply(.install(helper: helper), beforeCommit: beforeCommit)
     }
 
-    /// Reads, decides and writes, and when the file changed between the read and the rename, does it all once more.
     private func apply(_ change: Change, beforeCommit: () -> Void) throws -> Outcome {
+        try apply(beforeCommit: beforeCommit) { try Self.plan(change, original: $0, backupExists: $1) }
+    }
+
+    /// Reads, decides with `plan` (the file's bytes or nil, and whether a backup is there) and writes, and when the
+    /// file changed between the read and the rename, does it all once more.
+    func apply(beforeCommit: () -> Void, plan decide: (Data?, Bool) throws -> Plan) throws -> Outcome {
         let real = try resolved()
         let folder = (real as NSString).deletingLastPathComponent
         let name = (real as NSString).lastPathComponent
@@ -246,10 +281,10 @@ public struct ClaudeSettingsFile {
         for _ in 0..<2 {
             let (original, stamp, mode) = try load(real)
             var info = stat()
-            let plan = try Self.plan(change, original: original, backupExists: lstat(backup, &info) == 0)
+            let plan = try decide(original, lstat(backup, &info) == 0)
             guard let text = plan.text else { return .unchanged }
             // A rename would replace a read-only file without asking; the user made it read-only for a reason.
-            if original != nil, access(real, W_OK) != 0 { throw Refusal("the settings file is read-only") }
+            if original != nil, access(real, W_OK) != 0 { throw Refusal("\(noun) is read-only") }
             if original == nil { try Self.makeFolder(folder) }
 
             // A new file is the user's alone; an existing one keeps its mode, and so does its backup.
@@ -278,18 +313,18 @@ public struct ClaudeSettingsFile {
                     unlink(backupTemp)
                     if why != EEXIST {
                         unlink(temp)
-                        throw Refusal("cozydev could not back up the settings file: \(Self.describe(why))")
+                        throw Refusal("cozydev could not back up \(noun): \(Self.describe(why))")
                     }
                 }
             }
             guard rename(temp, real) == 0 else {
                 let why = errno
                 unlink(temp)
-                throw Refusal("cozydev could not replace the settings file: \(Self.describe(why))")
+                throw Refusal("cozydev could not replace \(noun): \(Self.describe(why))")
             }
             return .wrote(backedUp: backedUp)
         }
-        throw Refusal(Self.conflict)
+        throw Refusal(Self.conflict(writer))
     }
 
     /// The real file behind the path: a symbolic link, as from a dotfiles folder, is followed, so the link stays a
@@ -298,38 +333,38 @@ public struct ClaudeSettingsFile {
         var info = stat()
         if lstat(path, &info) != 0 {
             if errno == ENOENT { return path }
-            throw Refusal("cozydev cannot look at the settings file: \(Self.describe(errno))")
+            throw Refusal("cozydev cannot look at \(noun): \(Self.describe(errno))")
         }
         var real = path
         if info.st_mode & S_IFMT == S_IFLNK {
             guard let resolved = realpath(path, nil) else {
-                throw Refusal("the settings file is a symbolic link to a file that does not exist")
+                throw Refusal("\(noun) is a symbolic link to a file that does not exist")
             }
             real = String(cString: resolved)
             free(resolved)
             guard stat(real, &info) == 0 else {
-                throw Refusal("the settings file is a symbolic link to a file that does not exist")
+                throw Refusal("\(noun) is a symbolic link to a file that does not exist")
             }
         }
-        guard info.st_mode & S_IFMT == S_IFREG else { throw Refusal("the settings file is not a regular file") }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw Refusal("\(noun) is not a regular file") }
         return real
     }
 
     /// The file's bytes, stamp and mode, all nil when there is no file. The stamp is taken before the read, so a
     /// write during the read shows as a change at the check.
-    private func load(_ real: String) throws -> (Data?, Stamp?, mode_t?) {
+    func load(_ real: String) throws -> (Data?, Stamp?, mode_t?) {
         var info = stat()
         if stat(real, &info) != 0 {
             if errno == ENOENT { return (nil, nil, nil) }
-            throw Refusal("cozydev cannot look at the settings file: \(Self.describe(errno))")
+            throw Refusal("cozydev cannot look at \(noun): \(Self.describe(errno))")
         }
-        guard info.st_mode & S_IFMT == S_IFREG else { throw Refusal("the settings file is not a regular file") }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw Refusal("\(noun) is not a regular file") }
         // The rename would leave the other name holding the old text.
         guard info.st_nlink <= 1 else {
-            throw Refusal("the settings file has another hard link, which replacing it would break")
+            throw Refusal("\(noun) has another hard link, which replacing it would break")
         }
         guard let data = FileManager.default.contents(atPath: real) else {
-            throw Refusal("cozydev cannot read the settings file")
+            throw Refusal("cozydev cannot read \(noun)")
         }
         return (data, Self.stamp(info), info.st_mode & 0o777)
     }

@@ -3,8 +3,12 @@ import Foundation
 /// The edit of Claude Code's `settings.json` text that adds and removes cozydev's hook entries.
 /// Text in, text out; the file is the user's, so everything but our own entries is kept as it was.
 public enum ClaudeSettings {
-    public static let events = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+    /// The events cozydev 1.0.0 wrote. A file that holds these reads as installed.
+    public static let baseEvents = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse",
         "PostToolUseFailure", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "Stop", "StopFailure"]
+    /// Every event cozydev reads (`ClaudeAdapter`): the first twelve and the questions, the interruption and a plan's
+    /// steps. Turning the switch on writes them all.
+    public static let events = baseEvents + ["PermissionRequest", "Notification", "Interrupt", "TaskCreated", "TaskCompleted"]
 
     /// Why the settings are left alone, in plain words.
     public struct EditError: Error, CustomStringConvertible, Equatable {
@@ -47,20 +51,38 @@ public enum ClaudeSettings {
         return OrderedJSON.object(top).pretty()
     }
 
-    /// True when every event has exactly one cozydev entry, and it runs `helper`, in the new form or the older one.
-    /// An older file so reads as installed and is not written anew until the person turns the hooks off and on.
+    /// True when every one of the first twelve events has exactly one cozydev entry, running `helper` in the new
+    /// form or the older one, and no other event has more than that one. A file written before the newer events
+    /// so reads as installed and is not written anew until the person turns the hooks off and on, or turns on the
+    /// new signals (`isComplete`).
     public static func isInstalled(in text: String, helper: String) -> Bool {
-        guard let top = try? topLevel(of: text), let hooks = (try? hooksObject(in: top)) ?? nil else { return false }
-        for event in events {
-            guard case .array(let groups)? = hooks.first(where: { $0.0 == event })?.1 else { return false }
-            var found = [String]()
-            for group in groups {
-                guard case .object(let g) = group, case .array(let hs)? = g.first(where: { $0.0 == "hooks" })?.1 else { continue }
-                for h in hs { if let c = ourCommand(h) { found.append(c) } }
-            }
-            if found != [helper] { return false }
-        }
+        guard let found = helpers(in: text) else { return false }
+        for event in baseEvents where found[event] != [helper] { return false }
+        for (_, helpers) in found where !(helpers.isEmpty || helpers == [helper]) { return false }
         return true
+    }
+
+    /// True when the hooks are installed and every event cozydev reads has its one entry.
+    public static func isComplete(in text: String, helper: String) -> Bool {
+        guard isInstalled(in: text, helper: helper), let found = helpers(in: text) else { return false }
+        return events.allSatisfy { found[$0] == [helper] }
+    }
+
+    /// The helpers of cozydev's entries under each event, nil when the text has no `hooks` object to read.
+    private static func helpers(in text: String) -> [String: [String]]? {
+        guard let top = try? topLevel(of: text), let hooks = (try? hooksObject(in: top)) ?? nil else { return nil }
+        var found = [String: [String]]()
+        for (event, value) in hooks {
+            var here = found[event] ?? []
+            if case .array(let groups) = value {
+                for group in groups {
+                    guard case .object(let g) = group, case .array(let hs)? = g.first(where: { $0.0 == "hooks" })?.1 else { continue }
+                    for h in hs { if let c = ourCommand(h) { here.append(c) } }
+                }
+            }
+            found[event] = here
+        }
+        return found
     }
 
     // MARK: - The status line
@@ -247,43 +269,47 @@ public enum ClaudeSettings {
         "'" + path.replacingOccurrences(of: "'", with: "'\\''", options: .literal) + "'"
     }
 
-    private static func topLevel(of text: String) throws -> [(String, OrderedJSON)] {
+    /// The file as a refusal names it, unless another file is being read (`CodexHooks`).
+    static let settingsFile = "the settings file"
+
+    static func topLevel(of text: String, file: String = settingsFile) throws -> [(String, OrderedJSON)] {
         let value: OrderedJSON
         do { value = try OrderedJSON.parse(text) }
-        catch let e as OrderedJSON.ParseError { throw EditError(reason: "the settings file is not plain JSON: \(e.reason)") }
+        catch let e as OrderedJSON.ParseError { throw EditError(reason: "\(file) is not plain JSON: \(e.reason)") }
         guard case .object(let members) = value else {
-            throw EditError(reason: "the settings file is not a JSON object at the top")
+            throw EditError(reason: "\(file) is not a JSON object at the top")
         }
         return members
     }
 
-    private static func hooksObject(in top: [(String, OrderedJSON)]) throws -> [(String, OrderedJSON)]? {
+    static func hooksObject(in top: [(String, OrderedJSON)], file: String = settingsFile) throws -> [(String, OrderedJSON)]? {
         guard let v = top.first(where: { $0.0 == "hooks" })?.1 else { return nil }
-        guard case .object(let hooks) = v else { throw EditError(reason: "\"hooks\" in the settings file is not an object") }
+        guard case .object(let hooks) = v else { throw EditError(reason: "\"hooks\" in \(file) is not an object") }
         return hooks
     }
 
-    private static func setHooks(_ top: inout [(String, OrderedJSON)], _ hooks: OrderedJSON) {
+    static func setHooks(_ top: inout [(String, OrderedJSON)], _ hooks: OrderedJSON) {
         if let k = top.firstIndex(where: { $0.0 == "hooks" }) { top[k].1 = hooks } else { top.append(("hooks", hooks)) }
     }
 
-    private static func notArray(_ event: String) -> EditError {
-        EditError(reason: "the value of \"\(event)\" under \"hooks\" in the settings file is not an array")
+    static func notArray(_ event: String, file: String = settingsFile) -> EditError {
+        EditError(reason: "the value of \"\(event)\" under \"hooks\" in \(file) is not an array")
     }
 
     /// Takes our entries out of every event. Returns whether any was found. A group whose `hooks` we emptied is
-    /// dropped; with `dropEmpty`, so is an event we emptied.
-    private static func strip(_ hooks: inout [(String, OrderedJSON)], dropEmpty: Bool) throws -> Bool {
+    /// dropped; with `dropEmpty`, so is an event we emptied. An entry is ours when `ours` gives its helper.
+    static func strip(_ hooks: inout [(String, OrderedJSON)], dropEmpty: Bool, file: String = settingsFile,
+                      ours: (OrderedJSON) -> String? = ourCommand) throws -> Bool {
         var removedAny = false
         var k = 0
         while k < hooks.count {
-            guard case .array(let groups) = hooks[k].1 else { throw notArray(hooks[k].0) }
+            guard case .array(let groups) = hooks[k].1 else { throw notArray(hooks[k].0, file: file) }
             var kept = [OrderedJSON]()
             var removedHere = false
             for group in groups {
                 guard case .object(var g) = group, let h = g.firstIndex(where: { $0.0 == "hooks" }),
                       case .array(let entries) = g[h].1 else { kept.append(group); continue }
-                let rest = entries.filter { ourCommand($0) == nil }
+                let rest = entries.filter { ours($0) == nil }
                 if rest.count == entries.count { kept.append(group); continue }
                 removedHere = true
                 if rest.isEmpty { continue }
@@ -302,11 +328,13 @@ public enum ClaudeSettings {
     }
 
     /// The helper of a hook entry that is ours, else nil.
-    private static func ourCommand(_ entry: OrderedJSON) -> String? {
+    static func ourCommand(_ entry: OrderedJSON) -> String? {
         guard case .object(let m) = entry, case .string(let command)? = m.first(where: { $0.0 == "command" })?.1 else {
             return nil
         }
-        return ours(command)?.helper
+        // A hook in the older form is the helper alone: one with anything after it is someone's own line.
+        guard let found = ours(command), newForm(command) != nil || found.rest.allSatisfy(\.isWhitespace) else { return nil }
+        return found.helper
     }
 
     /// The helper's path and what follows it, for a command cozydev wrote. In the older form the first word ends in

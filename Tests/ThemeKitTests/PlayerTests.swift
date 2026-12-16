@@ -25,7 +25,7 @@ import Testing
             HookLine(hookJSON: Player.hookJSON(.init(at: 0, hook: $0.0, tool: $0.1), session: "s", folder: dir, ids: &ids),
                      environment: ["COZYDEV_TAB": tab.uuidString], now: Date())!
         }
-        guard case .toolStarted(let first, _, _) = lines[0].event, case .toolEnded(let ended, _) = lines[2].event else { Issue.record(); return }
+        guard case .toolStarted(let first, _, _) = lines[0].event, case .toolEnded(let ended, _, _) = lines[2].event else { Issue.record(); return }
         #expect(first == ended)
     }
 
@@ -44,7 +44,7 @@ import Testing
 
     @Test func aContextStepIsReadAsTheMetersFill() throws {
         let line = HookLine(statusJSON: Player.statusJSON(percent: 23, session: "s"), environment: ["COZYDEV_TAB": UUID().uuidString], now: Date())
-        guard case .contextFill(_, let percent)? = line?.event else { Issue.record(); return }
+        guard case .status(_, let percent?, _)? = line?.event else { Issue.record(); return }
         #expect(percent == 23)
     }
 

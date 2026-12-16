@@ -108,9 +108,9 @@ private func runHelperCheckingTheWrite(stdin: Data, environment: [String: String
 
 /// Swift Testing runs tests side by side, so a run is timed as the best of three: the bound is on the helper,
 /// not on a busy machine.
-private func fastestRun(stdin: Data, environment: [String: String]) throws -> Run {
+private func fastestRun(stdin: Data, environment: [String: String], arguments: [String] = []) throws -> Run {
     var runs: [Run] = []
-    for _ in 0..<3 { runs.append(try runHelper(stdin: stdin, environment: environment)) }
+    for _ in 0..<3 { runs.append(try runHelper(stdin: stdin, environment: environment, arguments: arguments)) }
     return runs.min { $0.seconds < $1.seconds }!
 }
 
@@ -254,6 +254,44 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(!line.contains("secret-words") && !line.contains("git"))
     }
 
+    // The hooks are in the user's own settings, so most runs are outside any tab: those reach the app too, under
+    // their session.
+    @Test func outsideATabTheHelperSendsItsLineAndStillSaysNothing() async throws {
+        let folder = try ShortFolder()
+        let path = folder.url.appendingPathComponent("agent.sock").path
+        let received = LineBox()
+        let server = try AgentServer(path: path, queue: DispatchQueue(label: "hook test")) { line, peer in
+            received.put(line, peer)
+        }
+        defer { server.stop() }
+
+        let stdin = try ClaudeFixtures.data("PreToolUse")
+        let run = try fastestRun(stdin: stdin, environment: ["COZYDEV_SOCKET": path, "HOME": folder.url.path])
+        #expect(run.status == 0)
+        #expect(run.out.isEmpty && run.err.isEmpty, "\(String(decoding: run.err, as: UTF8.self))")
+        #expect(run.seconds < 0.2, "took \(run.seconds) s")
+
+        let (line, _) = try #require(await received.take(within: 2))
+        #expect(line.utf8.count <= 512)
+        let parsed = try #require(HookLine(line: line))
+        #expect(parsed.origin == .outside && parsed.kind == .claude)
+        #expect(parsed.session == ClaudeFixtures.session)
+        #expect(parsed.event == .toolStarted(call: "toolu_20DDISnfvHZ3i5O2QRGaYz3H", kind: .command))
+    }
+
+    @Test func withNoAppTheHelperLeavesAtOnceOutsideATab() throws {
+        let folder = try ShortFolder()
+        let stdin = try ClaudeFixtures.data("PreToolUse")
+        // No app at the socket named, and none at the one under the home folder.
+        for environment in [["COZYDEV_SOCKET": folder.url.appendingPathComponent("none.sock").path], ["HOME": folder.url.path]] {
+            let run = try fastestRun(stdin: stdin, environment: environment)
+            #expect(run.status == 0)
+            #expect(run.out.isEmpty && run.err.isEmpty)
+            #expect(run.seconds < 0.2, "took \(run.seconds) s")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
+    }
+
     @Test func helperIsQuickWhenTheAppAcceptsAndNeverCloses() throws {
         let folder = try ShortFolder()
         let path = folder.url.appendingPathComponent("stuck.sock").path
@@ -336,7 +374,7 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(text(run.err) == "err")
         #expect(run.status == 3)
         let (line, peer) = try #require(await received.take(within: 2))
-        #expect(try #require(HookLine(line: line)).event == .contextFill(session: "s1", percent: 37))
+        #expect(try #require(HookLine(line: line)).event == .status(session: "s1", percent: 37, usage: UsageWindows()))
         #expect(peer.pid == run.pid)
     }
 
@@ -419,6 +457,32 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(run.out.isEmpty && run.err.isEmpty)
         let (line, _) = try #require(await received.take(within: 2))
         #expect(try #require(HookLine(line: line)).event == .turnEnded())
+    }
+
+    @Test func theCodexModeSendsACodexLine() async throws {
+        let (folder, server, received, environment) = try server()
+        defer { withExtendedLifetime(folder) { server.stop() } }
+        // In a tab, from a parent that is not Codex's shared daemon (this test), the line keeps the tab.
+        let run = try runHelper(stdin: try CodexFixtures.data("PreToolUse"), environment: environment, arguments: ["codex"])
+        #expect(run.status == 0)
+        #expect(run.out.isEmpty && run.err.isEmpty)
+        let (line, _) = try #require(await received.take(within: 2))
+        let parsed = try #require(HookLine(line: line))
+        #expect(parsed.kind == .codex && parsed.tab == F.tab && parsed.session == CodexFixtures.session)
+        #expect(parsed.event == .toolStarted(call: CodexFixtures.call, kind: .command))
+
+        // Outside a tab it is quick and quiet too, and names its session.
+        let (folder2, server2, received2, environment2) = try self.server()
+        defer { withExtendedLifetime(folder2) { server2.stop() } }
+        var outside = environment2
+        outside["COZYDEV_TAB"] = nil
+        let quick = try fastestRun(stdin: try CodexFixtures.data("PermissionRequest"), environment: outside, arguments: ["codex"])
+        #expect(quick.status == 0 && quick.out.isEmpty && quick.err.isEmpty)
+        #expect(quick.seconds < 0.2, "took \(quick.seconds) s")
+        let (other, _) = try #require(await received2.take(within: 2))
+        let away = try #require(HookLine(line: other))
+        #expect(away.origin == .outside && away.kind == .codex && away.session == CodexFixtures.session)
+        #expect(away.event == .asked(call: nil, kind: .command))
     }
 }
 

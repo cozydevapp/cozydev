@@ -22,7 +22,7 @@ import Observation
 
     static let keys = ["motion", "saving", TabLook.key, TabRowStyle.glassKey, "latitude", "longitude", "place", "placeSource", "city",
                        AgentNotificationSetting.key, "fontFamily", "fontSize", "fontThicken", TextWidth.columnsKey,
-                       TextWidth.gapKey]
+                       TextWidth.gapKey, SceneSourceSetting.key]
 
     /// What the person's config file and launch arguments decide of Text's rows, worked out by the app when the
     /// window opens and after a reload the person asked for. Set by the app delegate.
@@ -97,6 +97,12 @@ import Observation
                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
         set { write(newValue.rawValue, "motion") }
+    }
+
+    /// What the scenes follow: each window's tabs, or every agent on the Mac.
+    var sceneSource: SceneSourceSetting.Source {
+        get { _ = revision; return SceneSourceSetting.source(defaults) }
+        set { write(newValue.rawValue, SceneSourceSetting.key) }
     }
 
     var saving: SavingMode {
@@ -316,21 +322,57 @@ import Observation
     private(set) var claudeRows: (tools: ClaudeOffer.Row, context: ClaudeOffer.Row) = (.off, .off)
     private(set) var contextSwitchable = false
     private(set) var claudeColorsRow: ClaudeColors.Row = .off
+    /// Codex's hooks file as its switch last found it, read with Claude Code's settings.
+    private(set) var codexRow: AgentRow.Codex = .off
 
-    /// Reads Claude Code's settings again, so a switch shows the file and not an answer once given.
+    /// Reads Claude Code's settings and Codex's hooks file again, so a switch shows the file and not an answer once
+    /// given.
     func readClaude() {
-        let wasTakenOver = claudeRows.context == .takenOver
+        let linesBefore = (claudeRows.context == .takenOver, claudeToolsLines, codexLines)
         claudeRows = claude.rows
         contextSwitchable = claude.contextSwitchable
         claudeColorsRow = claude.colorsRow
-        if (claudeRows.context == .takenOver) != wasTakenOver { claudeLinesChanged?() }
+        codexRow = claude.codexRow
+        if linesBefore != (claudeRows.context == .takenOver, claudeToolsLines, codexLines) { claudeLinesChanged?() }
     }
 
     /// The tools' switch, and the context's below. A refused write leaves the switch as the file is, and the by-hand
-    /// alert says why and what to add or take out instead.
+    /// alert says why and what to add or take out instead. Hooks an older cozydev wrote show as on.
     var claudeTools: Bool {
-        get { claudeRows.tools == .on }
+        get { claudeRows.tools == .on || claudeRows.tools == .onWithMore }
         set { switchClaude(.tools, newValue) }
+    }
+
+    /// The hooks in the file are an older cozydev's: the row offers the new signals.
+    var claudeNewSignals: Bool { claudeRows.tools == .onWithMore }
+
+    /// The row's "Turn on" beside "New signals are available".
+    func turnOnNewSignals() {
+        let refusal = claude.turnOnNewSignals()
+        readClaude()
+        guard let refusal else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.claude.showRefusal(refusal, of: .tools, turningOn: true, on: self.window)
+        }
+    }
+
+    /// The lines under the tools' switch: the file it writes, and the new signals when there are some.
+    var claudeToolsLines: [String] {
+        [HookInstaller.toolsCaption(claude.displayPath)]
+            + (claudeNewSignals ? [String(localized: "New signals are available")] : [])
+    }
+
+    /// Codex's switch: on while the hooks are in the file, approved or not.
+    var codex: Bool {
+        get { codexRow == .on || codexRow == .waitingForApproval }
+        set { switchClaude(.codex, newValue) }
+    }
+
+    /// The lines under Codex's switch: the file and the approval, and the wait for it until Codex runs the hooks.
+    var codexLines: [String] {
+        [claude.codexCaption]
+            + (codexRow == .waitingForApproval ? [String(localized: "Waiting for you to approve the hooks in Codex")] : [])
     }
 
     var claudeContext: Bool {
@@ -351,14 +393,12 @@ import Observation
     /// "Reconnect": the wrap put back over the status line that took over.
     func reconnectClaudeContext() { switchClaude(.context, true) }
 
-    /// The line under the tools' switch, naming the file it writes.
-    var claudeToolsLine: String { HookInstaller.toolsCaption(claude.displayPath) }
-
     private func switchClaude(_ which: HookInstaller.Switch, _ on: Bool) {
         let refusal: String?
         switch which {
         case .tools: refusal = claude.setTools(on)
         case .context: refusal = claude.setContext(on)
+        case .codex: refusal = claude.setCodex(on)
         case .colors:
             let look = claude.lookInUse()
             refusal = claude.setColors(on, look: look.colors, ink: look.ink)

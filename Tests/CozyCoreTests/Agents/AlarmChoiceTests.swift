@@ -184,4 +184,14 @@ import Testing
         // None waits: nothing.
         #expect(AlarmChoice.waited(tabs: [(a, idle), (b, agent(.working))], selected: a, at: now) == nil)
     }
+
+    @Test func aFailureInTheSelectedTabIsNotShownWhileAnotherTabBeckons() {
+        let a = UUID(), b = UUID()
+        var failed = done(at: 0)
+        failed.apply(.turnFailed(limit: false), at: at(0))
+        #expect(failed.signals(at: at(10)).failed)
+        let signals = AlarmChoice.signals(tabs: [(a, failed), (b, asking(at: 5))], selected: a, at: at(10)) { _ in 100 }
+        #expect(signals.beckon?.light == .asking)
+        #expect(signals.waiting == .none && !signals.failed)
+    }
 }

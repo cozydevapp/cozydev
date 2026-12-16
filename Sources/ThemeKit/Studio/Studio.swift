@@ -646,12 +646,7 @@ public enum Studio {
             lines.append("step \(i) sent at \(Expectations.plain(at)) s: \(Printable.quoted(steps[i].do))")
         }
         lines += gaveUpLines(record.gaveUp)
-        let agentSteps = moment.agent ?? []
-        for (i, at) in record.agentSent.enumerated() {
-            let step = Player.describe(agentSteps[i])
-            lines.append(at.map { "agent step \(i) played at \(Expectations.plain($0)) s: \(step)" }
-                ?? "agent step \(i) was not played: the play ended first")
-        }
+        lines += agentLines(record, moment: moment)
         lines += record.unsent.map { "step \($0) was not sent: the play ended first" }
         lines += record.expectations.map { "expect[\($0.index)] \($0.verdict): \($0.detail)" }
         let route = record.route.map { "\($0.printed) \(Expectations.plain($0.arrived)) s" }
@@ -698,6 +693,17 @@ public enum Studio {
             text: lines.joined(separator: "\n"),
             json: try json(Output(record: record, differences: differences, ended: end, shots: verdicts, pictures: pictures)),
             pictures: pictures, exit: failed ? 1 : 0, origin: Origin(scenes: [baked]))
+    }
+
+    /// A line for each of an agent's steps: the second the player ran it at, or that the play ended first. A glyph
+    /// theme's stage says them alike.
+    static func agentLines(_ record: StageRecord, moment: Moment) -> [String] {
+        let agentSteps = moment.agent ?? []
+        return record.agentSent.enumerated().map { i, at in
+            let step = Player.describe(agentSteps[i])
+            return at.map { "agent step \(i) played at \(Expectations.plain($0)) s: \(step)" }
+                ?? "agent step \(i) was not played: the play ended first"
+        }
     }
 
     /// Wall seconds `stage` waits for the app's socket to answer before it says nothing listens.

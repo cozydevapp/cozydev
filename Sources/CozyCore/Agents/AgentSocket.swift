@@ -21,10 +21,18 @@ public enum AgentSocket {
         public var pid: pid_t
         /// `pid` first, then its parents, as `ProcessAncestry.chain` gives them.
         public var ancestry: [pid_t]
+        /// Each one's executable name, in `ancestry`'s order, "" for one that was gone when the snapshot was taken:
+        /// the agent's process is told from a shell by it after the helper has gone.
+        public var commands: [String]
+        /// Each one's start time from the kernel, in `ancestry`'s order, 0 for one that was gone: a pid used again
+        /// by another process since is told from the one the snapshot saw by it.
+        public var started: [Double]
 
-        public init(pid: pid_t, ancestry: [pid_t]) {
+        public init(pid: pid_t, ancestry: [pid_t], commands: [String] = [], started: [Double] = []) {
             self.pid = pid
             self.ancestry = ancestry
+            self.commands = commands
+            self.started = started
         }
 
         public func descends(from ancestor: pid_t) -> Bool {
@@ -145,14 +153,15 @@ public final class AgentServer {
         if lstat(path, &info) == 0, info.st_ino == inode, info.st_mode & S_IFMT == S_IFSOCK { unlink(path) }
     }
 
-    /// The peer of an accepted connection, when it is this user's and the kernel still knows its pid.
+    /// The peer of an accepted connection, when it is this user's and the kernel still knows its pid, with its
+    /// parents' names and start times.
     private static func peer(of client: Int32) -> AgentSocket.Peer? {
         var uid: uid_t = 0, gid: gid_t = 0
         guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else { return nil }
         var pid: pid_t = 0
         var size = socklen_t(MemoryLayout<pid_t>.size)
         guard getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return nil }
-        return AgentSocket.Peer(pid: pid, ancestry: ProcessAncestry.chain(from: pid, parent: ProcessAncestry.parent(of:)))
+        return ProcessAncestry.snapshot(of: pid)
     }
 
     private static func serve(

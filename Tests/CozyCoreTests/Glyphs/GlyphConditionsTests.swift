@@ -122,4 +122,83 @@ import Testing
         #expect(!meteors(sky: 1).isEmpty)
         #expect(meteors(sky: 0).isEmpty)
     }
+
+    /// A failed turn is a finish too: a theme without the word `failed` shows it as one, and a theme that draws the
+    /// failure itself keeps its calm finish to `done,!failed`.
+    @Test func aFailureIsDoneTooSoAThemeWithoutTheWordShowsItAsAFinish() {
+        var signals = SceneSignals()
+        signals.waiting = .done
+        signals.waitingSince = Self.now
+        signals.failed = true
+        let c = conditions(signals)
+        #expect(c.holds(["done"]))
+        #expect(c.holds(["failed"]))
+        #expect(!c.holds(["done", "!failed"]))
+        // A mark of failure on a wait that is no longer done is no failure.
+        signals.waiting = .none
+        #expect(!conditions(signals).holds(["failed"]))
+    }
+
+    /// A session that rests against the usage limit has not finished, nor failed: the limit is a word of its own.
+    @Test func theLimitIsNeitherDoneNorFailed() {
+        var signals = SceneSignals()
+        signals.limitedSince = Self.now.addingTimeInterval(-60)
+        let c = conditions(signals)
+        #expect(c.holds(["limited"]))
+        #expect(c.holds(["!done", "!failed"]))
+        #expect(!conditions().holds(["limited"]))
+    }
+
+    /// A session that works and has said nothing for ten minutes is stalled; the word reads the number `quiet`, so
+    /// a pinned quiet moves it with no stamp at all.
+    @Test func aSessionIsStalledFromTenQuietMinutes() {
+        func quiet(_ seconds: TimeInterval) -> GlyphConditions {
+            var signals = SceneSignals()
+            signals.quietSince = Self.now.addingTimeInterval(-seconds)
+            return conditions(signals)
+        }
+        #expect(!quiet(9 * 60 + 59).holds(["stalled"]))
+        #expect(quiet(10 * 60).holds(["stalled"]))
+        #expect(!conditions().holds(["stalled"]))
+        var pinned = SceneSignals()
+        pinned.numbers["quiet"] = 12
+        #expect(conditions(pinned).holds(["stalled"]))
+    }
+
+    /// A count pinned by name wins over the signals' own, and the plan's words follow it: `planned` and the number of
+    /// the same name.
+    @Test func aPinnedCountWinsAndPlannedFollowsIt() {
+        var signals = SceneSignals()
+        signals.sessions.asking = 1
+        #expect(!conditions(signals).holds(["planned"]))
+        #expect(conditions(signals).count(.sessionsAsking) == 1)
+        signals.counts["sessionsAsking"] = 3
+        signals.counts["steps"] = 5
+        let c = conditions(signals)
+        #expect(c.count(.sessionsAsking) == 3)
+        #expect(c.number(.sessionsAsking) == 3)
+        #expect(c.count(.steps) == 5)
+        #expect(c.holds(["planned"]))
+        // A plan of the signals' own counts its steps as they are, at most the cap.
+        var plan = SceneSignals()
+        plan.steps = 40
+        plan.stepsDone = 30
+        #expect(conditions(plan).count(.steps) == SceneSignals.stepCap)
+        #expect(conditions(plan).holds(["planned"]))
+    }
+
+    /// The three new events are stamped by the signals, and a firing by name wins when it is the later.
+    @Test func aNewEventsStampIsTheSignalsOrTheOneFired() {
+        var signals = SceneSignals()
+        signals.interruptedAt = Self.now.addingTimeInterval(-30)
+        signals.stepDoneAt = Self.now.addingTimeInterval(-20)
+        signals.resumedAt = Self.now.addingTimeInterval(-10)
+        func stamp(_ name: String) -> Date? { conditions(signals).stamp(named: name) }
+        #expect(stamp("interrupted") == Self.now.addingTimeInterval(-30))
+        #expect(stamp("stepDone") == Self.now.addingTimeInterval(-20))
+        #expect(stamp("resumed") == Self.now.addingTimeInterval(-10))
+        signals.fired["stepDone"] = Self.now
+        #expect(stamp("stepDone") == Self.now)
+        #expect(GlyphConditions.knows("interrupted") && GlyphConditions.knows("stepDone"))
+    }
 }

@@ -23,6 +23,10 @@ import CozyCore
 public final class SceneEngine {
     /// What every window shows; `replace(content:)` swaps it.
     public private(set) var content: SceneContent
+
+    /// Whether the content is a glyph theme, also under `LoadedScene`: only such a scene reads what the sum of every
+    /// agent gives, and the man's themes read what they read before.
+    public var contentIsGlyphs: Bool { ((content as? LoadedScene)?.content ?? content) is GlyphScene }
     let renderer: SceneRenderer
     let system: SystemMotionState
     /// When the engine was made; frame times and stats times count from here.

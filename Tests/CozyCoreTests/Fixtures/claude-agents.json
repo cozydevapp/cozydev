@@ -1,0 +1,21 @@
+[
+ {
+  "cwd": "x",
+  "kind": "interactive",
+  "name": "x",
+  "pid": 85921,
+  "sessionId": "56f7e997-505c-04d2-e705-2ae2dc7a91da",
+  "startedAt": 1797438743775,
+  "status": "busy"
+ },
+ {
+  "cwd": "x",
+  "kind": "interactive",
+  "name": "x",
+  "pid": 88504,
+  "sessionId": "6a01cd88-928f-72ce-5a07-005339439f70",
+  "startedAt": 1797438925084,
+  "status": "waiting",
+  "waitingFor": "permission prompt"
+ }
+]

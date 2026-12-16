@@ -1,0 +1,24 @@
+{
+ "agent_id": "6388ea43519798fbd",
+ "agent_type": "general-purpose",
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "PreToolUse",
+ "model": "x",
+ "permission_mode": "default",
+ "prompt_id": "ee85b849-b7b4-7fd9-b4f0-b9f0255f0c32",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "tool_input": {
+  "command": "x",
+  "description": "x"
+ },
+ "tool_name": "Bash",
+ "tool_use_id": "toolu_35796LE6214MKOVQvk4VwsSl",
+ "transcript_path": "x"
+}

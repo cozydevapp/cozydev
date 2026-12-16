@@ -1,0 +1,37 @@
+{
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "PreToolUse",
+ "model": "x",
+ "permission_mode": "default",
+ "prompt_id": "0e1cf8b8-2d46-af64-db3d-e40bff64943a",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "tool_input": {
+  "questions": [
+   {
+    "header": "x",
+    "multiSelect": false,
+    "options": [
+     {
+      "description": "x",
+      "label": "x"
+     },
+     {
+      "description": "x",
+      "label": "x"
+     }
+    ],
+    "question": "x"
+   }
+  ]
+ },
+ "tool_name": "AskUserQuestion",
+ "tool_use_id": "toolu_09Gm4nLo6HGgHVBvxyGLuzQ8",
+ "transcript_path": "x"
+}

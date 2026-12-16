@@ -1,0 +1,30 @@
+{
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "duration_ms": 72,
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "PostToolUse",
+ "model": "x",
+ "permission_mode": "default",
+ "prompt_id": "77e71c8e-f0ae-2f1b-e714-ab84c75dfc1b",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "tool_input": {
+  "command": "x",
+  "description": "x"
+ },
+ "tool_name": "Bash",
+ "tool_response": {
+  "interrupted": false,
+  "isImage": false,
+  "noOutputExpected": true,
+  "stderr": "x",
+  "stdout": "x"
+ },
+ "tool_use_id": "toolu_20DDISnfvHZ3i5O2QRGaYz3H",
+ "transcript_path": "x"
+}

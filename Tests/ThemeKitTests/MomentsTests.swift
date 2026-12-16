@@ -470,7 +470,8 @@ import Testing
 
     @Test func aScenesMomentWithANumberOrFireStepIsRefused() throws {
         let tinyDoc = try TempTheme().bake().doc
-        for word in ["number waited 30", "fire meteor"] {
+        // The man's themes read no sessions, plan or limit either.
+        for word in ["number waited 30", "fire meteor", "count steps 5", "limit 45"] {
             let moment = try recipe(#""at": "2026-10-26T13:00", "steps": [{"at": 1, "do": "\#(word)"}]"#)
             let problems = Moments.problems(moment, doc: tinyDoc)
             #expect(problems.contains { $0.contains("glyph theme's word") }, "\(word): \(problems)")

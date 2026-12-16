@@ -51,3 +51,20 @@ import Testing
         #expect(ProcessAncestry.parent(of: 999_999) == nil)
     }
 }
+
+@Suite struct ProcessSnapshotTests {
+    @Test func theSnapshotNamesEachParentAndWhenItStarted() throws {
+        // The app takes this on accept, while the helper still waits: after it has gone, the names tell the agent
+        // from a shell and the start times tell it from a process that took its pid since.
+        let me = getpid()
+        let peer = ProcessAncestry.snapshot(of: me)
+        #expect(peer.ancestry == ProcessAncestry.chain(from: me, parent: ProcessAncestry.parent(of:)))
+        #expect(peer.commands.count == peer.ancestry.count)
+        #expect(peer.started.count == peer.ancestry.count)
+        let name = try #require(peer.commands.first)
+        #expect(!name.isEmpty && ProcessInfo.processInfo.processName.hasPrefix(name))
+        #expect(peer.started.allSatisfy { $0 > 0 })
+        #expect(AgentProcess.isStill(me, in: peer, startOf: ProcessAncestry.startTime(of:)))
+        #expect(ProcessAncestry.startTime(of: 999_999) == nil)
+    }
+}
