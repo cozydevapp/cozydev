@@ -147,4 +147,36 @@ import Testing
         let lint = GlyphMoments.lint(pins("hungry", "number hunger 3", holds: ["shows:waits"]), theme: theme)
         #expect(lint.contains { $0.detail.contains("hunger") }, "\(lint)")
     }
+
+    @Test func aLandedLineSaysThePinnedNumbersAndTheFiredEvents() throws {
+        // A theme written here whose layer follows `worked` and which has the event `owl`; a moment that pins `worked`
+        // and fires `owl` at a second.
+        let body = """
+            g.event("owl", {every: 240});
+              g.particles({name: "sparks", count: 20, area: "scene", velocity: [0, 1], spread: 0, life: 2, mark: "dot", ink: white})
+                .follows({param: "count", of: "worked", line: [[0, 0], [24, 40]]});
+              g.clip("hoot", {seconds: 0.5, every: 4}, (f) => f.put(2, 2, {mark: "dot", ink: white})).on("owl");
+            """
+        let moments = #"""
+            {"moments": [{"name": "pinned", "at": "2026-12-21T22:00", "steps": [
+              {"at": 0, "do": "number worked 12"}, {"at": 1, "do": "fire owl"}], "watch": {"from": 0, "to": 2}}]}
+            """#
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#,
+            files: [
+                "t.js": GlyphDensityBakeTests.source(canvas: GlyphToneBakeTests.canvas, body: body), "moments.json": moments,
+            ])
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-pinned-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let look = try GlyphStudio.look(
+            folder: folder.url, moment: "pinned", tick: 72, region: "window", out: out.appendingPathComponent("look"))
+        let landed = try #require(look.text.split(separator: "\n").first.map(String.init))
+        #expect(landed.contains("number:worked=12") && landed.contains("fired:owl@1"), "\(look.text)")
+        // A moment that fires nothing before the tick says nothing of it.
+        let early = try GlyphStudio.look(
+            folder: folder.url, moment: "pinned", tick: 12, region: "window", out: out.appendingPathComponent("early"))
+        #expect(!early.text.contains("fired:"), "\(early.text)")
+        let clip = try GlyphStudio.clip(folder: folder.url, moment: "pinned", region: "window", out: out.appendingPathComponent("clip"))
+        #expect(clip.text.contains("number:worked=12") && clip.text.contains("fired:owl@1"), "\(clip.text)")
+    }
 }

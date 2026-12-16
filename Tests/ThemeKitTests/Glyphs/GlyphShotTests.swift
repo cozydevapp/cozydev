@@ -90,6 +90,69 @@ import Testing
             h: Int((4 * reach).rounded())))
     }
 
+    /// A theme written here: a tone layer `patch` of two tone cells (3, 2) and (8, 6) on a canvas of 20 × 20 cells of 4 pt
+    /// in tone 2 (a tone cell is 2 pt), laid in a surface that ramps to white.
+    private func toneTheme() throws -> GlyphTheme {
+        let body = """
+            const stone = g.surface({ramp: [0, white]});
+              g.toneStill("patch", {}, (f) => { f.tone(3, 2, {surface: stone, tone: 1}); f.tone(8, 6, {surface: stone, tone: 1}); });
+            """
+        let folder = try GlyphToneBakeTests.folder(body)
+        return try GlyphBake.theme(folder: folder.url)
+    }
+
+    @Test func aToneLayersRegionIsWhereItDraws() throws {
+        let theme = try toneTheme()
+        let options = Self.options(seconds: 0)
+        let rect = try GlyphShot.rect("layer:patch", theme: theme, options: options, tick: 0, scale: 2)
+        var bare = theme
+        bare.stack.removeAll { if case .layer(let layer) = $0 { return layer.name == "patch" } else { return false } }
+        let with = try GlyphShot.shot(theme: theme, options: options, signalsAt: 0, renderer: renderer).image
+        let without = try GlyphShot.shot(theme: bare, options: options, signalsAt: 0, renderer: renderer).image
+        var low = (x: Int.max, y: Int.max), high = (x: -1, y: -1)
+        for i in 0..<(with.width * with.height) where with.pixels[(4 * i)..<(4 * i + 4)] != without.pixels[(4 * i)..<(4 * i + 4)] {
+            low = (min(low.x, i % with.width), min(low.y, i / with.width))
+            high = (max(high.x, i % with.width), max(high.y, i / with.width))
+        }
+        #expect(high.x >= 0, "the patch drew nothing")
+        // Over what it draws, and not a glyph cell (4 pt, 8 px at most here) beyond.
+        let slack = 8 * Int(GlyphShot.grid(theme: theme, options: options, scale: 2).fit.scale.rounded(.up))
+        #expect(rect.x <= low.x && rect.y <= low.y && rect.x + rect.w > high.x && rect.y + rect.h > high.y, "\(rect) \(low) \(high)")
+        #expect(low.x - rect.x <= slack && low.y - rect.y <= slack && rect.x + rect.w - 1 - high.x <= slack
+            && rect.y + rect.h - 1 - high.y <= slack, "\(rect) \(low) \(high)")
+    }
+
+    @Test func aBoxRegionIsTheWindowsPixelsItNames() throws {
+        let theme = Self.whole
+        let options = Self.options(seconds: 0)
+        #expect(try GlyphShot.rect("100,40,300,200", theme: theme, options: options, tick: 0, scale: 2)
+            == PixelRect(x: 100, y: 40, w: 300, h: 200))
+        // Clipped to the 1920 × 1200 frame like any other region.
+        #expect(try GlyphShot.rect("1800,1100,500,500", theme: theme, options: options, tick: 0, scale: 2)
+            == PixelRect(x: 1800, y: 1100, w: 120, h: 100))
+        let refusal = #expect(throws: StudioError.self) {
+            try GlyphShot.rect("2000,10,50,50", theme: theme, options: options, tick: 0, scale: 2)
+        }
+        #expect("\(refusal!)".contains("1920 × 1200"), "\(String(describing: refusal))")
+    }
+
+    @Test func theWindowRegionIsTheWholeFrame() throws {
+        let options = Self.options(seconds: 0)
+        #expect(try GlyphShot.rect("window", theme: Self.whole, options: options, tick: 0, scale: 2)
+            == PixelRect(x: 0, y: 0, w: 1920, h: 1200))
+    }
+
+    @Test func aGlyphThemeRefusesManAndPlaceNamingItsLayers() throws {
+        let theme = try toneTheme()
+        for region in ["man", "place:home:10"] {
+            let refusal = #expect(throws: StudioError.self) {
+                try GlyphShot.rect(region, theme: theme, options: Self.options(seconds: 0), tick: 0, scale: 2)
+            }
+            let text = "\(refusal!)"
+            #expect(text.contains("layer:<name>") && text.contains("no places") && text.contains("patch"), "\(text)")
+        }
+    }
+
     /// A PNG's pixels, as RGBA bytes in rows from the top.
     static func pixels(_ png: Data) throws -> [UInt8] {
         let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))

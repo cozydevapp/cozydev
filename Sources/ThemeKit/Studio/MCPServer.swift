@@ -161,7 +161,9 @@ public final class MCPServer {
     ]
     static let regionText =
         "man, item:<id>, place:<name>:<margin>, a watch's rectangle right:<n>,up:<n>,<w>x<h> (from the right edge and "
-            + "the horizon) or a box <x>,<y>,<w>,<h> in the window's pixels, as zoom counts them"
+            + "the horizon) or a box <x>,<y>,<w>,<h> in the window's pixels, as zoom counts them. A glyph theme takes canvas, "
+            + "strip, core, window, layer:<name> (a layer's own box, a tone layer's included) or a box, in the window's "
+            + "pixels, two a point; it refuses man and place: (its man is its own layer)"
 
     static let tools: [Tool] = [
         Tool(
@@ -184,7 +186,7 @@ public final class MCPServer {
                 "from": number("The scene's second the clip starts at; needed with to for a moment without a watch"),
                 "to": number("The scene's second the clip ends at"),
                 "every": integer("Ticks between two cells"),
-                "region": string("The region, \(regionText); by default the watch's first, else man"),
+                "region": string("The region, \(regionText); by default the watch's first, else man (core for a glyph theme)"),
                 "around": integer("A tick to show as a strip of five cells around it"),
                 "sheets": integer("How many sheets of twelve cells a clip has at most, 1 to 16; 4 without it"),
                 "values": valuesObject, "out": out,

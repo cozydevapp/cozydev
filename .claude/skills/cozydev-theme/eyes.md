@@ -50,6 +50,10 @@ cozydev-theme look Themes/lighthouse --moment tea-break --out <folder>
 cozydev-theme clip Themes/lighthouse --moment tea-then-asking --out <folder>
 # any box of the window as the region, in its pixels as --zoom counts them: here the strip right of the text
 cozydev-theme clip Themes/lighthouse --moment tea-then-asking --region 710,0,250,600 --out <folder>
+# a glyph theme's regions: canvas, strip, core (the default), window, layer:<name> (the box a layer draws on the frames
+# shown, a tone layer's too, e.g. layer:visit) or a box in the window's pixels, two a point; man and place:<name> are
+# refused, its man being its own layer. Its landed line says what the moment pinned: number:<name>=<v>, fired:<event>@<s>
+cozydev-theme clip Samples/crystal --moment visit --region layer:visit --out <folder>
 # which thing lies at a pixel, front to back, with the rows that made it; --row <file>:<line> for what a row draws
 cozydev-theme what Themes/lighthouse --moment noon --at 640,420
 # what lies under each column of his lowest pixels (or an item's: --rests item:<id>), front to back

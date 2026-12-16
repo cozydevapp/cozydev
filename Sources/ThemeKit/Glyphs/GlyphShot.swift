@@ -178,15 +178,37 @@ public enum GlyphShot {
     // MARK: Regions
 
     /// The names a region is given by, as a refusal lists them.
-    static let regionNames = "canvas, strip, core or layer:<name>"
+    static let regionNames =
+        "canvas, strip, core, window, layer:<name> or a box <x>,<y>,<w>,<h> in the window's pixels (two a point)"
 
     /// A region's box in the image's pixels (`scale` a point), clipped to the image. The strip is every column the scene
     /// draws (its area and the fade), the whole height; the canvas is the canvas's cells where the grid lays them; the
     /// core is 240 × 600 of the theme's points (its scale times that on the screen) at the window's right edge, by the
     /// canvas's anchor, whatever the canvas's own size; a layer's box is that of its cells (a free layer's of its
     /// marks), each at its place in the whole canvas (its tile's origin added), over every frame of a still, parts or
-    /// clip, and over the frame a loop shows on `tick`.
+    /// clip, and over the frame a loop shows on `tick`; a tone layer's is that of its tone cells, each its step's
+    /// square of the theme's tone cells. The window is the whole frame, and a box `<x>,<y>,<w>,<h>` is of the window's
+    /// pixels, as the zoom counts them, clipped to the frame. A glyph theme has no engine man and no places: its man is
+    /// its own layer.
     static func rect(_ name: String, theme: GlyphTheme, options: ShotOptions, tick: Int, scale: Int) throws -> PixelRect {
+        let frameWidth = options.width * scale, frameHeight = options.height * scale
+        if name == "window" { return PixelRect(x: 0, y: 0, w: frameWidth, h: frameHeight) }
+        if case .box(let x, let y, let w, let h)? = Studio.region(name) {
+            let box = PixelRect(x: x, y: y, w: w, h: h).clipped(frameWidth, frameHeight)
+            guard !box.isEmpty else {
+                throw StudioError(
+                    "the box \(Printable.quoted(name)) lies outside the frame, which is \(frameWidth) × \(frameHeight) "
+                        + "pixels (two a point)")
+            }
+            return box
+        }
+        if name == "man" || name.hasPrefix("place:") {
+            let names = theme.layers.map(\.name)
+            throw StudioError(
+                "a glyph theme has no \(name == "man" ? "engine man" : "places"): its man is the theme's own layer "
+                    + "(layer:<name>), and it has no places; its layers are "
+                    + (names.isEmpty ? "none" : names.map(Printable.name).joined(separator: ", ")))
+        }
         let grid = Self.grid(theme: theme, options: options, scale: scale)
         guard grid.columns > 0, grid.rows > 0 else {
             throw StudioError("the window has no strip: the text reaches its right edge, so no region has a cell")
@@ -229,6 +251,32 @@ public enum GlyphShot {
             let frames = layer.kind == .loop
                 ? [GlyphPlayer.loopFrame(of: layer, tick: tick)].filter(layer.frames.indices.contains)
                 : Array(layer.frames.indices)
+            if let tone = layer.tone {
+                // Tone cells of the drawn density, `step` of them a side, counted from the canvas's corner.
+                let size = theme.canvas.toneCell ?? theme.canvas.cell
+                let side = (w: Double(size.width) / grid.fit.density, h: Double(size.height) / grid.fit.density)
+                var low = (column: Int.max, row: Int.max), high = (column: Int.min, row: Int.min)
+                for index in frames where layer.frames.indices.contains(index) {
+                    let f = layer.frames[index]
+                    let held = layer.cells.count / GlyphToneCell.recordBytes
+                    for i in max(f.first, 0)..<max(min(f.first + f.puts, held), max(f.first, 0)) {
+                        let c = GlyphToneCell.at(i, in: layer.cells)
+                        low = (min(low.column, c.column), min(low.row, c.row))
+                        high = (max(high.column, c.column), max(high.row, c.row))
+                    }
+                }
+                guard low.column <= high.column else {
+                    throw StudioError(
+                        "\(Printable.name(wanted)) has no tone cells"
+                            + (layer.kind == .loop ? " in the frame tick \(tick) shows" : ""))
+                }
+                let step = Double(tone.step)
+                box = (
+                    canvasX + Double(low.column) * step * side.w, canvasY + Double(low.row) * step * side.h,
+                    Double(high.column - low.column + 1) * step * side.w,
+                    Double(high.row - low.row + 1) * step * side.h)
+                break
+            }
             if layer.free {
                 // Its marks' own boxes, each its size across about its centre.
                 var low = (x: Double.infinity, y: Double.infinity), high = (x: -Double.infinity, y: -Double.infinity)

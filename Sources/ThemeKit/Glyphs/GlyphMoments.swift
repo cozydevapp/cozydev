@@ -324,6 +324,18 @@ public enum GlyphMoments {
             + (words.isEmpty ? "nothing" : words.map(Printable.atom).joined(separator: ", "))
     }
 
+    /// What a moment pinned, as its landed line says it: the numbers of the run's last sample as `number:<name>=<v>`, and
+    /// each `fire <event>` step applied by then as `fired:<event>@<s>`.
+    static func pinned(_ run: GlyphMomentRun) -> [String] {
+        let numbers = (run.samples.last?.state ?? []).filter { $0.hasPrefix(GlyphScene.numberPrefix) }
+        let fired = run.appliedSteps.compactMap { step -> String? in
+            let words = step.word.split(separator: " ").map(String.init)
+            guard words.count == 2, words[0] == "fire" else { return nil }
+            return "fired:\(words[1])@\(Expectations.plain(step.seconds))"
+        }
+        return numbers + fired
+    }
+
     // MARK: Finding them
 
     /// The theme folder's own moments; none when it has no file.
@@ -415,6 +427,10 @@ final class GlyphMomentRun {
     /// The steps whose `when` did not hold within their wait.
     private(set) var gaveUp: [Int] = []
     var appliedSeconds: [Double?] { appliedAt.map { $0.map { Double($0) / StudioRun.perSecond } } }
+    /// The steps applied so far, each as its word and the second it was applied.
+    var appliedSteps: [(word: String, seconds: Double)] {
+        zip(steps, appliedSeconds).compactMap { step, seconds in seconds.map { (step.do, $0) } }
+    }
 
     private let plumbing: Plumbing
     private let steps: [Moment.Step]

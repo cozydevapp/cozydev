@@ -81,9 +81,15 @@ public enum GlyphStudio {
             .filter { !$0.hasPrefix(GlyphScene.windPrefix) && !$0.hasPrefix(GlyphScene.numberPrefix) } ?? []
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
-            + "; " + GlyphShot.said(theme: theme, options: run.options)
+            + "; " + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options)
         return try looked(
             image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, zoom: zoomed, out: out)
+    }
+
+    /// "pinned number:worked=300, fired:visit@1; ", or nothing when the moment pinned nothing.
+    private static func pinnedText(_ run: GlyphMomentRun) -> String {
+        let pinned = GlyphMoments.pinned(run)
+        return pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; "
     }
 
     /// A `--zoom` as `<x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point), or the refusal that says so.
@@ -182,7 +188,7 @@ public enum GlyphStudio {
         return try contactSheets(
             region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: moment.name,
             head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s; "
-                + GlyphShot.said(theme: theme, options: run.options),
+                + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options),
             out: out
         ) { ticks in
             try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
@@ -203,10 +209,11 @@ public enum GlyphStudio {
     }
 
     /// The region `rect` of the frames `draw` gives, on every `every`th tick from `first` to `last`, as numbered cells
-    /// on contact sheets written into `out`.
+    /// on contact sheets written into `out`. The head is read after the frames are drawn, as a moment's run says what it
+    /// pinned only then.
     private static func contactSheets(
-        region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, moment: String, head: String,
-        out: URL, draw: ([Int]) throws -> [RGBAImage]
+        region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, moment: String,
+        head: @autoclosure () -> String, out: URL, draw: ([Int]) throws -> [RGBAImage]
     ) throws -> StudioOutput {
         let sheetCount = sheets ?? Pictures.mostSheets
         // A cell is the region at two pixels a point, or at one when two would not fit a sheet.
@@ -246,7 +253,7 @@ public enum GlyphStudio {
                     + "\(halve ? "one pixel" : "two pixels") a point"))
         }
         struct Output: Encodable { var ticks: [Int], every: Int, pictures: [Picture] }
-        let lines = [head] + pictures.map { "\($0.path)  \($0.line)" }
+        let lines = [head()] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
             text: lines.joined(separator: "\n"), json: try Studio.json(Output(ticks: ticks, every: step, pictures: pictures)),
             pictures: pictures, origin: Origin(scenes: []))
