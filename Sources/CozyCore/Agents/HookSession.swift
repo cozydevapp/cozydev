@@ -5,7 +5,7 @@ import Foundation
 /// session outside any tab is one alone.
 ///
 /// An open call ends with its end, the turn's end, an interruption, the session's end or `dropWork()`; a subagent
-/// with its stop, an interruption, the session's end or `dropWork()`. Neither ends because time passed: a build may
+/// with its stop, the session's end or `dropWork()`. Neither ends because time passed: a build may
 /// run for an hour. Only a compaction nobody ended is let go after `TabAgent.hookSilence`.
 public struct HookSession: Equatable, Sendable {
     /// What one event did that the holder of the session may answer.
@@ -64,6 +64,12 @@ public struct HookSession: Equatable, Sendable {
 
     @discardableResult public mutating func apply(_ event: HookEvent, at date: Date) -> Applied {
         settle(at: date)
+        // A stop for an id never started (Claude Code sends one after every turn) opens nothing, ends nothing and
+        // stamps nothing; it is remembered only so that a start heard after it opens nothing either.
+        if case .agentStopped(let agent) = event, heard[agent] == nil {
+            Self.remember(agent, in: &stoppedAgents)
+            return Applied()
+        }
         heardAt = date
         switch event {
         case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = date
@@ -110,8 +116,6 @@ public struct HookSession: Equatable, Sendable {
             hear(agent, at: date)
             applied.openedWork = !stoppedAgents.contains(agent)
         case .agentStopped(let agent):
-            // A stop for an id never started (Claude Code sends one after every turn) opens nothing and ends
-            // nothing; it is remembered only so that a start heard after it opens nothing either.
             heard[agent] = nil
             Self.remember(agent, in: &stoppedAgents)
         case .compactStarted:
@@ -127,9 +131,9 @@ public struct HookSession: Equatable, Sendable {
             // The turn is over, whether it ended well or not: a call still open is one whose end was lost.
             calls = [:]
         case .interrupted:
-            // A denial or an Esc ends the turn with no Stop, and its subagents with it.
+            // A denial or an Esc ends the turn with no Stop, and an Esc'd call gets no end of its own. A subagent
+            // is not ended: one in the background runs on, and one in the foreground sends its own stop.
             calls = [:]
-            heard = [:]
         case .status(let id, let percent, _):
             // A reading of another session is that session's start, as `sessionStart` with another id is.
             if let old = session, old != id {

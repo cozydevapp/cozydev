@@ -67,8 +67,9 @@ import Testing
         #expect(s.nextChange(after: at(600)) == nil)
     }
 
-    @Test func anInterruptEndsTheTurnsCallsAndSubagents() throws {
-        // A denial and an Esc send an Interrupt and no Stop, in both agents.
+    @Test func anInterruptEndsTheTurnsCallsButNotItsSubagents() throws {
+        // A denial and an Esc send an Interrupt and no Stop, in both agents, and an Esc'd tool gets no PostToolUse.
+        // A subagent in the background runs on after an Esc, and one in the foreground sends its own stop.
         let interrupts = [try ClaudeFixtures.event("Interrupt-stop"), try ClaudeFixtures.event("Interrupt-permission_denied"),
                           try CodexFixtures.event("Interrupt")]
         for interrupt in interrupts {
@@ -77,7 +78,10 @@ import Testing
             s.apply(.toolStarted(call: "c1", kind: .command), at: at(1))
             s.apply(.agentStarted("ag"), at: at(1))
             s.apply(try #require(interrupt), at: at(5))
-            #expect(s.tool(at: at(7)) == .none && s.agents == 0, "\(String(describing: interrupt))")
+            #expect(s.tool(at: at(7)) == .none, "\(String(describing: interrupt))")
+            #expect(s.agents == 1 && s.agentIDs == ["ag"], "\(String(describing: interrupt))")
+            s.apply(.agentStopped("ag"), at: at(9))
+            #expect(s.agents == 0, "\(String(describing: interrupt))")
         }
     }
 

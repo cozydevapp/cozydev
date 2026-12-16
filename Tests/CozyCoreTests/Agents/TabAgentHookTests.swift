@@ -146,6 +146,8 @@ import Testing
         #expect(a.signals(at: at(12)) == before.signals(at: at(12)))
         #expect(a.dot(at: at(12)) == before.dot(at: at(12)) && a.waitingSince == before.waitingSince)
         #expect(a.nextChange(after: at(11)) == before.nextChange(after: at(11)))
+        // It stamps nothing either: the activity a theme reads is the turn's, not this stop's.
+        #expect(a.eventAt == before.eventAt && a.hooks.heardAt == before.hooks.heardAt)
     }
 
     @Test func aChildRecordIsNoSubagentWithoutHooks() {
