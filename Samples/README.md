@@ -117,5 +117,15 @@ scene belongs to its step; a later step redraws its own.
   sparks up and turns the column red. Its moments: night, dusk and day, the question and the urgency in each, and a
   full and a new moon (`number moonlight`). `SampleTests` holds its density 1 to its caps and its check.
 
+- `crystal/`: a mossy stone in a dark wood with a crystal druse on it that grows with the day's work (`worked`, and
+  `weekday` for which day's growth), a lantern hung in a tree, frost that spreads over the stone while the agent waits
+  (`waited`), a visitor who walks in with a mug, looks up, sips and goes (an event of its own, fired by name), and a gap
+  in the canopy where the real moon stands, at its own bearing, elevation and phase (`moonBearing`, `moonElevation`,
+  `moonPhase`, `moonlight`), cut by the needles around it. It shows how far the glyph engine's signals reach into one
+  scene: numbers that grow a form, wait on a stone and place a moon, and an event that plays under a question without
+  breaking it. Its case, `crystal-night` in `gates.json`, is a clear night with the druse grown whole, the moon in the
+  gap and the visit fired at 1 s and then asked at 12 s, so the grown form, the moon and the visitor are all in the
+  window that is measured.
+
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
