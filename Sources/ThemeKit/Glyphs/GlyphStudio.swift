@@ -315,6 +315,8 @@ public enum GlyphStudio {
 
     /// The most hours `events` looks ahead for a glyph theme: two weeks, as a scene's `--days` does.
     public static let mostEventHours = Events.mostDays * 24
+    /// How many whole seconds before an event the `--at` that `events` suggests lies.
+    static let leadSeconds = 2.0
 
     /// `cozydev-theme events <glyph theme folder> [--at <time>] [--hours <n>] [--value <name>=<value>]…`: each of the
     /// theme's own timed events (`g.event(name, {every})`) from `at` for `hours` hours, a line each with its Stockholm
@@ -341,24 +343,32 @@ public enum GlyphStudio {
         clock.locale = Locale(identifier: "en_US_POSIX")
         clock.timeZone = ShotOptions.stockholmZone
         clock.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        struct Line: Encodable { var world: String, second: Double, tick: Int }
+        struct Line: Encodable { var world: String, second: Double, tick: Int, pin: String, pinSecond: Double }
         struct Event: Encodable { var name: String, every: Double, comes: [Line] }
         var found: [Event] = []
         var text: [String] = []
         for event in theme.events {
             let lines = event.comes(from: start, through: end).map { date -> Line in
                 let tick = Int((date.timeIntervalSince(start) * Double(FrameSchedule.ticksPerSecond) - 1e-6).rounded(.up))
-                return Line(world: clock.string(from: date), second: Double(tick) / Double(FrameSchedule.ticksPerSecond), tick: tick)
+                // A shot far from `at` would run a very long film from 0: `pin` is a whole second two before the event,
+                // at which a film from 0 reaches it in a few seconds.
+                let pin = Date(timeIntervalSince1970: date.timeIntervalSince1970.rounded(.down) - leadSeconds)
+                let pinTick = Int((date.timeIntervalSince(pin) * Double(FrameSchedule.ticksPerSecond) - 1e-6).rounded(.up))
+                return Line(
+                    world: clock.string(from: date), second: Double(tick) / Double(FrameSchedule.ticksPerSecond), tick: tick,
+                    pin: clock.string(from: pin), pinSecond: Double(pinTick) / Double(FrameSchedule.ticksPerSecond))
             }
             found.append(Event(name: event.name, every: event.every, comes: lines))
             let name = Printable.name(event.name)
             if lines.isEmpty { text.append("\(name): none in \(Moments.plain(hours)) h from \(clock.string(from: start))") }
             for line in lines {
-                text.append("\(name)  \(line.world)  scene second \(Moments.plain((line.second * 1000).rounded() / 1000)) (tick \(line.tick))")
+                text.append("\(name)  \(line.world)  scene second \(Moments.plain((line.second * 1000).rounded() / 1000)) (tick \(line.tick)); --at \(line.pin) has it at second \(Moments.plain((line.pinSecond * 1000).rounded() / 1000))")
             }
         }
         if theme.events.isEmpty { text.append("the theme has no timed events") }
-        else { text.append("(scene seconds count from \(clock.string(from: start)): shot --at that time --film --from 0 --to <s>)") }
+        else {
+            text.append("(scene seconds count from \(clock.string(from: start)), as a film from 0 with --at that time counts them)")
+        }
         struct Report: Encodable { var from: String, hours: Double, events: [Event] }
         return StudioOutput(
             text: text.joined(separator: "\n"),
