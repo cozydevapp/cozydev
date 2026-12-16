@@ -257,7 +257,7 @@ public struct TabAgent: Equatable, Sendable {
             // until the next reply, so nothing shows until then.
             contextTenths = nil
             compactedSinceReading = true
-        case .turnEnded(let rests):
+        case .turnEnded(let rests, _):
             calls = [:]
             // A flag heard while the program does not work begins nothing, so no rest can surface in a later turn.
             if rests, rest == nil, root?.report.state == .working {
@@ -268,11 +268,15 @@ public struct TabAgent: Equatable, Sendable {
                 rest = nil
             }
             carried = nil
-        case .contextFill(let id, let percent):
+        case .status(let id, let percent, _):
             // A reading of another session is that session's start, as `sessionStart` with another id is.
             if let old = session, old != id { forgetHooks() }
             session = id
-            read(min(percent / 10, 10), at: date)
+            // A status without the context's fill reads none.
+            if let percent { read(min(percent / 10, 10), at: date) }
+        case .asked, .turnFailed, .requestEnded, .interrupted, .resumed, .plan, .stepAdded, .stepDone:
+            // Not read by a tab yet.
+            break
         }
         let wanted = Self.newest(calls, at: date)
         if wanted != shown.kind, date.timeIntervalSince(shown.since) >= Self.toolHold {

@@ -40,9 +40,9 @@ enum HookFixtures {
             HookLine(statusJSON: Data(#"{"session_id":"abc-1","model":{"id":"m"},"cwd":"/x","context_window":\#(window)}"#.utf8),
                      environment: env, now: Date(timeIntervalSince1970: 5))
         }
-        #expect(line(#"{"used_percentage":37}"#)?.event == .contextFill(session: "abc-1", percent: 37))
-        #expect(line(#"{"used_percentage":99.6}"#)?.event == .contextFill(session: "abc-1", percent: 100))
-        #expect(line(#"{"used_percentage":250}"#)?.event == .contextFill(session: "abc-1", percent: 100))
+        #expect(line(#"{"used_percentage":37}"#)?.event == .status(session: "abc-1", percent: 37, usage: UsageWindows()))
+        #expect(line(#"{"used_percentage":99.6}"#)?.event == .status(session: "abc-1", percent: 100, usage: UsageWindows()))
+        #expect(line(#"{"used_percentage":250}"#)?.event == .status(session: "abc-1", percent: 100, usage: UsageWindows()))
         for none in [#"{"used_percentage":0}"#, #"{"used_percentage":0.4}"#, #"{"used_percentage":-3}"#,
                      #"{"used_percentage":null}"#, #"{"used_percentage":"37"}"#, #"{"used_percentage":true}"#, "{}", "null"] {
             #expect(line(none) == nil, "\(none)")
@@ -54,16 +54,18 @@ enum HookFixtures {
     }
 
     @Test func aFillCrossesTheWire() throws {
-        let sent = HookLine(tab: UUID(), time: Date(timeIntervalSince1970: 5), event: .contextFill(session: "abc-1", percent: 37))
-        #expect(sent.line.hasSuffix(#""e":"fill","session":"abc-1","pct":"37"}"#))
+        let tab = UUID()
+        let sent = HookLine(tab: tab, time: Date(timeIntervalSince1970: 5), event: .status(session: "abc-1", percent: 37, usage: UsageWindows()))
+        // The session is the line's, and the fill's percent follows the event's name.
+        #expect(sent.line.hasSuffix(#""session":"abc-1","t":5.000,"e":"fill","pct":"37"}"#))
         #expect(HookLine(line: sent.line) == sent)
-        let head = #"{"tab":"\#(sent.tab.uuidString)","t":5.000,"e":"fill","session":"abc-1","#
+        let head = #"{"tab":"\#(tab.uuidString)","t":5.000,"e":"fill","session":"abc-1","#
         for wrong in [#""pct":"0"}"#, #""pct":"101"}"#, #""pct":"037"}"#, #""pct":"3.7"}"#, #""pct":37}"#, #""pct":""}"#] {
             #expect(HookLine(line: head + wrong) == nil, "\(wrong)")
         }
         // "pct" belongs to a fill alone, and a fill needs its session.
-        #expect(HookLine(line: #"{"tab":"\#(sent.tab.uuidString)","t":5.000,"e":"turnEnded","pct":"37"}"#) == nil)
-        #expect(HookLine(line: #"{"tab":"\#(sent.tab.uuidString)","t":5.000,"e":"fill","pct":"37"}"#) == nil)
+        #expect(HookLine(line: #"{"tab":"\#(tab.uuidString)","t":5.000,"e":"turnEnded","pct":"37"}"#) == nil)
+        #expect(HookLine(line: #"{"tab":"\#(tab.uuidString)","t":5.000,"e":"fill","pct":"37"}"#) == nil)
     }
 
     typealias F = HookFixtures
@@ -225,8 +227,8 @@ enum HookFixtures {
             #expect(!line.line.contains("secret-words"))
             #expect(!line.line.contains("git"))
             #expect(line.line.utf8.count <= 512)
-            // The whole of it: the tab, the time, the event, the call and the flag.
-            #expect(line.line == #"{"tab":"\#(F.tab.uuidString)","t":1762500000.250,"e":"toolEnded","call":"toolu_9","commit":"1"}"#)
+            // The whole of it: the tab, the agent, the time, the event, the call and the flag.
+            #expect(line.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","t":1762500000.250,"e":"toolEnded","call":"toolu_9","commit":"1"}"#)
         }
     }
 
@@ -338,7 +340,7 @@ enum HookFixtures {
 
     @Test func theRestCrossesTheWireAsOneBit() throws {
         let sent = try #require(F.line(Self.stop([Self.task("shell")])))
-        #expect(sent.line == #"{"tab":"\#(F.tab.uuidString)","t":1762500000.250,"e":"turnEnded","bg":"1"}"#)
+        #expect(sent.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","t":1762500000.250,"e":"turnEnded","bg":"1"}"#)
         #expect(!sent.line.contains("secret-words") && !sent.line.contains("bdu9jzj10"))
         #expect(try #require(HookLine(line: sent.line)).event == .turnEnded(rests: true))
         #expect(try #require(HookLine(line: HookLine(tab: F.tab, time: F.now, event: .turnEnded()).line)).event == .turnEnded())
@@ -357,5 +359,91 @@ enum HookFixtures {
             #"{"tab":"\#(tab)","t":1,"e":"turnEnded","bg":null}"#,
         ]
         for text in lines { #expect(HookLine(line: text) == nil, "\(text)") }
+    }
+
+    // MARK: The common line
+
+    /// Every event a line can carry, with the session it names or, for the others, one of its own.
+    static func everyEvent(id: String = "s-1", reset: Date = Date(timeIntervalSince1970: 1_762_510_000)) -> [(HookEvent, String)] {
+        let both = UsageWindows(five: UsageWindow(used: 100, resetsAt: reset), week: UsageWindow(used: 100, resetsAt: reset))
+        return [
+            (.sessionStart(session: id), id), (.sessionEnd(session: id), id), (.promptSubmitted, id),
+            (.toolStarted(call: id, kind: .edit), id), (.toolStarted(call: id, kind: .command, agent: id), id),
+            (.toolEnded(call: id), id), (.toolEnded(call: id, commit: true), id),
+            (.agentStarted(id), id), (.agentStopped(id), id), (.compactStarted, id), (.compactEnded, id),
+            (.turnEnded(), id), (.turnEnded(rests: true), id), (.turnEnded(background: 3), id),
+            (.turnEnded(rests: true, background: 7), id),
+            (.asked(), id), (.asked(call: id, kind: .command), id), (.asked(kind: .web), id),
+            (.turnFailed(limit: false), id), (.turnFailed(limit: true), id),
+            (.requestEnded(failed: false), id), (.requestEnded(failed: true), id), (.requestEnded(failed: true, limit: true), id),
+            (.interrupted, id), (.resumed, id),
+            (.plan(steps: 0, done: 0), id), (.plan(steps: 5, done: 2), id), (.plan(steps: 99, done: 99), id),
+            (.stepAdded, id), (.stepDone, id),
+            (.status(session: id, percent: 37, usage: UsageWindows()), id),
+            (.status(session: id, percent: nil, usage: UsageWindows(five: UsageWindow(used: 0, resetsAt: reset))), id),
+            (.status(session: id, percent: 100, usage: UsageWindows(week: UsageWindow(used: 12))), id),
+            (.status(session: id, percent: 100, usage: both), id),
+        ]
+    }
+
+    @Test func everyEventComesBackFromItsLine() throws {
+        for (event, session) in Self.everyEvent() {
+            for origin in [HookLine.Origin.tab(F.tab), .outside] {
+                for kind in AgentKind.allCases {
+                    let sent = HookLine(origin: origin, kind: kind, session: session, time: F.now, event: event)
+                    #expect(!sent.line.contains("\n"))
+                    #expect(HookLine(line: sent.line) == sent, "\(sent.line)")
+                }
+            }
+        }
+    }
+
+    @Test func aLineWithoutATabNeedsAKindAndASession() throws {
+        for text in [#"{"t":1,"e":"prompt"}"#, #"{"k":"codex","t":1,"e":"prompt"}"#,
+                     #"{"session":"s","t":1,"e":"prompt"}"#, #"{"k":"gemini","session":"s","t":1,"e":"prompt"}"#] {
+            #expect(HookLine(line: text) == nil, "\(text)")
+        }
+        let line = try #require(HookLine(line: #"{"k":"codex","session":"s","t":1,"e":"prompt"}"#))
+        #expect(line.origin == .outside && line.tab == nil)
+        #expect(line.kind == .codex && line.session == "s")
+    }
+
+    @Test func aLineFromBeforeThePassIsClaudeCodes() throws {
+        let line = try #require(HookLine(line: #"{"tab":"\#(F.tab.uuidString)","t":1,"e":"prompt"}"#))
+        #expect(line.kind == .claude)
+        #expect(line.origin == .tab(F.tab))
+        #expect(line.session == nil)
+    }
+
+    @Test func theLongestLineOfAnyEventIsWithinTheBound() {
+        let id = String(repeating: "x", count: 200)
+        for (event, session) in Self.everyEvent(id: id, reset: Date(timeIntervalSince1970: 99_999_999_999)) {
+            let sent = HookLine(origin: .tab(F.tab), kind: .claude, session: session, time: F.now, event: event)
+            #expect(sent.line.utf8.count <= HookLine.longest, "\(sent.line.utf8.count): \(sent.line)")
+        }
+    }
+
+    @Test func aFieldOnAnEventItDoesNotBelongToIsNoLine() {
+        let head = #"{"tab":"\#(F.tab.uuidString)","session":"s","t":1,"#
+        // Each wrong line beside the right one it was made from, so the refusal is the field's alone.
+        let pairs = [
+            (#""e":"prompt","limit":"1"}"#, #""e":"prompt"}"#),
+            (#""e":"toolEnded","call":"c","n":"2"}"#, #""e":"toolEnded","call":"c"}"#),
+            (#""e":"turnEnded","n":"8"}"#, #""e":"turnEnded","n":"7"}"#),
+            (#""e":"turnEnded","n":"0"}"#, #""e":"turnEnded","n":"1"}"#),
+            (#""e":"turnFailed","failed":"1"}"#, #""e":"turnFailed","limit":"1"}"#),
+            (#""e":"plan","steps":"3"}"#, #""e":"plan","steps":"3","done":"0"}"#),
+            (#""e":"plan","steps":"3","done":"4"}"#, #""e":"plan","steps":"3","done":"3"}"#),
+            (#""e":"plan","steps":"100","done":"4"}"#, #""e":"plan","steps":"99","done":"4"}"#),
+            (#""e":"stepDone","done":"1"}"#, #""e":"stepDone"}"#),
+            (#""e":"fill","u5":"101"}"#, #""e":"fill","u5":"100"}"#),
+            (#""e":"fill","u5":"10","r5":"soon"}"#, #""e":"fill","u5":"10","r5":"1762510000"}"#),
+            (#""e":"fill","r7":"1762510000"}"#, #""e":"fill","u7":"0","r7":"1762510000"}"#),
+            (#""e":"asked","call":"c","kind":"laser"}"#, #""e":"asked","call":"c","kind":"read"}"#),
+        ]
+        for (wrong, right) in pairs {
+            #expect(HookLine(line: head + wrong) == nil, "\(wrong)")
+            #expect(HookLine(line: head + right) != nil, "\(right)")
+        }
     }
 }

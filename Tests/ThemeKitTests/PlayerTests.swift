@@ -44,7 +44,7 @@ import Testing
 
     @Test func aContextStepIsReadAsTheMetersFill() throws {
         let line = HookLine(statusJSON: Player.statusJSON(percent: 23, session: "s"), environment: ["COZYDEV_TAB": UUID().uuidString], now: Date())
-        guard case .contextFill(_, let percent)? = line?.event else { Issue.record(); return }
+        guard case .status(_, let percent?, _)? = line?.event else { Issue.record(); return }
         #expect(percent == 23)
     }
 

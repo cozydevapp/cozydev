@@ -401,7 +401,7 @@ import Testing
 
     /// A status line's reading of the context, at that many seconds since 1970.
     func fill(_ a: inout TabAgent, _ percent: Int, _ session: String = "s", at seconds: TimeInterval) {
-        a.apply(.contextFill(session: session, percent: percent), at: Date(timeIntervalSince1970: seconds))
+        a.apply(.status(session: session, percent: percent, usage: UsageWindows()), at: Date(timeIntervalSince1970: seconds))
     }
 
     func moment(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
@@ -414,6 +414,14 @@ import Testing
         let s = a.signals(at: moment(2))
         #expect(s.contextTenths == 4)
         #expect(s.lastTenthAt == nil)
+    }
+
+    @Test func aStatusWithoutAFillLeavesTheTenthsAsTheyWere() {
+        var a = working()
+        fill(&a, 43, at: 1)
+        let usage = UsageWindows(five: UsageWindow(used: 80))
+        a.apply(.status(session: "s", percent: nil, usage: usage), at: moment(2))
+        #expect(a.contextTenths == 4 && a.lastTenthAt == nil)
     }
 
     @Test func aTenthOverThePeakIsANewTenthOnce() {

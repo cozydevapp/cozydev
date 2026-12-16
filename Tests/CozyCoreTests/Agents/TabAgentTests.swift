@@ -307,7 +307,7 @@ import Testing
         a.apply(.agentStarted("ag"), at: at(3))
         #expect(a.eventAt == at(3))
         // A reading of the context and a session's start are no work.
-        a.apply(.contextFill(session: "s", percent: 40), at: at(4))
+        a.apply(.status(session: "s", percent: 40, usage: UsageWindows()), at: at(4))
         a.apply(.sessionStart(session: "s"), at: at(5))
         #expect(a.eventAt == at(3))
     }

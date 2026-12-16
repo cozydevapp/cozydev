@@ -336,7 +336,7 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(text(run.err) == "err")
         #expect(run.status == 3)
         let (line, peer) = try #require(await received.take(within: 2))
-        #expect(try #require(HookLine(line: line)).event == .contextFill(session: "s1", percent: 37))
+        #expect(try #require(HookLine(line: line)).event == .status(session: "s1", percent: 37, usage: UsageWindows()))
         #expect(peer.pid == run.pid)
     }
 

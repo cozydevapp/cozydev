@@ -64,10 +64,11 @@ final class AgentStore {
     /// rate; anything else is dropped without a word, and counted.
     private func received(_ text: String, from peer: AgentSocket.Peer) {
         guard let line = HookLine(line: text) else { return drop(\.garbled) }
-        guard let agent = foregroundPID?(line.tab), peer.descends(from: agent) else { return drop(\.strangers) }
-        guard rates[line.tab, default: HookRate()].admit(at: Date()) else { return drop(\.flooded) }
+        // A line from outside any tab has no agent here to descend from, and is a stranger's.
+        guard let tab = line.tab, let agent = foregroundPID?(tab), peer.descends(from: agent) else { return drop(\.strangers) }
+        guard rates[tab, default: HookRate()].admit(at: Date()) else { return drop(\.flooded) }
         hookCounts.accepted += 1
-        hook(line.event, tab: line.tab)
+        hook(line.event, tab: tab)
     }
 
     private func drop(_ count: WritableKeyPath<AgentStats.HookCounts, Int>) {
