@@ -43,6 +43,16 @@ import Testing
         #expect(json == #"{"0":{"app":"claude-code","dot":"failed","phase":"failed","waiting":"failed"},"1":{"app":"claude-code","dot":"none","phase":"limited","waiting":"none"}}"#)
     }
 
+    @Test func theSessionsOutsideAreWrittenByKindAndPhaseWithNoId() {
+        // A session in another terminal is read here in the real-agent check: while its agent lives, and not after.
+        var o = OutsideSessions()
+        _ = o.take(HookLine(origin: .outside, kind: .claude, session: "secret-a", time: t, event: .promptSubmitted), from: 100, at: t)
+        _ = o.take(HookLine(origin: .outside, kind: .codex, session: "secret-b", time: t, event: .asked()), from: 200, at: t)
+        let json = AgentStats.json([], at: t, outside: AgentStats.Outside(accepted: 2, sessions: o.phases(at: t)))
+        #expect(json == #"{"outside":{"accepted":2,"sessions":[{"kind":"claude","phase":"working"},{"kind":"codex","phase":"asking"}]}}"#)
+        #expect(!json.contains("secret"))
+    }
+
     @Test func noTabsIsAnEmptyObject() {
         #expect(AgentStats.json([], at: t) == "{}")
     }

@@ -35,12 +35,40 @@ public enum ProcessAncestry {
 
     /// The parent of a running process, from the kernel, or nil when there is no such process.
     public static func parent(of pid: pid_t) -> pid_t? {
+        process(pid)?.parent
+    }
+
+    /// When a running process started, from the kernel, or nil when there is no such process.
+    public static func startTime(of pid: pid_t) -> Double? {
+        process(pid)?.started
+    }
+
+    /// `pid` and its parents as `chain` gives them, each with its executable's name and start time from the same
+    /// call to the kernel that gave its parent; "" and 0 for one that is gone before it is read.
+    public static func snapshot(of pid: pid_t) -> AgentSocket.Peer {
+        var seen: [pid_t: (parent: pid_t, command: String, started: Double)] = [:]
+        let ancestry = chain(from: pid) { child in
+            guard let found = process(child) else { return nil }
+            seen[child] = found
+            return found.parent
+        }
+        let found = ancestry.map { seen[$0] ?? process($0) }
+        return AgentSocket.Peer(
+            pid: pid, ancestry: ancestry, commands: found.map { $0?.command ?? "" }, started: found.map { $0?.started ?? 0 })
+    }
+
+    /// A running process's parent, executable name (as the kernel keeps it, at most 16 bytes) and start time.
+    static func process(_ pid: pid_t) -> (parent: pid_t, command: String, started: Double)? {
         guard pid >= 0 else { return nil }
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         guard sysctl(&name, u_int(name.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        return info.kp_eproc.e_ppid
+        let command = withUnsafeBytes(of: info.kp_proc.p_comm) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        let start = info.kp_proc.p_un.__p_starttime
+        return (info.kp_eproc.e_ppid, command, Double(start.tv_sec) + Double(start.tv_usec) / 1e6)
     }
 }
 

@@ -19,6 +19,13 @@ final class AgentStore {
     private var rates: [Tab.ID: HookRate] = [:]
     /// What became of the hook lines, for `COZYDEV_AGENT_STATS`.
     private(set) var hookCounts = AgentStats.HookCounts()
+    /// The sessions heard from outside any tab, each bound to its agent's process.
+    private(set) var outside = OutsideSessions()
+    /// How many of `hookCounts.accepted` were lines from outside any tab.
+    private(set) var outsideAccepted = 0
+    /// When the sessions outside next change by themselves: one more due entry for the one timer.
+    private var outsideDue: Date?
+    private let processes = ProcessWatch()
 
     /// The tabs that changed, on the main queue, after a change or a timed
     /// step.
@@ -36,6 +43,10 @@ final class AgentStore {
     var onTyped: (() -> Void)?
     /// A hook line was dropped: only the counts changed.
     var onDrop: (() -> Void)?
+    /// What the sessions outside any tab show changed, after a line, a process's end or a timed step.
+    var onOutsideChange: (() -> Void)?
+    /// An agent outside any tab made a git commit: once for each line let in that ends a tool with the commit flag.
+    var onOutsideCommit: (() -> Void)?
     /// The process in the foreground of the tab's terminal, nil for a tab
     /// that is not open. A hook line counts only from beneath it.
     var foregroundPID: ((Tab.ID) -> pid_t?)?
@@ -45,6 +56,7 @@ final class AgentStore {
     /// reports, with one line on stderr.
     func listen(at path: String) {
         guard server == nil else { return }
+        processes.onExit = { [weak self] pid in self?.agentExited(pid) }
         do {
             server = try AgentServer(path: path, queue: .main) { [weak self] line, peer in
                 self?.received(line, from: peer)
@@ -59,16 +71,55 @@ final class AgentStore {
         server = nil
     }
 
-    /// A line from the socket. It is taken only if the process that sent it
+    /// A line from the socket. A tab's is taken only if the process that sent it
     /// descends from the agent in the tab it names, and only up to the tab's
-    /// rate; anything else is dropped without a word, and counted.
+    /// rate. One from outside any tab is taken only from beneath a process that
+    /// is not a shell and is still the one the sender's snapshot saw, up to its
+    /// session's rate. Anything else is dropped without a word, and counted.
     private func received(_ text: String, from peer: AgentSocket.Peer) {
         guard let line = HookLine(line: text) else { return drop(\.garbled) }
-        // A line from outside any tab has no agent here to descend from, and is a stranger's.
-        guard let tab = line.tab, let agent = foregroundPID?(tab), peer.descends(from: agent) else { return drop(\.strangers) }
-        guard rates[tab, default: HookRate()].admit(at: Date()) else { return drop(\.flooded) }
+        let now = Date()
+        guard let tab = line.tab else { return receivedOutside(line, from: peer, at: now) }
+        guard let agent = foregroundPID?(tab), peer.descends(from: agent) else { return drop(\.strangers) }
+        guard rates[tab, default: HookRate()].admit(at: now) else { return drop(\.flooded) }
         hookCounts.accepted += 1
-        hook(line.event, from: line.kind, at: min(line.time, Date()), tab: tab)
+        hook(line.event, from: line.kind, at: min(line.time, now), tab: tab)
+    }
+
+    private func receivedOutside(_ line: HookLine, from peer: AgentSocket.Peer, at now: Date) {
+        // A pid that another process has taken since the snapshot is no agent's.
+        guard let agent = AgentProcess.pid(of: peer),
+              AgentProcess.isStill(agent, in: peer, startOf: ProcessAncestry.startTime(of:))
+        else { return drop(\.strangers) }
+        let change = outside.take(line, from: agent, at: now)
+        guard change.taken else { return drop(\.flooded) }
+        hookCounts.accepted += 1
+        outsideAccepted += 1
+        for pid in change.unwatch { processes.unwatch(pid) }
+        if let pid = change.watch { processes.watch(pid) }
+        if change.changed { outsideChanged() }
+        if change.commit { onOutsideCommit?() }
+    }
+
+    /// An agent's process ended: its sessions outside any tab go with it, whatever they had open.
+    private func agentExited(_ pid: pid_t) {
+        if outside.exited(pid) { outsideChanged() }
+    }
+
+    private func outsideChanged() {
+        outsideDue = outside.nextChange(after: Date())
+        schedule()
+        onOutsideChange?()
+    }
+
+    /// Every tab with an agent, keyed by its id, then every session outside any tab.
+    func views(at date: Date) -> [AgentView] {
+        let tabs = agents.sorted { $0.key.uuidString < $1.key.uuidString }.map { tab, agent in
+            var v = agent.view(at: date)
+            v.key = tab.uuidString
+            return v
+        }
+        return tabs + outside.views(at: date)
     }
 
     private func drop(_ count: WritableKeyPath<AgentStats.HookCounts, Int>) {
@@ -131,7 +182,7 @@ final class AgentStore {
     }
 
     private func schedule() {
-        guard let next = due.values.min() else {
+        guard let next = (Array(due.values) + [outsideDue].compactMap { $0 }).min() else {
             timer?.invalidate()
             timer = nil
             return
@@ -160,7 +211,10 @@ final class AgentStore {
         for tab in changed {
             due[tab] = agents[tab]?.nextChange(after: now)
         }
+        let outsideCame = outsideDue.map { $0 <= now } ?? false
+        if outsideCame { outsideDue = outside.nextChange(after: now) }
         schedule()
         if !changed.isEmpty { onChange?(changed) }
+        if outsideCame { onOutsideChange?() }
     }
 }

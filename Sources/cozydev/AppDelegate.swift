@@ -284,6 +284,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         agents.onChange = { [weak self] tabs in self?.agentsChanged(tabs) }
         agents.onDrop = { [weak self] in self?.writeAgentStatsSoon() }
         agents.onCommit = { [weak self] _ in self?.committed() }
+        agents.onOutsideChange = { [weak self] in self?.writeAgentStats() }
+        agents.onOutsideCommit = { [weak self] in self?.committed() }
         agents.onTyped = { [weak self] in
             guard let self else { return }
             for controller in self.controllers { controller.typedChanged() }
@@ -1055,12 +1057,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         }
     }
 
-    /// `COZYDEV_AGENT_STATS`: every tab's agent, replaced whole and
-    /// atomically, so a reader never sees half a file.
+    /// `COZYDEV_AGENT_STATS`: every tab's agent and every session outside any
+    /// tab, replaced whole and atomically, so a reader never sees half a file.
     private func writeAgentStats() {
         guard let path = Debug.agentStatsPath else { return }
         let all = controllers.filter { !$0.isClosed }.flatMap(\.strip.tabs).map { agents.agent($0.id) }
-        let json = AgentStats.json(all, at: Date(), hooks: agents.hookCounts)
+        let now = Date()
+        let outside = AgentStats.Outside(accepted: agents.outsideAccepted, sessions: agents.outside.phases(at: now))
+        let json = AgentStats.json(all, at: now, hooks: agents.hookCounts, outside: outside)
         try? json.write(toFile: path, atomically: true, encoding: .utf8)
     }
 
