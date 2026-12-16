@@ -86,6 +86,42 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: kept.path))
     }
 
+    /// A column whose folder is a glyph theme (Fixtures/glyphs/tiny) is refused by name, before anything is baked or
+    /// written, with or without values; the scene column's own page is not touched.
+    @Test func aPageWithAGlyphColumnIsRefusedNamingIt() throws {
+        let glyph = try #require(Bundle.module.resourceURL).appendingPathComponent("Fixtures/glyphs/tiny")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("page-\(UUID().uuidString)")
+        for values in [nil, ["question": .text("x")]] as [[String: ThemeValue]?] {
+            let spec = PageSpec(
+                title: "T", intro: nil,
+                columns: [.init(title: "tiny", scene: ".", tag: nil, facts: nil, text: nil),
+                          .init(title: "crystal", scene: glyph.path, tag: nil, facts: nil, text: nil, values: values)],
+                rows: [.init(moment: "noon", label: nil, note: nil, night: nil, clip: nil)], closing: nil)
+            do {
+                _ = try Page.make(spec, base: tiny.folder, out: out, cost: false, open: false)
+                Issue.record("a glyph column was not refused")
+            } catch let error as StudioError {
+                #expect("\(error)".contains("the column \"crystal\" is a glyph theme") && "\(error)".contains("jobs takes a glyph theme's pictures"), Comment(rawValue: "\(error)"))
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: out.path))
+    }
+
+    /// An unknown field in one of a page spec's own moments leads the refusal, as it does for a moments file.
+    @Test func aPageSpecsMomentWithAnUnknownFieldIsRefusedNamingIt() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("page-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let spec = dir.appendingPathComponent("spec.json")
+        try Data(#"{"title": "T", "columns": [{"title": "A", "scene": "."}], "rows": [{"moment": "own"}], "moments": [{"name": "own", "wacth": {"from": 0, "to": 1}}]}"#.utf8).write(to: spec)
+        do {
+            _ = try Studio.page(spec: spec, out: dir.appendingPathComponent("out"), cost: false, open: false)
+            Issue.record("an unknown field was not refused")
+        } catch let error as StudioError {
+            let text = "\(error)"
+            #expect(text.contains("the moment own has no field \"wacth\"") && !text.contains("is not a page's spec"), Comment(rawValue: text))
+        }
+    }
+
     /// A folder that holds an index.html of its own, a web site's, is not the page's: refused, and its pictures kept.
     /// Only the marker the page writes first makes a folder the page's.
     @Test func aForeignIndexIsNotThePagesMarker() throws {

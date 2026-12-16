@@ -230,6 +230,18 @@ public enum Page {
         _ spec: PageSpec, base: URL, out: URL, cost: Bool, open: Bool, size given: (width: Int, height: Int)? = nil,
         specBytes: Data? = nil, clipLimits: Pictures.ClipLimits = Page.clipLimits, timings: inout PageTimings
     ) throws -> PageResult {
+        // A page takes scenes: a column that is a glyph theme is refused first, before anything is read or baked.
+        for column in spec.columns {
+            let url = sceneURL(column.scene, base: base)
+            var isFolder: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue,
+                GlyphBake.isGlyphs(folder: url)
+            {
+                throw StudioError(
+                    "the column \(Printable.quoted(column.title)) is a glyph theme; a page takes scenes, "
+                        + "and jobs takes a glyph theme's pictures")
+            }
+        }
         // A page that cannot be made is refused before anything runs, a baseline column counted.
         var page = spec
         page.columns = try columns(of: spec, base: base)

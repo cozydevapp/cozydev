@@ -463,6 +463,8 @@ public enum Studio {
         do {
             bytes = try Data(contentsOf: spec)
             read = try JSONDecoder().decode(PageSpec.self, from: bytes)
+        } catch let error as Moment.UnknownField {
+            throw StudioError("\(spec.lastPathComponent): \(error)")
         } catch {
             throw StudioError(
                 "\(spec.path) is not a page's spec ({\"title\": …, \"columns\": [{\"title\": …, \"scene\": …}], "
