@@ -171,7 +171,8 @@ public struct HookLine: Equatable, Sendable {
             let name = json["e"] as? String, let allowed = Self.fields[name]
         else { return nil }
         let seconds = number.doubleValue
-        guard seconds.isFinite else { return nil }
+        // A time the helper could have sent: its own clock, from 1970 to the latest a line carries.
+        guard seconds.isFinite, (0...Double(Self.latestSecond)).contains(seconds) else { return nil }
         guard json.keys.allSatisfy({ !Self.anyField.contains($0) || allowed.contains($0) }) else { return nil }
         // An id present must be one the helper could have sent.
         func id(_ key: String) -> String?? {
@@ -198,7 +199,7 @@ public struct HookLine: Equatable, Sendable {
             let background = count("n", 1...7), let steps = count("steps", 0...99), let done = count("done", 0...99),
             let percent = count("pct", 1...100),
             let used5 = count("u5", 0...100), let used7 = count("u7", 0...100),
-            let reset5 = count("r5", 0...Self.latestReset), let reset7 = count("r7", 0...Self.latestReset)
+            let reset5 = count("r5", 0...Self.latestSecond), let reset7 = count("r7", 0...Self.latestSecond)
         else { return nil }
         // A window's reset belongs to a window that says how much of it is used.
         guard used5 != nil || reset5 == nil, used7 != nil || reset7 == nil else { return nil }
@@ -236,7 +237,10 @@ public struct HookLine: Equatable, Sendable {
         case "compactEnded": event = .compactEnded
         case "turnEnded": event = .turnEnded(rests: rests, background: background ?? 0)
         case "turnFailed": event = .turnFailed(limit: limit)
-        case "request": event = .requestEnded(failed: failed, limit: limit)
+        case "request":
+            // A request is on the limit only when it failed.
+            guard failed || !limit else { return nil }
+            event = .requestEnded(failed: failed, limit: limit)
         case "asked":
             var tool: ToolKind?
             if let value = json["kind"] {
@@ -262,8 +266,8 @@ public struct HookLine: Equatable, Sendable {
         self.init(origin: origin, kind: kind, session: session, time: Date(timeIntervalSince1970: seconds), event: event)
     }
 
-    /// The latest reset a line carries, in whole seconds since 1970: twelve digits.
-    static let latestReset = 999_999_999_999
+    /// The latest time and reset a line carries, in seconds since 1970: twelve digits.
+    public static let latestSecond = 999_999_999_999
 
     static func date(_ seconds: Int) -> Date { Date(timeIntervalSince1970: TimeInterval(seconds)) }
 
@@ -274,7 +278,7 @@ public struct HookLine: Equatable, Sendable {
         func reset(_ date: Date) -> String {
             let seconds = date.timeIntervalSince1970.rounded(.down)
             guard seconds.isFinite, seconds > 0 else { return "0" }
-            return seconds >= Double(Self.latestReset) ? String(Self.latestReset) : String(Int(seconds))
+            return seconds >= Double(Self.latestSecond) ? String(Self.latestSecond) : String(Int(seconds))
         }
         var fields: [(String, String)] = []
         switch event {
@@ -301,7 +305,7 @@ public struct HookLine: Equatable, Sendable {
         case .requestEnded(let failed, let limit):
             fields = [("e", "request")]
             if failed { fields.append(("failed", "1")) }
-            if limit { fields.append(("limit", "1")) }
+            if failed, limit { fields.append(("limit", "1")) }
         case .asked(let call, let kind):
             fields = [("e", "asked")]
             if let call { fields.append(("call", call)) }
@@ -329,9 +333,17 @@ public struct HookLine: Equatable, Sendable {
         var head: [String] = []
         if let tab { head.append("\"tab\":\"\(tab.uuidString)\"") }
         head.append("\"k\":\"\(kind.rawValue)\"")
-        // The events that name a session read it from the line.
-        if let session = event.session ?? session { head.append("\"session\":\"\(Self.plainID(session) ?? "")\"") }
-        head.append("\"t\":" + String(format: "%.3f", time.timeIntervalSince1970))
+        // The events that name a session read it from the line, so a line whose event names another session than
+        // its own is written with an empty one, which no reader takes.
+        if let named = event.session, let session, named != session {
+            head.append("\"session\":\"\"")
+        } else if let session = event.session ?? session {
+            head.append("\"session\":\"\(Self.plainID(session) ?? "")\"")
+        }
+        // The time to the millisecond, held to the range a reader takes, so its text stays within the bound.
+        let seconds = time.timeIntervalSince1970
+        let milliseconds = seconds.isFinite ? min(max((seconds * 1000).rounded(), 0), Double(Self.latestSecond) * 1000) : 0
+        head.append("\"t\":" + String(format: "%.3f", milliseconds / 1000))
         return "{" + (head + text).joined(separator: ",") + "}"
     }
 

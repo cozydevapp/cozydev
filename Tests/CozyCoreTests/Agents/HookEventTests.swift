@@ -417,10 +417,53 @@ enum HookFixtures {
 
     @Test func theLongestLineOfAnyEventIsWithinTheBound() {
         let id = String(repeating: "x", count: 200)
-        for (event, session) in Self.everyEvent(id: id, reset: Date(timeIntervalSince1970: 99_999_999_999)) {
-            let sent = HookLine(origin: .tab(F.tab), kind: .claude, session: session, time: F.now, event: event)
-            #expect(sent.line.utf8.count <= HookLine.longest, "\(sent.line.utf8.count): \(sent.line)")
+        // The latest time and reset a line takes, and times past it, which the line holds to the latest.
+        let latest = Date(timeIntervalSince1970: TimeInterval(HookLine.latestSecond))
+        for time in [latest, Date(timeIntervalSince1970: 1e200), Date.distantFuture] {
+            for (event, session) in Self.everyEvent(id: id, reset: Date(timeIntervalSince1970: 1e200)) {
+                let sent = HookLine(origin: .tab(F.tab), kind: .claude, session: session, time: time, event: event)
+                #expect(sent.line.utf8.count <= HookLine.longest, "\(sent.line.utf8.count): \(sent.line)")
+                #expect(HookLine(line: sent.line) != nil, "\(sent.line)")
+            }
         }
+    }
+
+    @Test func aTimeTheHelperCouldNotSendIsNoLine() {
+        let head = #"{"tab":"\#(F.tab.uuidString)","e":"prompt","t":"#
+        for wrong in ["-1", "-0.5", "1e300", "1000000000000", "999999999999.5"] {
+            #expect(HookLine(line: head + wrong + "}") == nil, "\(wrong)")
+        }
+        for right in ["0", "1762500000.250", "999999999999"] {
+            #expect(HookLine(line: head + right + "}") != nil, "\(right)")
+        }
+    }
+
+    @Test func aLineWhoseSessionsDisagreeIsNoLine() {
+        let events: [HookEvent] = [.sessionStart(session: "b"), .sessionEnd(session: "b"),
+                                   .status(session: "b", percent: 37, usage: UsageWindows())]
+        for event in events {
+            for origin in [HookLine.Origin.tab(F.tab), .outside] {
+                let wrong = HookLine(origin: origin, kind: .codex, session: "a", time: F.now, event: event)
+                #expect(HookLine(line: wrong.line) == nil, "\(wrong.line)")
+                let right = HookLine(origin: origin, kind: .codex, session: "b", time: F.now, event: event)
+                #expect(HookLine(line: right.line) == right, "\(right.line)")
+            }
+        }
+    }
+
+    @Test func anEmptySessionIsNoLine() {
+        #expect(HookLine(line: #"{"k":"codex","session":"","t":1,"e":"prompt"}"#) == nil)
+        // A session with no plain character in it leaves nothing to key it by.
+        let none = HookLine(origin: .outside, kind: .codex, session: "日本", time: F.now, event: .promptSubmitted)
+        #expect(HookLine(line: none.line) == nil, "\(none.line)")
+        #expect(HookLine(line: #"{"k":"codex","session":"s","t":1,"e":"prompt"}"#) != nil)
+    }
+
+    @Test func aRequestIsOnTheLimitOnlyWhenItFailed() throws {
+        let line = HookLine(origin: .outside, kind: .codex, session: "s", time: F.now, event: .requestEnded(failed: false, limit: true))
+        #expect(!line.line.contains("limit"), "\(line.line)")
+        let failed = HookLine(origin: .outside, kind: .codex, session: "s", time: F.now, event: .requestEnded(failed: true, limit: true))
+        #expect(try #require(HookLine(line: failed.line)) == failed)
     }
 
     @Test func aFieldOnAnEventItDoesNotBelongToIsNoLine() {
@@ -440,6 +483,7 @@ enum HookFixtures {
             (#""e":"fill","u5":"10","r5":"soon"}"#, #""e":"fill","u5":"10","r5":"1762510000"}"#),
             (#""e":"fill","r7":"1762510000"}"#, #""e":"fill","u7":"0","r7":"1762510000"}"#),
             (#""e":"asked","call":"c","kind":"laser"}"#, #""e":"asked","call":"c","kind":"read"}"#),
+            (#""e":"request","limit":"1"}"#, #""e":"request","failed":"1","limit":"1"}"#),
         ]
         for (wrong, right) in pairs {
             #expect(HookLine(line: head + wrong) == nil, "\(wrong)")
