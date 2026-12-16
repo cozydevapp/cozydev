@@ -58,15 +58,20 @@ const PLACE = {
   // He comes in from the window's right edge behind the near stem (his feet).
   manEnters: { x: 262, u: 10 },
 };
-// Where he stands: his feet's middle, his box (23 pt wide, visit.js) and the mug he holds out 3 pt before it a point
-// clear of the stone's right flank from his feet to his hat, so he stands at the stone, beside it and not before it.
+// Where he stands: his feet on the stone's foot line, where it sinks into the floor (`stoneIn` under its foot), in the
+// lantern's pool on the floor (`POOL.top`); and his feet's middle as near the stone as lets the mug he holds out,
+// `MUG.reach` before his box (23 pt wide, visit.js) in its rows, touch the stone's right flank and not cross it, so he
+// stands at the stone, beside it and not before it.
+const MUG = { reach: 2, rows: [12, 16] };               // his gaze frame's mug: before his box, and its rows from his hat
 PLACE.manStands = (() => {
-  const feet = 12;
+  const feet = STONE.foot - 5, top = feet + 22 - 1;
   let flank = STONE.x;
-  for (let u = feet; u <= feet + 22; u += 0.5) for (let x = STONE.x; x < STONE.x + 2 * STONE.rx; x += 0.5) {
-    if (stoneIn(x, u) < 1) flank = Math.max(flank, x);
+  for (let row = MUG.rows[0]; row <= MUG.rows[1]; row++) {
+    for (let i = Math.floor(STONE.x); i < STONE.x + 2 * STONE.rx; i++) {
+      if (stoneIn(i + 0.5, top - row + 0.5) < 1) flank = Math.max(flank, i + 1);
+    }
   }
-  return { x: Math.ceil(flank + 1 + 3 + 11.5), u: feet };
+  return { x: flank + MUG.reach + 23 / 2, u: feet };
 })();
 // Where his light comes from, in the window (x right, y up, z toward the eye), from the middle of his box:
 // `fire`, the side of him that takes the lantern's warm light, above him and a little to his left, and `key`, the light
@@ -621,20 +626,22 @@ function lantern(f, S, tick, look) {
     }
   });
 }
-// The lantern's light on the floor under it: warm dots on the moss in a wide soft pool, never over the row he stands
-// on, so it lies round his feet and not on him.
-// The pool's middle under the lantern, its spread, the least cover it lays a dot at and the most strength it is given
-// (the urgency's beat at its peak); `POOL.left`, the furthest left a dot of it can lie, which the frost keeps clear of.
-const POOL = { x: LANTERN.x - 2, spread: 26, least: 0.06, strongest: 0.95 };
+// The lantern's light on the floor under it: warm dots on the moss in a wide soft pool, thinning to nothing at the
+// stone's foot line; he stands in its thin upper edge, so a dot or two of it lies on his boots as the light would.
+// The pool's middle under the lantern, its spread, how high on the floor it lies, the least cover it lays a dot at and
+// the most strength it is given (the urgency's beat at its peak); `POOL.left`, the furthest left a dot of it can lie,
+// which the frost keeps clear of. It lies up to the stone's foot line, so his feet stand in it, a little up from its
+// near edge.
+const POOL = { x: LANTERN.x - 2, spread: 26, top: STONE.foot - 2, least: 0.06, strongest: 0.95 };
 POOL.left = POOL.x - POOL.spread * Math.sqrt(Math.log(POOL.strongest * 1.25 / POOL.least));
 // `wide`: {right, most}, a pool spreading further right of the lantern, toward the near stem and away from the frost,
 // and thicker at its middle: the urgency's.
 function pool(f, surface, strength, wide) {
   const cx = POOL.x, right = wide ? wide.right : POOL.spread, most = wide ? wide.most : 0.55;
-  eachCellIn(f, cx - 40, cx + (wide ? 2.2 * right : 40), 0, PLACE.manStands.u - 0.5, (i, j, x, u) => {
+  eachCellIn(f, cx - 40, cx + (wide ? 2.2 * right : 40), 0, POOL.top - 0.5, (i, j, x, u) => {
     if (stoneIn(x, u) < 1) return;
     const spread = Math.exp(-Math.pow((x - cx) / (x < cx ? POOL.spread : right), 2)) * smooth(0, 4, u)
-      * smooth(PLACE.manStands.u, 7, u);
+      * smooth(POOL.top, POOL.top - 5, u);
     const cover = clamp(strength * spread * (0.75 + 0.5 * vnoise(x / 3, u / 1.5)), 0, most);
     if (cover > POOL.least) f.tone(i, j, { surface, tone: clamp(0.25 + 0.6 * cover, 0, 1), coverage: cover });
   });

@@ -320,16 +320,17 @@ import Testing
 
     /// Where he stands by the stone (`PLACE.manStands` in wood.js, his feet's middle) and his frame, 23 × 22 pt (visit.js,
     /// `BOX`), in points of the canvas; his box is read from these two.
-    static let manStands = (x: 208.0, u: 12.0)
+    static let manStands = (x: 206.5, u: 9.0)
     static let manFrame = (width: 23.0, height: 22.0)
     static var manBox: (x0: Double, x1: Double, u0: Double, u1: Double) {
         (manStands.x - manFrame.width / 2, manStands.x + manFrame.width / 2, manStands.u, manStands.u + manFrame.height)
     }
     /// He comes to the stone and stands at it, not out at the next stem's foot (he once stood 22 pt from its flank,
-    /// alone, and read as passing by): while he stands during a visit, the nearest of his pixels (those the visit draws,
-    /// against a night without one at the same tick) lies within 3 pt of the stone's right flank in his rows, and none
-    /// of them left of it, before the stone. The flank is the stone's own: the right edge of the stone layer's cells in
-    /// the rows from his feet to his hat, as the bake laid them, so a stone drawn more ragged moves it with him.
+    /// alone, and read as passing by, and then 3 to 4 pt off it with a dark slot between his mug and the stone): while
+    /// he stands during a visit, his pixels (those the visit draws, against a night without one at the same tick) lie
+    /// nowhere left of the stone's right flank in their own row, before the stone, and in some row within 1 pt of it,
+    /// so what he holds out touches the stone. The flank is the stone's own: the right edge of the stone layer's cells
+    /// in each row, as the bake laid them, so a stone drawn more ragged moves it with him.
     @Test func heStandsAtTheStone() throws {
         let tick = 15 * 24
         func frame(visit: Bool) throws -> RGBAImage {
@@ -345,23 +346,26 @@ import Testing
         // Tone cells are counted from the canvas's left and its top, which stands over the window's.
         let canvas = Self.baked.canvas, tone = try #require(canvas.toneCell, "the crystal has no tone")
         let canvasHeight = Double(canvas.rows * canvas.cell.height)
-        let hat = Int((canvasHeight - Self.manStands.u - Self.manFrame.height) / Double(tone.height))
-        let rows = hat..<Int((canvasHeight - Self.manStands.u) / Double(tone.height))
-        let flankColumn = try #require(cells.filter { $0.coverage > 0 && rows.contains($0.row) }.map(\.column).max(),
-                                       "no stone in his rows")
-        let reach = Double((flankColumn + 1) * tone.width)
-        var nearest: Double?
+        var flank: [Int: Double] = [:]
+        for cell in cells where cell.coverage > 0 {
+            flank[cell.row] = max(flank[cell.row] ?? 0, Double((cell.column + 1) * tone.width))
+        }
+        var before: [String] = [], gaps: [Double] = []
         for y in Int((floor - Self.manStands.u - Self.manFrame.height) * scale)..<Int((floor - Self.manStands.u) * scale) {
+            let row = Int((canvasHeight - (floor - (Double(y) + 0.5) / scale)) / Double(tone.height))
+            guard let reach = flank[row] else { continue }
             for x in Int((left + Self.stoneBox.x0) * scale)..<visit.width {
                 let i = (y * visit.width + x) * 4
                 guard (0..<3).contains(where: { empty.pixels[i + $0] != visit.pixels[i + $0] }) else { continue }
                 let at = Double(x) / scale - left
-                nearest = min(nearest ?? at, at)
+                if at < reach { before.append("x \(at) left of the flank \(reach) at frame row \(y)") }
+                gaps.append(at - reach)
                 break
             }
         }
-        let his = try #require(nearest, "he is not by the stone at tick \(tick)")
-        #expect(his >= reach && his - reach <= 3, "his nearest pixel at x \(his), the stone's flank at x \(reach)")
+        let nearest = try #require(gaps.min(), "he is not by the stone at tick \(tick)")
+        #expect(before.isEmpty, "his pixels before the stone: \(before.prefix(4))")
+        #expect(nearest <= 1, "his nearest pixel lies \(nearest) pt off the stone's flank in its row")
     }
 
     /// He reads against the dark floor at the window's size and does not sink into it (he was once drawn dark blue on
