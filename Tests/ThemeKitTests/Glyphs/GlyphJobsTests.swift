@@ -116,6 +116,7 @@ import Testing
             Self.still("lost", "no-such-moment", ticks: [24]),
             Self.still("too-late", ticks: [24 * 601]),
             GlyphJob(name: "astray", moment: .named("ask"), draw: .zoom(tick: 24, zoom: "1900,1100,200,200@2")),
+            GlyphJob(name: "far", moment: .named("ask"), draw: .zoom(tick: 24, zoom: "9223372036854775807,0,10,10@2")),
         ]
         for job in bad {
             let out = Self.out("bad")
@@ -368,7 +369,7 @@ import Testing
         let folder = try Self.dense()
         let out = Self.out("zoom")
         defer { try? FileManager.default.removeItem(at: out) }
-        for box in ["-20,-20,100,100@2", "5000,5000,10,10@2"] {
+        for box in ["-20,-20,100,100@2", "5000,5000,10,10@2", "9223372036854775807,0,10,10@2"] {
             #expect {
                 _ = try GlyphStudio.look(folder: folder.url, moment: "ask", tick: 24, zoom: box, out: out)
             } throws: { "\($0)".contains("is not inside the frame") }

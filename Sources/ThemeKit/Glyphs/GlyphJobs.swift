@@ -368,7 +368,8 @@ public enum GlyphJobs {
                 throw refuse("zoom is <x>,<y>,<w>,<h>@<scale> in the window's pixels (two a point), not \(text)")
             }
             let (w, h) = (window.width * GlyphShot.scale, window.height * GlyphShot.scale)
-            guard zoom.rect.x >= 0, zoom.rect.y >= 0, zoom.rect.maxX <= w, zoom.rect.maxY <= h else {
+            let r = zoom.rect  // compared without adding, so a box near Int's end is refused rather than overflowing
+            guard r.x >= 0, r.y >= 0, r.w <= w, r.x <= w - r.w, r.h <= h, r.y <= h - r.h else {
                 throw refuse("the zoom's box \(zoom.rect) is not inside the window, which is \(w) × \(h) pixels (two a point)")
             }
             guard max(zoom.rect.w, zoom.rect.h) * zoom.scale <= Pictures.longestSide else {

@@ -116,7 +116,10 @@ public enum GlyphStudio {
         let frame = GlyphShot.raster(image)
         if let zoom {
             let r = zoom.rect
-            guard r.x >= 0, r.y >= 0, r.w > 0, r.h > 0, r.x + r.w <= frame.width, r.y + r.h <= frame.height else {
+            // Compared without adding, so a box near Int's end is refused rather than overflowing.
+            guard r.x >= 0, r.y >= 0, r.w > 0, r.h > 0, r.w <= frame.width, r.x <= frame.width - r.w,
+                r.h <= frame.height, r.y <= frame.height - r.h
+            else {
                 throw StudioError("--zoom's box \(r) is not inside the frame, which is \(frame.width) × \(frame.height) pixels (two a point)")
             }
         }
