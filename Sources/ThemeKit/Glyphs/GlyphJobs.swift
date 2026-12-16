@@ -101,7 +101,9 @@ public struct GlyphJob: Decodable, Equatable {
 
         func seconds(_ key: Key) throws -> Double? {
             guard let value = try c.decodeIfPresent(Double.self, forKey: key) else { return nil }
-            guard value.isFinite, value >= 0 else { throw refuse("\(key.rawValue) is seconds from 0, not \(value)") }
+            guard value.isFinite, (0...StudioRun.longest).contains(value) else {
+                throw refuse("\(key.rawValue) is seconds from 0 to \(Moments.plain(StudioRun.longest)), not \(value)")
+            }
             return value
         }
         func one(_ tickKey: Key, _ timeKey: Key) throws -> Int {
@@ -118,8 +120,8 @@ public struct GlyphJob: Decodable, Equatable {
             let ticks = try c.decodeIfPresent([Int].self, forKey: .ticks)
             let times = try c.decodeIfPresent([Double].self, forKey: .times)
             guard (ticks == nil) != (times == nil) else { throw refuse("a still job has one of ticks and times") }
-            if let times, let bad = times.first(where: { !($0.isFinite && $0 >= 0) }) {
-                throw refuse("times are seconds from 0, not \(bad)")
+            if let times, let bad = times.first(where: { !($0.isFinite && (0...StudioRun.longest).contains($0)) }) {
+                throw refuse("times are seconds from 0 to \(Moments.plain(StudioRun.longest)), not \(bad)")
             }
             let all = ticks ?? times!.map { GlyphShot.tick(of: $0) }
             guard !all.isEmpty else { throw refuse("a still job has at least one tick") }
@@ -372,14 +374,18 @@ public enum GlyphJobs {
                     "the zoom's box at × \(zoom.scale) would be over the \(Pictures.longestSide) px a picture has at most a side")
             }
         case .sheet(let from, let to, let every, let sheets):
-            for second in [from, to] where !(second.isFinite && second >= 0) { throw refuse("seconds are from 0, not \(second)") }
+            for second in [from, to] where !(second.isFinite && (0...StudioRun.longest).contains(second)) {
+                throw refuse("seconds are from 0 to \(Moments.plain(StudioRun.longest)), not \(second)")
+            }
             do { try GlyphStudio.clipBounds(from: from, to: to, every: every, sheets: sheets) } catch let error as StudioError {
                 throw refuse(error.message)
             }
             ticks = GlyphShot.tick(of: from)...GlyphShot.tick(of: to)
             try within(ticks.upperBound)
         case .film(let from, let to, let every):
-            for second in [from, to] where !(second.isFinite && second >= 0) { throw refuse("seconds are from 0, not \(second)") }
+            for second in [from, to] where !(second.isFinite && (0...StudioRun.longest).contains(second)) {
+                throw refuse("seconds are from 0 to \(Moments.plain(StudioRun.longest)), not \(second)")
+            }
             guard to >= from else { throw refuse("to \(to) is before from \(from)") }
             if let every, every < 1 { throw refuse("every is a number of ticks from 1, not \(every)") }
             ticks = GlyphFilm(from: from, to: to, every: every ?? 1).ticks

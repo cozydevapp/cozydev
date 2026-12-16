@@ -312,4 +312,30 @@ import Testing
         let job = try #require((json["jobs"] as? [[String: Any]])?.first)
         #expect(job["error"] == nil && (job["expectations"] as? [[String: Any]])?.contains { $0["holds"] as? Bool == false } == true, "\(job)")
     }
+
+    @Test func aJobWithSecondsBeyondTheLongestRunIsRefusedByName() throws {
+        // Seconds are turned into ticks as the job is read and planned: a huge one must be refused first, not overflow.
+        let file = Self.out("huge").appendingPathExtension("json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let texts = [
+            #"{"name": "t", "moment": "ask", "draw": "still", "times": [1e300]}"#,
+            #"{"name": "t", "moment": "ask", "draw": "zoom", "time": 1e300, "zoom": "0,0,10,10@2"}"#,
+            #"{"name": "t", "moment": "ask", "draw": "sheet", "from": 0, "to": 1e30}"#,
+            #"{"name": "t", "moment": "ask", "draw": "film", "from": 1e30, "to": 1e31}"#,
+        ]
+        for text in texts {
+            try "[\(text)]".write(to: file, atomically: true, encoding: .utf8)
+            let error = #expect(throws: StudioError.self) { try GlyphJobs.load(file) }
+            #expect(error?.message.contains("job t:") == true, "\(text): \(error?.message ?? "")")
+        }
+        let folder = try Self.dense()
+        let out = Self.out("huge-plan")
+        defer { try? FileManager.default.removeItem(at: out) }
+        for draw in [GlyphJob.Draw.sheet(from: 0, to: 1e30, every: nil, sheets: nil), .film(from: 1e30, to: 1e31, every: nil)] {
+            let error = #expect(throws: StudioError.self) {
+                try GlyphJobs.run(folder: folder.url, jobs: [GlyphJob(name: "t", moment: .named("ask"), draw: draw)], moments: nil, values: [:], out: out)
+            }
+            #expect(error?.message.contains("job t:") == true, "\(draw): \(error?.message ?? "")")
+        }
+    }
 }
