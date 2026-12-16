@@ -829,6 +829,28 @@ func runWhat(_ arguments: [String]) -> Never {
     guard [at != nil, row != nil, rests != nil, pixels != nil].filter({ $0 }).count == 1 else {
         fail("what: give exactly one of --at, --row, --rests and --pixels", code: 2)
     }
+    if GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene)) {
+        if row != nil {
+            fail(
+                "what: --row is not for a glyph theme: --at names each layer at a point with the source row that made it",
+                code: 2)
+        }
+        if rests != nil {
+            fail("what: --rests is not for a glyph theme: it has no man or items; --at names the layers at a point", code: 2)
+        }
+        do {
+            finish(
+                try GlyphStudio.what(
+                    folder: URL(fileURLWithPath: scene, isDirectory: true), moment: moment,
+                    moments: moments.map { URL(fileURLWithPath: $0) }, tick: tick, time: time, size: size, at: at,
+                    pixels: pixels, values: values),
+                json: json)
+        } catch let error as BakeError {
+            failBake(error, budget: .glyphs)
+        } catch {
+            fail("what: \(error)", code: 1)
+        }
+    }
     do {
         finish(
             try Studio.what(

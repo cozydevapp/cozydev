@@ -3,11 +3,11 @@ import Foundation
 import SceneEngine
 
 /// The studio's commands for a glyph theme folder (a manifest whose kind is "glyphs"): `bake`, `shot`, `look`, `clip`,
-/// `check`, `export`, `moments`, `stage` and `app start` have a way for one; every other command is refused here, in
+/// `check`, `export`, `moments`, `stage`, `what` and `app start` have a way for one; every other command is refused here, in
 /// one place, before it reads anything.
 public enum GlyphStudio {
     /// The commands that take a glyph theme.
-    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app", "jobs"]
+    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app", "jobs", "what"]
     /// Of those, the ones that take a glyph theme only as its folder, which they bake whole themselves or whose
     /// moments they read.
     static let folderOnly: Set<String> = ["check", "export", "moments", "stage"]
@@ -410,5 +410,208 @@ public enum GlyphStudio {
             for x in 0..<out.width { out[x, y] = picture[2 * x, 2 * y] }
         }
         return out
+    }
+}
+
+// MARK: what
+
+extension GlyphStudio {
+    /// `cozydev-theme what <glyph theme folder> --moment <name> (--at <x>,<y> | --pixels layer:<name>)`, the moment run
+    /// to `tick` (or the tick `time` lands on, by default as `look` has it).
+    ///
+    /// With `at`, a point of the frame in the window's pixels (two a point): the stack's layers and fields that draw
+    /// something there, front to back (the stack's last entry is the front), each with its kind, the frame it shows,
+    /// the colour it draws there and the source row that made it. A layer draws at the point when the frame with that
+    /// entry alone differs there from the frame with none: the run is the same each time (a layer's frames, events and
+    /// conditions are kept), and only the cells of the entries left out are emptied and its fields hidden. That is
+    /// exact for every kind of layer, free marks, tone and clouds, and for a glow a layer's lights spread, which a read
+    /// of the cells would miss; it costs a frame for each entry. A layer hidden under a nearer one is still
+    /// named, as "buried"; one whose leaving out changes the frame's pixel (the ruling's test, drawn once more for each
+    /// entry named) says "changes the frame here".
+    ///
+    /// With `pixels` (`layer:<name>`), that layer's own pixels in its box (`GlyphShot.rect`), as `PixelText` gives a
+    /// scene's: the box, the colours and a grid of a sign a colour, where a pixel the frame holds alike with nothing
+    /// drawing (the canvas's ground) is left blank. A glyph theme has no `man`, items or `carried`.
+    public static func what(
+        folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
+        size: String? = nil, at: (x: Int, y: Int)? = nil, pixels: String? = nil, values: [String: String] = [:]
+    ) throws -> StudioOutput {
+        guard (at != nil) != (pixels != nil) else {
+            throw StudioError("what takes exactly one of --at and --pixels for a glyph theme")
+        }
+        let found = try GlyphMoments.find(name, folder: folder, moments: moments)
+        if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
+        let tick = tick ?? GlyphShot.tick(of: time ?? found.watch?.to ?? Expectations.seconds(found))
+        guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
+            throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
+        }
+        let (theme, map) = try GlyphBake.mapped(
+            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found, size: size))
+        let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
+        let base = try GlyphMomentRun(moment: moment, theme: theme, size: size)
+        let head = "tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name))"
+        return try Shot.withRenderer { renderer in
+            func frame(keeping kept: Set<Int>) throws -> (image: RGBAImage, state: [String]) {
+                let run = try GlyphMomentRun(moment: moment, theme: only(kept, of: theme), size: size)
+                let image = try run.frame(tick, renderer: renderer)
+                return (PixelText.straight(image), run.samples.last?.state ?? [])
+            }
+            if let pixels {
+                guard pixels.hasPrefix("layer:") else {
+                    _ = try GlyphShot.rect(pixels, theme: theme, options: base.options, tick: tick, scale: GlyphShot.scale)
+                    throw StudioError("--pixels is layer:<name> for a glyph theme, not \(Printable.quoted(pixels))")
+                }
+                let layer = String(pixels.dropFirst("layer:".count))
+                let box = try GlyphShot.rect(pixels, theme: theme, options: base.options, tick: tick, scale: GlyphShot.scale)
+                let index = theme.stack.firstIndex { if case .layer(let l) = $0 { l.name == layer } else { false } }!
+                // Only what the layer adds: a pixel the frame with nothing drawing holds alike is left blank.
+                var alone = try frame(keeping: [index]).image
+                let nothing = try frame(keeping: []).image
+                for i in stride(from: 0, to: alone.pixels.count, by: 4)
+                where alone.pixels[i..<i + 4].elementsEqual(nothing.pixels[i..<i + 4]) {
+                    alone.pixels.replaceSubrange(i..<i + 4, with: [0, 0, 0, 0])
+                }
+                return try layerPixels(
+                    alone, box: box, layer: layer, head: head,
+                    source: map.shown(chain: map.chain(kind: "layer", name: layer)))
+            }
+            let (x, y) = (at!.x, at!.y)
+            let whole = try frame(keeping: Set(theme.stack.indices))
+            guard x >= 0, y >= 0, x < whole.image.width, y < whole.image.height else {
+                throw StudioError(
+                    "(\(x), \(y)) is outside the frame, which is \(whole.image.width) × \(whole.image.height) pixels (two a point)")
+            }
+            let empty = colour(try frame(keeping: []).image, x, y)
+            var found: [Drawing] = []
+            // Front to back: the stack's last entry is drawn last.
+            for index in theme.stack.indices.reversed() {
+                let alone = try frame(keeping: [index])
+                let drawn = colour(alone.image, x, y)
+                guard drawn != empty else { continue }
+                found.append(drawing(theme.stack[index], tick: tick, state: whole.state, map: map, drawn: drawn))
+            }
+            // Of those, the ones whose leaving out changes the frame's pixel; the others lie under a nearer layer.
+            let shown = colour(whole.image, x, y)
+            for (n, drawing) in found.enumerated() {
+                let index = theme.stack.firstIndex { $0.name == drawing.name }!
+                found[n].changes = colour(try frame(keeping: Set(theme.stack.indices).subtracting([index])).image, x, y) != shown
+            }
+            return try atPoint(found, x: x, y: y, shown: shown, empty: empty, head: head)
+        }
+    }
+
+    /// The theme with only the stack entries `kept` drawing: another layer's cells are emptied, its frames and its
+    /// conditions, events and follows left as they are so the run goes as it goes, and another field is hidden.
+    static func only(_ kept: Set<Int>, of theme: GlyphTheme) -> GlyphTheme {
+        var theme = theme
+        for (i, entry) in theme.stack.enumerated() where !kept.contains(i) {
+            switch entry {
+            case .field(let name, let field, _, let follows):
+                // Two conditions no world holds together.
+                theme.stack[i] = .field(name: name, field, when: ["day", "!day"], follows: follows)
+            case .layer(var layer):
+                layer.frames = layer.frames.map {
+                    GlyphFrame(first: 0, shades: 0, puts: 0, tiles: $0.tiles.map { _ in GlyphFrame.Tile(shades: 0, puts: 0) })
+                }
+                layer.cells = Data()
+                layer.emit = nil
+                theme.stack[i] = .layer(layer)
+            }
+        }
+        return theme
+    }
+
+    /// One stack entry that draws at a point.
+    struct Drawing: Encodable {
+        var kind: String, name: String, frame: String?, colour: String, source: String?
+        /// Whether the frame's pixel changes when the entry is left out; else a nearer entry hides it there.
+        var changes = false
+    }
+
+    private static func drawing(
+        _ entry: GlyphEntry, tick: Int, state: [String], map: SourceMap, drawn: String
+    ) -> Drawing {
+        switch entry {
+        case .field(let name, _, _, _):
+            let row = map.shown(chain: map.chain(kind: "field", name: name))
+            return Drawing(kind: "field", name: name, frame: nil, colour: drawn, source: row.isEmpty ? nil : row)
+        case .layer(let layer):
+            let row = map.shown(chain: map.chain(kind: "layer", name: layer.name))
+            var kind = layer.kind.rawValue
+            if layer.cloud != nil { kind += " cloud" } else if layer.tone != nil { kind += " tone" } else if layer.free { kind += " free" }
+            let frame: String?
+            if layer.kind == .loop {
+                frame = "frame \(GlyphPlayer.loopFrame(of: layer, tick: tick)) of \(layer.frames.count)"
+            } else if state.contains("playing:" + layer.name) {
+                frame = "playing"
+            } else {
+                frame = nil
+            }
+            return Drawing(kind: kind, name: layer.name, frame: frame, colour: drawn, source: row.isEmpty ? nil : row)
+        }
+    }
+
+    private static func atPoint(_ found: [Drawing], x: Int, y: Int, shown: String, empty: String, head: String) throws -> StudioOutput {
+        let lines = found.map { drawing -> String in
+            var line = "\(drawing.kind == "field" ? "field" : "layer") \(Printable.name(drawing.name))  \(drawing.kind)"
+            if let frame = drawing.frame { line += "  \(frame)" }
+            line += "  draws \(drawing.colour)" + (drawing.changes ? "  changes the frame here" : "  buried here")
+            if let source = drawing.source { line += "  \(source)" }
+            return line
+        }
+        let text = ["(\(x), \(y)) at \(head): the frame shows \(shown), with no entry drawing \(empty)"]
+            + (lines.isEmpty ? ["nothing drew a pixel there"] : lines + [
+                "front to back; an entry is named when it alone draws there; \"changes the frame here\" when leaving it out changes the pixel, "
+                    + "\"buried\" when a nearer entry hides it"
+            ])
+        struct Output: Encodable { var at: [Int], shown: String, empty: String, layers: [Drawing] }
+        return StudioOutput(
+            text: text.joined(separator: "\n"), json: try Studio.json(Output(at: [x, y], shown: shown, empty: empty, layers: found)),
+            origin: Origin(scenes: []))
+    }
+
+    /// A pixel as `#rrggbb`, with its alpha as `/aa` when it is not whole.
+    private static func colour(_ image: RGBAImage, _ x: Int, _ y: Int) -> String {
+        let i = 4 * (y * image.width + x), p = image.pixels
+        let hex = String(format: "#%02x%02x%02x", p[i], p[i + 1], p[i + 2])
+        return p[i + 3] == 255 ? hex : p[i + 3] == 0 ? "nothing" : hex + String(format: "/%02x", p[i + 3])
+    }
+
+    /// A layer's own pixels in `box`, as `PixelText` writes a scene's.
+    private static func layerPixels(
+        _ frame: RGBAImage, box: PixelRect, layer: String, head: String, source: String
+    ) throws -> StudioOutput {
+        struct Legend: Encodable { var sign: String, colour: String, alpha: Int, count: Int }
+        struct Output: Encodable {
+            var layer: String, box: PixelRect, source: String?, stats: PixelText.Stats
+            var rows: [String]? = nil, legend: [Legend]? = nil, noGrid: String? = nil
+        }
+        let image = GlyphShot.crop(frame, to: box)
+        let whole = PixelRect(x: 0, y: 0, w: image.width, h: image.height)
+        var stats = PixelText.stats(image, box: whole)
+        func shifted(_ p: PixelText.Stats.Point?) -> PixelText.Stats.Point? {
+            p.map { var q = $0; q.x += box.x; q.y += box.y; return q }
+        }
+        (stats.lightest, stats.darkest) = (shifted(stats.lightest), shifted(stats.darkest))
+        var output = Output(layer: layer, box: box, source: source.isEmpty ? nil : source, stats: stats)
+        var lines = [
+            "layer \(Printable.name(layer)) on \(head)" + (source.isEmpty ? "" : "  \(source)"),
+            "box x \(box.x) y \(box.y), \(box.w) × \(box.h) in the window's pixels",
+        ] + PixelText.statsLines(stats)
+        if max(image.width, image.height) > PixelText.largestBox {
+            output.noGrid = "no grid: the box is over \(PixelText.largestBox) a side; look, and pixels --grid a part of it"
+            lines.append(output.noGrid!)
+        } else {
+            do {
+                let (rows, legend) = try PixelText.grid(image, box: whole)
+                output.rows = rows
+                output.legend = legend.map { Legend(sign: String($0.sign), colour: $0.colour, alpha: $0.alpha, count: $0.count) }
+                lines += PixelText.gridLines(rows: rows, legend: legend)
+            } catch let error as StudioError {
+                output.noGrid = "no grid: \(error.message)"
+                lines.append(output.noGrid!)
+            }
+        }
+        return StudioOutput(text: lines.joined(separator: "\n"), json: try Studio.json(output), origin: Origin(scenes: []))
     }
 }

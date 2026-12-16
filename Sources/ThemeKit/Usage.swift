@@ -154,6 +154,7 @@ public enum Usage {
                           (--at <x>,<y> | --row <file>:<line> | --rests man|item:<id> | --pixels man|item:<id>|carried)
                           [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
                           --pixels: the thing's own pixels as a grid, its box, its lightest pixel; for man his hand point
+                          a glyph theme folder takes --at (its layers there, front to back) and --pixels layer:<name>, not --row or --rests
             """),
         (name: "pixels", lines: """
                    cozydev-theme pixels <png> (--at <x>,<y> [--at <x>,<y>]… | --box <x>,<y>,<w>,<h> [--grid | --stats] | --count <#rrggbb>

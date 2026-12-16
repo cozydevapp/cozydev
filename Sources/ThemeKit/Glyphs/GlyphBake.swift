@@ -164,6 +164,15 @@ public enum GlyphBake {
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
         draw: (String, GlyphCellSize) throws -> Data
     ) throws -> GlyphTheme {
+        try mapped(folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, draw: draw).theme
+    }
+
+    /// The theme for a picture as `theme` gives it, with the source rows its layers and fields were made on (the map a
+    /// bake writes beside its file, here with no file: its scene digest is empty).
+    static func mapped(
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
+        draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
+    ) throws -> (theme: GlyphTheme, map: SourceMap) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
@@ -173,7 +182,7 @@ public enum GlyphBake {
                 folder: folder, manifest: manifest, budget: JSBudget.glyphs.scaled(by: w * w), values: values,
                 loopTicks: loopTicks, wanted: wanted.isFinite ? wanted : 1, chars: chars)
         }
-        return try judged(run, given: given)
+        return (try judged(run, given: given), try SourceMap.baked(rows: run.rows, scene: Data(), sources: run.sources))
     }
 
     // MARK: Characters (R5)

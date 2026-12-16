@@ -459,4 +459,80 @@ import Testing
         #expect(run.stderr.contains("measure: not for a glyph theme yet"), "\(run.stderr)")
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).sorted() == names)
     }
+
+    // MARK: what
+
+    /// `tiny` with one more still, `under`, whose dim dots lie beneath the question's white ones (rows 2 to 4) while
+    /// the agent asks, and a moment `asked` that makes it ask.
+    private func themeAsked() throws -> ThemeFolder {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let marker = "  // The question:"
+        let under = """
+              g.still("under", (f) => { for (let r = 2; r <= 4; r++) for (let c = 0; c < 20; c++) f.put(c, r, {mark: "dot", size: 1, ink: dim}); }).when("asking");
+
+            """
+        #expect(source.contains(marker))
+        return try ThemeFolder(
+            manifest: try String(contentsOf: Self.tiny.appendingPathComponent("manifest.json"), encoding: .utf8),
+            files: [
+                "tiny.js": source.replacingOccurrences(of: marker, with: under + marker),
+                "moments.json": #"{"moments": [{"name": "asked", "at": "2026-12-21T22:00", "steps": [{"at": 0.2, "do": "signal asking"}], "watch": {"from": 0, "to": 2}}]}"#,
+            ])
+    }
+
+    /// The window's pixel at the middle of a layer's box on tick 30 of `asked`.
+    private func middle(of layer: String, in folder: URL) throws -> (x: Int, y: Int) {
+        let found = try GlyphMoments.find("asked", folder: folder)
+        let theme = try GlyphBake.theme(folder: folder, loopTicks: 30...30, wanted: GlyphMoments.wanted(found))
+        let run = try GlyphMomentRun(moment: try GlyphMoments.resolve("asked", folder: folder, theme: theme), theme: theme)
+        let rect = try GlyphShot.rect("layer:\(layer)", theme: theme, options: run.options, tick: 30, scale: GlyphShot.scale)
+        return (rect.x + rect.w / 2, rect.y + rect.h / 2)
+    }
+
+    @Test func whatAtAPointOfAGlyphThemeNamesTheLayersFrontToBack() throws {
+        let folder = try themeAsked()
+        let at = try middle(of: "lit", in: folder.url)
+        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, at: at)
+        let names = what.text.split(separator: "\n").filter { $0.hasPrefix("layer ") }.map { $0.split(separator: " ")[1] }
+        #expect(names == ["lit", "under"], "\(what.text)")
+        // The question's white dots hide the dim ones under them: only the front one changes the frame.
+        let lines = what.text.split(separator: "\n")
+        #expect(lines.first { $0.hasPrefix("layer lit") }?.contains("changes the frame here") == true, "\(what.text)")
+        #expect(lines.first { $0.hasPrefix("layer under") }?.contains("buried here") == true, "\(what.text)")
+        // A point the question does not reach, on the pad's own rows, names the pad alone and not the question.
+        let pad = try middle(of: "pad", in: folder.url)
+        let beside = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, at: pad)
+        #expect(beside.text.contains("layer pad") && !beside.text.contains("layer lit"), "\(beside.text)")
+        // Before the question is asked, the same point has neither.
+        let before = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 0, at: at)
+        #expect(!before.text.contains("layer lit") && !before.text.contains("layer under"), "\(before.text)")
+    }
+
+    @Test func whatPixelsOfAGlyphLayerIsItsBoxAsText() throws {
+        let folder = try themeAsked()
+        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, pixels: "layer:pad")
+        let found = try GlyphMoments.find("asked", folder: folder.url)
+        let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 30...30, wanted: GlyphMoments.wanted(found))
+        let run = try GlyphMomentRun(moment: try GlyphMoments.resolve("asked", folder: folder.url, theme: theme), theme: theme)
+        let box = try GlyphShot.rect("layer:pad", theme: theme, options: run.options, tick: 30, scale: GlyphShot.scale)
+        #expect(what.text.contains("box x \(box.x) y \(box.y), \(box.w) × \(box.h)"), "\(what.text)")
+        // The grid is the box's rows, each as wide as the box, and only the pad's own dots are in it.
+        let json = try #require(JSONSerialization.jsonObject(with: Data(what.json.utf8)) as? [String: Any])
+        let rows = try #require(json["rows"] as? [String])
+        #expect(rows.count == box.h && rows.allSatisfy { $0.count == box.w }, "\(what.text)")
+        // Nothing of the question or the fish is in it: the pad's dim dots are the lightest thing.
+        #expect(what.text.contains("lightest #1c2a22"), "\(what.text)")
+        // Its man is not an engine man, and a glyph theme has no rows or rests to give.
+        #expect(throws: StudioError.self) {
+            try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, pixels: "man")
+        }
+    }
+
+    @Test func whatRowAndRestsAreRefusedForAGlyphThemeSayingSo() throws {
+        let folder = try themeAsked()
+        for (flag, value, said) in [("--row", "tiny.js:3", "--row is not for a glyph theme"), ("--rests", "man", "--rests is not for a glyph theme")] {
+            let run = try runTool(["what", folder.url.path, "--moment", "asked", flag, value])
+            #expect(run.status == 2 && run.stderr.contains(said), "\(run.stderr)")
+        }
+    }
 }

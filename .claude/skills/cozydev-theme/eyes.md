@@ -65,6 +65,13 @@ cozydev-theme what Themes/sea-railway --moment at-deck --rests man
 # a thing's own pixels on a tick as a grid, a sign a colour, its box and lightest pixel: man (with his hand point),
 # item:<id> or carried; --tick as look takes it
 cozydev-theme what Themes/lagoon --moment stock --tick 960 --pixels carried
+# a glyph theme's what: --at lists the stack's layers (and fields) that draw at a point of the window's pixels (two a
+# point), front to back, each with its kind, the frame it shows, the colour it draws there and its source row; one a nearer
+# layer hides there is named too, as "buried", the others "change the frame here"; the first line says what the frame shows. It is found by drawing the frame with one entry
+# alone, a frame for each, so it takes a few seconds. --pixels layer:<name> is that layer's own pixels in its box as a
+# grid; man, --row and --rests are refused (it has no man, items or rows of drawing)
+cozydev-theme what Samples/crystal --moment visit --at 1500,300
+cozydev-theme what Samples/crystal --moment visit --pixels layer:visit
 # a PNG read as text: points (--at again for more), a box (--grid for a sign a colour, --stats for its lightest and
 # darkest pixel), a colour's count; --stats alone reads the whole picture
 cozydev-theme pixels <folder>/whole.png --at 640,420 --at 700,420

@@ -233,7 +233,7 @@ public final class MCPServer {
             required: ["a", "b", "moment"]),
         Tool(
             name: "what",
-            description: "Which thing lies at a point of the moment's frame, front to back, with the source rows that made each; with rests, what lies under each column of a thing's lowest pixels, front to back; with pixels, a thing's own pixels as text, a sign a colour; or with row, what a source row draws: the things the map has pass through it, the items that show them, and row.png (the picture returned) with their boxes outlined. A row is where a thing was made: look at or above it. Says when a source changed since the bake.",
+            description: "Which thing lies at a point of the moment's frame, front to back, with the source rows that made each; with rests, what lies under each column of a thing's lowest pixels, front to back; with pixels, a thing's own pixels as text, a sign a colour; or with row, what a source row draws: the things the map has pass through it, the items that show them, and row.png (the picture returned) with their boxes outlined. A row is where a thing was made: look at or above it. Says when a source changed since the bake. For a glyph theme: at lists the layers and fields that draw at a point of the window's pixels (two a point), front to back, each with its kind, frame, colour and source row; pixels takes layer:<name> (its own pixels in its box as a grid); row, rests, man, item and carried are refused.",
             properties: [
                 "scene": scene, "moment": momentName, "size": size,
                 "time": number("The scene's seconds to run to; by default as look runs it"),
