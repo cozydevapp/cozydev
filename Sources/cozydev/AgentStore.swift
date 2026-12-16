@@ -26,6 +26,11 @@ final class AgentStore {
     /// When the sessions outside next change by themselves: one more due entry for the one timer.
     private var outsideDue: Date?
     private let processes = ProcessWatch()
+    /// The plan's usage windows of Claude Code and Codex, as their status lines and Codex's rollout last said.
+    private(set) var usage = UsageLedger()
+    private let rollouts = CodexRolloutReader()
+    /// The Codex sessions whose rollout has been read, and where each is kept: in a tab, or outside any (nil).
+    private var rolloutHolders: [String: Tab.ID?] = [:]
 
     /// The tabs that changed, on the main queue, after a change or a timed
     /// step.
@@ -47,6 +52,8 @@ final class AgentStore {
     var onOutsideChange: (() -> Void)?
     /// An agent outside any tab made a git commit: once for each line let in that ends a tool with the commit flag.
     var onOutsideCommit: (() -> Void)?
+    /// A usage window of an agent changed: how much of it is used, or when it starts again.
+    var onUsage: (() -> Void)?
     /// The process in the foreground of the tab's terminal, nil for a tab
     /// that is not open. A hook line counts only from beneath it.
     var foregroundPID: ((Tab.ID) -> pid_t?)?
@@ -84,6 +91,7 @@ final class AgentStore {
         guard rates[tab, default: HookRate()].admit(at: now) else { return drop(\.flooded) }
         hookCounts.accepted += 1
         hook(line.event, from: line.kind, at: min(line.time, now), tab: tab)
+        taken(line, at: min(line.time, now), tab: tab)
     }
 
     private func receivedOutside(_ line: HookLine, from peer: AgentSocket.Peer, at now: Date) {
@@ -99,6 +107,78 @@ final class AgentStore {
         if let pid = change.watch { processes.watch(pid) }
         if change.changed { outsideChanged() }
         if change.commit { onOutsideCommit?() }
+        taken(line, at: min(line.time, now), tab: nil)
+    }
+
+    /// A line let in, from a tab or from outside any (`tab` nil): its usage windows go to the ledger, and a Codex
+    /// session's end of a turn, a failed request or a tool's end has its rollout read.
+    private func taken(_ line: HookLine, at date: Date, tab: Tab.ID?) {
+        if case .status(_, _, let windows) = line.event { readUsage(windows, of: line.kind, at: date) }
+        guard line.kind == .codex, let session = line.session, Self.readsRollout(line.event) else { return }
+        // Only a session that is kept: a line that began none has nothing to fill.
+        if let tab {
+            guard agents[tab] != nil else { return }
+        } else {
+            guard outside.keys.contains(OutsideSessions.Key(kind: .codex, id: session)) else { return }
+        }
+        rolloutHolders[session] = .some(tab)
+        let event = line.event
+        rollouts.turnOrToolEnded(session: session) { [weak self] found in
+            self?.found(found, session: session, after: event, at: date)
+        }
+    }
+
+    /// The events after which a Codex session's rollout holds a new reading: a turn's end or failure, a request
+    /// that failed (where the limit shows, R13) and a tool's end.
+    private static func readsRollout(_ event: HookEvent) -> Bool {
+        switch event {
+        case .turnEnded, .turnFailed, .toolEnded, .requestEnded(failed: true, _): return true
+        default: return false
+        }
+    }
+
+    /// What the rollout said, applied as the session's own events at the stamp of the line that had it read: the
+    /// windows to the ledger, the fill as a status, and the limit met as a failed request on the limit, or after the
+    /// turn's end as a turn that failed on it. A tool's end says nothing of the limit.
+    private func found(_ found: CodexRollout.Found, session: String, after event: HookEvent, at date: Date) {
+        guard let holder = rolloutHolders[session] else { return }
+        if !found.usage.isEmpty { readUsage(found.usage, of: .codex, at: Date()) }
+        var events: [HookEvent] = []
+        if let percent = found.percent { events.append(.status(session: session, percent: percent, usage: found.usage)) }
+        if found.limited {
+            switch event {
+            case .requestEnded: events.append(.requestEnded(failed: true, limit: true))
+            case .turnEnded, .turnFailed: events.append(.turnFailed(limit: true))
+            default: break
+            }
+        }
+        if let tab = holder {
+            guard agents[tab] != nil else { return }
+            for e in events { mutate(tab) { $0.apply(e, from: .codex, at: date) } }
+        } else {
+            let key = OutsideSessions.Key(kind: .codex, id: session)
+            var changed = false
+            for e in events where outside.apply(e, to: key, at: date) { changed = true }
+            if changed { outsideChanged() }
+        }
+    }
+
+    /// Windows an agent reported, read into the ledger; `onUsage` when how much is used or a reset changed.
+    private func readUsage(_ windows: UsageWindows, of kind: AgentKind, at date: Date) {
+        guard !windows.isEmpty else { return }
+        let before = (usage.five(kind)?.window, usage.week(kind)?.window)
+        usage.read(windows, of: kind, at: date)
+        if before != (usage.five(kind)?.window, usage.week(kind)?.window) { onUsage?() }
+    }
+
+    /// The Codex sessions no longer kept have their rollouts forgotten.
+    private func forgetGoneRollouts() {
+        for (session, holder) in rolloutHolders {
+            let kept = holder.map { agents[$0] != nil } ?? outside.keys.contains(OutsideSessions.Key(kind: .codex, id: session))
+            guard !kept else { continue }
+            rolloutHolders[session] = nil
+            rollouts.forget(session: session)
+        }
     }
 
     /// An agent's process ended: its sessions outside any tab go with it, whatever they had open.
@@ -107,6 +187,7 @@ final class AgentStore {
     }
 
     private func outsideChanged() {
+        forgetGoneRollouts()
         outsideDue = outside.nextChange(after: Date())
         schedule()
         onOutsideChange?()
@@ -165,6 +246,7 @@ final class AgentStore {
     func forget(_ tab: Tab.ID) {
         rates[tab] = nil
         guard agents.removeValue(forKey: tab) != nil else { return }
+        forgetGoneRollouts()
         due[tab] = nil
         schedule()
         onChange?([tab])

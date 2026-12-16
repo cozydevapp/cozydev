@@ -173,3 +173,25 @@ import Testing
         #expect(o.views(at: at(0)).first?.workingSince == at(0))
     }
 }
+
+extension OutsideSessionsTests {
+    @Test func aRolloutsReadingFillsTheSessionItIsOfAndBeginsNoOther() {
+        var o = OutsideSessions()
+        _ = o.take(line("a", .promptSubmitted, kind: .codex, at: 0), from: 100, at: at(0))
+        let reading = HookEvent.status(session: "a", percent: 42, usage: UsageWindows())
+        let filled = o.apply(reading, to: key("a", .codex), at: at(5))
+        #expect(filled)
+        #expect(o.views(at: at(6)).map(\.contextTenths) == [4])
+        // The limit read from the rollout after the turn ended rests the session.
+        _ = o.take(line("a", .turnEnded(), kind: .codex, at: 7), from: 100, at: at(7))
+        let rested = o.apply(.turnFailed(limit: true), to: key("a", .codex), at: at(7))
+        #expect(rested)
+        #expect(o.phases(at: at(8)).map(\.phase) == [.limited])
+        // A reading of a session not kept begins none, and a reading that says nothing new changes nothing.
+        let other = o.apply(reading, to: key("b", .codex), at: at(9))
+        #expect(!other)
+        #expect(o.keys == [key("a", .codex)])
+        let again = o.apply(.status(session: "a", percent: 42, usage: UsageWindows()), to: key("a", .codex), at: at(7))
+        #expect(!again)
+    }
+}

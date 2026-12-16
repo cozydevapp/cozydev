@@ -127,6 +127,18 @@ public struct OutsideSessions: Equatable, Sendable {
         return entries[key]?.session != old
     }
 
+    /// What a reading of a session's rollout says, applied to the session as its events at `date`. It begins no
+    /// session and binds none to a process. False when the session is not kept or nothing changed.
+    public mutating func apply(_ event: HookEvent, to key: Key, at date: Date) -> Bool {
+        guard let old = entries[key]?.session else { return false }
+        var session = old
+        let applied = session.apply(event, from: key.kind, at: date)
+        // A reading ends no session; one that would, as a status naming another, is not taken.
+        guard !applied.endedSession, !applied.forgot else { return false }
+        entries[key]?.session = session
+        return session != old
+    }
+
     public func pid(of key: Key) -> pid_t? { entries[key]?.pid }
 
     /// Every session as the scene's sum reads it, in the order they were first heard, each keyed by its kind and id.
