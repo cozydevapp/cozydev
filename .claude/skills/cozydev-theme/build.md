@@ -70,6 +70,8 @@ The tool holds a theme from the first task on; nothing else does.
   whole `check`. Run the moments a task touched when it ends, and the whole `check` at each checkpoint. A task that
   adds a part of his day adds its moments with their `expect` (task 4 on), and a moment that passes through a door
   is measured with `measure --pops` for `appears` and `jump`.
+  A glyph theme's `check` takes the same `--moment`, `--moments` and `--value`: the moments rule runs only those, and the
+  theme is baked with the values. It also lists each layer's decoded bytes and largest frame (rule `layers`).
 - **A finished look** is held by `cozydev-theme reference Themes/<name>`: record the frames when the look is finished
   (task n−1), run it after every change from then on, and record again only for a change that is meant.
 - **The scene file is the bake of its sources** only when the last bake worked: a bake that fails leaves the old file

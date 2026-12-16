@@ -16,7 +16,7 @@ import SceneEngine
 /// scale *d* and the window shows that density. Density 1's is today's: 960 × 600 with the text to 720.
 public enum GlyphCheck {
     /// The rules in the order they are told.
-    public static let rules = ["schema", "budget", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip", GlyphMoments.rule]
+    public static let rules = ["schema", "budget", "layers", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip", GlyphMoments.rule]
 
     /// The window the drawn rules see a density in: 960 × 600 pt times the density, each rounded up, with the text's
     /// edge the width less 240 times the density rounded up, so the window always shows that density.
@@ -37,13 +37,23 @@ public enum GlyphCheck {
     ///
     /// `densities` names the densities judged, as `bake --densities` names them (1 always among them; nil for every one
     /// the theme lists).
-    public static func run(folder: URL, only: [String]? = nil, densities: [Double]? = nil) throws -> [Finding] {
-        try checked(folder: folder, only: only, densities: densities).findings
+    ///
+    /// `values` bakes the theme with those `cozy.value` overrides, as `bake --value` does. `moments` is a moments file
+    /// to run in place of the theme's own, and `momentNames` the names of the moments of the `moments` rule that run (every
+    /// one when nil); a name the file does not hold is refused.
+    public static func run(
+        folder: URL, only: [String]? = nil, densities: [Double]? = nil, values: [String: String] = [:],
+        moments: URL? = nil, momentNames: [String]? = nil
+    ) throws -> [Finding] {
+        try checked(folder: folder, only: only, densities: densities, values: values, moments: moments, momentNames: momentNames).findings
     }
 
     /// `run`, with density 1's theme and the file that would ship when the bake gave one (nil when `schema` or the
     /// file's size failed it): `export` writes these bytes, so a theme is baked once for both.
-    static func checked(folder: URL, only: [String]?, densities: [Double]? = nil) throws
+    static func checked(
+        folder: URL, only: [String]?, densities: [Double]? = nil, values: [String: String] = [:], moments momentsFile: URL? = nil,
+        momentNames: [String]? = nil
+    ) throws
         -> (findings: [Finding], theme: GlyphTheme?, file: Data?)
     {
         if let only {
@@ -57,7 +67,7 @@ public enum GlyphCheck {
         let wanted = Set(only ?? rules)
         let themes: [GlyphTheme]
         do {
-            themes = try GlyphBake.themes(folder: folder, densities: densities)
+            themes = try GlyphBake.themes(folder: folder, values: values, densities: densities)
         } catch let error as BakeError {
             if case .manifest = error { throw error }
             let lines = Bake.messages(for: error, budget: .glyphs).map { $0.hasPrefix("bake: ") ? String($0.dropFirst(6)) : $0 }
@@ -78,6 +88,7 @@ public enum GlyphCheck {
                 detail: "the app would not read a theme past a cap, so no other rule is run"))
             return (findings, theme, nil)
         }
+        findings += layers(themes: themes)
         // The file is read back as the app reads it, so what it refuses is refused here.
         do {
             for one in themes { _ = try GlyphFile.read(file, density: one.density) }
@@ -107,9 +118,11 @@ public enum GlyphCheck {
             findings += several ? found.map { named(one.density, $0) } : found
         }
         // A moment's expectations are of the theme's structure, the same in every density: run once, on density 1's.
-        if wanted.contains(GlyphMoments.rule) { findings += try moments(folder: folder, theme: theme) }
+        if wanted.contains(GlyphMoments.rule) {
+            findings += try moments(folder: folder, theme: theme, file: momentsFile, momentNames: momentNames)
+        }
         if let only {
-            let passed = rules.filter { !["schema", "budget"].contains($0) && !only.contains($0) }
+            let passed = rules.filter { !["schema", "budget", "layers"].contains($0) && !only.contains($0) }
             if !passed.isEmpty {
                 findings.append(Finding(
                     rule: "schema", severity: .info,
@@ -138,14 +151,38 @@ public enum GlyphCheck {
 
     /// moments: each of the folder's own moments run on the whole bake's theme, a fail for each lint line and each
     /// expectation not met; a file that does not read is one fail. A theme with no moments has none.
-    static func moments(folder: URL, theme: GlyphTheme) throws -> [Finding] {
-        let own: [Moment]
+    /// `file` is a moments file in place of the folder's own, `momentNames` the moments of it that run.
+    static func moments(folder: URL, theme: GlyphTheme, file: URL? = nil, momentNames: [String]? = nil) throws -> [Finding] {
+        var own: [Moment]
         do {
-            own = try GlyphMoments.load(folder: folder)
+            own = try file.map { try Moments.load(file: $0) } ?? GlyphMoments.load(folder: folder)
         } catch let error as MomentsError {
             return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)]
         }
+        if let momentNames {
+            let missing = momentNames.filter { name in !own.contains { $0.name == name } }
+            guard missing.isEmpty else {
+                throw StudioError(
+                    "no moment called \(missing.map(Printable.name).joined(separator: ", ")) in "
+                        + (file?.path ?? "the theme's \(Moments.fileName) (cozydev-theme moments lists them)"))
+            }
+            own = own.filter { momentNames.contains($0.name) }
+        }
         return try own.flatMap { try GlyphMoments.run($0, theme: theme) }
+    }
+
+    /// layers: one note a layer with the bytes its cells decode to and its largest frame in cells, as the app holds
+    /// them; a density's lines name it when the theme has more than one.
+    static func layers(themes: [GlyphTheme]) -> [Finding] {
+        themes.flatMap { one in
+            one.layers.map { layer in
+                let finding = Finding(
+                    rule: "layers", severity: .info,
+                    detail: "\(layer.name): \(layer.cells.count) bytes decoded, largest frame "
+                        + "\(layer.frames.map(\.cells).max() ?? 0) cells")
+                return themes.count > 1 ? named(one.density, finding) : finding
+            }
+        }
     }
 
     /// budget: a fail for each cap the theme passes, naming it with its use; otherwise one note a cap with its use. The

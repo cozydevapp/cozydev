@@ -288,16 +288,14 @@ case "check":
         default: fail("check: takes --moment, --moments, --value, --densities and --out, not \(flag)", code: 2)
         }
     }
-    // A glyph theme folder has no moments and no values yet: its rules are GlyphCheck's.
+    // A glyph theme's rules are GlyphCheck's: --moment and --moments choose which of its moments the `moments` rule runs.
     let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
-    if glyphs, only != nil || moments != nil || !values.isEmpty {
-        fail("check: a glyph theme takes only --densities and --out", code: 2)
-    }
     if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
     do {
         var origin: Origin?
         let findings = glyphs
-            ? try GlyphCheck.run(folder: URL(fileURLWithPath: scene), densities: densities)
+            ? try GlyphCheck.run(
+                folder: URL(fileURLWithPath: scene), densities: densities, values: values, moments: moments, momentNames: only)
             : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
         var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
         if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }

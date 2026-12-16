@@ -318,6 +318,58 @@ import Testing
         #expect(!Check.fails(grown), "\(grown.filter { $0.severity == .fail })")
     }
 
+    // MARK: Values, moments and layers
+
+    @Test func aGlyphCheckWithAValueChecksTheVariant() throws {
+        // Fixtures/glyphs/dense: `question` 0 is a fixed block that fails A1 in the denser density; its default passes.
+        let folder = try Self.edited([], fixture: "dense")
+        let plain = try GlyphCheck.run(folder: folder.url, only: ["A1"])
+        #expect(!Check.fails(plain), "\(plain)")
+        let variant = try GlyphCheck.run(folder: folder.url, only: ["A1"], values: ["question": "0"])
+        #expect(Self.names(variant).contains("A1"), "\(variant)")
+    }
+
+    @Test func aGlyphCheckOfOneMomentRunsOnlyThatMoment() throws {
+        // Fixtures/glyphs/tiny, with two moments: `fine` holds, `too-soon` does not.
+        let moments = """
+            {"moments": [
+              {"name": "fine", "at": "2026-12-21T22:00", "steps": [{"at": 1, "do": "signal asking"}], "expect": [{"after": 0, "within": 1, "holds": ["shows:lit"]}]},
+              {"name": "too-soon", "at": "2026-12-21T22:00", "steps": [{"at": 1, "do": "signal asking"}], "expect": [{"after": 0, "within": 0.2, "holds": ["shows:lit"]}]}
+            ]}
+            """
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": source, "moments.json": moments])
+        let rule = [GlyphMoments.rule]
+        #expect(Self.names(try GlyphCheck.run(folder: folder.url, only: rule)).contains(GlyphMoments.rule))
+        let fine = try GlyphCheck.run(folder: folder.url, only: rule, momentNames: ["fine"])
+        #expect(!Check.fails(fine), "\(fine)")
+        let soon = try GlyphCheck.run(folder: folder.url, only: rule, momentNames: ["too-soon"])
+        #expect(Self.names(soon).contains(GlyphMoments.rule), "\(soon)")
+        // The same moments in a file beside the theme take the place of the theme's own, which has none here.
+        let bare = try Self.edited([])
+        let file = folder.url.appendingPathComponent("moments.json")
+        let given = try GlyphCheck.run(folder: bare.url, only: rule, moments: file, momentNames: ["too-soon"])
+        #expect(Self.names(given).contains(GlyphMoments.rule), "\(given)")
+        let error = #expect(throws: StudioError.self) { try GlyphCheck.run(folder: folder.url, only: rule, momentNames: ["nope"]) }
+        #expect(error?.message.contains("nope") == true, "\(error?.message ?? "")")
+    }
+
+    @Test func aGlyphCheckSaysEachLayersBytes() throws {
+        // Fixtures/glyphs/dense, baked as the check bakes it: every layer's line is that bake's own sizes.
+        let folder = try Self.edited([], fixture: "dense")
+        let themes = try GlyphBake.themes(folder: folder.url)
+        let found = try GlyphCheck.run(folder: folder.url, only: []).filter { $0.rule == "layers" }
+        #expect(found.allSatisfy { $0.severity == .info }, "\(found)")
+        for one in themes {
+            for layer in one.layers {
+                let text = "\(layer.name): \(layer.cells.count) bytes decoded, largest frame \(layer.frames.map(\.cells).max() ?? 0) cells"
+                #expect(found.contains { $0.detail.hasSuffix(text) && $0.detail.hasPrefix(themes.count > 1 ? "density \(GlyphFile.word(one.density)): " : "") }, "\(text) in \(found)")
+            }
+        }
+    }
+
     @Test func theChecksBlocksAreThreePointsOnTheScreenWhateverTheCell() throws {
         // The question a patch 12 × 12 pt at (60, 120) pt of a canvas 120 × 300 pt at the window's top right: fine's
         // 2 × 2 cells, and the same canvas in cells of 4 × 6. The engine blends a cell into its neighbours over half a
