@@ -361,6 +361,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             self.agents.readsClaude = self.hooks.toolsOn
         }
         agents.readsClaude = hooks.toolsOn
+        // Codex's sessions outside tabs are taken while its switch is on; its row waits for the first line heard after.
+        hooks.onCodexMayHaveChanged = { [weak self] in
+            guard let self else { return }
+            self.agents.readsCodex = self.hooks.codexOn
+        }
+        agents.readsCodex = hooks.codexOn
+        hooks.codexHeardAt = { [weak self] in self?.agents.codexHeardAt }
+        agents.onCodexHeard = { [weak self] date in self?.hooks.codexHeard(at: date) }
         hooks.lookInUse = { [weak self] in
             guard let self else { return (.cozydev, LookPalette.ink) }
             let ink = self.configSource.ink

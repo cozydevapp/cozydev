@@ -19,11 +19,12 @@ final class AgentStore {
     private var rates: [Tab.ID: HookRate] = [:]
     /// What became of the hook lines, for `COZYDEV_AGENT_STATS`.
     private(set) var hookCounts = AgentStats.HookCounts()
-    /// The sessions heard from outside any tab, each bound to its agent's process. Claude Code's are taken only while
-    /// its switch is on (`readsClaude`), which the app sets at its start.
+    /// The sessions heard from outside any tab, each bound to its agent's process. Claude Code's and Codex's are
+    /// taken only while their switches are on (`readsClaude`, `readsCodex`), which the app sets at its start.
     private(set) var outside: OutsideSessions = {
         var sessions = OutsideSessions()
         _ = sessions.switchOff(.claude)
+        _ = sessions.switchOff(.codex)
         return sessions
     }()
     /// How many of `hookCounts.accepted` were lines from outside any tab.
@@ -92,6 +93,26 @@ final class AgentStore {
             }
         }
     }
+
+    /// Whether Codex's switch is on: its sessions outside any tab are taken only then, and dropped when it is turned
+    /// off (A20). Turning it on forgets when a Codex line was last heard, so the row waits for one from these hooks.
+    var readsCodex = false {
+        didSet {
+            guard readsCodex != oldValue else { return }
+            if readsCodex {
+                outside.switchOn(.codex)
+                codexHeardAt = nil
+            } else {
+                switchedOff(.codex)
+            }
+        }
+    }
+
+    /// When a Codex line, from a tab or from outside any, was last let in since the app started or Codex's switch
+    /// was turned on: the hooks run, so they have been approved in Codex.
+    private(set) var codexHeardAt: Date?
+    /// The first Codex line since the app started or Codex's switch was turned on was let in.
+    var onCodexHeard: ((Date) -> Void)?
 
     /// How many times `claude agents` has run since the app started.
     var readings: Int { claude.readings }
@@ -162,7 +183,11 @@ final class AgentStore {
     /// turn, a failed request or a tool's end has its rollout read, its next prompt ends the last turn's reading,
     /// and its end, or a tab's next session, forgets its rollout.
     private func taken(_ line: HookLine, at date: Date, tab: Tab.ID?) {
-        guard line.kind == .codex, let session = line.session else { return }
+        guard line.kind == .codex else { return }
+        let first = codexHeardAt == nil
+        codexHeardAt = Date()
+        if first, let heard = codexHeardAt { onCodexHeard?(heard) }
+        guard let session = line.session else { return }
         switch line.event {
         case .promptSubmitted: rollouts.turnBegan(session: session)
         case .sessionEnd:
@@ -281,7 +306,7 @@ final class AgentStore {
         }
     }
 
-    /// Claude Code's switch was turned off: its sessions outside any tab go (A20).
+    /// An agent's switch was turned off: its sessions outside any tab go (A20).
     private func switchedOff(_ kind: AgentKind) {
         let change = outside.switchOff(kind)
         for pid in change.unwatch { processes.unwatch(pid) }

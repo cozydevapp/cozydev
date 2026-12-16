@@ -1,8 +1,8 @@
 import CozyCore
 import SwiftUI
 
-/// Claude Code: cozydev's hooks, the context's status line and cozydev's colours in Claude Code's settings, and
-/// cozydev's own notifications. A switch is the consent, its line naming the file, and it shows what the file holds
+/// The agents: cozydev's hooks, the context's status line and cozydev's colours in Claude Code's settings, cozydev's
+/// hooks in Codex's hooks file, and cozydev's own notifications. A switch is the consent, its line naming the file, and it shows what the file holds
 /// now: hooks taken out by hand, or another theme picked in Claude Code, show as off the next time the pane is shown.
 struct ClaudePane: View {
     @Bindable var model: SettingsModel
@@ -12,11 +12,16 @@ struct ClaudePane: View {
             Section {
                 SettingsRow(
                     title: String(localized: "Show Claude's tools and subagents"),
-                    lines: [model.claudeToolsLine]
+                    lines: model.claudeToolsLines
                 ) {
-                    Toggle(String(localized: "Show Claude's tools and subagents"), isOn: $model.claudeTools)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
+                    HStack(spacing: 8) {
+                        if model.claudeNewSignals {
+                            Button(String(localized: "Turn On")) { model.turnOnNewSignals() }
+                        }
+                        Toggle(String(localized: "Show Claude's tools and subagents"), isOn: $model.claudeTools)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
                 }
                 SettingsRow(
                     title: String(localized: "Show Claude's context in the scene"),
@@ -38,6 +43,16 @@ struct ClaudePane: View {
                     lines: [model.claudeColorsLine]
                 ) {
                     Toggle(String(localized: "Fit Claude's colors to cozydev"), isOn: $model.claudeColors)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                }
+            }
+            Section {
+                SettingsRow(
+                    title: String(localized: "Show Codex in the scene"),
+                    lines: model.codexLines
+                ) {
+                    Toggle(String(localized: "Show Codex in the scene"), isOn: $model.codex)
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }

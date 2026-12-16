@@ -49,12 +49,43 @@ import Testing
         #expect(top.map(\.0) == ["hooks"])
         guard case .object(let hooks)? = member(v, "hooks") else { Issue.record("no hooks"); return }
         #expect(hooks.map(\.0) == ClaudeSettings.events)
-        #expect(ClaudeSettings.events.count == 12)
         let g = try groups(out, "Stop")
         #expect(g == [.object([("hooks", .array([.object([
             ("type", .string("command")), ("command", .string(ClaudeSettings.hookCommand(helper: helper))),
             ("async", .bool(true)), ("timeout", .number("5"))])]))])])
         #expect(out.hasSuffix("\n"))
+    }
+
+    @Test func everyEventCozydevReadsHasItsEntry() throws {
+        let installed = try ClaudeSettings.installing(into: nil, helper: helper)
+        for name in CodexHooksTests.names where ClaudeAdapter.event(CodexHooksTests.hook(name)) != nil {
+            #expect(ClaudeSettings.events.contains(name), "\(name)")
+            #expect(try commands(installed, name) == [ClaudeSettings.hookCommand(helper: helper)], "\(name)")
+        }
+    }
+
+    @Test func theTwelveOfBeforeReadAsInstalledAndAreNotComplete() throws {
+        let entry = OrderedJSON.object([("hooks", .array([.object([
+            ("type", .string("command")), ("command", .string(ClaudeSettings.hookCommand(helper: helper))),
+            ("async", .bool(true)), ("timeout", .number("5"))])]))])
+        let twelve = OrderedJSON.object([("hooks", .object(ClaudeSettings.baseEvents.map { ($0, .array([entry])) }))]).pretty()
+        #expect(ClaudeSettings.isInstalled(in: twelve, helper: helper))
+        #expect(!ClaudeSettings.isComplete(in: twelve, helper: helper))
+        let all = try ClaudeSettings.installing(into: twelve, helper: helper)
+        #expect(ClaudeSettings.isComplete(in: all, helper: helper))
+        #expect(ClaudeSettings.isInstalled(in: all, helper: helper))
+        // A second entry of ours under a new event is not what cozydev wrote.
+        let doubled = all.replacingOccurrences(of: "\"Notification\": [", with: "\"Notification\": [\n" + entry.pretty() + ",")
+        #expect(!ClaudeSettings.isInstalled(in: doubled, helper: helper))
+    }
+
+    @Test func turningOnWritesTheNewEventsAndKeepsEveryOtherEntry() throws {
+        let out = try ClaudeSettings.installing(into: solarClawd, helper: helper)
+        for event in ["PermissionRequest", "Notification", "Interrupt", "TaskCreated", "TaskCompleted"] {
+            #expect(try commands(out, event) == [ClaudeSettings.hookCommand(helper: helper)], "\(event)")
+        }
+        #expect(try groups(out, "PostToolUse").first == (try groups(solarClawd, "PostToolUse")).first)
+        #expect(try ClaudeSettings.removing(from: out) == solarClawd)
     }
 
     @Test func installKeepsOtherHooksAndKeys() throws {
