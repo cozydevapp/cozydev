@@ -444,3 +444,92 @@ extension HookSessionTests {
     }
 }
 
+
+/// The branch's two readers' cases (Codex and /code-review high), each a fault they found in how a session reads
+/// its hooks.
+@Suite struct HookSessionReadersTests {
+    let t = Date(timeIntervalSince1970: 1_000_000)
+
+    func at(_ s: TimeInterval) -> Date { t.addingTimeInterval(s) }
+
+    /// An older turn's end heard after the new prompt is reported as dropped, so a tab holding the session does not
+    /// answer it with a rest in the middle of the new turn.
+    @Test func anOlderTurnsLateEndIsSaidToBeDropped() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.promptSubmitted, at: at(10))
+        #expect(s.apply(.turnEnded(rests: true, background: 1), at: at(5)).dropped)
+        #expect(!s.apply(.turnEnded(rests: false, background: 0), at: at(20)).dropped)
+    }
+
+    /// A subagent's tool end is not the person's answer: a question that named nothing waits on.
+    @Test func aSubagentsToolEndDoesNotAnswerALooseQuestion() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.toolStarted(call: "c1", kind: .read, agent: "ag"), at: at(1))
+        s.apply(.asked(), at: at(2))
+        s.apply(.toolEnded(call: "c1"), at: at(3))
+        s.apply(.agentStopped("ag"), at: at(4))
+        #expect(s.phase(at: at(5)) == .asking)
+        // The conversation's own call does answer it.
+        s.apply(.toolStarted(call: "c2", kind: .read), at: at(6))
+        #expect(s.phase(at: at(7)) != .asking)
+    }
+
+    /// A subagent finishing after the main turn met the limit is no going on: the limit stands.
+    @Test func aSubagentsLateLinesDoNotEndTheLimit() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.agentStarted("ag"), at: at(1))
+        s.apply(.toolStarted(call: "c1", kind: .read, agent: "ag"), at: at(2))
+        s.apply(.turnFailed(limit: true), at: at(3))
+        s.apply(.toolEnded(call: "c1"), at: at(4))
+        s.apply(.agentStopped("ag"), at: at(5))
+        #expect(s.phase(at: at(6)) == .limited)
+        #expect(s.resumedAt == nil)
+    }
+
+    /// Typing at a tab that shows a failure the grace made, while the session works on, clears the failure and
+    /// leaves the work: a retry that succeeds is still work.
+    @Test func seeingAFailureTheGraceMadeLeavesTheWork() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.requestEnded(failed: true, limit: false), at: at(1))
+        let failing = at(1 + HookSession.requestGrace + 1)
+        #expect(s.phase(at: failing) == .failed)
+        s.seen(at: failing)
+        #expect(s.phase(at: failing) == .working)
+    }
+
+    /// A failure the grace made is over after the alarm's thirty minutes, as a turn's failure is.
+    @Test func aFailureTheGraceMadeEndsWithTheAlarm() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.requestEnded(failed: true, limit: false), at: at(1))
+        let failed = at(1 + HookSession.requestGrace)
+        #expect(s.phase(at: failed.addingTimeInterval(60)) == .failed)
+        let over = failed.addingTimeInterval(TabAgent.alarmEnds)
+        #expect(s.phase(at: over) == .idle)
+        #expect(s.nextChange(after: failed.addingTimeInterval(60)) == over)
+    }
+
+    /// A request's success stamped before a failure that came first does not clear it: outcomes go by their stamps.
+    @Test func aSuccessStampedBeforeAFailureDoesNotClearIt() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.requestEnded(failed: true, limit: false), at: at(2))
+        s.apply(.requestEnded(failed: false, limit: false), at: at(1))
+        s.apply(.turnEnded(rests: false, background: 0), at: at(3))
+        #expect(s.phase(at: at(4)) == .failed)
+    }
+
+    /// A question is a change to come by itself: it turns urgent after the sweep and is over after the alarm, so a
+    /// session alone outside any tab is asked again then.
+    @Test func aQuestionSaysWhenItWillChange() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.asked(), at: at(1))
+        #expect(s.nextChange(after: at(2)) == at(1 + Director.sweep))
+        #expect(s.nextChange(after: at(2 + Director.sweep)) == at(1 + TabAgent.alarmEnds))
+    }
+}

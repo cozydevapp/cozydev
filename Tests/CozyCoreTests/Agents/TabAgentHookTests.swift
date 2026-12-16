@@ -670,3 +670,33 @@ import Testing
         #expect(a.contextTenths == 10)
     }
 }
+
+/// The branch's /code-review high: two ways a tab showed what its session no longer did.
+@Suite struct TabAgentReadersTests {
+    let t = Date(timeIntervalSince1970: 1_000_000)
+
+    func at(_ s: TimeInterval) -> Date { t.addingTimeInterval(s) }
+
+    /// An older turn's Stop, with only shells behind it, heard after the new prompt, starts no rest: the tab works.
+    @Test func anOlderTurnsLateStopStartsNoRestInTheNewTurn() {
+        var a = TabAgent()
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: t)
+        a.apply(.promptSubmitted, at: at(0))
+        a.apply(.promptSubmitted, at: at(10))
+        a.apply(.turnEnded(rests: true, background: 1), at: at(5))
+        #expect(a.waiting(at: at(11)) == .none)
+        #expect(a.dot(at: at(11)) == .working(.none))
+    }
+
+    /// A hook-fed agent that ends without its SessionEnd heard leaves a plain shell: the tab holds no agent.
+    @Test func aProgramThatEndsLeavesNoHookFedAgent() {
+        var a = TabAgent()
+        a.apply(.sessionStart(session: "s1"), from: .codex, at: at(0))
+        a.apply(.promptSubmitted, from: .codex, at: at(1))
+        a.apply(.turnFailed(limit: true), from: .codex, at: at(2))
+        #expect(a.hasAgent)
+        a.programExited(at: at(3))
+        #expect(!a.hasAgent)
+        #expect(a.waiting(at: at(4)) == .none)
+    }
+}

@@ -150,9 +150,12 @@ public struct TabAgent: Equatable, Sendable {
     /// so all it said is over, except a finish the user has not seen yet.
     public mutating func promptStarted(at date: Date) { dropUnfinished() }
 
-    /// The program ended: the same as a new prompt, and the next program may be one that sends no reports.
+    /// The program ended: the same as a new prompt, and the next program may be one that sends no reports. Its
+    /// session is over too, though its SessionEnd may never reach the tab: the helper that sends it often runs
+    /// after the program has gone, and is then no longer the tab's.
     public mutating func programExited(at date: Date) {
         dropUnfinished()
+        hooks.forget()
         reported = false
     }
 
@@ -196,6 +199,8 @@ public struct TabAgent: Equatable, Sendable {
     public mutating func apply(_ event: HookEvent, from kind: AgentKind, at date: Date) {
         self.kind = kind
         let applied = hooks.apply(event, from: kind, at: date)
+        // A line of a turn already over changes nothing the tab shows either.
+        if applied.dropped { return }
         if applied.endedSession || applied.forgot {
             // What the last session left is over, its rest with it.
             rest = nil

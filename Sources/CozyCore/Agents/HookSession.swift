@@ -23,11 +23,15 @@ public struct HookSession: Equatable, Sendable {
         public var endedSession = false
         /// Another session's start or status dropped what the last one left, so the tab drops its rest too.
         public var forgot = false
+        /// The event belonged to a turn already over and changed nothing, so the tab answers it with nothing either.
+        public var dropped = false
     }
 
     struct Call: Equatable, Sendable {
         var kind: ToolKind
         var at: Date
+        /// Started within a subagent: its end is not the conversation's next event.
+        var bySubagent = false
     }
 
     /// What the conversation does, before time passes: a turn that failed by its requests alone, a finish gone
@@ -152,16 +156,16 @@ public struct HookSession: Equatable, Sendable {
             return Applied()
         }
         // An older turn's end, heard after the new prompt, ends nothing of the new turn.
-        if Self.endsTheTurn(event), let promptAt, date < promptAt { return Applied() }
+        if Self.endsTheTurn(event), let promptAt, date < promptAt { return Self.droppedLine }
         // And a prompt or a question of a turn already over, heard after its end, begins nothing.
-        if Self.beginsOrAsks(event), let endedAt, date < endedAt { return Applied() }
+        if Self.beginsOrAsks(event), let endedAt, date < endedAt { return Self.droppedLine }
         // A late line moves no stamp back.
         heardAt = max(heardAt ?? date, date)
         switch event {
         case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = max(eventAt ?? date, date)
         default: break
         }
-        let next = Self.isTheConversations(event) || event == .interrupted
+        let next = isTheConversations(event) || event == .interrupted
         // The session speaks again after the limit: it went on. The limit met again is no going on.
         if next || event == .resumed, event != .turnFailed(limit: true), let since = limitedSince, date > since {
             limitedSince = nil
@@ -216,7 +220,7 @@ public struct HookSession: Equatable, Sendable {
             // A call heard late from a subagent is not the conversation's work.
             applied.openedWork = agent == nil
             if agent == nil { begin(at: date) }
-            calls[call] = Call(kind: kind, at: date)
+            calls[call] = Call(kind: kind, at: date, bySubagent: agent != nil)
             if calls.count > TabAgent.recordCap,
                let oldest = calls.min(by: { ($0.value.at, $0.key) < ($1.value.at, $1.key) }) {
                 calls[oldest.key] = nil
@@ -282,8 +286,10 @@ public struct HookSession: Equatable, Sendable {
         case .asked(let call, let kind):
             ask(call: call, kind: kind, at: date)
         case .requestEnded(let failed, let limit):
-            // Only a request that succeeded clears the mark, and a further failure does not move the grace.
+            // Only a request that succeeded after the failure clears the mark, and a further failure does not move
+            // the grace.
             if !failed {
+                if let mark = failedRequest, date < mark.at { break }
                 failedRequest = nil
             } else if failedRequest == nil {
                 failedRequest = FailedRequest(at: date, limit: limit)
@@ -342,9 +348,11 @@ public struct HookSession: Equatable, Sendable {
     mutating func seen(at date: Date) {
         switch phase(at: date) {
         case .done, .failed:
+            // A failure the grace made, while the session works on, is cleared and the work goes on.
+            failedRequest = nil
+            if activity == .working { break }
             activity = .idle
             workStart = nil
-            failedRequest = nil
         case .idle, .working, .asking, .limited:
             break
         }
@@ -457,12 +465,21 @@ public struct HookSession: Equatable, Sendable {
         }
     }
 
-    /// Whether the event is the conversation's own: a prompt, a tool's start or end, a subagent's start or stop, or
-    /// a turn's end, none of them from within a subagent.
-    private static func isTheConversations(_ event: HookEvent) -> Bool {
+    /// What `apply` answers for a line of a turn already over.
+    private static var droppedLine: Applied {
+        var applied = Applied()
+        applied.dropped = true
+        return applied
+    }
+
+    /// Whether the event is the conversation's own: a prompt, a tool's start, the end of a call it started, a
+    /// subagent's start, or a turn's end. Nothing from within a subagent is, nor a subagent's stop, which comes
+    /// when the subagent is done whatever the person does.
+    private func isTheConversations(_ event: HookEvent) -> Bool {
         switch event {
-        case .promptSubmitted, .toolEnded, .agentStarted, .agentStopped, .turnEnded, .turnFailed: return true
+        case .promptSubmitted, .agentStarted, .turnEnded, .turnFailed: return true
         case .toolStarted(_, _, let agent): return agent == nil
+        case .toolEnded(let call, _): return calls[call].map { !$0.bySubagent } ?? false
         default: return false
         }
     }
@@ -565,7 +582,8 @@ public struct HookSession: Equatable, Sendable {
         var moments: [Date] = []
         if Self.newest(calls) != shown.kind { moments.append(shown.since.addingTimeInterval(TabAgent.toolHold)) }
         if let since = compactingSince { moments.append(since.addingTimeInterval(TabAgent.hookSilence)) }
-        if let waitStart { moments.append(waitStart) }
+        if let waitStart { moments += [waitStart, waitStart.addingTimeInterval(TabAgent.alarmEnds)] }
+        if let question { moments += [question.at.addingTimeInterval(Director.sweep), question.at.addingTimeInterval(TabAgent.alarmEnds)] }
         if case .ended(let ended) = activity { moments.append(ended.at.addingTimeInterval(TabAgent.alarmEnds)) }
         if quiet, phase(at: date) == .working, let since = quietSince {
             moments.append(since.addingTimeInterval(SceneSignals.stalledAfter * 60))
@@ -622,7 +640,10 @@ public struct HookSession: Equatable, Sendable {
         switch activity {
         case .idle: return .idle
         case .working:
-            if let failing = waitStart, date >= failing { return .failed }
+            if let failing = waitStart, date >= failing {
+                // Over after the alarm's thirty minutes, as a turn's failure is.
+                return date.timeIntervalSince(failing) >= TabAgent.alarmEnds ? .idle : .failed
+            }
             return .working
         case .ended(let ended):
             if date.timeIntervalSince(ended.at) >= TabAgent.alarmEnds { return .idle }
