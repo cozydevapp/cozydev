@@ -103,10 +103,10 @@ import Testing
         ] {
             theme.stack.append(still(name, when: when, cells: [dot]))
         }
-        guard case .layer(var counted) = still("steps", cells: [dot]) else { return }
+        guard case .layer(var counted) = still("steps", cells: [dot]) else { Issue.record("the counted layer is no layer"); return }
         counted.count = "steps"
         theme.stack.append(.layer(counted))
-        guard case .layer(var done) = still("step-done", cells: [dot]) else { return }
+        guard case .layer(var done) = still("step-done", cells: [dot]) else { Issue.record("the step-done layer is no layer"); return }
         done.kind = .clip
         done.on = "stepDone"
         theme.stack.append(.layer(done))
