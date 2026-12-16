@@ -68,7 +68,7 @@ import Testing
         #expect(starts.count == 2)
         #expect(starts.first == (try groups(Self.anothers, "SessionStart")).first)
         #expect(installed.contains(Self.anothersGroup + ","))
-        #expect(try commands(installed, "SessionStart").last == ClaudeSettings.shellQuoted(helper) + " codex")
+        #expect(try commands(installed, "SessionStart").last == CodexHooks.command(helper: helper))
         let removed = try CodexHooks.removing(from: installed)
         #expect(removed == Self.anothers)
     }
@@ -148,9 +148,10 @@ import Testing
             for event in CodexHooks.events {
                 let ours = try commands(twice, event).filter { $0.contains("cozydev-hook") }
                 #expect(ours.count == 1, "\(event)")
+                // The shell reads the helper back as one word, run with `codex`.
                 var words = Substring(ours.first ?? "")
-                #expect([ClaudeSettings.nextWord(&words), ClaudeSettings.nextWord(&words), ClaudeSettings.nextWord(&words)]
-                    == [helper, "codex", nil], "\(event)")
+                let all = Array(sequence(state: words) { _ in ClaudeSettings.nextWord(&words) })
+                #expect(all == ["test", "-x", helper, "&&", "exec", helper, "codex", ";", "true"], "\(event)")
             }
         }
     }
@@ -172,7 +173,117 @@ import Testing
         let installed = try CodexHooks.installing(into: nil, helper: helper)
         for name in Self.names where CodexAdapter.event(Self.hook(name)) != nil {
             #expect(CodexHooks.events.contains(name), "\(name)")
-            #expect(try commands(installed, name) == [ClaudeSettings.shellQuoted(helper) + " codex"], "\(name)")
+            #expect(try commands(installed, name) == [CodexHooks.command(helper: helper)], "\(name)")
         }
+    }
+
+    // MARK: - The line, and the places of the groups
+
+    /// A file whose `SessionStart` holds `first`'s group, then `second`'s, each with one entry running its command.
+    static func starting(_ first: String, _ second: String) -> String {
+        func group(_ c: String) -> OrderedJSON {
+            .object([("hooks", .array([.object([("type", .string("command")), ("command", .string(c))])]))])
+        }
+        return OrderedJSON.object([("hooks", .object([("SessionStart", .array([group(first), group(second)]))]))]).pretty()
+    }
+
+    static let rexLine = "/bin/sh -c 'rex __internal session-start --agent codex 2>/dev/null || true'"
+
+    /// The line run as Codex runs it, through a shell's `-c`, with no standard input.
+    func runs(_ line: String, shell: String, in dir: URL) throws -> (out: String, err: String, code: Int32) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: shell)
+        p.arguments = ["-c", line]
+        p.currentDirectoryURL = dir
+        p.standardInput = FileHandle.nullDevice
+        let out = Pipe(), err = Pipe()
+        p.standardOutput = out
+        p.standardError = err
+        try p.run()
+        p.waitUntilExit()
+        let o = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let e = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        return (o, e, p.terminationStatus)
+    }
+
+    @Test func aCodexLineWhoseHelperIsGoneEndsWithZeroAndOneThatIsThereRunsWithCodex() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cx-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let gone = dir.appendingPathComponent("it's gone/cozydev-hook").path
+        let there = dir.appendingPathComponent("it's here/cozydev-hook")
+        try FileManager.default.createDirectory(at: there.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\nprintf '%s|' \"$@\"\nexit 3\n".write(to: there, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: there.path)
+        for shell in ["/bin/sh", "/bin/zsh", "/bin/bash"] {
+            let missing = try runs(CodexHooks.command(helper: gone), shell: shell, in: dir)
+            #expect(missing.code == 0 && missing.out.isEmpty && missing.err.isEmpty, "\(shell): \(missing)")
+            let ran = try runs(CodexHooks.command(helper: there.path), shell: shell, in: dir)
+            #expect(ran.out == "codex|" && ran.code == 3, "\(shell): \(ran)")
+        }
+    }
+
+    @Test func anEarlierBareLineIsStillOursAndIsReplacedWhereItStands() throws {
+        let bare = ClaudeSettings.shellQuoted("/old/cozydev-hook") + " codex"
+        let text = Self.starting(bare, Self.rexLine)
+        // The bare line an earlier build wrote reads as installed, so it is not written anew for nothing.
+        func json(_ s: String) -> String { OrderedJSON.string(s).pretty().trimmingCharacters(in: .newlines) }
+        let oldInstall = try CodexHooks.installing(into: "{}", helper: "/old/cozydev-hook")
+            .replacingOccurrences(of: json(CodexHooks.command(helper: "/old/cozydev-hook")), with: json(bare))
+        #expect(CodexHooks.isInstalled(in: oldInstall, helper: "/old/cozydev-hook"))
+        let edit = try CodexHooks.edit(text, helper: helper)
+        #expect(try commands(edit.text, "SessionStart") == [CodexHooks.command(helper: helper), Self.rexLine])
+        #expect(edit.moves["SessionStart", default: [:]].isEmpty)
+        #expect(CodexHooks.isInstalled(in: edit.text, helper: helper))
+        let removed = try CodexHooks.edit(edit.text, helper: nil)
+        #expect(try commands(removed.text, "SessionStart") == [Self.rexLine])
+    }
+
+    @Test func removingOursBeforeAnothersSaysWhereItsApprovalGoes() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let before = try CodexHooks.edit(Self.starting(ours, Self.rexLine), helper: nil)
+        let s = CodexHooks.Slot.init(group:hook:)
+        #expect(before.moves["SessionStart"] == [s(0, 0): nil, s(1, 0): s(0, 0)])
+        let after = try CodexHooks.edit(Self.starting(Self.rexLine, ours), helper: nil)
+        #expect(after.moves["SessionStart"] == [s(1, 0): nil])
+        // Installing over ours where it stands moves nothing.
+        let again = try CodexHooks.edit(Self.starting(ours, Self.rexLine), helper: helper)
+        #expect(again.moves.values.allSatisfy { $0.isEmpty })
+    }
+}
+
+@Suite struct CodexTrustTests {
+    let file = "/x/codex/hooks.json"
+
+    func config(_ tables: [(String, String)]) -> String {
+        "model = \"m\"\n\n[hooks.state]\n\n" + tables.map { "[hooks.state.\"\($0.0)\"]\n\($0.1)\n" }.joined(separator: "\n")
+    }
+
+    @Test func theApprovalOfAGroupThatMovesKeepsItsTableAndNothingElseChanges() throws {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let before = config([
+            ("\(file):session_start:0:0", "trusted_hash = \"sha256:ours\""),
+            ("\(file):session_start:1:0", "trusted_hash = \"sha256:rex\"\n# rex's own"),
+            ("\(file):stop:0:0", "trusted_hash = \"sha256:stop\""),
+            ("/elsewhere/hooks.json:session_start:1:0", "trusted_hash = \"sha256:other\""),
+        ])
+        let after = try CodexTrust.renaming(before, files: [file], moves: ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]])
+        let expected = config([
+            ("\(file):session_start:0:0", "trusted_hash = \"sha256:rex\"\n# rex's own"),
+            ("\(file):stop:0:0", "trusted_hash = \"sha256:stop\""),
+            ("/elsewhere/hooks.json:session_start:1:0", "trusted_hash = \"sha256:other\""),
+        ])
+        #expect(after == expected)
+        // Ours removed with nothing after it: its approval is left in Codex, and nothing changes.
+        #expect(try CodexTrust.renaming(before, files: [file], moves: ["Stop": [s(0, 0): nil]]) == before)
+    }
+
+    @Test func aConfigThatNamesAMovingKeyOtherwiseThanAsATableIsRefused() {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]] = ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]]
+        let dotted = "hooks.state.\"\(file):session_start:1:0\".trusted_hash = \"sha256:rex\"\n"
+        #expect(throws: ClaudeSettingsFile.Refusal.self) { try CodexTrust.renaming(dotted, files: [file], moves: moves) }
+        let twice = config([("\(file):session_start:1:0", "a = 1"), ("\(file):session_start:1:0", "a = 2")])
+        #expect(throws: ClaudeSettingsFile.Refusal.self) { try CodexTrust.renaming(twice, files: [file], moves: moves) }
     }
 }

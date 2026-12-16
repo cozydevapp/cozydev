@@ -1,0 +1,123 @@
+import Foundation
+
+/// Codex's approvals of hooks in its `config.toml`: a table `[hooks.state."<file>:<event>:<group>:<hook>"]` a hook,
+/// keyed by the hook's place in `hooks.json` (probe P6). When cozydev takes its own group out from before another's,
+/// that hook moves up a place, and its approval is moved with it: the table's key changes, and nothing else in the
+/// file does. An approval of cozydev's own hook whose place another's hook takes goes, since a key may stand once;
+/// one whose place nobody takes stays in Codex, as the switch's line says.
+public enum CodexTrust {
+    /// The file as a refusal names it.
+    static let file = "Codex's config file"
+
+    /// `config` with the approvals of the hooks in `moves` (`CodexHooks.Edit.moves`) moved, for a hooks file Codex
+    /// knows by any of `files`. Throws a refusal when a key that must change stands anywhere but as one table's
+    /// header, or when the result would hold a key twice: cozydev then changes neither file.
+    public static func renaming(_ config: String, files: [String], moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]]) throws -> String {
+        let renames = moves.mapValues { $0.compactMapValues { $0 } }.filter { !$0.value.isEmpty }
+        guard !renames.isEmpty else { return config }
+        let refuse = ClaudeSettingsFile.Refusal("\(file) holds Codex's approvals in a form cozydev does not change; turn the hooks off after removing cozydev's under /hooks in Codex, or edit \(file) by hand")
+
+        let bySnake = Dictionary(moves.map { (snake($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
+        let lines = config.components(separatedBy: "\n")
+        // Every table of approvals, by its header's line.
+        var keys = [Int: String]()
+        for (n, line) in lines.enumerated() { if let key = header(line) { keys[n] = key } }
+        // A moving key must stand only as one table's header, or a rename would leave its other mention behind.
+        for (event, slots) in renames {
+            for slot in slots.keys {
+                for place in files {
+                    let key = quoted("\(place):\(snake(event)):\(slot.group):\(slot.hook)")
+                    let mentions = config.components(separatedBy: key).count - 1
+                    let headers = keys.values.filter { quoted($0) == key }.count
+                    if mentions != headers || headers > 1 { throw refuse }
+                }
+            }
+        }
+        // What each header becomes: a new key, or nil when the table goes. A header not named stays.
+        var changes = [Int: String?]()
+        var vacated = [String: Int]()
+        var taken = Set<String>()
+        for (n, key) in keys {
+            guard let (place, event, slot) = parse(key), files.contains(place), let moved = bySnake[event]?[slot] else { continue }
+            if let to = moved {
+                let new = "\(place):\(event):\(to.group):\(to.hook)"
+                changes[n] = .some(new)
+                taken.insert(new)
+            } else {
+                vacated[key] = n
+            }
+        }
+        guard !changes.isEmpty else { return config }
+        // An approval of ours whose place another's hook takes goes, since a key may stand once.
+        for (key, n) in vacated where taken.contains(key) { changes[n] = .some(nil) }
+        var final = [String]()
+        for (n, key) in keys {
+            switch changes[n] {
+            case .none: final.append(key)
+            case .some(.some(let new)): final.append(new)
+            case .some(.none): break
+            }
+        }
+        guard Set(final).count == final.count else { throw refuse }
+
+        var out = [String]()
+        var dropping = false
+        for (n, line) in lines.enumerated() {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("[") { dropping = false }
+            if let change = changes[n] {
+                guard let new = change else { dropping = true; continue }
+                out.append("[hooks.state.\(quoted(new))]")
+                continue
+            }
+            if !dropping { out.append(line) }
+        }
+        return out.joined(separator: "\n")
+    }
+
+    /// The key of a line that is exactly a header `[hooks.state."…"]`, as Codex writes it, unquoted; else nil.
+    static func header(_ line: String) -> String? {
+        let prefix = "[hooks.state.\"", suffix = "\"]"
+        guard line.hasPrefix(prefix), line.hasSuffix(suffix), line.count >= prefix.count + suffix.count else { return nil }
+        let body = line.dropFirst(prefix.count).dropLast(suffix.count)
+        var key = ""
+        var escaped = false
+        for c in body {
+            if escaped {
+                guard c == "\\" || c == "\"" else { return nil }
+                key.append(c)
+                escaped = false
+            } else if c == "\\" {
+                escaped = true
+            } else if c == "\"" {
+                return nil
+            } else {
+                key.append(c)
+            }
+        }
+        return escaped ? nil : key
+    }
+
+    /// The key as a TOML basic string, with its quotes.
+    static func quoted(_ key: String) -> String {
+        "\"" + key.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// `<file>:<event>:<group>:<hook>`, read from the right since the file may hold `:`, with the event as the key
+    /// spells it (`pre_tool_use`).
+    static func parse(_ key: String) -> (file: String, event: String, slot: CodexHooks.Slot)? {
+        let parts = key.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count >= 4, let g = Int(parts[parts.count - 2]), let h = Int(parts[parts.count - 1]) else { return nil }
+        let file = parts[..<(parts.count - 3)].joined(separator: ":")
+        return (file, String(parts[parts.count - 3]), CodexHooks.Slot(group: g, hook: h))
+    }
+
+    /// `PreToolUse` as Codex's keys spell it, `pre_tool_use`.
+    static func snake(_ event: String) -> String {
+        var out = ""
+        for c in event {
+            if c.isUppercase, !out.isEmpty { out.append("_") }
+            out.append(contentsOf: c.lowercased())
+        }
+        return out
+    }
+}

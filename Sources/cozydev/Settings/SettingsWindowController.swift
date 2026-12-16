@@ -181,7 +181,7 @@ extension SettingsPane {
         case .text: String(localized: "Text")
         case .look: String(localized: "Look")
         case .tabs: String(localized: "Tabs")
-        case .claude: String(localized: "Claude Code")
+        case .claude: String(localized: "Claude Code & Codex")
         }
     }
 

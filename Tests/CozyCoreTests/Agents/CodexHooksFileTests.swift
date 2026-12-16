@@ -82,6 +82,70 @@ import Testing
         #expect(CodexHooksFile.location(home: home, environment: ["COZYDEV_STATE_DIR": "/tmp/state", "CODEX_HOME": "/tmp/ch"])
             == "/tmp/ch/hooks.json")
     }
+
+    /// A Codex home in the scratch folder: `hooks.json` holding `hooks`, and `config.toml` holding `config`'s bytes.
+    func home(_ hooks: String, config: Data?) throws -> (file: CodexHooksFile, hooks: String, config: String) {
+        let dir = folder.appendingPathComponent("home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let h = dir.appendingPathComponent("hooks.json").path
+        let c = dir.appendingPathComponent("config.toml").path
+        try Data(hooks.utf8).write(to: URL(fileURLWithPath: h))
+        if let config { try config.write(to: URL(fileURLWithPath: c)) }
+        return (CodexHooksFile(path: h), h, c)
+    }
+
+    func trust(_ hooks: String, _ tables: [(String, String)]) -> String {
+        "model = \"m\"\n\n" + tables.map { "[hooks.state.\"\(hooks):\($0.0)\"]\ntrusted_hash = \"\($0.1)\"\n" }.joined(separator: "\n")
+    }
+
+    @Test func turningOffWithAnothersGroupAfterOursMovesItsApprovalWithIt() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let (file, hooks, config) = try home(CodexHooksTests.starting(ours, CodexHooksTests.rexLine), config: nil)
+        try Data(trust(hooks, [("session_start:0:0", "sha256:ours"), ("session_start:1:0", "sha256:rex"), ("stop:0:0", "sha256:s")]).utf8)
+            .write(to: URL(fileURLWithPath: config))
+        try file.uninstall()
+        #expect(try CodexHooksTests().commands(read(hooks) ?? "", "SessionStart") == [CodexHooksTests.rexLine])
+        #expect(read(config) == trust(hooks, [("session_start:0:0", "sha256:rex"), ("stop:0:0", "sha256:s")]))
+    }
+
+    @Test func turningOffWithAnothersGroupBeforeOursLeavesTheConfigAlone() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let (file, hooks, config) = try home(CodexHooksTests.starting(CodexHooksTests.rexLine, ours), config: nil)
+        // A config that is not even text is not read when nothing of another's moves, and stays as it was.
+        let before = Data([0xFF, 0xFE]) + Data(trust(hooks, [("session_start:0:0", "sha256:rex"), ("session_start:1:0", "sha256:ours")]).utf8)
+        try before.write(to: URL(fileURLWithPath: config))
+        try file.uninstall()
+        #expect(try CodexHooksTests().commands(read(hooks) ?? "", "SessionStart") == [CodexHooksTests.rexLine])
+        #expect(FileManager.default.contents(atPath: config) == before)
+    }
+
+    @Test func aConfigThatCannotBeReadSafelyRefusesTheRemovalWhole() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let text = CodexHooksTests.starting(ours, CodexHooksTests.rexLine)
+        let notText = Data([0xFF, 0xFE, 0x00, 0x5B])
+        let (file, hooks, config) = try home(text, config: notText)
+        let reason = refusal { try file.uninstall() }
+        #expect(reason?.contains("config") == true, "\(String(describing: reason))")
+        #expect(read(hooks) == text)
+        #expect(FileManager.default.contents(atPath: config) == notText)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: (hooks as NSString).deletingLastPathComponent).sorted()
+            == ["config.toml", "hooks.json"])
+    }
+}
+
+extension CodexHooksFileTests {
+    @Test func aConfigThatCannotBeWrittenPutsTheHooksBackAsTheyWere() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let text = CodexHooksTests.starting(ours, CodexHooksTests.rexLine)
+        let (file, hooks, config) = try home(text, config: nil)
+        let before = trust(hooks, [("session_start:0:0", "sha256:ours"), ("session_start:1:0", "sha256:rex")])
+        try Data(before.utf8).write(to: URL(fileURLWithPath: config))
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: config)
+        let reason = refusal { try file.uninstall() }
+        #expect(reason?.contains("read-only") == true, "\(String(describing: reason))")
+        #expect(read(hooks) == text)
+        #expect(read(config) == before)
+    }
 }
 
 @Suite struct AgentRowTests {
