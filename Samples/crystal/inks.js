@@ -171,7 +171,7 @@ function makeSurfaces(g, ink) {
   // light from the side through `takes`, enough that the side toward the fire reads lit under the question, and the
   // urgency pales it without washing it white. No `lit`: the fire's warm dots would lie beside the cold.
   S.facet = g.surface({ ramp: [ink.facetDark, ink.facetMid, ink.facetPale, ink.facetBright], grain: 0.5, threshold: "bayer",
-    takes: 1.8, gloss: { strength: 1, tightness: 16 } });
+    takes: 1.8, gloss: { strength: 0.3, tightness: 16 } });
   // The druse's heart, the milky foot of its thick shafts, warm from the core under it: woven like the facets, a dark
   // amber in shade up to the core's hot gold where it faces the light.
   S.heart = g.surface({ ramp: [ink.litDark, ink.litMid, ink.coreHot], grain: 0.5, threshold: "bayer", takes: 0.6 });

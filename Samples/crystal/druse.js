@@ -348,6 +348,11 @@ function keepsToItsBox(name, points) {
     }
   }
 }
+// The faces' light as the cloud lays it: a face turned full to the light stands at `FACE_TOP` of the facets' ramp, a
+// weave of their mid and light inks as the moss and the stone are and never a slab of one, at every angle of the turn;
+// a face turned from it keeps `FACE_AMBIENT` of that, so the range is narrowed from the top and not only dimmed. Only
+// the gloss's flash and the fire's light lift a face over it.
+const FACE_TOP = 0.66, FACE_AMBIENT = 0.2;
 function drawCrystals(g, S) {
   const r = PLACE.root;
   const motion = DRUSE_MOTION === "turn" ? { turn: { period: TURN_SECONDS } }
@@ -358,11 +363,11 @@ function drawCrystals(g, S) {
     keepsToItsBox(form.name, points);
     const cloud = g.cloud(form.name, {
       camera, sizeAt: DRUSE_DISTANCE, unit: 1 / 2048, fog: [DRUSE_DISTANCE - 0.5, 10], light: DRUSE_LIGHT,
-      ambient: 0.12, back: 0.4, tone: S.facet, front: { points: FRONT, lift: 0.45, emit: { strength: 1.2, reach: "near" } },
+      ambient: FACE_AMBIENT, back: 0.4, tone: S.facet, front: { points: FRONT, lift: 0.45, emit: { strength: 1.2, reach: "near" } },
     }, (c) => {
       for (const p of points) {
         c.point(p.x / DRUSE_SCALE, p.y / DRUSE_SCALE, p.z / DRUSE_SCALE,
-          { light: p.light, normal: p.normal, tone: p.heart ? S.heart : S.facet });
+          { light: p.light * FACE_TOP, normal: p.normal, tone: p.heart ? S.heart : S.facet });
       }
     }).either("crystal");
     if (n < FORMS.length - 1) cloud.when(`in:weekday:${n + 1}:${n + 1}`);

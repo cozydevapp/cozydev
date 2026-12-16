@@ -122,6 +122,40 @@ import Testing
         #expect(5 * woven >= 3 * pixels, "\(woven) of the form's \(pixels) pixels are of its surfaces' inks")
     }
 
+    /// No face of the druse lies in one solid ink at the window's size (its face turned full to the light once read as
+    /// a flat lavender-white slab beside the dithered wood): by night, Monday's druse grown whole and turning, read
+    /// every 30° of one 60-s turn from 20 s on, no 3 × 3 pt block of the crystal's box is wholly of the facets' two
+    /// lightest inks, so its brightest face is a weave that still holds the mid ink.
+    @Test func theDrusesBrightestFaceIsAWeaveAndNotASlab() throws {
+        let theme = Self.baked
+        let ticks = (0..<12).map { 20 * 24 + 1 + $0 * 5 * 24 }
+        let frames = try Self.frames(["worked": 6, "activity": 0], at: ticks)
+        let form = try #require(theme.layers.first { $0.name == "crystal-1" && $0.cloud != nil }, "no form crystal-1")
+        let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
+        let facet = try #require(surfaces.map { theme.surfaces[$0] }.first { $0.ramp.count == 4 }, "no facets of four inks")
+        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
+        let light = facet.ramp.suffix(2).map { night.colours[$0] }
+        let scale = Double(GlyphShot.scale), side = 3 * GlyphShot.scale, box = Self.crystalBox
+        let slabs = frames.map { frame -> Int in
+            let left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
+            func lightest(_ x: Int, _ y: Int) -> Bool {
+                let i = (y * frame.width + x) * 4
+                return light.contains { ink in
+                    abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                        && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+                }
+            }
+            var count = 0
+            for y in stride(from: Int((floor - box.u1) * scale), through: Int((floor - box.u0) * scale) - side, by: side) {
+                for x in stride(from: Int((left + box.x0) * scale), through: Int((left + box.x1) * scale) - side, by: side) {
+                    if (0..<side).allSatisfy({ dy in (0..<side).allSatisfy { lightest(x + $0, y + dy) } }) { count += 1 }
+                }
+            }
+            return count
+        }
+        #expect(slabs.allSatisfy { $0 == 0 }, "3 × 3 pt blocks wholly of the facets' two lightest inks, every 30° of the turn: \(slabs)")
+    }
+
     /// A new day's crystal reads as a crystal from the room and not as a nub on the stone (it once stood about 15 pt
     /// over it, a speck at the window's size, and the low forms, the squat cluster, the comb and the one off its root,
     /// stood 12 to 22 pt when Monday's stood 28): with no hours worked, every weekday's seed stands at least 25 pt over
