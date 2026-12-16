@@ -12,12 +12,12 @@ public enum AlarmPhase: Equatable, Sendable { case off, moving, still }
 public enum TabDot: Equatable, Sendable { case none, working(ToolKind), asking, urgent, done, failed }
 
 /// The agent running in one tab, kept from the program's OSC 7501 reports
-/// and, when they are installed, Claude Code's hooks. One record per `id`,
-/// the root record (no `id`) being the program itself. Only the root record
-/// and a rest decide what the tab waits for; the hooks add the tool kind, the
-/// subagents, the compaction and the rest: a turn that ended with only shells
-/// or monitors behind it, which shows as a finished turn while the root
-/// record still says `working`.
+/// and, when they are installed, its hooks. One record per `id`, the root
+/// record (no `id`) being the program itself. Only the root record and a rest
+/// decide what the tab waits for; what the hooks said is kept in `hooks`, and
+/// adds the tool kind, the subagents, the compaction and the rest: a turn that
+/// ended with only shells or monitors behind it, which shows as a finished
+/// turn while the root record still says `working`.
 public struct TabAgent: Equatable, Sendable {
     /// The alarm goes out this long after the wait began.
     public static let alarmEnds: TimeInterval = 30 * 60
@@ -27,8 +27,8 @@ public struct TabAgent: Equatable, Sendable {
     /// A tool kind shown stays at least this long, so parallel calls and
     /// subagents do not flicker it (solar-clawd's `HOLD_MS`).
     public static let toolHold: TimeInterval = 1.5
-    /// An open call, a subagent or a compaction not heard of for this long
-    /// is taken as over: its end was lost.
+    /// A compaction not heard of for this long is taken as over: its end was
+    /// lost. Calls and subagents are not: a build may run for an hour.
     public static let hookSilence: TimeInterval = 10 * 60
     /// How long a wake nobody typed keeps the rest's wait showing. A monitor's wake is a turn of about a second;
     /// one that works longer shows as work from the wake on.
@@ -61,30 +61,10 @@ public struct TabAgent: Equatable, Sendable {
         var woke: Date
     }
 
-    struct Call: Equatable, Sendable {
-        var kind: ToolKind
-        var at: Date
-    }
-
-    /// The tool kind shown and since when.
-    struct Shown: Equatable, Sendable {
-        var kind: ToolKind = .none
-        var since: Date = .distantPast
-    }
-
     private var records: [String: Record] = [:]
 
-    // What the hooks said.
-    private var session: String?
-    /// The tool calls running, in any loop, by id.
-    private var calls: [String: Call] = [:]
-    private var shown = Shown()
-    /// The subagents at work, by id, with when each was last heard of.
-    private var heard: [String: Date] = [:]
-    /// Calls whose end came before their start, and subagents that have
-    /// stopped, so that a start heard late opens nothing.
-    private var endedCalls: [String] = []
-    private var stoppedAgents: [String] = []
+    /// What the hooks said.
+    public private(set) var hooks = HookSession()
     /// The rest the tab is in, nil when it is in none.
     private var rest: Rest?
     /// An unseen rest that work ended, so that the rest after it is the same wait: a monitor that wakes Claude
@@ -92,25 +72,21 @@ public struct TabAgent: Equatable, Sendable {
     /// `wakeBridge` after it the wait still shows, and the lights and the alarm never see it go.
     private var carried: Carried?
     /// When the conversation began compacting, nil when it is not.
-    public private(set) var compactingSince: Date?
+    public var compactingSince: Date? { hooks.compactingSince }
     /// When the last compaction ended.
-    public private(set) var compactedAt: Date?
+    public var compactedAt: Date? { hooks.compactedAt }
     /// Since when the program has worked without a break: from the report that took the root record to `working`
     /// from anything else, for as long as it stays there. A question, an end, a clear, a new prompt and the
     /// program's exit are breaks. From the reports alone, so it needs no hooks.
     public private(set) var workingSince: Date?
     /// The context's tenths shown, 0...10, from the status line's readings; nil before the session's first and
     /// from a compaction's end until the next.
-    public private(set) var contextTenths: Int?
+    public var contextTenths: Int? { hooks.contextTenths }
     /// When the last new tenth came: a reading over the session's peak.
-    public private(set) var lastTenthAt: Date?
-    /// The highest tenth the session has reached since its peak last came down.
-    private var tenthPeak: Int?
-    /// A compaction has ended since the last reading.
-    private var compactedSinceReading = false
+    public var lastTenthAt: Date? { hooks.lastTenthAt }
 
     /// The moment of the tab's latest tool start or end, subagent start or stop, or prompt: the time alone.
-    public private(set) var eventAt: Date?
+    public var eventAt: Date? { hooks.eventAt }
     /// The user's first key or click in the tab since the wait that was open began. Kept once a wait, not at every
     /// key, so that typing changes the tab only where it ends a wait.
     private var inputAt: Date?
@@ -125,7 +101,7 @@ public struct TabAgent: Equatable, Sendable {
         let key = report.id ?? ""
         // The program no longer works: whatever calls and subagents the hooks
         // left open are over, as after Esc, where no hook fires.
-        if report.id == nil, report.state != .working, report.state != .blocked { dropWork() }
+        if report.id == nil, report.state != .working, report.state != .blocked { hooks.dropWork() }
         // The root's unbroken work: it begins with the first report of it and ends with any other state.
         if report.id == nil {
             if report.state != .working {
@@ -192,73 +168,22 @@ public struct TabAgent: Equatable, Sendable {
         workingSince = nil
         rest = nil
         carried = nil
-        dropWork()
-        forgetTenths()
+        hooks.dropWork()
+        hooks.forgetTenths()
     }
 
-    private mutating func dropWork() {
-        calls = [:]
-        heard = [:]
-        shown = Shown()
-    }
-
-    /// What a hook said, as the helper passed it on.
+    /// What a hook said, as the helper passed it on. The session keeps what it said; the tab answers it with its
+    /// rest and the wake's bridge.
     public mutating func apply(_ event: HookEvent, at date: Date) {
-        settle(at: date)
-        switch event {
-        case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = date
-        default: break
+        let applied = hooks.apply(event, at: date)
+        if applied.endedSession || applied.forgot {
+            // What the last session left is over, its rest with it.
+            rest = nil
+            carried = nil
         }
+        if applied.openedWork { wake(at: date) }
         switch event {
-        case .sessionStart(let id):
-            // Another session: what the last one left open is over. The same
-            // session starts again after a compaction and keeps what it said,
-            // and so does a first start heard after the session's first events.
-            if let old = session, old != id { forgetHooks() }
-            session = id
-        case .sessionEnd(let id):
-            // The end of another session, heard late, is not this one's.
-            guard session == nil || session == id else { break }
-            forgetHooks()
-            return
-        case .promptSubmitted:
-            // A new turn: a call still open is one whose start came late.
-            calls = [:]
-            wake(at: date)
-        case .toolStarted(let call, let kind, let agent):
-            if let agent { hear(agent, at: date) }
-            if kind == .none { break }
-            // A start heard after its end is no new work.
-            if let k = endedCalls.firstIndex(of: call) {
-                endedCalls.remove(at: k)
-                break
-            }
-            // A call heard late from a subagent is not the conversation's work.
-            if agent == nil { wake(at: date) }
-            calls[call] = Call(kind: kind, at: date)
-            if calls.count > Self.recordCap,
-               let oldest = calls.min(by: { ($0.value.at, $0.key) < ($1.value.at, $1.key) }) {
-                calls[oldest.key] = nil
-            }
-        case .toolEnded(let call, _):
-            if calls.removeValue(forKey: call) == nil { Self.remember(call, in: &endedCalls) }
-        case .agentStarted(let agent):
-            hear(agent, at: date)
-            if !stoppedAgents.contains(agent) { wake(at: date) }
-        case .agentStopped(let agent):
-            heard[agent] = nil
-            Self.remember(agent, in: &stoppedAgents)
-        case .compactStarted:
-            compactingSince = date
-        case .compactEnded:
-            compactingSince = nil
-            compactedAt = date
-            // Claude Code reads 0 right after a compaction, which is never sent: the old count would stand
-            // until the next reply, so nothing shows until then.
-            contextTenths = nil
-            compactedSinceReading = true
         case .turnEnded(let rests, _):
-            calls = [:]
             // A flag heard while the program does not work begins nothing, so no rest can surface in a later turn.
             if rests, rest == nil, root?.report.state == .working {
                 // The wait goes on only if the wake never showed as work; past the bridge the answer is new.
@@ -268,35 +193,23 @@ public struct TabAgent: Equatable, Sendable {
                 rest = nil
             }
             carried = nil
-        case .status(let id, let percent, _):
-            // A reading of another session is that session's start, as `sessionStart` with another id is.
-            if let old = session, old != id { forgetHooks() }
-            session = id
-            // A status without the context's fill reads none.
-            if let percent { read(min(percent / 10, 10), at: date) }
         case .turnFailed:
-            // A failed turn was read as an ended one before the hooks told them apart, and still ends its calls and
-            // its rest until a tab reads why a turn ended.
-            calls = [:]
+            // A failed turn was read as an ended one before the hooks told them apart, and still ends its rest until
+            // a tab reads why a turn ended.
             rest = nil
             carried = nil
-        case .asked, .requestEnded, .interrupted, .resumed, .plan, .stepAdded, .stepDone:
-            // Not read by a tab yet.
+        default:
             break
-        }
-        let wanted = Self.newest(calls, at: date)
-        if wanted != shown.kind, date.timeIntervalSince(shown.since) >= Self.toolHold {
-            shown = Shown(kind: wanted, since: date)
         }
     }
 
     /// The kind shown as the hooks report it, before time passes.
-    public var hookTool: ToolKind { shown.kind }
+    public var hookTool: ToolKind { hooks.shownTool }
 
     /// The subagents the hooks report at work, before time passes.
-    public var hookAgents: Set<String> { Set(heard.keys) }
+    public var hookAgents: Set<String> { hooks.agentIDs }
 
-    var hookCallCount: Int { calls.count }
+    var hookCallCount: Int { hooks.callCount }
 
     /// Work in the conversation ends a rest. An unseen one's time is carried to the next, and the work is counted
     /// from here, since the root already says working and sends nothing new.
@@ -307,99 +220,8 @@ public struct TabAgent: Equatable, Sendable {
         workingSince = date
     }
 
-    private mutating func hear(_ agent: String, at date: Date) {
-        guard !stoppedAgents.contains(agent) else { return }
-        heard[agent] = date
-        if heard.count > Self.recordCap, let oldest = heard.min(by: { ($0.value, $0.key) < ($1.value, $1.key) }) {
-            heard[oldest.key] = nil
-        }
-    }
-
-    /// Brings the hook state up to `date` before an event: what has gone
-    /// silent is dropped, and a kind whose hold ended in the meantime is
-    /// taken as shown since that end.
-    private mutating func settle(at date: Date) {
-        if calls.values.contains(where: { !Self.isLive($0.at, at: date) }) {
-            calls = calls.filter { Self.isLive($0.value.at, at: date) }
-        }
-        if heard.values.contains(where: { !Self.isLive($0, at: date) }) {
-            heard = heard.filter { Self.isLive($0.value, at: date) }
-        }
-        if let since = compactingSince, !Self.isLive(since, at: date) { compactingSince = nil }
-        let wanted = Self.newest(calls, at: date)
-        if wanted != shown.kind, date.timeIntervalSince(shown.since) >= Self.toolHold {
-            shown = Shown(kind: wanted, since: shown.since.addingTimeInterval(Self.toolHold))
-        }
-    }
-
-    /// A reading of the context in tenths. Only a tenth over the session's peak is a new one, once however far
-    /// it jumped, so a percent that wobbles at a tenth's edge starts nothing twice. The peak comes down to a
-    /// reading under what is shown after a compaction, or two or more tenths under it, as after a rewind.
-    private mutating func read(_ tenth: Int, at date: Date) {
-        defer {
-            contextTenths = tenth
-            compactedSinceReading = false
-        }
-        guard let peak = tenthPeak else {
-            tenthPeak = tenth
-            return
-        }
-        if tenth > peak {
-            tenthPeak = tenth
-            lastTenthAt = date
-        } else if let shown = contextTenths, tenth >= shown {
-            return
-        } else if compactedSinceReading || peak - tenth >= 2 {
-            tenthPeak = tenth
-        }
-    }
-
-    private mutating func forgetTenths() {
-        contextTenths = nil
-        lastTenthAt = nil
-        tenthPeak = nil
-        compactedSinceReading = false
-    }
-
-    private mutating func forgetHooks() {
-        forgetTenths()
-        dropWork()
-        rest = nil
-        carried = nil
-        session = nil
-        endedCalls = []
-        stoppedAgents = []
-        compactingSince = nil
-        compactedAt = nil
-    }
-
-    private static func remember(_ id: String, in list: inout [String]) {
-        guard !list.contains(id) else { return }
-        list.append(id)
-        if list.count > earlyEndMemory { list.removeFirst(list.count - earlyEndMemory) }
-    }
-
-    private static func isLive(_ heard: Date, at date: Date) -> Bool {
-        date.timeIntervalSince(heard) < hookSilence
-    }
-
-    /// The kind of the newest call still running, `none` with none. Ties go
-    /// by id so the choice is the same every time.
-    private static func newest(_ calls: [String: Call], at date: Date) -> ToolKind {
-        var best: (at: Date, id: String, kind: ToolKind)?
-        for (id, call) in calls where isLive(call.at, at: date) {
-            if best == nil || (call.at, id) > (best!.at, best!.id) { best = (call.at, id, call.kind) }
-        }
-        return best?.kind ?? .none
-    }
-
-    /// The tool kind to show at `date`: the newest open call's, once the
-    /// kind shown has been up its hold.
-    func tool(at date: Date) -> ToolKind {
-        let wanted = Self.newest(calls, at: date)
-        if wanted != shown.kind, date.timeIntervalSince(shown.since) >= Self.toolHold { return wanted }
-        return shown.kind
-    }
+    /// The tool kind to show at `date`.
+    func tool(at date: Date) -> ToolKind { hooks.tool(at: date) }
 
     // MARK: What the tab says
 
@@ -492,8 +314,8 @@ public struct TabAgent: Equatable, Sendable {
         s.tool = tool(at: date)
         // Only the subagents the hooks have started. A record with an id is no subagent: since Claude Code
         // 2.1.326 a background shell is one too, and nothing documented tells the two apart.
-        s.agents = min(heard.values.reduce(0) { $0 + (Self.isLive($1, at: date) ? 1 : 0) }, Self.agentCap)
-        if let since = compactingSince, Self.isLive(since, at: date) { s.compactingSince = since }
+        s.agents = hooks.agents
+        if let since = compactingSince, HookSession.isLive(since, at: date) { s.compactingSince = since }
         s.compactedAt = compactedAt
         // A bridged wake is not yet work.
         s.workingSince = isBridging(at: date) ? nil : workingSince
@@ -503,7 +325,7 @@ public struct TabAgent: Equatable, Sendable {
     }
 
     /// The next moment after `date` at which the wait, urgency, alarm, tool
-    /// kind, subagents or compaction change by themselves, nil when none will.
+    /// kind or compaction change by themselves, nil when none will.
     public func nextChange(after date: Date) -> Date? {
         var moments: [Date] = []
         if let since = waitingSince, let root {
@@ -513,10 +335,7 @@ public struct TabAgent: Equatable, Sendable {
             }
         }
         if let bridged { moments.append(bridged.woke.addingTimeInterval(Self.wakeBridge)) }
-        if Self.newest(calls, at: date) != shown.kind { moments.append(shown.since.addingTimeInterval(Self.toolHold)) }
-        moments += calls.values.map { $0.at.addingTimeInterval(Self.hookSilence) }
-        moments += heard.values.map { $0.addingTimeInterval(Self.hookSilence) }
-        if let since = compactingSince { moments.append(since.addingTimeInterval(Self.hookSilence)) }
+        if let hooks = hooks.nextChange(after: date) { moments.append(hooks) }
         return moments.filter { $0 > date }.min()
     }
 

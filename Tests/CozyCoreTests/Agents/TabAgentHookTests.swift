@@ -95,12 +95,23 @@ import Testing
         #expect(a.dot(at: at(2)) == .working(.command))
     }
 
-    @Test func openCallExpiresAfterTenMinutes() {
+    @Test func aLongBuildKeepsItsToolAndItsSubagentsPastTenMinutes() {
+        // A build or a test run that takes eleven minutes, with a subagent at work beside it: the tool and the
+        // subagent used to go after ten silent minutes, as if their ends were lost.
         var a = working()
-        a.apply(.toolStarted(call: "c1", kind: .web), at: at(0))
-        #expect(a.dot(at: at(599)) == .working(.web))
-        #expect(a.dot(at: at(600)) == .working(.none))
-        #expect(a.nextChange(after: at(1)) == at(600))
+        a.apply(.toolStarted(call: "build", kind: .command), at: at(0))
+        a.apply(.agentStarted("ag"), at: at(0))
+        let eleven = at(11 * 60)
+        #expect(a.signals(at: eleven).tool == .command)
+        #expect(a.dot(at: eleven) == .working(.command))
+        #expect(a.signals(at: eleven).agents == 1)
+        // Nothing is waiting to end them by itself.
+        #expect(a.nextChange(after: at(1)) == nil)
+        // Their ends end them.
+        a.apply(.toolEnded(call: "build"), at: eleven)
+        a.apply(.agentStopped("ag"), at: eleven)
+        #expect(a.signals(at: eleven.addingTimeInterval(2)).tool == .none)
+        #expect(a.signals(at: eleven.addingTimeInterval(2)).agents == 0)
     }
 
     @Test func agentsCountAndCap() {
@@ -121,17 +132,20 @@ import Testing
         #expect(a.signals(at: at(1)).agents == 0)
     }
 
-    @Test func silentAgentsPrunedAfterTenMinutes() {
+    @Test func aSubagentStopNeverStartedChangesNothing() throws {
+        // Claude Code sends a SubagentStop with a fresh id and no start after every turn.
+        let stop = try #require(try ClaudeFixtures.event("SubagentStop-unstarted"))
         var a = working()
-        a.apply(.agentStarted("quiet"), at: at(0))
-        a.apply(.agentStarted("busy"), at: at(0))
-        // A call of its own is a sign of life; one never heard starting counts from its first call.
-        a.apply(.toolStarted(call: "c1", kind: .read, agent: "busy"), at: at(300))
-        a.apply(.toolStarted(call: "c2", kind: .read, agent: "unheard"), at: at(300))
-        #expect(a.signals(at: at(599)).agents == 3)
-        #expect(a.signals(at: at(600)).agents == 2)
-        #expect(a.signals(at: at(900)).agents == 0)
-        #expect(a.nextChange(after: at(300)) == at(600))
+        a.apply(.promptSubmitted, at: at(0))
+        a.apply(.toolStarted(call: "c1", kind: .command), at: at(1))
+        a.apply(.agentStarted("ag"), at: at(1))
+        a.apply(.turnEnded(rests: true), at: at(10))
+        let before = a
+        a.apply(stop, at: at(10.5))
+        #expect(a.hookAgents == before.hookAgents)
+        #expect(a.signals(at: at(12)) == before.signals(at: at(12)))
+        #expect(a.dot(at: at(12)) == before.dot(at: at(12)) && a.waitingSince == before.waitingSince)
+        #expect(a.nextChange(after: at(11)) == before.nextChange(after: at(11)))
     }
 
     @Test func aChildRecordIsNoSubagentWithoutHooks() {
