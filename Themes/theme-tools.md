@@ -145,6 +145,8 @@ refused, but the next frame, colour or shape the theme adds will be: the line is
 `error: …`. It exits 0 for `ok`, 1 for an error or when no cozydev listens, and 2 for a command it does not know
 (checked before anything is sent). Each command overrides what the world feed or the signals give until `reset`.
 
+The words for the man (`swarm`, `fish`, `commits`, `work`, `welcome`, `yawn`, `typed`, `conjure`, `agents`, `compact`) drive a format-1 theme. A glyph theme answers the signals, `tool`, `weather`, `event`, the clock's words, `number` and `fire`.
+
 | Command | What it does |
 |---|---|
 | `at <2026-12-13T07:30>` | the scene's day at that moment, local time (seconds and an ISO 8601 zone are taken too); `at 07:30` is that time on the day the scene shows |
@@ -153,6 +155,8 @@ refused, but the next frame, colour or shape the theme adds will be: the line is
 | `pause`, `play`, `step` | hold the day and the scene's seconds still, let them run on from there, or move both one tick of 1/24 s (the day by a tick times the speed); `step` pauses first |
 | `signal asking\|urgent\|done\|off` | the agent's question (urgent is asked 120 s ago, so the alarm shows), done, or no signal |
 | `signal asking <seconds>`, `signal done <seconds>` | the same, with the wait begun that many seconds before the scene's day (0 to 3600), so an alarm's script that waits on the wait's age can be staged without the wait; `urgent` and `off` take no seconds |
+| `number <name> <value>\|off` | pin a number a glyph theme asks (`activity`, `moonBearing`, `moonElevation`, `moonPhase`, `moonlight`, `waited`, `weekday`, `worked`) at that value until `off` or `reset`; developer switch only. In a moment it is a step's `do: "number moonlight 1"`, and at launch `COZYDEV_SCENE_SIGNALS=worked=<s>` |
+| `fire <event>` | fire an event of a glyph theme now: `meteor`, `newDay` or the theme's own (letters, digits, `-` and `_`, at most 64); developer switch only |
 | `swarm <x> asking\|urgent\|done` | a swarm of fireflies leaves his cap for a tab whose middle is `x` points from the window's left edge (as `shot --signals beckon=<x>,swarm`), as when a tab that is not selected finishes or asks; he frees his hands and makes the gesture a half second after, if the theme names a script for it. It goes before the word's own `signal` when it weighs more (urgent before asking before done) or, equal, has waited as long or longer, and gives way to a heavier or older one; the weights are fixed when each word is given, since the remote has no clock to turn a wait urgent. It stays until `swarm off` or `reset`. The studio and the app's kept frames draw no fireflies: a moment with the word shows the man's side only |
 | `swarm off` | no swarm |
 | `fish <0-10>` | the fish on the line, as a new catch at that moment; 0-10 as `shot --signals fish=` |
