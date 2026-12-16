@@ -782,6 +782,19 @@ public struct GlyphTimedEvent: Equatable, Sendable {
         return nil
     }
 
+    /// Every moment the event comes from `start` through `end`, in order: the slots' moments by the same hash `stamp`
+    /// reads, so a list and a scene cannot disagree. Empty for an `every` that is not a positive number or a span
+    /// that is not.
+    public func comes(from start: Date, through end: Date) -> [Date] {
+        guard every.isFinite, every > 0, start <= end else { return [] }
+        let first = (start.timeIntervalSince1970 / every).rounded(.down) - 1
+        let last = (end.timeIntervalSince1970 / every).rounded(.down)
+        return stride(from: first, through: last, by: 1).compactMap { k in
+            let at = Date(timeIntervalSince1970: k * every + offset(k) * every / 2)
+            return at >= start && at <= end ? at : nil
+        }
+    }
+
     /// Slot `k`'s hash, 0 up to 1, salted by the name.
     private func offset(_ k: Double) -> Double {
         let n = Int64(max(min(k, 9e15), -9e15))

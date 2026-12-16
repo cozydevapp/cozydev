@@ -38,6 +38,8 @@ cozydev-theme moments Themes/lighthouse --lint
 # when each schedule shows, Stockholm time, and what it needs of the sky (the real sun at Stockholm decides which
 # come, from when and until when; one the sun never holds stands apart with why): pin a moment's at to a listed start
 cozydev-theme events Themes/sea-railway --at 2026-10-26T13:00 --days 2
+# a glyph theme's own g.event times, each with the scene second it comes at when second 0 is --at (film from 0)
+cozydev-theme events Samples/crystal --hours 24
 # the theme's moments held to their expect, only those named; --out keeps the printout
 cozydev-theme check Themes/lighthouse --moment tea-break,tea-then-asking --out <file>
 # his route, the layers' rates, the jumps; exit 1 on a fail

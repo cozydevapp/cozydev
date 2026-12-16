@@ -114,8 +114,9 @@ func runEvents(_ arguments: [String]) -> Never {
     var rest = arguments
     guard let theme = rest.first, !theme.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
-    var at: String?, days = 1, json = false
+    var at: String?, days = 1, hours: Double?, json = false
     var values: [String: String] = [:]
+    let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme))
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func value() -> String {
@@ -125,10 +126,24 @@ func runEvents(_ arguments: [String]) -> Never {
         }
         switch flag {
         case "--at": at = value()
+        case "--hours" where glyphs: hours = number(value(), flag, "events")
+        case "--days" where glyphs: fail("events: a glyph theme's span is --hours, not --days", code: 2)
         case "--days": days = number(value(), flag, "events")
         case "--value": addValue(value(), to: &values, flag, "events")
         case "--json": json = true
         default: fail("events: takes --at, --days, --value and --json, not \(flag)", code: 2)
+        }
+    }
+    if glyphs {
+        do {
+            finish(
+                try GlyphStudio.events(
+                    folder: URL(fileURLWithPath: theme, isDirectory: true), at: at, hours: hours ?? 24, values: values),
+                json: json)
+        } catch let error as BakeError {
+            failBake(error, budget: .glyphs)
+        } catch {
+            fail("events: \(error)", code: 1)
         }
     }
     guard let at else { fail("events: --at <2026-10-26T13:00> is missing", code: 2) }

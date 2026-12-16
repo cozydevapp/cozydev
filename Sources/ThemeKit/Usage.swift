@@ -110,6 +110,9 @@ public enum Usage {
         (name: "events", lines: """
                    cozydev-theme events <theme folder or scene file> --at 2026-10-26T13:00 [--days <1-14>] [--value <name>=<value>]… [--json]
                           each of the theme's schedules' showings, Stockholm time, with what each needs of the sky
+                   cozydev-theme events <glyph theme folder> [--at 2026-10-26T13:00] [--hours <1-336>, 24] [--value <name>=<value>]… [--json]
+                          each of the theme's own timed events (g.event) in that span: its Stockholm time and the scene second
+                          it comes at when second 0 is --at (shot --at <that> --film --from 0)
             """),
         (name: "measure", lines: """
                    cozydev-theme measure <theme folder or scene file> --moment <name> [--size 960x600|full] [--pops]

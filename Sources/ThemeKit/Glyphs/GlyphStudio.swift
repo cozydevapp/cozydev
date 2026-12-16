@@ -7,7 +7,7 @@ import SceneEngine
 /// one place, before it reads anything.
 public enum GlyphStudio {
     /// The commands that take a glyph theme.
-    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app", "jobs", "what"]
+    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app", "jobs", "what", "events"]
     /// Of those, the ones that take a glyph theme only as its folder, which they bake whole themselves or whose
     /// moments they read.
     static let folderOnly: Set<String> = ["check", "export", "moments", "stage"]
@@ -311,6 +311,58 @@ public enum GlyphStudio {
         return StudioOutput(
             text: lines.isEmpty ? "moments: the theme has none" : lines.joined(separator: "\n"),
             json: try Studio.json(own.map { Line(name: $0.name, origin: .theme, about: $0.about) }), origin: Origin(scenes: []))
+    }
+
+    /// The most hours `events` looks ahead for a glyph theme: two weeks, as a scene's `--days` does.
+    public static let mostEventHours = Events.mostDays * 24
+
+    /// `cozydev-theme events <glyph theme folder> [--at <time>] [--hours <n>] [--value <name>=<value>]…`: each of the
+    /// theme's own timed events (`g.event(name, {every})`) from `at` for `hours` hours, a line each with its Stockholm
+    /// clock time and the scene second at which it comes when second 0 is `at` (a film from 0 with `--at`): the
+    /// first tick the scene's date reaches it. The times are `GlyphTimedEvent.comes`, the engine's own hash.
+    public static func events(
+        folder: URL, at: String? = nil, hours: Double = 24, values: [String: String] = [:]
+    ) throws -> StudioOutput {
+        let start: Date
+        if let at {
+            guard let date = ShotOptions.date(at, in: ShotOptions.stockholmZone) else {
+                throw StudioError("--at is a Stockholm time like 2026-10-26T13:00, not \(Printable.quoted(at))")
+            }
+            start = date
+        } else {
+            start = ShotOptions().at
+        }
+        guard hours.isFinite, hours > 0, hours <= Double(mostEventHours) else {
+            throw StudioError("--hours is more than 0 and at most \(mostEventHours), not \(Moments.plain(hours))")
+        }
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0)
+        let end = start.addingTimeInterval(hours * 3600)
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = ShotOptions.stockholmZone
+        clock.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        struct Line: Encodable { var world: String, second: Double, tick: Int }
+        struct Event: Encodable { var name: String, every: Double, comes: [Line] }
+        var found: [Event] = []
+        var text: [String] = []
+        for event in theme.events {
+            let lines = event.comes(from: start, through: end).map { date -> Line in
+                let tick = Int((date.timeIntervalSince(start) * Double(FrameSchedule.ticksPerSecond) - 1e-6).rounded(.up))
+                return Line(world: clock.string(from: date), second: Double(tick) / Double(FrameSchedule.ticksPerSecond), tick: tick)
+            }
+            found.append(Event(name: event.name, every: event.every, comes: lines))
+            let name = Printable.name(event.name)
+            if lines.isEmpty { text.append("\(name): none in \(Moments.plain(hours)) h from \(clock.string(from: start))") }
+            for line in lines {
+                text.append("\(name)  \(line.world)  scene second \(Moments.plain((line.second * 1000).rounded() / 1000)) (tick \(line.tick))")
+            }
+        }
+        if theme.events.isEmpty { text.append("the theme has no timed events") }
+        else { text.append("(scene seconds count from \(clock.string(from: start)): shot --at that time --film --from 0 --to <s>)") }
+        struct Report: Encodable { var from: String, hours: Double, events: [Event] }
+        return StudioOutput(
+            text: text.joined(separator: "\n"),
+            json: try Studio.json(Report(from: clock.string(from: start), hours: hours, events: found)), origin: Origin(scenes: []))
     }
 
     /// `cozydev-theme stage <glyph theme folder> <moment> [--app <name>]`: the moment played in the app through its
