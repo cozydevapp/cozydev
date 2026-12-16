@@ -229,7 +229,7 @@ import Testing
     @Test func theOldTickFormOfAFilmIsRefusedShowingTheNewOne() throws {
         var arguments = ["--film", "0:72", "--every", "4"]
         let refusal = #expect(throws: ShotOptionsError.self) { try GlyphFilm.take(from: &arguments) }
-        #expect("\(refusal!)".contains("--film --from <s> --to <s>"), "\(String(describing: refusal))")
+        #expect("\(refusal!)".contains("takes no value now") && "\(refusal!)".contains("--film --from <s> --to <s>"), "\(String(describing: refusal))")
     }
 
     /// Fixture tiny. A write that fails on the second frame leaves the first written, and the error names that tick.
@@ -247,8 +247,9 @@ import Testing
         #expect("\(refusal!)".contains("tick 3"), "\(String(describing: refusal))")
     }
 
-    /// Fixture tiny. `--at` is the world at the film's first frame: it equals a shot at `--time <from>`.
-    @Test func aFilmsAtIsTheWorldAtItsFirstFrame() throws {
+    /// Fixture tiny. A film's first frame equals a shot at `--time <from>`. (That `--at` is the world at that frame is
+    /// guarded by aFilmStartingJustBeforeAnEventPlaysIt, which tiny cannot show: it draws nothing of the date.)
+    @Test func aFilmsFirstFrameIsTheShotAtItsFromSecond() throws {
         let film = try Self.film(GlyphFilm(from: 2, to: 2.25), options: Self.options(seconds: 0))
         let first = try #require(film.frames.first)
         let shot = try GlyphShot.png(folder: Self.tiny, options: Self.options(seconds: 2))
