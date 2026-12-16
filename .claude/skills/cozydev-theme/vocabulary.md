@@ -1049,6 +1049,27 @@ it only while the when holds and plays it to its end once begun.
 lit and a lantern urgent are one picture at a time. They stand next to each other in the stack, one without `when` is
 the last, and a clip is none; a cap on a frame counts the largest member, the file's every member.
 
+## A glyph theme's jobs
+
+The file `cozydev-theme jobs` takes is a JSON list of jobs. Each has a `name` (its folder under `--out`), a `moment`
+(a name from `moments.json` or `--moments`, or a moment written in the job in `moments.json`'s form), a `draw`, and
+optionally `size` (`960x600` or `full`, before the moment's `sizes`), `rim` (the text's right edge in points),
+`region` (as `look` takes it) and `values` (over the call's, key by key). A key the job does not know or its `draw`
+does not take is refused by name. One of each `draw`:
+
+```json
+[
+  {"name": "noon", "moment": "workday", "draw": "still", "ticks": [24, 240], "values": {"worked": "6"}},
+  {"name": "eye", "moment": "workday", "draw": "zoom", "time": 10, "zoom": "1500,300,200,120@4"},
+  {"name": "visit", "moment": "visit", "draw": "sheet", "from": 0, "to": 6, "every": 6, "region": "layer:visit"},
+  {"name": "dusk", "moment": {"name": "dusk", "at": "2026-12-21T15:30"}, "draw": "film", "from": 0, "to": 5}
+]
+```
+
+`still` takes `ticks` or `times` (a look each), `zoom` takes `tick` or `time` and a `zoom` box (a look with a second
+ruled picture), `sheet` takes `from`, `to`, `every` and `sheets` (as `clip`), and `film` takes `from`, `to` and
+`every` (one PNG a tick, as `shot --film`). Seconds are from 0; ticks are 24 a second.
+
 ## The man's poses
 
 `stand`, `walk`, `run`, `turn`, `look`, `gaze`, `point`, `wave`, `light`, `lantern`, `fish`, `cast`, `bite`, `land`,

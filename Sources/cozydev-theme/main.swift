@@ -69,7 +69,7 @@ var refusalsAreJSON = false
 
 /// The commands that take --json; a run of one with it writes its refusal as JSON on stdout too.
 let commandsWithJSON: Set<String> = [
-    "values", "value", "app", "cost", "moments", "events", "measure", "look", "clip", "diff", "what", "pixels", "page",
+    "values", "value", "app", "cost", "moments", "events", "measure", "look", "clip", "jobs", "diff", "what", "pixels", "page",
     "review", "stage", "frames", "moment", "eyechart", "harden", "export", "share", "receive",
 ]
 
@@ -900,6 +900,8 @@ case "look":
     runLook(Array(arguments.dropFirst()))
 case "clip":
     runClip(Array(arguments.dropFirst()))
+case "jobs":
+    runJobs(Array(arguments.dropFirst()))
 case "diff":
     runDiff(Array(arguments.dropFirst()))
 case "eyechart":

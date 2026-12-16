@@ -47,7 +47,7 @@ extension MCPServer {
     /// The tool's command line as `scripts/theme` takes it, without the program: the command, its positional
     /// arguments, its flags, `--out` when it draws, and `--json`.
     static func commandLine(
-        _ tool: String, _ arguments: Arguments, scenes: [URL], out: URL?, moments: URL? = nil
+        _ tool: String, _ arguments: Arguments, scenes: [URL], out: URL?, moments: URL? = nil, jobs: URL? = nil
     ) throws -> [String] {
         var line = [tool] + scenes.map(\.path)
         func value(_ key: String, _ flag: String? = nil) throws {
@@ -76,6 +76,10 @@ extension MCPServer {
             if let moments { line += ["--moments", moments.path] }
             try value("size"); try number("from"); try number("to"); try integer("every")
             try value("region"); try integer("around"); try integer("sheets"); try values("values", "value")
+        case "jobs":
+            if let jobs { line.append(jobs.path) }
+            if let moments { line += ["--moments", moments.path] }
+            try values("values", "value")
         case "measure":
             try value("moment"); try value("size"); try flag("pops"); try flag("findings")
             for layer in try arguments.strings("pixels") { line += ["--pixels", layer] }

@@ -68,10 +68,10 @@ import Testing
         #expect((probe["error"] as? [String: Any])?["code"] as? Int == -32601)
     }
 
-    @Test func itListsItsSevenTools() throws {
+    @Test func itListsItsEightTools() throws {
         let list = try json(MCPServer(root: tiny.folder).respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
         let tools = try #require((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["clip", "diff", "look", "measure", "stage", "state", "what"])
+        #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["clip", "diff", "jobs", "look", "measure", "stage", "state", "what"])
         for tool in tools { #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object") }
     }
 
@@ -431,6 +431,39 @@ import Testing
         #expect(try Stub.arguments(root).contains("--moments"))
         let (_, refused) = try result(MCPServer(root: root).respond(to: Stub.call(
             "what", ["scene": "Themes/t", "moment": "noon", "at": "1,2", "moments": "/etc/passwd"])))
+        #expect(refused)
+    }
+
+    /// A glyph theme's look and clip take a moments file through the tool as on the command line, held to the root.
+    @Test func aLooksAndAClipsMomentsFileReachTheTool() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        for tool in ["look", "clip"] {
+            _ = try result(MCPServer(root: root).respond(to: Stub.call(
+                tool, ["scene": "Themes/t", "moment": "noon", "moments": "Themes/t/other.json"])))
+            let line = try Stub.arguments(root)
+            let file = try #require(line.firstIndex(of: "--moments"), "\(tool): \(line)")
+            #expect(line[file + 1].hasSuffix("/Themes/t/other.json"))
+            let (_, refused) = try result(MCPServer(root: root).respond(to: Stub.call(
+                tool, ["scene": "Themes/t", "moment": "noon", "moments": "/etc/passwd"])))
+            #expect(refused, Comment(rawValue: tool))
+        }
+    }
+
+    /// `jobs` is the theme, then the jobs file (held to the root as a scene is), its moments file and its values.
+    @Test func theMCPsJobsLineCarriesTheFileTheMomentsAndTheValues() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        _ = try result(MCPServer(root: root).respond(to: Stub.call(
+            "jobs", ["scene": "Themes/t", "jobs": "Themes/t/jobs.json", "moments": "Themes/t/other.json", "values": ["worked": 12]])))
+        let line = try Stub.arguments(root)
+        #expect(line.first == "jobs" && line[1].hasSuffix("/Themes/t") && line[2].hasSuffix("/Themes/t/jobs.json"), "\(line)")
+        let moments = try #require(line.firstIndex(of: "--moments"))
+        #expect(line[moments + 1].hasSuffix("/Themes/t/other.json"))
+        let value = try #require(line.firstIndex(of: "--value"))
+        #expect(line[value + 1] == "worked=12")
+        let (_, refused) = try result(MCPServer(root: root).respond(to: Stub.call(
+            "jobs", ["scene": "Themes/t", "jobs": "/etc/passwd"])))
         #expect(refused)
     }
 

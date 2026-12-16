@@ -180,4 +180,136 @@ import Testing
             #expect(result.pictures.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
         }
     }
+
+    /// The PNG's width in pixels.
+    static func width(_ path: String) throws -> Int {
+        try GlyphShotTests.size(of: Data(contentsOf: URL(fileURLWithPath: path))).width
+    }
+
+    @Test func aWholeWindowRegionInFullScreenIsDrawnAtHalf() throws {
+        // dense at full screen: the window is over 2000 px across at two a point, so zoom-1 cannot be a pixel a pixel.
+        let folder = try Self.dense()
+        let out = Self.out("half")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url, jobs: [Self.still("whole-window", ticks: [24], size: "full", region: "window")], moments: nil,
+            values: [:], out: out)
+        let result = report.jobs[0]
+        #expect(result.error == nil, "\(result.error ?? "")")
+        let zoom = try #require(result.pictures.first { $0.kind == "zoom" }, "\(result)")
+        #expect(zoom.line.contains("half"), "\(zoom.line)")
+        #expect(try Self.width(zoom.path) <= Pictures.longestSide)
+    }
+
+    @Test func aGroupABakeDrewNoJobOfGivesEveryJobOfItItsErrorInsteadOfLooping() throws {
+        // A bake whose theme shows a density none of the group's windows asks for (a seam: the real bake always shows
+        // the one asked for).
+        let folder = try Self.dense()
+        let out = Self.out("none")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url, jobs: [Self.still("a", ticks: [24]), Self.still("b", ticks: [48])], moments: nil, values: [:],
+            out: out
+        ) { folder, values, ticks, wanted in
+            var theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
+            theme.density = 7
+            return theme
+        }
+        #expect(report.jobs.allSatisfy { $0.error?.contains("density") == true }, "\(report.jobs)")
+    }
+
+    @Test func aJobsInitCannotMakeWhatTheDecoderRefuses() throws {
+        let folder = try Self.dense()
+        let out = Self.out("init")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let bad: [GlyphJob.Draw] = [
+            .still(ticks: []), .sheet(from: -1, to: 2, every: nil, sheets: nil),
+            .film(from: 0, to: .infinity, every: nil), .film(from: .nan, to: 1, every: nil),
+        ]
+        for draw in bad {
+            let job = GlyphJob(name: "bad", moment: .named("ask"), draw: draw)
+            let error = #expect(throws: StudioError.self) {
+                try GlyphJobs.run(folder: folder.url, jobs: [job], moments: nil, values: [:], out: out)
+            }
+            #expect(error?.message.contains("job bad") == true, "\(draw): \(error?.message ?? "")")
+        }
+    }
+
+    @Test func twoJobNamesThatDifferOnlyInCaseAreRefusedBeforeAnyBake() throws {
+        let folder = try Self.dense()
+        let out = Self.out("case")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let error = #expect(throws: StudioError.self) {
+            try GlyphJobs.run(
+                folder: folder.url, jobs: [Self.still("Noon", ticks: [24]), Self.still("noon", ticks: [48])], moments: nil,
+                values: [:], out: out)
+        }
+        #expect(error?.message.contains("two jobs") == true, "\(error?.message ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: out.path))
+    }
+
+    @Test func aJobWhoseExpectationDoesNotHoldIsAFailedExpectationNotAnError() throws {
+        let folder = try Self.dense()
+        let out = Self.out("expect")
+        defer { try? FileManager.default.removeItem(at: out) }
+        // dense's still `stone` always shows, so a moment that expects it never to show fails.
+        let moment = Moment(
+            name: "never", at: "2026-12-21T22:00", expect: [Moment.Expectation(never: true, holds: ["shows:stone"])])
+        let job = GlyphJob(name: "never", moment: .inline(moment), draw: .still(ticks: [24]))
+        let report = try GlyphJobs.run(folder: folder.url, jobs: [job], moments: nil, values: [:], out: out)
+        let result = report.jobs[0]
+        #expect(result.error == nil, "\(result.error ?? "")")
+        #expect(result.expectations.contains { !$0.holds }, "\(result.expectations)")
+        #expect(report.failed == 1)
+    }
+
+    /// A jobs file written beside a run's pictures.
+    static func file(_ text: String, in out: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let file = out.appendingPathComponent("jobs.json")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
+    @Test func theJobsCommandWritesEachPictureAndSaysTheBakes() throws {
+        // dense: two stills in one window, so one bake; a picture a line, then the counts.
+        let folder = try Self.dense()
+        let out = Self.out("command")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let file = try Self.file(
+            #"[{"name": "one", "moment": "ask", "draw": "still", "ticks": [24]}, {"name": "two", "moment": "ask", "draw": "still", "ticks": [48]}]"#,
+            in: out)
+        let run = try runTool(["jobs", folder.url.path, file.path, "--out", out.appendingPathComponent("pictures").path], limit: .seconds(60))
+        #expect(run.status == 0, "\(run.stderr)\(run.stdout)")
+        let lines = run.stdout.split(separator: "\n").map(String.init)
+        #expect(lines.last == "jobs: 4 pictures, 0 failed, 1 bake", "\(lines)")
+        let pictureLines = lines.filter { $0.hasPrefix("/") }
+        #expect(pictureLines.count == 4 && pictureLines.allSatisfy { line in
+            FileManager.default.fileExists(atPath: String(line.split(separator: " ").first!)) && line.contains("landed: tick")
+        }, "\(lines)")
+    }
+
+    @Test func jobsRefusesASceneFolder() throws {
+        let scene = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/tiny")
+        let out = Self.out("scene")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let file = try Self.file("[]", in: out)
+        let run = try runTool(["jobs", scene.path, file.path, "--out", out.appendingPathComponent("pictures").path])
+        #expect(run.status == 2 && run.stderr.contains("jobs is a glyph theme's"), "\(run.status) \(run.stderr)")
+        #expect(!FileManager.default.fileExists(atPath: out.appendingPathComponent("pictures").path))
+    }
+
+    @Test func aJobsCommandWhoseExpectationDoesNotHoldExitsOneWithoutAnError() throws {
+        let folder = try Self.dense()
+        let out = Self.out("expect-exit")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let file = try Self.file(
+            #"[{"name": "never", "draw": "still", "ticks": [24], "moment": {"name": "never", "at": "2026-12-21T22:00", "expect": [{"never": true, "holds": ["shows:stone"]}]}}]"#,
+            in: out)
+        let run = try runTool(["jobs", folder.url.path, file.path, "--out", out.appendingPathComponent("p").path, "--json"], limit: .seconds(60))
+        #expect(run.status == 1, "\(run.status) \(run.stderr)")
+        let json = try #require(JSONSerialization.jsonObject(with: Data(run.stdout.utf8)) as? [String: Any])
+        let job = try #require((json["jobs"] as? [[String: Any]])?.first)
+        #expect(job["error"] == nil && (job["expectations"] as? [[String: Any]])?.contains { $0["holds"] as? Bool == false } == true, "\(job)")
+    }
 }

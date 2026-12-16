@@ -152,7 +152,7 @@ public final class MCPServer {
 
     static let scene = string("A theme folder or a .scene.json, relative to the project's root or absolute under it")
     static let momentName = string("The moment's name, as `cozydev-theme moments <theme>` lists them")
-    static let momentsFile = string("A moments file, as a theme's moments.json, under the root, to find the moment in instead of the theme's own")
+    static let momentsFile = string("A moments file, as a theme's moments.json, under the root, to find the moment in instead of the theme's own (a glyph theme's look and clip take one too; diff and what as before)")
     static let size = string("The window in points like 960x600, or full; by default the moment's own or 960x600")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
     static let valuesObject: [String: Any] = [
@@ -192,6 +192,15 @@ public final class MCPServer {
                 "values": valuesObject, "out": out,
             ],
             required: ["scene", "moment"]),
+        Tool(
+            name: "jobs",
+            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, …}]), on one bake per window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
+            properties: [
+                "scene": scene,
+                "jobs": string("The jobs file, a JSON list of jobs, under the root"),
+                "moments": momentsFile, "values": valuesObject, "out": out,
+            ],
+            required: ["scene", "jobs"]),
         Tool(
             name: "measure",
             description: "The moment run and measured: his jumps and steps, and with the flags pops, a layer's repeats and light steps, colour drift, size shifts and contact. The text is the report as JSON; a finding that is a fail makes its exit 1. It draws no picture.",
@@ -354,7 +363,7 @@ public final class MCPServer {
                 throw StudioError("state: \(error)")
             }
             return ["content": [Self.text(reply)], "isError": !reply.hasPrefix("ok")]
-        case "look", "clip", "measure", "diff", "stage", "what":
+        case "look", "clip", "measure", "diff", "stage", "what", "jobs":
             // The types and every path against the root are checked before anything runs. What a value means (a
             // zoom, a region, a size) is the command's to judge: the checkout's engine may read a form this build
             // does not, and its refusal comes back with its reason.
@@ -364,15 +373,16 @@ public final class MCPServer {
             case "stage": scenes = [try path(arguments.required("theme"), "theme")]
             default: scenes = [try path(arguments.required("scene"), "scene")]
             }
-            if name != "stage" { _ = try arguments.required("moment") }
-            let pictureKind = ["look": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
+            if name != "stage", name != "jobs" { _ = try arguments.required("moment") }
+            let jobsFile = name == "jobs" ? try path(arguments.required("jobs"), "jobs") : nil
+            let pictureKind = ["look": "whole", "jobs": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
             var out: URL?, made = false
             // what draws only for a row, and stage only with shots.
             let draws = try name == "what" ? arguments.string("row") != nil : name == "stage" ? !arguments.numbers("shots").isEmpty : true
             if pictureKind != nil, draws { (out, made) = try folder(arguments, name) }
             // A moments file is held to the root as a scene is.
-            let moments = try ["look", "clip", "diff", "what"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil
-            let line = try Self.commandLine(name, arguments, scenes: scenes, out: out, moments: moments)
+            let moments = try ["look", "clip", "diff", "what", "jobs"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil
+            let line = try Self.commandLine(name, arguments, scenes: scenes, out: out, moments: moments, jobs: jobsFile)
             // The checkout of the scene after, for a diff: the one whose engine the change is in.
             let program = try Self.drawer(holding: scenes[scenes.count - 1], root: root, home: home)
             let run = try Self.run(program, line, in: root)

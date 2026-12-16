@@ -55,6 +55,9 @@ cozydev-theme clip Themes/lighthouse --moment tea-then-asking --region 710,0,250
 # refused, its man being its own layer. Its landed line says what the moment pinned: number:<name>=<v> for each number its
 # own `number` steps set (not every number the scene reads), fired:<event>@<s>
 cozydev-theme clip Samples/crystal --moment visit --region layer:visit --out <folder>
+# many pictures of a glyph theme from a list of jobs, one bake per window's density: stills, a ruled zoom, sheets, a film
+# (the file's form is in vocabulary.md, "A glyph theme's jobs"); a line a picture, then "jobs: <n> pictures, <m> failed, <b> bakes"
+cozydev-theme jobs Samples/crystal <jobs.json> --out <folder>
 # which thing lies at a pixel, front to back, with the rows that made it; --row <file>:<line> for what a row draws
 cozydev-theme what Themes/lighthouse --moment noon --at 640,420
 # what lies under each column of his lowest pixels (or an item's: --rests item:<id>), front to back
@@ -123,6 +126,15 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   theme's own, to draw a moment kept apart from the theme. With a moment they take `--size 960x600|full` as well, which
   stands before the moment's own `sizes` (the window, its text edge and the density it is baked at follow), and `look`
   takes `--zoom <x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point) as a second ruled picture, `zoom-2.png`.
+- A glyph theme's `jobs` is for a set of pictures of one theme: a work day's stills with `worked` pinned at several values,
+  a sheet of a visit, a film. Take it when a builder would otherwise run `look` or `clip` three or more times on one theme,
+  since the jobs of one window share a bake; take `look` for one picture, or to find out what a moment draws. Every job is
+  checked before anything is baked (an unknown moment, two sizes and no `size`, a tick past a run's ten minutes, a key it
+  does not take, a name used twice, in any case), and a job that fails while it is drawn leaves the others drawn. Exit 1
+  when a job failed or an expectation did not hold, 2 for a refusal. Through the MCP it is the tool `jobs` (`scene`, `jobs`,
+  `moments`, `values`, `out`); a file with several bake groups, or a theme with a long bake (the pond), runs from the command line,
+  `cozydev-theme jobs`, as a tool call is short. A region as wide as the window at full screen is drawn at half, its line
+  saying so.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
   the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
   refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before

@@ -7,7 +7,7 @@ import SceneEngine
 /// one place, before it reads anything.
 public enum GlyphStudio {
     /// The commands that take a glyph theme.
-    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app"]
+    public static let commands: Set<String> = ["bake", "shot", "look", "clip", "check", "export", "moments", "stage", "app", "jobs"]
     /// Of those, the ones that take a glyph theme only as its folder, which they bake whole themselves or whose
     /// moments they read.
     static let folderOnly: Set<String> = ["check", "export", "moments", "stage"]
@@ -125,12 +125,25 @@ public enum GlyphStudio {
         pictures.append(picture(
             "whole.png", "whole", nil, 1,
             "the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"))
-        let scale = try Pictures.scale(for: rect)
-        let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: rect, scale: scale), rect: rect, scale: scale)
-        try ruled.write(out.appendingPathComponent("zoom-1.png"))
-        pictures.append(picture(
-            "zoom-1.png", "zoom", rect, scale,
-            "\(region) at \(rect) px of the frame (two a point), × \(scale); the rulers count the frame's pixels"))
+        // A region over what fits at a pixel a pixel (a whole window at full screen) is drawn at half, as the whole is.
+        if let scale = try? Pictures.scale(for: rect) {
+            let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: rect, scale: scale), rect: rect, scale: scale)
+            try ruled.write(out.appendingPathComponent("zoom-1.png"))
+            pictures.append(picture(
+                "zoom-1.png", "zoom", rect, scale,
+                "\(region) at \(rect) px of the frame (two a point), × \(scale); the rulers count the frame's pixels"))
+        } else {
+            let half = halved(frame.cropped(rect))
+            guard max(half.width, half.height) + Pictures.rulerBand <= Pictures.longestSide else {
+                throw PicturesError(
+                    "\(region) at \(rect) px of the frame is over the \(Pictures.longestSide) px a picture has at most a side "
+                        + "even at half: give a smaller region")
+            }
+            try Pictures.ruled(half, rect: rect, scale: 1, halved: true).write(out.appendingPathComponent("zoom-1.png"))
+            pictures.append(picture(
+                "zoom-1.png", "zoom", rect, 1,
+                "\(region) at \(rect) px of the frame (two a point), at half: one pixel a point; the rulers count the frame's pixels"))
+        }
         if let zoom {
             let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: zoom.rect, scale: zoom.scale), rect: zoom.rect, scale: zoom.scale)
             try ruled.write(out.appendingPathComponent("zoom-2.png"))

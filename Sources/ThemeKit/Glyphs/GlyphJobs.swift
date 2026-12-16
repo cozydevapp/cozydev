@@ -148,6 +148,11 @@ public enum GlyphJobs {
     public struct Report: Encodable {
         public var bakes: Int
         public var jobs: [JobResult]
+
+        /// How many jobs failed: one with an error, or one with an expectation that was judged and did not hold.
+        public var failed: Int {
+            jobs.filter { $0.error != nil || $0.expectations.contains { $0.judged && !$0.holds } }.count
+        }
     }
 
     public struct JobResult: Encodable {
@@ -193,10 +198,20 @@ public enum GlyphJobs {
     public static func run(
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL
     ) throws -> Report {
+        try run(folder: folder, jobs: jobs, moments: moments, values: values, out: out
+        ) { try GlyphBake.theme(folder: $0, values: $1, loopTicks: $2, wanted: $3) }
+    }
+
+    /// `run` with the bake given, as a test makes a bake that shows another density than the one asked for.
+    static func run(
+        folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL,
+        bake: (URL, [String: String], ClosedRange<Int>, Double) throws -> GlyphTheme
+    ) throws -> Report {
         let planned = try jobs.map { try plan($0, folder: folder, moments: moments, values: values) }
+        // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
         var seen = Set<String>()
-        for job in jobs where !seen.insert(job.name).inserted {
-            throw StudioError("two jobs are called \(Printable.name(job.name)): a job's name is its folder")
+        for job in jobs where !seen.insert(job.name.lowercased()).inserted {
+            throw StudioError("two jobs are called \(Printable.name(job.name)): a job's name is its folder, and case does not tell two apart")
         }
         var results = Dictionary(uniqueKeysWithValues: jobs.map { ($0.name, JobResult(name: $0.name)) })
         var bakes = 0
@@ -219,9 +234,7 @@ public enum GlyphJobs {
                 let theme: GlyphTheme
                 do {
                     bakes += 1
-                    theme = try GlyphBake.theme(
-                        folder: folder, values: set, loopTicks: union(group.map(\.ticks)),
-                        wanted: group.map(\.wanted).max()!)
+                    theme = try bake(folder, set, union(group.map(\.ticks)), group.map(\.wanted).max()!)
                 } catch {
                     for job in group { results[job.job.name]!.error = "\(error)" }
                     pending.removeAll { job in group.contains { $0.job.name == job.job.name } }
@@ -229,6 +242,15 @@ public enum GlyphJobs {
                 }
                 listed = theme.canvas.densities
                 let drawn = group.filter { GlyphFile.same(GlyphFit.density(desired: $0.wanted, of: theme.canvas.densities), theme.density) }
+                guard !drawn.isEmpty else {
+                    // A bake that shows none of its group's densities would be asked for again for ever.
+                    for job in group {
+                        results[job.job.name]!.error =
+                            "the bake showed density \(GlyphFile.word(theme.density)), which no job of its group is drawn at"
+                    }
+                    pending.removeAll { job in group.contains { $0.job.name == job.job.name } }
+                    continue
+                }
                 try Shot.withRenderer { renderer in
                     for job in drawn {
                         do {
@@ -242,6 +264,43 @@ public enum GlyphJobs {
             }
         }
         return Report(bakes: bakes, jobs: jobs.map { results[$0.name]! })
+    }
+
+    /// `cozydev-theme jobs <glyph theme folder> <jobs file>`: the jobs run and said. A line a picture ("<path>  <landed
+    /// line>"), a line a failed job, and a last line with the counts; exit 1 when a job failed or an expectation did
+    /// not hold. A folder that is not a glyph theme's, or a job that is refused, is a `StudioError` (exit 2).
+    public static func command(
+        folder: URL, jobs file: URL, moments: URL?, values: [String: String], out: URL
+    ) throws -> StudioOutput {
+        guard GlyphBake.isGlyphs(folder: folder) else {
+            throw StudioError("jobs: \(folder.path) is not a glyph theme's folder: jobs is a glyph theme's")
+        }
+        let report = try run(folder: folder, jobs: try load(file), moments: moments, values: values, out: out)
+        var lines: [String] = []
+        for job in report.jobs {
+            for picture in job.pictures {
+                let landed = picture.ticks.first.flatMap { tick in job.landed.first { $0.contains("tick \(tick) ") } } ?? job.landed.first ?? ""
+                lines.append("\(picture.path)  \(landed)")
+            }
+            if let error = job.error { lines.append("job \(Printable.name(job.name)) failed: \(error)") }
+            for expectation in job.expectations where expectation.judged && !expectation.holds {
+                lines.append("job \(Printable.name(job.name)) failed: expectation \(expectation.index): \(expectation.detail)")
+            }
+        }
+        let pictures = report.jobs.reduce(0) { $0 + $1.pictures.count }
+        lines.append("jobs: \(pictures) pictures, \(report.failed) failed, \(report.bakes) bake\(report.bakes == 1 ? "" : "s")")
+        // The pictures stand together at the top, where a long answer keeps them whole; each job keeps its own account.
+        struct Summary: Encodable {
+            var name: String, landed: [String], expectations: [ExpectationResult], error: String?
+        }
+        struct Output: Encodable { var bakes: Int, failed: Int, pictures: [Picture], jobs: [Summary] }
+        let all = report.jobs.flatMap(\.pictures)
+        return StudioOutput(
+            text: lines.joined(separator: "\n"),
+            json: try Studio.json(Output(
+                bakes: report.bakes, failed: report.failed, pictures: all,
+                jobs: report.jobs.map { Summary(name: $0.name, landed: $0.landed, expectations: $0.expectations, error: $0.error) })),
+            pictures: all, exit: report.failed == 0 ? 0 : 1, origin: Origin(scenes: []))
     }
 
     /// The span of ticks every range in `ranges` lies in.
@@ -295,6 +354,7 @@ public enum GlyphJobs {
         let ticks: ClosedRange<Int>
         switch job.draw {
         case .still(let all):
+            guard !all.isEmpty else { throw refuse("a still job has at least one tick") }
             for tick in all { try within(tick) }
             ticks = all.min()!...all.max()!
         case .zoom(let tick, let text):
@@ -312,12 +372,14 @@ public enum GlyphJobs {
                     "the zoom's box at × \(zoom.scale) would be over the \(Pictures.longestSide) px a picture has at most a side")
             }
         case .sheet(let from, let to, let every, let sheets):
+            for second in [from, to] where !(second.isFinite && second >= 0) { throw refuse("seconds are from 0, not \(second)") }
             do { try GlyphStudio.clipBounds(from: from, to: to, every: every, sheets: sheets) } catch let error as StudioError {
                 throw refuse(error.message)
             }
             ticks = GlyphShot.tick(of: from)...GlyphShot.tick(of: to)
             try within(ticks.upperBound)
         case .film(let from, let to, let every):
+            for second in [from, to] where !(second.isFinite && second >= 0) { throw refuse("seconds are from 0, not \(second)") }
             guard to >= from else { throw refuse("to \(to) is before from \(from)") }
             if let every, every < 1 { throw refuse("every is a number of ticks from 1, not \(every)") }
             ticks = GlyphFilm(from: from, to: to, every: every ?? 1).ticks

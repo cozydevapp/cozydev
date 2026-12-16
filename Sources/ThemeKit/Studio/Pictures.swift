@@ -62,22 +62,25 @@ public enum Pictures {
 
     /// The picture with a band at its left and its top: a tick every 10 of the window's pixels, numbered as `--zoom`
     /// takes them, from the frame's left edge and its top.
-    public static func ruled(_ picture: Raster, rect: PixelRect, scale: Int) -> Raster {
+    /// With `halved`, the picture is the region at half a pixel a scene pixel (scale 1, halved), and the ticks lie
+    /// accordingly.
+    public static func ruled(_ picture: Raster, rect: PixelRect, scale: Int, halved: Bool = false) -> Raster {
         let band = rulerBand
+        let share = halved ? 2 : 1
         var out = Raster(width: picture.width + band, height: picture.height + band, fill: ground)
         let scale = max(scale, 1)
         // A number at every tick when they lie far enough apart, else at every 2nd, 5th, … of them.
-        let every = [1, 2, 5, 10, 20, 50].first { 10 * $0 * scale >= 36 } ?? 100
+        let every = [1, 2, 5, 10, 20, 50].first { 10 * $0 * scale >= 36 * share } ?? 100
         var labels: [(String, Int, Int)] = []
         var small: [(String, Int, Int)] = []
         for x in rect.x..<rect.maxX where x % 10 == 0 {
-            let at = band + (x - rect.x) * scale
+            let at = band + (x - rect.x) * scale / share
             let numbered = (x / 10) % every == 0
             fill(&out, PixelRect(x: at, y: band - (numbered ? 7 : 4), w: 1, h: numbered ? 7 : 4), mark)
             if numbered { labels.append(("\(x)", at - 2, 0)) }
         }
         for y in rect.y..<rect.maxY where y % 10 == 0 {
-            let at = band + (y - rect.y) * scale
+            let at = band + (y - rect.y) * scale / share
             let numbered = (y / 10) % every == 0
             fill(&out, PixelRect(x: band - (numbered ? 5 : 3), y: at, w: numbered ? 5 : 3, h: 1), mark)
             if numbered { small.append(("\(y)", -2, at + 1)) }

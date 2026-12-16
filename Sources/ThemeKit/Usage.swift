@@ -136,6 +136,14 @@ public enum Usage {
                           [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
                           a glyph theme's clip takes --value <name>=<value>… either way
             """),
+        (name: "jobs", lines: """
+                   cozydev-theme jobs <glyph theme folder> <jobs.json> [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
+                          many pictures of a glyph theme from a list of jobs, on one bake per window's density (a theme with a long
+                          bake, the pond, or a file of several bake groups runs here, not through the MCP): stills, a zoom, sheets or a film
+                          a job is {"name", "moment" (a name, or a moment written as in moments.json), "draw": still|zoom|sheet|film, …};
+                          one line a picture, one a failed job, and "jobs: <n> pictures, <m> failed, <b> bakes"; exit 1 when a job
+                          failed or an expectation did not hold, 2 for a refusal (every job is checked before anything is baked)
+            """),
         (name: "diff", lines: """
                    cozydev-theme diff <theme folder or scene file> <theme folder or scene file> --moment <name>
                           [--size 960x600|full] [--time <s> | --tick <n>] [--inside <region>] [--moments <file>] [--value-a <name>=<value>]… [--value-b <name>=<value>]…

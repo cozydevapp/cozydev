@@ -544,6 +544,42 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     }
 }
 
+/// `cozydev-theme jobs <glyph theme folder> <jobs.json> [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]`.
+func runJobs(_ arguments: [String]) -> Never {
+    var rest = arguments
+    guard rest.count >= 2, !rest[0].hasPrefix("--"), !rest[1].hasPrefix("--") else { failMissing() }
+    let folder = URL(fileURLWithPath: rest.removeFirst(), isDirectory: true), file = URL(fileURLWithPath: rest.removeFirst())
+    var momentsFile: URL?, out: URL?, json = false
+    var values: [String: String] = [:]
+    while !rest.isEmpty {
+        let flag = rest.removeFirst()
+        func value() -> String {
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("jobs: \(flag) takes a value", code: 2) }
+            rest.removeFirst()
+            return value
+        }
+        switch flag {
+        case "--moments": momentsFile = URL(fileURLWithPath: value())
+        case "--value": addValue(value(), to: &values, flag, "jobs")
+        case "--out": out = URL(fileURLWithPath: value(), isDirectory: true)
+        case "--json": json = true
+        default: fail("jobs: takes --moments, --value, --out and --json, not \(flag)", code: 2)
+        }
+    }
+    do {
+        finish(
+            try GlyphJobs.command(
+                folder: folder, jobs: file, moments: momentsFile, values: values, out: out ?? GlyphStudio.freshFolder("jobs")),
+            json: json)
+    } catch let error as StudioError {
+        fail("jobs: \(error.message)", code: 2)
+    } catch let error as BakeError {
+        failBake(error, budget: .glyphs)
+    } catch {
+        fail("jobs: \(error)", code: 1)
+    }
+}
+
 /// `cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway] [--json]`.
 func runStage(_ arguments: [String]) -> Never {
     var rest = arguments
