@@ -354,6 +354,12 @@ import Testing
         #expect(Self.names(given).contains(GlyphMoments.rule), "\(given)")
         let error = #expect(throws: StudioError.self) { try GlyphCheck.run(folder: folder.url, only: rule, momentNames: ["nope"]) }
         #expect(error?.message.contains("nope") == true, "\(error?.message ?? "")")
+        // Refused before the bake: on a copy whose source cannot bake, the unknown name is what is said, not the bake's fail.
+        let broken = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: ["tiny.js": "this does not parse (", "moments.json": moments])
+        let early = #expect(throws: StudioError.self) { try GlyphCheck.run(folder: broken.url, only: rule, momentNames: ["nope"]) }
+        #expect(early?.message.contains("no moment called") == true, "\(early?.message ?? "")")
     }
 
     @Test func aGlyphCheckSaysEachLayersBytes() throws {
@@ -365,7 +371,7 @@ import Testing
         for one in themes {
             for layer in one.layers {
                 let text = "\(layer.name): \(layer.cells.count) bytes decoded, largest frame \(layer.frames.map(\.cells).max() ?? 0) cells"
-                #expect(found.contains { $0.detail.hasSuffix(text) && $0.detail.hasPrefix(themes.count > 1 ? "density \(GlyphFile.word(one.density)): " : "") }, "\(text) in \(found)")
+                #expect(found.contains { $0.detail == (themes.count > 1 ? "density \(GlyphFile.word(one.density)): " : "") + text }, "\(text) in \(found)")
             }
         }
     }

@@ -65,6 +65,10 @@ public enum GlyphCheck {
             }
         }
         let wanted = Set(only ?? rules)
+        // A moment name the file does not hold is refused before the bake. A file that does not read is the rule's to say.
+        if let momentNames, let all = try? momentsFile.map({ try Moments.load(file: $0) }) ?? GlyphMoments.load(folder: folder) {
+            _ = try chosen(all, momentNames, file: momentsFile)
+        }
         let themes: [GlyphTheme]
         do {
             themes = try GlyphBake.themes(folder: folder, values: values, densities: densities)
@@ -159,16 +163,19 @@ public enum GlyphCheck {
         } catch let error as MomentsError {
             return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)]
         }
-        if let momentNames {
-            let missing = momentNames.filter { name in !own.contains { $0.name == name } }
-            guard missing.isEmpty else {
-                throw StudioError(
-                    "no moment called \(missing.map(Printable.name).joined(separator: ", ")) in "
-                        + (file?.path ?? "the theme's \(Moments.fileName) (cozydev-theme moments lists them)"))
-            }
-            own = own.filter { momentNames.contains($0.name) }
-        }
+        if let momentNames { own = try chosen(own, momentNames, file: file) }
         return try own.flatMap { try GlyphMoments.run($0, theme: theme) }
+    }
+
+    /// The moments called `names`, in the file's order; a name it does not hold is refused.
+    static func chosen(_ all: [Moment], _ names: [String], file: URL?) throws -> [Moment] {
+        let missing = names.filter { name in !all.contains { $0.name == name } }
+        guard missing.isEmpty else {
+            throw StudioError(
+                "no moment called \(missing.map(Printable.name).joined(separator: ", ")) in "
+                    + (file?.path ?? "the theme's \(Moments.fileName) (cozydev-theme moments lists them)"))
+        }
+        return all.filter { names.contains($0.name) }
     }
 
     /// layers: one note a layer with the bytes its cells decode to and its largest frame in cells, as the app holds
