@@ -61,10 +61,10 @@ public enum GlyphStudio {
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
     /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's.
     public static func look(
-        folder: URL, moment name: String, tick: Int? = nil, time: Double? = nil, region: String = "core",
-        values: [String: String] = [:], out: URL
+        folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
+        region: String = "core", values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
-        let found = try GlyphMoments.find(name, folder: folder)
+        let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
         let tick = tick ?? GlyphShot.tick(of: time ?? found.watch?.to ?? Expectations.seconds(found))
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
@@ -72,7 +72,7 @@ public enum GlyphStudio {
         }
         let theme = try GlyphBake.theme(
             folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found))
-        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
@@ -144,10 +144,10 @@ public enum GlyphStudio {
     /// the watch's) drawn as `clip` draws a shot's, the moment's steps played on the way as `GlyphMoments.run` plays
     /// them.
     public static func clip(
-        folder: URL, moment name: String, from: Double? = nil, to: Double? = nil, every: Int? = nil,
-        region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
+        folder: URL, moment name: String, moments: URL? = nil, from: Double? = nil, to: Double? = nil,
+        every: Int? = nil, region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
-        let found = try GlyphMoments.find(name, folder: folder)
+        let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         let watch = found.watch
         guard let from = from ?? watch?.from, let to = to ?? watch?.to else {
             throw StudioError("the moment \(Printable.name(name)) has no watch: give --from and --to")
@@ -156,7 +156,7 @@ public enum GlyphStudio {
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
         let theme = try GlyphBake.theme(
             folder: folder, values: values, loopTicks: first...last, wanted: try GlyphMoments.wanted(found))
-        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(

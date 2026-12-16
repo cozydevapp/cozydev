@@ -168,7 +168,7 @@ public final class MCPServer {
             name: "look",
             description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map. The text is the pictures and the tick's state as JSON.",
             properties: [
-                "scene": scene, "moment": momentName, "size": size,
+                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
                 "time": number("The scene's seconds to run to; by default the watch's end, else what the expectations need"),
                 "tick": integer("The tick to run to, in place of time: 24 a second, as the text's landed line names it"),
                 "zoom": string("<x>,<y>,<w>,<h>@<scale> in scene pixels of the frame, magnified by a whole number"),
@@ -180,7 +180,7 @@ public final class MCPServer {
             name: "clip",
             description: "The moment run over its watch, or from from to to, and its region as sheets of numbered cells (the first sheet is the picture returned), a slice of one row a tick, a moving picture and with around a strip of five cells. The text is the pictures and the cells' states as JSON.",
             properties: [
-                "scene": scene, "moment": momentName, "size": size,
+                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
                 "from": number("The scene's second the clip starts at; needed with to for a moment without a watch"),
                 "to": number("The scene's second the clip ends at"),
                 "every": integer("Ticks between two cells"),
@@ -369,7 +369,7 @@ public final class MCPServer {
             let draws = try name == "what" ? arguments.string("row") != nil : name == "stage" ? !arguments.numbers("shots").isEmpty : true
             if pictureKind != nil, draws { (out, made) = try folder(arguments, name) }
             // A moments file is held to the root as a scene is.
-            let moments = try ["diff", "what"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil
+            let moments = try ["look", "clip", "diff", "what"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil
             let line = try Self.commandLine(name, arguments, scenes: scenes, out: out, moments: moments)
             // The checkout of the scene after, for a diff: the one whose engine the change is in.
             let program = try Self.drawer(holding: scenes[scenes.count - 1], root: root, home: home)

@@ -113,6 +113,8 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   frame in memory until it writes, so give a long span `--every`. A glyph theme's `shot`, `look`, `clip` and `moments`
   take `--value <name>=<value>`, and its moments may pin a number or fire an event in a step (`number waited 30`,
   `fire meteor`) and expect `in:<number>:<from>:<to>`.
+  Its `look` and `clip` with a moment also take `--moments <file>` (the MCP's `moments`): a moments file other than the
+  theme's own, to draw a moment kept apart from the theme.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
   the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
   refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before

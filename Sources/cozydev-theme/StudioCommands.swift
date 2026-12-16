@@ -431,6 +431,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     var region = "core", out: URL?, json = false, signalsAt: Double?
     var values: [String: String] = [:]
     var from: Double?, to: Double?, every: Int?, sheets: Int?, moment: String?, time: Double?, tick: Int?
+    var momentsFile: URL?
     let clip = command == "clip"
     // A clip's moment may be named as its second argument.
     if clip, let first = rest.first, !first.hasPrefix("--") { moment = rest.removeFirst() }
@@ -449,6 +450,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         case ("--moment", _):
             guard moment == nil else { fail("\(command): the moment is named twice", code: 2) }
             moment = value()
+        case ("--moments", _): momentsFile = URL(fileURLWithPath: value())
         case ("--signals-at", _):
             let seconds: Double = number(value(), flag, command)
             guard seconds.isFinite, seconds >= 0 else { fail("\(command): --signals-at takes seconds from 0", code: 2) }
@@ -473,6 +475,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         }
     }
     let place = out ?? GlyphStudio.freshFolder(command)
+    if momentsFile != nil, moment == nil { fail("\(command): --moments goes with --moment", code: 2) }
     if let moment {
         // The moment gives the world, the signals and the window: a shot's flags would contradict it. A look's --time
         // is the moment's second, as for any theme.
@@ -488,13 +491,13 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
             if clip {
                 finish(
                     try GlyphStudio.clip(
-                        folder: folder, moment: moment, from: from, to: to, every: every, region: region, sheets: sheets,
+                        folder: folder, moment: moment, moments: momentsFile, from: from, to: to, every: every, region: region, sheets: sheets,
                         values: values, out: place),
                     json: json)
             }
             finish(
                 try GlyphStudio.look(
-                    folder: folder, moment: moment, tick: tick, time: time, region: region, values: values, out: place),
+                    folder: folder, moment: moment, moments: momentsFile, tick: tick, time: time, region: region, values: values, out: place),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)

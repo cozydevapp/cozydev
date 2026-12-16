@@ -67,10 +67,14 @@ extension MCPServer {
         }
         switch tool {
         case "look":
-            try value("moment"); try value("size"); try number("time"); try integer("tick"); try value("zoom"); try flag("map")
+            try value("moment")
+            if let moments { line += ["--moments", moments.path] }
+            try value("size"); try number("time"); try integer("tick"); try value("zoom"); try flag("map")
             try values("values", "value")
         case "clip":
-            try value("moment"); try value("size"); try number("from"); try number("to"); try integer("every")
+            try value("moment")
+            if let moments { line += ["--moments", moments.path] }
+            try value("size"); try number("from"); try number("to"); try integer("every")
             try value("region"); try integer("around"); try integer("sheets"); try values("values", "value")
         case "measure":
             try value("moment"); try value("size"); try flag("pops"); try flag("findings")

@@ -331,18 +331,21 @@ public enum GlyphMoments {
         try Moments.load(theme: folder)
     }
 
-    /// The moment called `name` in the folder's moments, as it is written.
-    static func find(_ name: String, folder: URL) throws -> Moment {
-        guard let moment = try load(folder: folder).first(where: { $0.name == name }) else {
+    /// The moment called `name` in the folder's moments, or in the moments file `moments` when one is given, as it is
+    /// written.
+    static func find(_ name: String, folder: URL, moments: URL? = nil) throws -> Moment {
+        let all = try moments.map { try Moments.load(file: $0) } ?? load(folder: folder)
+        guard let moment = all.first(where: { $0.name == name }) else {
             throw StudioError(
-                "no moment called \(Printable.name(name)) in the theme's \(Moments.fileName) (cozydev-theme moments lists them)")
+                moments.map { "no moment called \(Printable.name(name)) in \($0.path)" }
+                    ?? "no moment called \(Printable.name(name)) in the theme's \(Moments.fileName) (cozydev-theme moments lists them)")
         }
         return moment
     }
 
     /// The moment called `name` in the folder's moments, refused with the lint's lines when the lint refuses it.
-    static func resolve(_ name: String, folder: URL, theme: GlyphTheme) throws -> Moment {
-        let moment = try find(name, folder: folder)
+    static func resolve(_ name: String, folder: URL, moments: URL? = nil, theme: GlyphTheme) throws -> Moment {
+        let moment = try find(name, folder: folder, moments: moments)
         let problems = problems(moment, theme: theme)
         guard problems.isEmpty else {
             throw StudioError(

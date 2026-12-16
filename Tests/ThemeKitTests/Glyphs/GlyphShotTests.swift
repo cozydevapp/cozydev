@@ -160,6 +160,37 @@ import Testing
         #expect(given != (try GlyphShot.render(folder: valued.url, options: options, renderer: renderer)))
     }
 
+    /// A moments file in a folder of its own, away from the fixture `tiny` (which has none): one moment `elsewhere`.
+    private func momentsFile() throws -> (file: URL, folder: URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-moments-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("elsewhere.json")
+        try Data(#"{"moments": [{"name": "elsewhere", "at": "2026-12-21T22:00", "steps": [{"at": 1, "do": "signal asking"}], "watch": {"from": 0, "to": 2}}]}"#.utf8).write(to: file)
+        return (file, folder)
+    }
+
+    @Test func aGlyphLookDrawsAMomentFromAnotherFile() throws {
+        let (file, folder) = try momentsFile()
+        let out = folder.appendingPathComponent("out")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let look = try GlyphStudio.look(folder: Self.tiny, moment: "elsewhere", moments: file, tick: 30, out: out)
+        #expect(look.text.contains("landed: tick 30"), "\(look.text)")
+        #expect(look.text.contains("of elsewhere"), "\(look.text)")
+        let clip = try GlyphStudio.clip(folder: Self.tiny, moment: "elsewhere", moments: file, every: 12, out: out)
+        #expect(clip.text.contains("the moment elsewhere"), "\(clip.text)")
+    }
+
+    @Test func aGlyphLookNamesTheFileItDidNotFindTheMomentIn() throws {
+        let (file, folder) = try momentsFile()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            _ = try GlyphStudio.look(folder: Self.tiny, moment: "missing", moments: file, tick: 0, out: folder.appendingPathComponent("out"))
+            Issue.record("a moment the file does not hold was drawn")
+        } catch {
+            #expect("\(error)".contains(file.path), "\(error)")
+        }
+    }
+
     static let dense = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/dense")
 
     @Test func aShotOfALargerWindowShowsTheThemeAtItsScale() throws {
