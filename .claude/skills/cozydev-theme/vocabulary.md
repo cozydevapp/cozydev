@@ -1032,8 +1032,10 @@ session: it reads only these conditions, numbers, counts and events.
 - Numbers, each held to its span: `progress` (0...1, the plan's share done, worked out from its true counts),
   `quiet` (0...60, the minutes the quietest session at work has said nothing; 0 while none works) and `reset`
   (0...10 080, the minutes until the limit lets go; 10 080, a week, while no session is limited or nobody knows the
-  reset, and 0 once a known reset has passed and the session still rests). `in:reset:0:10079` holds only for a reset
-  that is known.
+  reset, and 0 once a known reset has passed and the session still rests). The number is held to its span, so a
+  known reset a week or more away reads 10 080 too, the same as one nobody knows: `in:reset:0:10079` holds for a
+  known reset up to 10 079 minutes away, and `in:reset:10080:10080` for an unknown one and for a known one a week or
+  more away alike.
 - Counts, which a parts layer shows the first so many of with `layer.count(name)` (and which are numbers too, for
   `in:` and a follow): `sessions`, `sessionsWorking`, `sessionsAsking`, `sessionsDone` (those whose turn is over, a
   failed one too), `sessionsFailed` and `background` (tasks that run on behind a session), each 0...7; and the plan's
@@ -1076,12 +1078,13 @@ lights anything.
   numbers; a particles field's `count` and `velocity`.
 
 **The events**, which a clip plays on with `.on(event)`: `commit`, `tenth`, `welcome`, `typed`, `meteor`, `newDay`,
-`interrupted`, `stepDone` and `resumed`, and the theme's own. A meteor comes as the sky gives it: the showers of the date, the night, the moonlight
-and the cover thin or thicken it, and `g.sky(share)` 0...1 (1), once, says how much of the sky the scene shows. `newDay`
-is the work day turning, at the first work after 06:00 of a new day. `g.event(name, {every})` makes an event of the
-theme's own: one moment in each slot of `every` 30...86 400 s, its place in the slot's first half settled by the date
-and the name; its name is none of the engine's words. `.on(event, {finishes: true})` on a clip with a `when` begins
-it only while the when holds and plays it to its end once begun.
+`interrupted`, `stepDone` and `resumed`, and the theme's own. A meteor comes as the sky gives it: the showers of the
+date, the night, the moonlight and the cover thin or thicken it, and `g.sky(share)` 0...1 (1), once, says how much of
+the sky the scene shows. `newDay` is the work day turning, at the first work after 06:00 of a new day.
+`g.event(name, {every})` makes an event of the theme's own: one moment in each slot of `every` 30...86 400 s, its
+place in the slot's first half settled by the date and the name; its name is none of the engine's words.
+`.on(event, {finishes: true})` on a clip with a `when` begins it only while the when holds and plays it to its end
+once begun.
 
 **Either groups**, `layer.either(group)`: of a group's members only the first whose `when` holds shows, so a lantern
 lit and a lantern urgent are one picture at a time. They stand next to each other in the stack, one without `when` is

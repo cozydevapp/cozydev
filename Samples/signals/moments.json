@@ -81,7 +81,10 @@
       "at": "2026-10-26T23:30",
       "steps": [{"at": 0, "do": "count steps 5"}, {"at": 0, "do": "count stepsDone 2"}],
       "watch": {"from": 0.5, "to": 3},
-      "expect": [{"at": 1, "holds": ["planned", "in:progress:0.4:0.4", "shows:plan-steps", "shows:plan-done", "shows:plan-bar"]}]
+      "expect": [
+        {"at": 1, "holds": ["planned", "in:progress:0.4:0.4", "shows:plan-steps", "shows:plan-done", "shows:plan-bar"]},
+        {"never": true, "holds": ["playing:flash-step"]}
+      ]
     },
     {
       "name": "plan-step-done",
@@ -95,7 +98,8 @@
       "expect": [
         {"at": 1, "holds": ["in:progress:0.4:0.4", "!playing:flash-step"]},
         {"after": 3, "within": 0.2, "holds": ["in:progress:0.6:0.6", "playing:flash-step"]},
-        {"at": 3.5, "holds": ["!playing:flash-step", "shows:plan-done"]}
+        {"at": 3.5, "holds": ["!playing:flash-step", "shows:plan-done"]},
+        {"never": true, "holds": ["in:progress:0.8:1"]}
       ]
     },
     {
@@ -147,7 +151,8 @@
       "expect": [
         {"at": 1, "holds": ["!playing:flash-interrupted"]},
         {"after": 0, "within": 0.2, "holds": ["playing:flash-interrupted"]},
-        {"at": 3.5, "holds": ["!playing:flash-interrupted"]}
+        {"at": 3.5, "holds": ["!playing:flash-interrupted"]},
+        {"never": true, "holds": ["shows:lamp-asking"]}
       ]
     },
     {
