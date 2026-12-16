@@ -11,8 +11,13 @@ public struct PixelRect: Equatable, Codable, CustomStringConvertible {
         (self.x, self.y, self.w, self.h) = (x, y, w, h)
     }
 
-    public var maxX: Int { x + w }
-    public var maxY: Int { y + h }
+    /// The far edges, held at Int's ends rather than overflowing, so a box near them is clipped or refused, never a trap.
+    public var maxX: Int { Self.edge(x, w) }
+    public var maxY: Int { Self.edge(y, h) }
+    static func edge(_ start: Int, _ length: Int) -> Int {
+        let (sum, over) = start.addingReportingOverflow(length)
+        return over ? (length > 0 ? Int.max : Int.min) : sum
+    }
     public var isEmpty: Bool { w <= 0 || h <= 0 }
     public var description: String { "\(x),\(y) \(w)×\(h)" }
 

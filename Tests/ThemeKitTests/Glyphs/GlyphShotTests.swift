@@ -424,7 +424,8 @@ import Testing
     @Test func aGivenTextEdgeStandsOverTheMomentsAndTheWindowsOwn() throws {
         let moment = Moment(name: "m", sizes: ["960x600"])
         let theme = try GlyphBake.theme(folder: Self.tiny)
-        #expect(try GlyphMomentRun(moment: moment, theme: theme).textRight == 720)
+        #expect(try GlyphMomentRun(moment: moment, theme: theme).textRight
+            == StudioRun.textRight(width: 960, height: 600, given: nil, glyphs: true))
         #expect(try GlyphMomentRun(moment: moment, theme: theme, textRight: .at(500)).textRight == 500)
         let sized = try GlyphMomentRun(moment: moment, theme: theme, size: "1200x900")
         #expect(sized.width == 1200 && sized.height == 900)

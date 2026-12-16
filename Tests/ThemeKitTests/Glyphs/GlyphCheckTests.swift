@@ -329,6 +329,20 @@ import Testing
         #expect(Self.names(variant).contains("A1"), "\(variant)")
     }
 
+    @Test func aGlyphChecksPurityBakesEachTickAsTheSameVariant() throws {
+        // Fixtures/glyphs/dense: the variant's loop baked alone at a tick is the variant's, not the default's.
+        let folder = try Self.edited([], fixture: "dense")
+        let pure = try GlyphCheck.run(folder: folder.url, only: ["pure"], values: ["question": "0"])
+        #expect(!Self.names(pure).contains("pure"), "\(pure)")
+    }
+
+    @Test func aMissingMomentsFileGivenToCheckIsAFailNotAnEmptyList() throws {
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent("no-such-\(UUID().uuidString).json")
+        let found = try GlyphCheck.run(folder: Self.tiny, only: [GlyphMoments.rule], moments: missing)
+        #expect(found.contains { $0.rule == GlyphMoments.rule && $0.severity == .fail && $0.detail.contains("no such moments file") },
+                "\(found)")
+    }
+
     @Test func aGlyphCheckOfOneMomentRunsOnlyThatMoment() throws {
         // Fixtures/glyphs/tiny, with two moments: `fine` holds, `too-soon` does not.
         let moments = """

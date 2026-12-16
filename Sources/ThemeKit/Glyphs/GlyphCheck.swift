@@ -106,7 +106,7 @@ public enum GlyphCheck {
         let drawn = wanted.intersection(["F1", "A1", "A2", "A3", "R1", "R-strip"])
         for one in themes {
             var found: [Finding] = []
-            if wanted.contains("pure") { found += try pure(folder: folder, whole: one) }
+            if wanted.contains("pure") { found += try pure(folder: folder, whole: one, values: values) }
             if wanted.contains("G1") { found += seams(one) }
             if !drawn.isEmpty {
                 found += try Shot.withRenderer { renderer in
@@ -158,6 +158,9 @@ public enum GlyphCheck {
     /// `file` is a moments file in place of the folder's own, `momentNames` the moments of it that run.
     static func moments(folder: URL, theme: GlyphTheme, file: URL? = nil, momentNames: [String]? = nil) throws -> [Finding] {
         var own: [Moment]
+        if let file, !FileManager.default.fileExists(atPath: file.path) {
+            return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(file.path): no such moments file")]
+        }
         do {
             own = try file.map { try Moments.load(file: $0) } ?? GlyphMoments.load(folder: folder)
         } catch let error as MomentsError {

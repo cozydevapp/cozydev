@@ -1,5 +1,6 @@
 import CozyCore
 import Foundation
+import Metal
 import SceneEngine
 import Testing
 @testable import ThemeKit
@@ -7,7 +8,7 @@ import Testing
 /// A glyph theme's moments on the fixture `tiny` (Fixtures/glyphs/tiny), whose `lit` enters by the half-second clip
 /// `opens` when the question comes: a moment run on the player and judged on the scene's state, a moment that names
 /// what the theme does not have, and the state the app's `state` names.
-@Suite struct GlyphMomentsTests {
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphMomentsTests {
     static let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
     static let theme = try! GlyphBake.theme(folder: tiny, loopTicks: 0...0)
 

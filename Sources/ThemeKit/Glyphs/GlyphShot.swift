@@ -123,8 +123,11 @@ public enum GlyphShot {
     // MARK: Inside the studio
 
     /// The tick a scene time lands on: its seconds times 24, rounded down, as the scene's own clock counts it.
+    /// Seconds are held under a billion (or not a number taken as one), far past every limit a caller holds and well
+    /// inside an Int, so a caller's guard refuses them rather than the conversion trapping.
     static func tick(of seconds: Double) -> Int {
-        Int((max(0, seconds) * Double(FrameSchedule.ticksPerSecond) + 1e-9).rounded(.down))
+        let bounded = seconds.isNaN ? 1e9 : min(max(0, seconds), 1e9)
+        return Int((bounded * Double(FrameSchedule.ticksPerSecond) + 1e-9).rounded(.down))
     }
 
     /// The shot of a theme already baked, with the scene that drew it and the view it drew, for what it says it shows.

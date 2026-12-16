@@ -122,7 +122,8 @@ extension GlyphCheck {
         return n == 0 ? [] : Array(Set([0, n / 2, n - 1])).sorted()
     }
 
-    static func pure(folder: URL, whole: GlyphTheme) throws -> [Finding] {
+    /// `values` are the ones the whole was baked with, so each tick alone is baked as the same variant.
+    static func pure(folder: URL, whole: GlyphTheme, values: [String: String] = [:]) throws -> [Finding] {
         let loops = whole.layers.filter { $0.kind == .loop }
         guard !loops.isEmpty else { return [] }
         let ticks = Set(loops.flatMap { loop in ends(loop).map { $0 * loop.every } }).sorted()
@@ -130,7 +131,7 @@ extension GlyphCheck {
         var order: [String] = []
         for tick in ticks {
             // Baked alone in the whole bake's density, its cells compared by their places in that density's canvas.
-            let alone = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: whole.density)
+            let alone = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: whole.density)
             for layer in whole.layers where found[layer.name] == nil {
                 guard let other = alone.layers.first(where: { $0.name == layer.name }) else { continue }
                 let frames: [Int]

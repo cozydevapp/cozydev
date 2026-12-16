@@ -372,7 +372,8 @@ public enum GlyphJobs {
             guard r.x >= 0, r.y >= 0, r.w <= w, r.x <= w - r.w, r.h <= h, r.y <= h - r.h else {
                 throw refuse("the zoom's box \(zoom.rect) is not inside the window, which is \(w) × \(h) pixels (two a point)")
             }
-            guard max(zoom.rect.w, zoom.rect.h) * zoom.scale <= Pictures.longestSide else {
+            let (side, over) = max(zoom.rect.w, zoom.rect.h).multipliedReportingOverflow(by: zoom.scale)
+            guard !over, side <= Pictures.longestSide else {
                 throw refuse(
                     "the zoom's box at × \(zoom.scale) would be over the \(Pictures.longestSide) px a picture has at most a side")
             }

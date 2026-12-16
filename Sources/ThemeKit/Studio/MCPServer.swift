@@ -168,7 +168,7 @@ public final class MCPServer {
     static let tools: [Tool] = [
         Tool(
             name: "look",
-            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map. The text is the pictures and the tick's state as JSON.",
+            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (not for a glyph theme). The text is the pictures and the tick's state as JSON.",
             properties: [
                 "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
                 "time": number("The scene's seconds to run to; by default the watch's end, else what the expectations need"),
@@ -180,7 +180,7 @@ public final class MCPServer {
             required: ["scene", "moment"]),
         Tool(
             name: "clip",
-            description: "The moment run over its watch, or from from to to, and its region as sheets of numbered cells (the first sheet is the picture returned), a slice of one row a tick, a moving picture and with around a strip of five cells. The text is the pictures and the cells' states as JSON.",
+            description: "The moment run over its watch, or from from to to, and its region as sheets of numbered cells (the first sheet is the picture returned), a slice of one row a tick, a moving picture and with around a strip of five cells. The text is the pictures and the cells' states as JSON. A glyph theme's clip is its sheets alone: no slice, moving picture or around.",
             properties: [
                 "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
                 "from": number("The scene's second the clip starts at; needed with to for a moment without a watch"),

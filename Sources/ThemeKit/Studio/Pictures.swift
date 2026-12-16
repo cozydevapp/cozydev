@@ -37,8 +37,9 @@ public enum Pictures {
     /// The rectangle magnified by a whole number, nearest; refuses a result over `longestSide`.
     public static func zoom(_ frame: Raster, rect: PixelRect, scale: Int) throws -> Raster {
         guard scale >= 1 else { throw PicturesError("a zoom's scale is a whole number from 1, not \(scale)") }
-        let (w, h) = (rect.w * scale, rect.h * scale)
-        guard max(w, h) <= longestSide else {
+        let (w, overW) = rect.w.multipliedReportingOverflow(by: scale)
+        let (h, overH) = rect.h.multipliedReportingOverflow(by: scale)
+        guard !overW, !overH, max(w, h) <= longestSide else {
             throw PicturesError(
                 "\(rect.w) × \(rect.h) scene pixels at scale \(scale) would be \(w) × \(h) px, over the "
                     + "\(longestSide) px a picture has at most a side")
