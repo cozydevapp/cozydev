@@ -62,6 +62,14 @@ import Testing
         #expect(try AppGates.sitting(cases: [caseA], this: this, against: nil, runs: 1, anyway: true, quiet: busy, out: dir) { _, _ in calm }.guiding)
     }
 
+    /// The samples' cases are refused whole for one bad case: the crystal's night once asked with `12:asking`, a word
+    /// the remote does not know, and `gates --file Samples/gates.json` ran nothing, the yardsticks included.
+    @Test func theSamplesCasesAreAllRunnable() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Samples/gates.json")
+        #expect(AppGates.problems(try AppGates.known(file: file)) == [])
+    }
+
     @Test func aCaseWithAWordTheRemoteDoesNotKnowIsRefusedBeforeAnyRun() throws {
         defer { try? FileManager.default.removeItem(at: dir) }
         var bad = caseD0

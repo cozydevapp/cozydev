@@ -53,7 +53,7 @@
    "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "from": 5, "seconds": 8, "end": 15,
    "theme": "Samples/tarn/tarn.scene.bin", "env": {"COZYDEV_DEV": "1"}, "thisOnly": true},
   {"name": "crystal-night", "about": "the crystal's wood on a clear autumn night in 960 x 600 with Monday's druse grown whole (six hours worked) and a waxing gibbous moon in the canopy's gap: the dithered wood and its light as tone, the moon cut by the needles; the visitor fired at 1 s walks in with his mug and, asked at 12 s, goes on while the lantern blazes",
-   "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "remote": ["1:fire visit", "12:asking"], "from": 14, "seconds": 8, "end": 24,
+   "date": "2026-10-26T23:30:00+01:00", "weather": "0,15,2,10", "remote": ["1:fire visit", "12:signal asking"], "from": 14, "seconds": 8, "end": 24,
    "theme": "Samples/crystal/crystal.scene.bin",
    "env": {"COZYDEV_DEV": "1", "COZYDEV_SCENE_SIGNALS": "worked=6,weekday=1,moonlight=0.45,moonBearing=-15,moonElevation=30,moonPhase=0.3"},
    "thisOnly": true},
