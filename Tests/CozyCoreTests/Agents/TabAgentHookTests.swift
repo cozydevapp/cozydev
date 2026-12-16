@@ -440,6 +440,12 @@ import Testing
         #expect(a.waiting(at: at(3)) == .none && isWorking(a, at: 3))
         a.apply(.turnFailed(limit: false), at: at(4))
         #expect(a.waiting(at: at(5)) == .none && isWorking(a, at: 5))
+        // A program whose report cleared its record still rules: its hooks begin no wait.
+        var cleared = working()
+        cleared.apply(ProgramStatusReport(state: .clear), at: at(1))
+        cleared.apply(.promptSubmitted, at: at(2))
+        cleared.apply(.asked(), at: at(3))
+        #expect(cleared.waiting(at: at(4)) == .none)
         // A program that says it is done with no hook heard is done.
         var plain = TabAgent()
         plain.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(1))
@@ -501,6 +507,18 @@ import Testing
         #expect(a.waiting(at: at(600)) == .done)
         a.userInput(at: at(601))
         #expect(a.waiting(at: at(602)) == .none && a.dot(at: at(602)) == .none)
+    }
+
+    @Test func aTabFedByItsHooksLeavesItsProgramsOwnNotificationsAlone() {
+        // cozydev posts none of its own for a tab its hooks feed (call 10), so the program's own, as Codex's, gets
+        // through; a tab whose program reports gets cozydev's, and the program's would double it.
+        var fed = TabAgent()
+        fed.apply(.promptSubmitted, from: .codex, at: at(0))
+        fed.apply(.turnEnded(), from: .codex, at: at(5))
+        #expect(fed.hasAgent && fed.notice == nil)
+        #expect(NotificationRule.shouldPostProgramNotification(appIsActive: false, tabHasAgent: fed.notifies))
+        let reporting = working()
+        #expect(!NotificationRule.shouldPostProgramNotification(appIsActive: false, tabHasAgent: reporting.notifies))
     }
 
     @Test func aProgramThatBeginsToReportTakesTheWaitFromTheHooks() {

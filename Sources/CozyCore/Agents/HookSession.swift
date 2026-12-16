@@ -72,6 +72,8 @@ public struct HookSession: Equatable, Sendable {
     private var failedRequest: FailedRequest?
     /// The latest prompt's stamp: an end stamped before it is an older turn's.
     private var promptAt: Date?
+    /// The latest turn's end applied: a prompt or a question stamped before it belongs to a turn already over.
+    private var endedAt: Date?
     /// How the last turn ended, until the next prompt.
     public private(set) var lastTurn: Ended?
     /// Since when the session has rested against the usage limit, until its next event.
@@ -131,14 +133,17 @@ public struct HookSession: Equatable, Sendable {
         }
         // An older turn's end, heard after the new prompt, ends nothing of the new turn.
         if Self.endsTheTurn(event), let promptAt, date < promptAt { return Applied() }
-        heardAt = date
+        // And a prompt or a question of a turn already over, heard after its end, begins nothing.
+        if Self.beginsOrAsks(event), let endedAt, date < endedAt { return Applied() }
+        // A late line moves no stamp back.
+        heardAt = max(heardAt ?? date, date)
         switch event {
-        case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = date
+        case .promptSubmitted, .toolStarted, .toolEnded, .agentStarted, .agentStopped: eventAt = max(eventAt ?? date, date)
         default: break
         }
-        let next = Self.isTheConversations(event)
-        // The session speaks again after the limit: it went on.
-        if next || event == .resumed, let since = limitedSince, date > since {
+        let next = Self.isTheConversations(event) || event == .interrupted
+        // The session speaks again after the limit: it went on. The limit met again is no going on.
+        if next || event == .resumed, event != .turnFailed(limit: true), let since = limitedSince, date > since {
             limitedSince = nil
             resumedAt = date
             if activity == .limited { begin(at: date) }
@@ -215,6 +220,7 @@ public struct HookSession: Equatable, Sendable {
             contextTenths = nil
             compactedSinceReading = true
         case .turnEnded(_, let behind):
+            endedAt = max(endedAt ?? date, date)
             // The turn is over: a call still open is one whose end was lost. With a request that failed and none
             // that succeeded after it, it ended on that failure.
             calls = [:]
@@ -227,6 +233,7 @@ public struct HookSession: Equatable, Sendable {
             }
             failedRequest = nil
         case .turnFailed(let limit):
+            endedAt = max(endedAt ?? date, date)
             calls = [:]
             question = nil
             failedRequest = nil
@@ -234,12 +241,12 @@ public struct HookSession: Equatable, Sendable {
         case .interrupted:
             // A denial or an Esc ends the turn with no Stop, and an Esc'd call gets no end of its own. A subagent
             // is not ended: one in the background runs on, and one in the foreground sends its own stop.
+            endedAt = max(endedAt ?? date, date)
             calls = [:]
             question = nil
             failedRequest = nil
             activity = .idle
             workStart = nil
-            limitedSince = nil
             interruptedAt = date
         case .status(let id, let percent, _):
             // A reading of another session is that session's start, as `sessionStart` with another id is.
@@ -290,13 +297,13 @@ public struct HookSession: Equatable, Sendable {
     }
 
     /// The calls, the subagents, the kind shown, a question and work under way: the program that ran them no
-    /// longer works. How a turn ended and the limit stay.
+    /// longer works. How a turn ended, the limit and a failed request's mark stay: only a request that succeeded
+    /// clears the mark (A15).
     public mutating func dropWork() {
         calls = [:]
         heard = [:]
         shown = Shown()
         question = nil
-        failedRequest = nil
         if activity == .working {
             activity = .idle
             workStart = nil
@@ -336,6 +343,7 @@ public struct HookSession: Equatable, Sendable {
         question = nil
         failedRequest = nil
         promptAt = nil
+        endedAt = nil
         lastTurn = nil
         limitedSince = nil
         background = 0
@@ -364,14 +372,16 @@ public struct HookSession: Equatable, Sendable {
 
     private mutating func rest(at date: Date) {
         activity = .limited
-        limitedSince = date
+        // The limit met again while the session rests is the same rest.
+        limitedSince = limitedSince ?? date
         lastTurn = Ended(end: .limit, at: date)
         workStart = nil
     }
 
     /// A question: bound to the call it names; else to a call of its kind, which for Claude Code is the newest one
-    /// open, since it asks after its call starts, and for Codex the next one to start, since it asks before (A5);
-    /// else loose. A question already standing is not made looser by a second that names less, as Claude Code's
+    /// open, since it asks after its call starts, and for Codex one that started at most `codexPairing` before it,
+    /// else the next one to start, since its question and its call's start come in the same millisecond, either
+    /// first, and a call that has run longer is another (A5); else loose. A question already standing is not made looser by a second that names less, as Claude Code's
     /// permission request after its own question to the person names no call.
     private mutating func ask(call: String?, kind: ToolKind?, at date: Date) {
         let bound: Bound
@@ -382,8 +392,9 @@ public struct HookSession: Equatable, Sendable {
         } else if question != nil {
             return
         } else if let kind, kind != .none {
-            let open = calls.filter { $0.value.kind == kind }
-            if agent == .claude, let newest = open.max(by: { ($0.value.at, $0.key) < ($1.value.at, $1.key) }) {
+            var open = calls.filter { $0.value.kind == kind }
+            if agent == .codex { open = open.filter { date.timeIntervalSince($0.value.at) <= Self.codexPairing } }
+            if let newest = open.max(by: { ($0.value.at, $0.key) < ($1.value.at, $1.key) }) {
                 bound = .call(newest.key)
             } else {
                 bound = .next(kind)
@@ -396,6 +407,17 @@ public struct HookSession: Equatable, Sendable {
         if activity != .limited, activity != .working {
             activity = .working
             workStart = date
+        }
+    }
+
+    /// How long before a Codex question its call's start may come and still be that question's.
+    static let codexPairing: TimeInterval = 1
+
+    /// Whether the event begins a turn or asks, so that one stamped before the latest turn's end is a turn's over.
+    private static func beginsOrAsks(_ event: HookEvent) -> Bool {
+        switch event {
+        case .promptSubmitted, .asked: return true
+        default: return false
         }
     }
 

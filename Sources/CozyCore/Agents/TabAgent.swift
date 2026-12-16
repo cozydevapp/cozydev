@@ -267,6 +267,10 @@ public struct TabAgent: Equatable, Sendable {
     /// A root record with an app, or a session whose hooks feed the tab.
     public var hasAgent: Bool { root?.report.app != nil || hookFed }
 
+    /// cozydev posts its own notification for the tab's waits: only a program that reports gets one, so its own
+    /// would double it. A tab fed by its hooks gets none of cozydev's (call 10), and keeps its program's own.
+    public var notifies: Bool { root?.report.app != nil }
+
     public var app: String? { root?.report.app }
 
     /// What the tab waits for, urgent once a question has waited

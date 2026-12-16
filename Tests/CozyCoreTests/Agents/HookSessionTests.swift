@@ -134,11 +134,11 @@ import Testing
     }
 
     @Test func aCodexQuestionBindsToTheNextCallOfItsKindAndNotToOneAlreadyOpen() {
-        // Codex asks before its call starts (A5): a command already running is another call, and its end is not the
+        // Codex asks as its call starts (A5): a command that has run longer than a second is another call, and its end is not the
         // answer. Claude Code asks after its call starts, so its question is the newest open call's.
         var codex = HookSession()
         codex.apply(.promptSubmitted, from: .codex, at: at(0))
-        codex.apply(.toolStarted(call: "running", kind: .command), from: .codex, at: at(1))
+        codex.apply(.toolStarted(call: "running", kind: .command), from: .codex, at: at(0.5))
         codex.apply(.asked(kind: .command), from: .codex, at: at(2))
         codex.apply(.toolStarted(call: "asked", kind: .command), from: .codex, at: at(2))
         codex.apply(.toolEnded(call: "running"), from: .codex, at: at(3))
@@ -255,7 +255,7 @@ import Testing
         var held = HookSession()
         held.apply(.turnFailed(limit: true), at: at(5))
         held.apply(.resumed, at: at(700))
-        #expect(held.phase(at: at(701)) != .limited && held.resumedAt == at(700) && held.limitedSince == nil)
+        #expect(held.phase(at: at(701)) == .working && held.resumedAt == at(700) && held.limitedSince == nil)
     }
 
     @Test func aFinishIsOverAfterThirtyMinutesAndAQuestionIsNot() {
@@ -346,10 +346,65 @@ import Testing
         }
         #expect(try walk(.claude, "turn-permission") == [.working, .asking, .working, .done])
         #expect(try walk(.codex, "turn-permission") == [.working, .asking, .working, .done])
+        // Codex's question and its call's start come in the same millisecond, and either may be read first.
+        var swapped = HookSession()
+        var phases: [HookSession.Phase] = []
+        var lines = try recorded(.codex, "turn-permission")
+        let asked = try #require(lines.firstIndex { if case .asked? = $0.event { return true } else { return false } })
+        lines.swapAt(asked, asked + 1)
+        if case .toolStarted? = lines[asked].event {} else { Issue.record("the line after the question is not its call") }
+        for (second, event) in lines {
+            if let event { swapped.apply(event, from: .codex, at: at(second)) }
+            let phase = swapped.phase(at: at(second))
+            if phases.last != phase { phases.append(phase) }
+        }
+        #expect(phases == [.working, .asking, .working, .done])
         #expect(try walk(.claude, "turn-failed") == [.working, .failed])
         // Codex's failed turn has no end (A6): ten requests fail, the first at 0.123 s, so the turn counts as failed
         // from 30.123 s, which the request at 31.351 s is the first line to see; the person's Esc at 90.5 s is an
         // interrupt, which leaves the session idle.
         #expect(try walk(.codex, "turn-failed") == [.working, .failed, .idle])
+    }
+
+    // MARK: Lines out of order, the mark and the limit's edges
+
+    @Test func aLatePromptOrQuestionOfATurnAlreadyEndedStartsNothing() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.turnEnded(), at: at(10))
+        s.apply(.promptSubmitted, at: at(9))
+        s.apply(.asked(), at: at(9.5))
+        #expect(s.phase(at: at(11)) == .done && s.lastTurn == HookSession.Ended(end: .done, at: at(10)))
+        // A prompt after the end is a new turn.
+        s.apply(.promptSubmitted, at: at(12))
+        #expect(s.phase(at: at(13)) == .working)
+    }
+
+    @Test func aProgramThatStopsWorkingLeavesAFailedRequestMarked() {
+        // Only a request that succeeded clears the mark (A15).
+        var s = HookSession()
+        s.apply(.promptSubmitted, from: .codex, at: at(0))
+        s.apply(.requestEnded(failed: true), from: .codex, at: at(1))
+        s.dropWork()
+        s.apply(.toolStarted(call: "c", kind: .command), from: .codex, at: at(2))
+        s.apply(.turnEnded(), from: .codex, at: at(3))
+        #expect(s.lastTurn == HookSession.Ended(end: .failed, at: at(3)))
+    }
+
+    @Test func aLateLineMovesNoStampBack() {
+        var s = HookSession()
+        s.apply(.toolStarted(call: "c", kind: .read), at: at(10))
+        s.apply(.toolEnded(call: "old"), at: at(4))
+        #expect(s.heardAt == at(10) && s.eventAt == at(10))
+    }
+
+    @Test func aRepeatedLimitIsNoResumeAndAnInterruptThatEndsTheLimitIs() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.turnFailed(limit: true), at: at(5))
+        s.apply(.turnFailed(limit: true), at: at(60))
+        #expect(s.phase(at: at(61)) == .limited && s.resumedAt == nil && s.limitedSince == at(5))
+        s.apply(.interrupted, at: at(90))
+        #expect(s.phase(at: at(91)) == .idle && s.limitedSince == nil && s.resumedAt == at(90))
     }
 }

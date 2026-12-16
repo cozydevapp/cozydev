@@ -911,7 +911,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         // A tab with an agent record gets cozydev's own notification from its
         // state (`AppDelegate.notifyWaits`); the program's would double it.
         guard NotificationRule.shouldPostProgramNotification(
-            appIsActive: NSApp.isActive, tabHasAgent: windowOwner?.agents.agent(id).hasAgent ?? false)
+            appIsActive: NSApp.isActive, tabHasAgent: windowOwner?.agents.agent(id).notifies ?? false)
         else { return }
         windowOwner?.notifier.post(title: title, body: body, tabName: strip.tabs[index].displayName, tab: id)
     }
