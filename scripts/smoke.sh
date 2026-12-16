@@ -84,6 +84,9 @@
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 app="$root/build/cozydev.app"
+# An installed cozydev's Contents/MacOS on the PATH would give a tab its cozydev-theme before the bundle's own.
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/cozydev[^/]*\.app/Contents/MacOS$' | paste -sd: -)
+export PATH
 exe="$app/Contents/MacOS/cozydev"
 resources="$app/Contents/Resources/ghostty"
 

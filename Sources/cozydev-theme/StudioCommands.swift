@@ -131,7 +131,7 @@ func runEvents(_ arguments: [String]) -> Never {
         case "--days": days = number(value(), flag, "events")
         case "--value": addValue(value(), to: &values, flag, "events")
         case "--json": json = true
-        default: fail("events: takes --at, --days, --value and --json, not \(flag)", code: 2)
+        default: fail("events: takes --at, --days (--hours for a glyph theme), --value and --json, not \(flag)", code: 2)
         }
     }
     if glyphs {

@@ -179,6 +179,13 @@ import Testing
         #expect(report.cases[0].against == nil)
     }
 
+    @Test func aGatesCaseIsLaunchedWithPassStats() throws {
+        #expect(try AppGates.launchSettings(for: caseA, checkout: this).set["COZYDEV_PASS_STATS"] == "1")
+        var own = caseA
+        own.env = ["COZYDEV_PASS_STATS": "0"]
+        #expect(try AppGates.launchSettings(for: own, checkout: this).set["COZYDEV_PASS_STATS"] == "0")
+    }
+
     @Test func aGateCaseCanNameItsThemeAndItsSaving() throws {
         let json = """
             [{"name": "alarm", "about": "x", "date": "2026-11-07T20:00:00+01:00", "from": 1, "seconds": 2, "end": 4,
