@@ -27,8 +27,11 @@ enum MomentChecks {
             return [fail(error.message)]
         }
 
-        // A stranger's file read leniently: what the reader passed over is said, and the moment is still judged.
-        var findings: [Finding] = unknown.map { Finding(rule: rule, severity: .warn, detail: "ignored: \($0)") }
+        // A stranger's file read leniently: what the reader passed over is said, and the moment is still judged; the
+        // studio reads the file strictly, so the note says it will refuse the file until the field is gone.
+        var findings: [Finding] = unknown.map {
+            Finding(rule: rule, severity: .warn, detail: "the studio refuses this file until the field is gone: \($0)")
+        }
         var holding = 0, leftToTheApp = 0, waiting = 0
         // A `by` over 0 that held on the run's first tick (its second 0) would have held at any second it named.
         var fromTheFirstFrame: [String] = []

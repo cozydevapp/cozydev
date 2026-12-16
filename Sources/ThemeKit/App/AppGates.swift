@@ -384,15 +384,16 @@ public enum AppGates {
     // MARK: - One run on the Mac
 
     /// What the case sets in the app's environment besides its state folder and stats files, and the saving mode it is
-    /// launched in: the date, the weather, COZYDEV_PASS_STATS so the stats carry each pass's time, COZYDEV_DEV when it sends remote words, COZYDEV_THEME when it names a
-    /// theme (an absolute path, or from the checkout's root), and last its env, which wins over all of these. A saving
-    /// that is neither "full" nor "saver" is refused.
+    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, COZYDEV_THEME when it names a
+    /// theme (an absolute path, or from the checkout's root), and last its env, which wins over all of these. The per-pass timer
+    /// stays off, so a cost run is measured as the runs before it were; a case that wants each pass's time asks for it
+    /// in its env with COZYDEV_PASS_STATS=1. A saving that is neither "full" nor "saver" is refused.
     public static func launchSettings(for gate: GateCase, checkout: URL) throws -> (set: [String: String], saving: String) {
         let saving = gate.saving ?? "full"
         guard ["full", "saver"].contains(saving) else {
             throw StudioError("\(Printable.name(gate.name)): saving \(Printable.quoted(saving)) is not full or saver")
         }
-        var set = ["COZYDEV_WORLD": "offline", "COZYDEV_SCENE_DATE": gate.date, "COZYDEV_PASS_STATS": "1"]
+        var set = ["COZYDEV_WORLD": "offline", "COZYDEV_SCENE_DATE": gate.date]
         if let weather = gate.weather { set["COZYDEV_WEATHER"] = weather }
         if let theme = gate.theme {
             set["COZYDEV_THEME"] = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL.path

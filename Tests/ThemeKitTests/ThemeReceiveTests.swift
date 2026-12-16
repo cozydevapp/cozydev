@@ -681,7 +681,7 @@ private func named(
         let data = try GoodFile.shared.get().changed { $0.files[Moments.fileName] = moments }
         let checkout = try ReceiveCheckout()
         let output = try receive(data, in: checkout)
-        #expect(output.text.contains("ignored: moments.json: the moment m has no field \"size\""), "\(output.text)")
+        #expect(output.text.contains("the studio refuses this file until the field is gone: moments.json: the moment m has no field \"size\""), "\(output.text)")
         #expect(!output.text.contains("is not {\"moments\""), "\(output.text)")
     }
 }

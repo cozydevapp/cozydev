@@ -114,6 +114,12 @@ public enum GlyphStudio {
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let frame = GlyphShot.raster(image)
+        if let zoom {
+            let r = zoom.rect
+            guard r.x >= 0, r.y >= 0, r.w > 0, r.h > 0, r.x + r.w <= frame.width, r.y + r.h <= frame.height else {
+                throw StudioError("--zoom's box \(r) is not inside the frame, which is \(frame.width) × \(frame.height) pixels (two a point)")
+            }
+        }
         func picture(_ name: String, _ kind: String, _ rect: PixelRect?, _ scale: Int, _ line: String) -> Picture {
             Picture(
                 path: out.appendingPathComponent(name).path, kind: kind, moment: moment, ticks: [tick], hiddenTicks: [],

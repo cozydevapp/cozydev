@@ -240,7 +240,7 @@ public enum GlyphJobs {
                     bakes += 1
                     theme = try bake(folder, set, union(group.map(\.ticks)), group.map(\.wanted).max()!)
                 } catch {
-                    for job in group { results[job.job.name]!.error = "\(error)" }
+                    for job in group { results[job.job.name]!.error = said(error) }
                     pending.removeAll { job in group.contains { $0.job.name == job.job.name } }
                     continue
                 }
@@ -394,7 +394,7 @@ public enum GlyphJobs {
             try within(ticks.upperBound)
         }
         let merged = values.merging(job.values ?? [:]) { _, own in own }
-        do { try Bake.checkValueNames(merged) } catch { throw refuse("\(error)") }
+        do { try Bake.checkValueNames(merged) } catch { throw refuse(said(error)) }
         return Planned(job: job, moment: moment, values: merged, wanted: wanted, ticks: ticks)
     }
 
@@ -468,5 +468,12 @@ public enum GlyphJobs {
             result.expectations = GlyphMoments.judge(moment, samples: run.samples, applied: run.appliedSeconds)
         }
         return result
+    }
+
+    /// A failed bake as one line, the way `bake` says it, without its "bake: " heads; any other error as it describes itself.
+    static func said(_ error: Error) -> String {
+        guard error is BakeError else { return "\(error)" }
+        return Bake.messages(for: error, budget: .glyphs)
+            .map { $0.hasPrefix("bake: ") ? String($0.dropFirst(6)) : $0 }.joined(separator: "; ")
     }
 }

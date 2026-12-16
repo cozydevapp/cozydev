@@ -347,4 +347,32 @@ import Testing
         let error = #expect(throws: StudioError.self) { try GlyphJobs.load(file) }
         #expect(error?.message.contains("the moment x has no field \"size\"") == true, "\(error?.message ?? "")")
     }
+
+    @Test func aJobWhoseThemeThrowsSaysTheSandboxsLineNotTheErrorsDump() throws {
+        // A bake that throws in the theme's script: every job of its group says what `bake` would, not a Swift dump.
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#,
+            files: ["t.js": "throw new Error('the canvas is not ready');"])
+        let out = Self.out("throws")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let job = GlyphJob(
+            name: "noon", moment: .inline(Moment(name: "noon", at: "2026-12-21T12:00", steps: [])), draw: .still(ticks: [0]))
+        let report = try GlyphJobs.run(folder: folder.url, jobs: [job], moments: nil, values: [:], out: out)
+        let error = try #require(report.jobs.first?.error)
+        #expect(error.contains("the canvas is not ready"), "\(error)")
+        #expect(!error.contains("script(") && !error.contains("JSSandboxError"), "\(error)")
+    }
+
+    @Test func aGlyphLooksZoomOutsideTheFrameIsRefusedNamingTheFrame() throws {
+        // A zoom box past the frame's edge would be cropped while its rulers still count from the box's corner.
+        let folder = try Self.dense()
+        let out = Self.out("zoom")
+        defer { try? FileManager.default.removeItem(at: out) }
+        for box in ["-20,-20,100,100@2", "5000,5000,10,10@2"] {
+            #expect {
+                _ = try GlyphStudio.look(folder: folder.url, moment: "ask", tick: 24, zoom: box, out: out)
+            } throws: { "\($0)".contains("is not inside the frame") }
+        }
+        _ = try GlyphStudio.look(folder: folder.url, moment: "ask", tick: 24, zoom: "0,0,100,100@2", out: out)
+    }
 }

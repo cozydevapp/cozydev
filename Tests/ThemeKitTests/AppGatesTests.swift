@@ -179,11 +179,13 @@ import Testing
         #expect(report.cases[0].against == nil)
     }
 
-    @Test func aGatesCaseIsLaunchedWithPassStats() throws {
-        #expect(try AppGates.launchSettings(for: caseA, checkout: this).set["COZYDEV_PASS_STATS"] == "1")
+    // The per-pass timer costs frames, so a cost run is timed only when its case asks: gates stay comparable with the
+    // runs measured before it.
+    @Test func aGatesCaseRunsWithoutThePassTimerUnlessItAsks() throws {
+        #expect(try AppGates.launchSettings(for: caseA, checkout: this).set["COZYDEV_PASS_STATS"] == nil)
         var own = caseA
-        own.env = ["COZYDEV_PASS_STATS": "0"]
-        #expect(try AppGates.launchSettings(for: own, checkout: this).set["COZYDEV_PASS_STATS"] == "0")
+        own.env = ["COZYDEV_PASS_STATS": "1"]
+        #expect(try AppGates.launchSettings(for: own, checkout: this).set["COZYDEV_PASS_STATS"] == "1")
     }
 
     @Test func aGateCaseCanNameItsThemeAndItsSaving() throws {
