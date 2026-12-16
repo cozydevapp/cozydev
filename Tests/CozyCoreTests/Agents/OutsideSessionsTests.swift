@@ -238,11 +238,11 @@ extension OutsideSessionsTests {
         _ = o.take(line("b", .asked(), at: 1), from: 200, at: at(1))
         #expect(phases(o, at: 2) == [.asking, .asking])
         // Still waiting, or not listed: the question stands.
-        let waiting = o.readQuestions([Reading(pid: 100, session: "a", status: "waiting", waitingFor: "permission prompt")], at: at(5))
+        let waiting = o.readQuestions([Reading(pid: 100, session: "a", status: "waiting", waitingFor: "permission prompt")], readFrom: at(5), at: at(5))
         #expect(!waiting && phases(o, at: 5) == [.asking, .asking])
         // Busy again after the yes, while the command still runs: only that session's question is over.
         let answered = o.readQuestions([Reading(pid: 100, session: "a", status: "busy"),
-                                        Reading(pid: 200, session: "b", status: "waiting")], at: at(10))
+                                        Reading(pid: 200, session: "b", status: "waiting")], readFrom: at(10), at: at(10))
         #expect(answered && phases(o, at: 10) == [.working, .asking])
         #expect(o.views(at: at(10)).first?.tool == .command)
     }
@@ -287,7 +287,7 @@ extension OutsideSessionsTests {
         #expect(stalls == [key("a")])
         let unusable = ClaudeAgentsReading.entries(Data("claude: unknown command agents".utf8))
         let change = o.readStalls(unusable, of: stalls, at: at(quiet))
-        let answered = o.readQuestions(unusable, at: at(quiet))
+        let answered = o.readQuestions(unusable, readFrom: at(quiet), at: at(quiet))
         #expect(change == OutsideSessions.Change() && !answered)
         #expect(o.keys == before.keys && phases(o, at: quiet) == phases(before, at: quiet))
     }
@@ -298,15 +298,53 @@ extension OutsideSessionsTests {
         #expect(change == OutsideSessions.Change() && o.keys.isEmpty)
     }
 
-    @Test func aSwitchTurnedOffDropsItsKindsSessionsOutside() {
+    @Test func aSwitchTurnedOffDropsItsKindsSessionsOutsideAndTakesNoMoreOfThem() {
         var o = OutsideSessions()
         _ = o.take(line("a", .promptSubmitted, at: 0), from: 100, at: at(0))
         _ = o.found(Reading(pid: 101, session: "b", status: "waiting"), inATab: false, at: at(0))
         _ = o.take(line("c", .promptSubmitted, kind: .codex, at: 0), from: 200, at: at(0))
-        let change = o.drop(.claude)
+        let change = o.switchOff(.claude)
         #expect(change.changed && change.unwatch == [100, 101])
         #expect(o.keys == [key("c", .codex)])
-        let again = o.drop(.claude)
+        let again = o.switchOff(.claude)
         #expect(again == OutsideSessions.Change())
+        // A session that loaded the hooks before the switch went off still sends its lines: none is taken, and a
+        // reading that lands after the switch went off finds nobody.
+        #expect(!o.takes(.claude) && o.takes(.codex))
+        let late = o.take(line("a", .toolStarted(call: "t", kind: .edit), at: 1), from: 100, at: at(1))
+        let found = o.found(Reading(pid: 101, session: "b", status: "waiting"), inATab: false, at: at(1))
+        #expect(!late.taken && found == OutsideSessions.Change())
+        #expect(o.keys == [key("c", .codex)])
+        // Turned on again, its sessions are taken again.
+        o.switchOn(.claude)
+        let back = o.take(line("a", .promptSubmitted, at: 2), from: 100, at: at(2))
+        #expect(back.taken && o.takes(.claude) && o.keys == [key("c", .codex), key("a")])
+    }
+
+    @Test func aStalledSessionIsStoppedOnlyByAnIdleStatusAndNeverPastItsNextPrompt() {
+        var o = OutsideSessions()
+        let quiet = SceneSignals.stalledAfter * 60
+        for (n, id) in ["none", "unknown", "prompted"].enumerated() {
+            _ = o.take(line(id, .promptSubmitted, at: 0), from: pid_t(100 + n), at: at(0))
+        }
+        let stalls = o.takeStalls(at: at(quiet))
+        #expect(stalls.count == 3)
+        // A prompt heard after the reading began: the answer is of the turn before.
+        _ = o.take(line("prompted", .promptSubmitted, at: quiet + 1), from: 102, at: at(quiet + 1))
+        let change = o.readStalls([
+            Reading(pid: 100, session: "none"),
+            Reading(pid: 101, session: "unknown", status: "compacting"),
+            Reading(pid: 102, session: "prompted", status: "idle"),
+        ], of: stalls, at: at(quiet + 2))
+        #expect(change == OutsideSessions.Change())
+        #expect(phases(o, at: quiet + 2) == [.working, .working, .working])
+    }
+
+    @Test func aQuestionAskedAfterTheReadingBeganIsNotEndedByIt() {
+        var o = OutsideSessions()
+        // The reading began at 5; the session answered the old question and asked a new one at 6.
+        _ = o.take(line("a", .asked(), at: 6), from: 100, at: at(6))
+        let answered = o.readQuestions([Reading(pid: 100, session: "a", status: "busy")], readFrom: at(5), at: at(7))
+        #expect(!answered && phases(o, at: 7) == [.asking])
     }
 }

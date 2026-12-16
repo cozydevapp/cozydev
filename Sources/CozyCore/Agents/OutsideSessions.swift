@@ -62,6 +62,8 @@ public struct OutsideSessions: Equatable, Sendable {
     private var entries: [Key: Entry] = [:]
     /// The keys in the order their sessions were first heard.
     private var order: [Key] = []
+    /// The kinds whose switch is off: none of their lines or readings is taken (A20).
+    private var off: Set<AgentKind> = []
 
     public init() {}
 
@@ -70,7 +72,7 @@ public struct OutsideSessions: Equatable, Sendable {
     /// A line with origin `.outside`, from the agent's process `agent`, applied at its own stamp or `date`, whichever
     /// is earlier. The caller has made sure the process is the one that sent it.
     public mutating func take(_ line: HookLine, from agent: pid_t, at date: Date) -> Change {
-        guard line.origin == .outside, let id = line.session else { return Change() }
+        guard line.origin == .outside, let id = line.session, !off.contains(line.kind) else { return Change() }
         let key = Key(kind: line.kind, id: id)
         let before = self
         var entry: Entry
@@ -214,7 +216,7 @@ extension OutsideSessions {
     /// one already kept keeps what its hooks said. The cap holds as it does for a line.
     public mutating func found(_ entry: ClaudeAgentsReading.Entry, inATab: Bool, at date: Date) -> Change {
         let key = Key(kind: .claude, id: entry.session)
-        guard !inATab, entries[key] == nil else { return Change() }
+        guard !inATab, !off.contains(.claude), entries[key] == nil else { return Change() }
         let before = pids
         var session = HookSession()
         session.apply(.sessionStart(session: entry.session), from: .claude, at: date)
@@ -234,12 +236,16 @@ extension OutsideSessions {
             watch: pids.subtracting(before).first, unwatch: before.subtracting(pids).sorted(), changed: true, taken: true)
     }
 
-    /// A reading while a Claude Code session asks: each that asks and is listed as no longer waiting has its question
-    /// over. One the reading does not list is left to its process's end. False when nothing changed.
-    public mutating func readQuestions(_ reading: [ClaudeAgentsReading.Entry]?, at date: Date) -> Bool {
+    /// A reading begun at `start` while a Claude Code session asks: each that asks and is listed as no longer waiting
+    /// has its question over. One the reading does not list is left to its process's end, and a question asked after
+    /// `start` is not the one the reading saw. False when nothing changed.
+    public mutating func readQuestions(_ reading: [ClaudeAgentsReading.Entry]?, readFrom start: Date, at date: Date) -> Bool {
         guard let reading else { return false }
         var changed = false
-        for key in order where key.kind == .claude && entries[key]?.session.phase(at: date) == .asking {
+        for key in order where key.kind == .claude {
+            guard let session = entries[key]?.session, session.phase(at: date) == .asking,
+                  let asked = session.phaseSince(at: date), asked <= start
+            else { continue }
             guard let entry = reading.first(where: { $0.session == key.id }), !ClaudeAgentsReading.waits(entry)
             else { continue }
             if answered(key, at: date) { changed = true }
@@ -262,26 +268,36 @@ extension OutsideSessions {
     }
 
     /// The reading taken at the stall of `keys`: a session listed as waiting asks, one listed as idle has stopped and
-    /// its work is over, one listed at work goes on, and one the reading no longer lists is gone.
+    /// its work is over, one listed at work or with a status not known goes on, and one the reading no longer lists
+    /// is gone. A session heard since its stall was taken is past what the reading saw, and is left alone.
     public mutating func readStalls(_ reading: [ClaudeAgentsReading.Entry]?, of keys: [Key], at date: Date) -> Change {
         guard let reading else { return Change() }
         let before = self
-        for key in keys where entries[key] != nil {
+        for key in keys {
+            guard let kept = entries[key], kept.stallRead != nil, kept.session.quietSince == kept.stallRead else { continue }
             guard let entry = reading.first(where: { $0.session == key.id }) else {
                 remove(key)
                 continue
             }
             if ClaudeAgentsReading.waits(entry) {
                 entries[key]?.session.apply(.asked(), from: .claude, at: date)
-            } else if !ClaudeAgentsReading.works(entry) {
+            } else if entry.status == "idle" {
                 entries[key]?.session.dropWork()
             }
         }
         return change(since: before)
     }
 
-    /// The agent's switch was turned off: its sessions outside any tab go.
-    public mutating func drop(_ kind: AgentKind) -> Change {
+    /// Whether the kind's lines and readings are taken: its switch is not off.
+    public func takes(_ kind: AgentKind) -> Bool { !off.contains(kind) }
+
+    /// The agent's switch was turned on: its lines and readings are taken again.
+    public mutating func switchOn(_ kind: AgentKind) { off.remove(kind) }
+
+    /// The agent's switch was turned off: its sessions outside any tab go, and none of its lines or readings is
+    /// taken until it is turned on, though a session that loaded the hooks before goes on sending them.
+    public mutating func switchOff(_ kind: AgentKind) -> Change {
+        off.insert(kind)
         let before = self
         for key in order where key.kind == kind { remove(key) }
         return change(since: before)

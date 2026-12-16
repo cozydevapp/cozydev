@@ -419,6 +419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // The Look pane's preview takes its child and its sample with it.
         lookModel?.hide()
         agents.stopListening()
+        agents.stopReading()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

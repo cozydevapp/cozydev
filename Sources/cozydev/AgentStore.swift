@@ -19,8 +19,13 @@ final class AgentStore {
     private var rates: [Tab.ID: HookRate] = [:]
     /// What became of the hook lines, for `COZYDEV_AGENT_STATS`.
     private(set) var hookCounts = AgentStats.HookCounts()
-    /// The sessions heard from outside any tab, each bound to its agent's process.
-    private(set) var outside = OutsideSessions()
+    /// The sessions heard from outside any tab, each bound to its agent's process. Claude Code's are taken only while
+    /// its switch is on (`readsClaude`), which the app sets at its start.
+    private(set) var outside: OutsideSessions = {
+        var sessions = OutsideSessions()
+        _ = sessions.switchOff(.claude)
+        return sessions
+    }()
     /// How many of `hookCounts.accepted` were lines from outside any tab.
     private(set) var outsideAccepted = 0
     /// When the sessions outside next change by themselves: one more due entry for the one timer.
@@ -73,7 +78,12 @@ final class AgentStore {
     var readsClaude = false {
         didSet {
             guard readsClaude != oldValue else { return }
-            if readsClaude { findClaudeSessions() } else { switchedOff(.claude) }
+            if readsClaude {
+                outside.switchOn(.claude)
+                findClaudeSessions()
+            } else {
+                switchedOff(.claude)
+            }
         }
     }
 
@@ -118,6 +128,8 @@ final class AgentStore {
     }
 
     private func receivedOutside(_ line: HookLine, from peer: AgentSocket.Peer, at now: Date) {
+        // An agent whose switch is off feeds nothing, though a session that loaded its hooks before still sends (A20).
+        guard outside.takes(line.kind) else { return drop(\.strangers) }
         // A pid that another process has taken since the snapshot is no agent's.
         guard let agent = AgentProcess.pid(of: peer),
               AgentProcess.isStill(agent, in: peer, startOf: ProcessAncestry.startTime(of:))
@@ -243,9 +255,14 @@ final class AgentStore {
 
     /// At the app's start and on waking: the Claude Code sessions that already live, outside any tab, are kept with
     /// the state the reading gives them before their first hook, and their processes watched.
-    func findClaudeSessions() {
-        readClaude { [weak self] entries in
-            guard let self, let entries else { return }
+    /// A reading that ran past its time limit, as a cold `claude` after a sleep may, is tried once more.
+    func findClaudeSessions(again: Bool = true) {
+        readClaude { [weak self] answer in
+            guard let self else { return }
+            guard let entries = answer.entries else {
+                if answer.timedOut, again { self.findClaudeSessions(again: false) }
+                return
+            }
             let now = Date()
             var changed = false
             for entry in entries where Self.isAlive(entry.pid) {
@@ -254,33 +271,39 @@ final class AgentStore {
                 for pid in change.unwatch { self.processes.unwatch(pid) }
                 if change.changed { changed = true }
             }
-            if changed { self.outsideChanged() } else { self.paceReading() }
+            if changed { self.outsideChanged() }
         }
     }
 
     /// Claude Code's switch was turned off: its sessions outside any tab go (A20).
     private func switchedOff(_ kind: AgentKind) {
-        let change = outside.drop(kind)
+        let change = outside.switchOff(kind)
         for pid in change.unwatch { processes.unwatch(pid) }
         if change.changed { outsideChanged() } else { paceReading() }
     }
 
-    /// Runs `claude agents` when Claude Code's switch is on; an answer that cannot be used reaches `then` as nil.
-    private func readClaude(then: @escaping ([ClaudeAgentsReading.Entry]?) -> Void) {
+    /// Runs `claude agents` when Claude Code's switch is on. An answer that lands after the switch went off is
+    /// dropped; one that cannot be used reaches `then` with no sessions.
+    private func readClaude(then: @escaping (ClaudeReader.Answer) -> Void) {
         guard readsClaude else { return }
-        claude.read { [weak self] entries in
-            self?.claudeReadAt = Date()
-            then(entries)
-            self?.onReading?()
+        claude.read { [weak self] answer in
+            guard let self else { return }
+            self.claudeReadAt = Date()
+            if self.readsClaude { then(answer) }
+            self.onReading?()
+            self.paceReading()
         }
     }
+
+    /// The app quits: a reading still running is killed with its process group.
+    func stopReading() { claude.stop() }
 
     /// The pace's reading came due: a question the reading says is no longer waited on is over.
     private func readQuestions() {
         readingDue = nil
-        readClaude { [weak self] entries in
+        readClaude { [weak self] answer in
             guard let self else { return }
-            if self.outside.readQuestions(entries, at: Date()) { self.outsideChanged() } else { self.paceReading() }
+            if self.outside.readQuestions(answer.entries, readFrom: answer.began, at: Date()) { self.outsideChanged() }
         }
     }
 
@@ -289,18 +312,19 @@ final class AgentStore {
         guard readsClaude else { return }
         let keys = outside.takeStalls(at: date)
         guard !keys.isEmpty else { return }
-        readClaude { [weak self] entries in
+        readClaude { [weak self] answer in
             guard let self else { return }
-            let change = self.outside.readStalls(entries, of: keys, at: Date())
+            let change = self.outside.readStalls(answer.entries, of: keys, at: Date())
             for pid in change.unwatch { self.processes.unwatch(pid) }
             if change.changed { self.outsideChanged() }
         }
     }
 
-    /// Sets when the sessions are next read for a question, from the latest question asked outside any tab.
+    /// Sets when the sessions are next read for a question, from the latest question asked outside any tab. None is
+    /// set while a reading runs: its answer sets the next, from its own time.
     private func paceReading() {
         let now = Date()
-        if readsClaude, let since = outside.asking(.claude, at: now) {
+        if readsClaude, !claude.running, let since = outside.asking(.claude, at: now) {
             readingDue = ReadingPace.next(askingSince: since, lastRead: claudeReadAt, now: now)
         } else {
             readingDue = nil
