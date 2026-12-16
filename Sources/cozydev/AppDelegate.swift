@@ -285,7 +285,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         agents.onDrop = { [weak self] in self?.writeAgentStatsSoon() }
         agents.onCommit = { [weak self] _ in self?.committed() }
         agents.onOutsideChange = { [weak self] in self?.writeAgentStats() }
-        agents.onOutsideCommit = { [weak self] in self?.committed() }
         agents.onTyped = { [weak self] in
             guard let self else { return }
             for controller in self.controllers { controller.typedChanged() }

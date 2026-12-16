@@ -23,7 +23,10 @@ import Testing
         #expect(AgentProcess.pid(of: peer(["cozydev-hook", "sh", "zsh"])) == nil)
     }
 
-    @Test func aParentThatIsGoneIsPassedOver() {
-        #expect(AgentProcess.pid(of: peer(["cozydev-hook", "", "codex", "zsh"])) == 102)
+    @Test func aParentGoneBeforeTheAgentIsFoundMeansNoAgent() {
+        // The one gone may have been the agent itself: the next one up is the terminal, whose life is not the
+        // session's.
+        #expect(AgentProcess.pid(of: peer(["cozydev-hook", "", "rex", "zsh"])) == nil)
+        #expect(AgentProcess.pid(of: peer(["cozydev-hook", "sh", "", "codex"])) == nil)
     }
 }

@@ -5,13 +5,13 @@ import Foundation
 /// call, subagent or question behind.
 ///
 /// A session's first line binds it to its process, and a line of the same session from another process (a resume
-/// in another terminal) binds it anew. Claude Code runs one session at a time in a process, so a new session from a
-/// process that already has one replaces it (a `/clear` whose end was never heard). Codex runs every session's
+/// in another terminal) binds it anew. Claude Code runs one session at a time in a process, so a session new to a
+/// process that already has one replaces it (a `/clear` whose end was never heard, or a resume). Codex runs every session's
 /// hooks in one shared `codex app-server`, which outlives them all: its sessions share that process and end by their
 /// own end, or all together with it (A1). A status reading alone begins no session.
 ///
-/// At most `cap` sessions are kept. Past it the oldest by `heardAt` that waits for nothing goes, then the oldest that
-/// is done or failed; one that asks never goes, and with `cap` asking a new session is not taken. Each session has
+/// At most `cap` sessions are kept. Past it the oldest by `heardAt` that is done or failed goes, then the oldest that
+/// is idle, works or rests against the limit; one that asks never goes, and with `cap` asking a new session is not taken. Each session has
 /// its own rate, kept and dropped with it, so a loop in one cannot starve another and made-up session ids cannot
 /// grow what is kept past the cap.
 public struct OutsideSessions: Equatable, Sendable {
@@ -92,9 +92,7 @@ public struct OutsideSessions: Equatable, Sendable {
         } else if entries[key] == nil {
             // A first line that left nothing open, as a stop for a subagent never started, begins no session.
             guard entry.session.isOpen else { return Change(taken: true) }
-            if line.kind == .claude, let old = order.first(where: { $0.kind == .claude && entries[$0]?.pid == agent }) {
-                remove(old)
-            }
+            replaceClaude(at: agent, for: key)
             if order.count >= Self.cap {
                 guard let victim = victim(at: date) else { return Change() }
                 remove(victim)
@@ -102,6 +100,7 @@ public struct OutsideSessions: Equatable, Sendable {
             entries[key] = entry
             order.append(key)
         } else {
+            if before.entries[key]?.pid != agent { replaceClaude(at: agent, for: key) }
             entries[key] = entry
         }
 
@@ -159,17 +158,24 @@ public struct OutsideSessions: Equatable, Sendable {
 
     private var pids: Set<pid_t> { Set(entries.values.map(\.pid)) }
 
+    /// Claude Code runs one session in a process: another Claude session bound to it is over.
+    private mutating func replaceClaude(at pid: pid_t, for key: Key) {
+        guard key.kind == .claude else { return }
+        for old in order where old != key && old.kind == .claude && entries[old]?.pid == pid { remove(old) }
+    }
+
     private mutating func remove(_ key: Key) {
         entries[key] = nil
         order.removeAll { $0 == key }
     }
 
-    /// The session to drop for a new one: the oldest heard that waits for nothing, else the oldest done or failed.
+    /// The session to drop for a new one: the oldest heard that is done or failed, else the oldest that is idle,
+    /// works or rests against the limit.
     private func victim(at date: Date) -> Key? {
         func oldest(_ phases: Set<HookSession.Phase>) -> Key? {
             order.filter { entries[$0].map { phases.contains($0.session.phase(at: date)) } ?? false }
                 .min { (entries[$0]?.session.heardAt ?? .distantPast) < (entries[$1]?.session.heardAt ?? .distantPast) }
         }
-        return oldest([.idle, .working, .limited]) ?? oldest([.done, .failed])
+        return oldest([.done, .failed]) ?? oldest([.idle, .working, .limited])
     }
 }

@@ -36,25 +36,26 @@ import Testing
         #expect(!oldEnded && o.views(at: at(2)).map(\.tool) == [.edit])
     }
 
-    @Test func theThirtyThirdSessionPushesOutTheOldestThatWaitsForNothing() {
+    @Test func theThirtyThirdSessionPushesOutTheOldestFinishFirst() {
         var o = OutsideSessions()
-        // The oldest is done, the next works: the one that waits for nothing goes before the finish.
-        _ = o.take(line("done", .turnEnded(), at: 0), from: 100, at: at(0))
-        for n in 1..<OutsideSessions.cap {
+        // The oldest works, the next is done: a finish goes before a session at work, however old.
+        _ = o.take(line("works", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.take(line("done", .turnEnded(), at: 1), from: 101, at: at(1))
+        for n in 2..<OutsideSessions.cap {
             _ = o.take(line("s\(n)", .promptSubmitted, at: Double(n)), from: pid_t(100 + n), at: at(Double(n)))
         }
         #expect(o.keys.count == OutsideSessions.cap)
         let change = o.take(line("new", .promptSubmitted, at: 50), from: 999, at: at(50))
         #expect(change.taken && change.unwatch == [101] && change.watch == 999)
         #expect(o.keys.count == OutsideSessions.cap)
-        #expect(o.keys.contains(key("new")) && o.keys.contains(key("done")) && !o.keys.contains(key("s1")))
-        // With none left that waits for nothing, the oldest finish goes.
-        var full = OutsideSessions()
+        #expect(o.keys.contains(key("new")) && o.keys.contains(key("works")) && !o.keys.contains(key("done")))
+        // With no finish left, the oldest heard of the rest goes.
+        var busy = OutsideSessions()
         for n in 0..<OutsideSessions.cap {
-            _ = full.take(line("s\(n)", .turnEnded(), at: Double(n)), from: pid_t(100 + n), at: at(Double(n)))
+            _ = busy.take(line("s\(n)", .promptSubmitted, at: Double(n)), from: pid_t(100 + n), at: at(Double(n)))
         }
-        _ = full.take(line("new", .promptSubmitted, at: 50), from: 999, at: at(50))
-        #expect(full.keys.contains(key("new")) && !full.keys.contains(key("s0")) && full.keys.contains(key("s1")))
+        _ = busy.take(line("new", .promptSubmitted, at: 50), from: 999, at: at(50))
+        #expect(busy.keys.contains(key("new")) && !busy.keys.contains(key("s0")) && busy.keys.contains(key("s1")))
     }
 
     @Test func aSessionThatAsksIsNeverTheOneDropped() {
@@ -113,6 +114,15 @@ import Testing
         let change = o.take(line("b", .sessionStart(session: "b"), at: 1), from: 100, at: at(1))
         #expect(o.keys == [key("b")] && change.changed && change.watch == nil && change.unwatch.isEmpty)
         #expect(o.asking(.claude, at: at(2)) == nil)
+    }
+
+    @Test func aClaudeSessionResumedInAProcessThatHasOneReplacesIt() {
+        var o = OutsideSessions()
+        _ = o.take(line("a", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.take(line("b", .asked(), at: 1), from: 200, at: at(1))
+        let change = o.take(line("a", .promptSubmitted, at: 2), from: 200, at: at(2))
+        #expect(o.keys == [key("a")] && o.pid(of: key("a")) == 200 && change.unwatch == [100])
+        #expect(o.asking(.claude, at: at(3)) == nil)
     }
 
     @Test func codexSessionsOfOneDaemonLiveSideBySideAndItsEndEndsThemAll() {
