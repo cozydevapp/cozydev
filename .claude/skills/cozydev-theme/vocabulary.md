@@ -704,6 +704,11 @@ The caps, as the reader holds them:
 | free grains a field, a theme | 4 096, 8 192 | a free mark's size | 32 pt |
 | free area a frame, all layers | 576 000 pt² | rings a place | 4 |
 
+`cozy.caps` names the caps a glyph theme writes against, frozen and each the value the reader refuses at, so a theme
+that sizes itself to one reads it and does not copy the number: `cellsAFrame`, `toneCellsAFrame`, `columns`, `rows`,
+`particles`, `grains`, `surfaces`, `materials`, `chars`, `cloudPoints`, `cloudPointsATheme`, `charCloudPoints`,
+`cloudArea` and `freeMarkPoints`. `Samples/caps-tone` reads its tone cells and its cloud's points from it.
+
 The free area a frame is each free layer's largest frame's marks (each mark's own area) and, for a free field, its
 grains × tail × size². A frame's cells and free marks count together in the 8 000.
 

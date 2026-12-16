@@ -5010,10 +5010,18 @@
     return Object.freeze(g);
   }
 
+  // The caps a glyph theme writes against, by the names of GlyphCaps, each the value the reader refuses at.
+  const caps = Object.freeze({
+    cellsAFrame: GLYPH_FRAME_CELLS, toneCellsAFrame: GLYPH_TONE_FRAME_CELLS, columns: GLYPH_COLUMNS, rows: GLYPH_ROWS,
+    particles: GLYPH_PARTICLES, grains: GLYPH_GRAINS, surfaces: GLYPH_SURFACES, materials: GLYPH_MATERIALS,
+    chars: GLYPH_CHARS, cloudPoints: GLYPH_CLOUD_POINTS, cloudPointsATheme: GLYPH_CLOUDS_THEME,
+    charCloudPoints: GLYPH_CHAR_CLOUDS_THEME, cloudArea: GLYPH_CLOUD_AREA, freeMarkPoints: GLYPH_FREE_POINTS,
+  });
+
   Object.defineProperty(globalThis, "cozy", {
     value: Object.freeze({
       theme, glyphs, screen, hash, rand, manPoint, reach, headings, skiFrame, skiCarryFrame, skiBackFrame, holdFrame,
-      leadFrame, text: docText, value, rows: allRows,
+      leadFrame, text: docText, value, rows: allRows, caps,
     }),
     writable: false, enumerable: false, configurable: false,
   });

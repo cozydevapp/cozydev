@@ -16,8 +16,8 @@
 // the origin.
 
 const CW = 4, CH = 4, TONE = 4, COLS = 86, ROWS = 166;
-// GlyphCaps.toneCellsAFrame and GlyphCaps.charCloudPoints, which cozy.js does not hand a theme.
-const TONE_CELLS = 32000, POINTS = 262144;
+// GlyphCaps.toneCellsAFrame and GlyphCaps.charCloudPoints, which cozy.caps names.
+const TONE_CELLS = cozy.caps.toneCellsAFrame, POINTS = cozy.caps.charCloudPoints;
 const TAU = Math.PI * 2;
 
 // A small seeded random, so the bake is the same every time.
