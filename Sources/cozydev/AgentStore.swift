@@ -227,9 +227,9 @@ final class AgentStore {
     /// line stamped before the session's latest prompt belongs to a turn that is over, and moves only the ledger.
     private func found(_ found: CodexRollout.Found, session: String, at date: Date) {
         guard let holder = rolloutHolders[session] else { return }
-        // Stamped when the answer comes, not at the line that asked: the reading is as new as the read, and the
-        // ledger is the account's, read by every session of the kind.
-        if !found.usage.isEmpty { readUsage(found.usage, of: .codex, at: Date()) }
+        // Stamped at the rollout line that held the windows, so that a turn's kept reading, answered again at its
+        // end, stands under a newer one another session has read; at the answer when the line had no stamp.
+        if !found.usage.isEmpty { readUsage(found.usage, of: .codex, at: found.usageAt ?? Date()) }
         guard let kept = codexSession(session, in: holder) else { return }
         if let began = kept.turnBegan, date < began { return }
         var events: [HookEvent] = []
@@ -297,7 +297,7 @@ final class AgentStore {
             let now = Date()
             var changed = false
             for entry in entries where Self.isAlive(entry.pid) {
-                let change = self.outside.found(entry, inATab: self.isInATab(entry), at: now)
+                let change = self.outside.found(entry, inATab: self.isInATab(entry), at: now, readAt: answer.began)
                 if let pid = change.watch { self.processes.watch(pid) }
                 for pid in change.unwatch { self.processes.unwatch(pid) }
                 if change.changed { changed = true }
@@ -422,7 +422,7 @@ final class AgentStore {
             $0.apply(e, from: kind, at: date)
             $0.takeReset(from: usage)
         }
-        if case .toolEnded(_, commit: true) = e { onCommit?(tab) }
+        if case .toolEnded(_, commit: true, _) = e { onCommit?(tab) }
     }
 
     func forget(_ tab: Tab.ID) {

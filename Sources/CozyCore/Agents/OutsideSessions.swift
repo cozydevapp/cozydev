@@ -78,6 +78,8 @@ public struct OutsideSessions: Equatable, Sendable {
         var entry: Entry
         if let found = entries[key] {
             entry = found
+            // The end of a process the session has left, sent while it lived, is that process's, not the session's.
+            if case .sessionEnd = line.event, found.pid != agent { return Change(taken: true) }
             guard entry.rate.admit(at: date) else { return Change() }
         } else {
             // A reading, or the end of a session never heard, begins nothing.
@@ -109,7 +111,7 @@ public struct OutsideSessions: Equatable, Sendable {
         }
 
         var change = Change(taken: true)
-        if case .toolEnded(_, commit: true) = line.event { change.commit = true }
+        if case .toolEnded(_, commit: true, _) = line.event { change.commit = true }
         let was = before.pids, now = pids
         change.watch = now.subtracting(was).first
         change.unwatch = was.subtracting(now).sorted()
@@ -214,9 +216,12 @@ extension OutsideSessions {
     /// working, asking or idle as the reading says, until its first hook goes on from there. A question found so
     /// names no call, and is over at the conversation's next event. One in a tab is the tab's and is never taken;
     /// one already kept keeps what its hooks said. The cap holds as it does for a line.
-    public mutating func found(_ entry: ClaudeAgentsReading.Entry, inATab: Bool, at date: Date) -> Change {
+    public mutating func found(_ entry: ClaudeAgentsReading.Entry, inATab: Bool, at date: Date, readAt: Date? = nil) -> Change {
         let key = Key(kind: .claude, id: entry.session)
         guard !inATab, !off.contains(.claude), entries[key] == nil else { return Change() }
+        // A reading begun before the process's hooks last spoke is older than they are: what it names is over.
+        if let readAt, order.contains(where: { $0.kind == .claude && entries[$0]?.pid == entry.pid
+            && (entries[$0]?.session.heardAt ?? .distantPast) > readAt }) { return Change() }
         let before = pids
         var session = HookSession()
         session.apply(.sessionStart(session: entry.session), from: .claude, at: date)

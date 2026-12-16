@@ -44,7 +44,7 @@ public enum ClaudeAdapter {
                let command = (json["tool_input"] as? [String: Any])?["command"] as? String {
                 commit = GitCommit.names(command)
             }
-            return .toolEnded(call: call, commit: commit)
+            return .toolEnded(call: call, commit: commit, agent: agent)
         case "SubagentStart", "SubagentStop":
             guard let agent else { return nil }
             return name == "SubagentStart" ? .agentStarted(agent) : .agentStopped(agent)

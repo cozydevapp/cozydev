@@ -468,12 +468,24 @@ extension HookSessionTests {
         s.apply(.promptSubmitted, at: at(0))
         s.apply(.toolStarted(call: "c1", kind: .read, agent: "ag"), at: at(1))
         s.apply(.asked(), at: at(2))
-        s.apply(.toolEnded(call: "c1"), at: at(3))
+        s.apply(.toolEnded(call: "c1", agent: "ag"), at: at(3))
         s.apply(.agentStopped("ag"), at: at(4))
         #expect(s.phase(at: at(5)) == .asking)
         // The conversation's own call does answer it.
         s.apply(.toolStarted(call: "c2", kind: .read), at: at(6))
         #expect(s.phase(at: at(7)) != .asking)
+    }
+
+    /// A tool's end that says it is a subagent's is the subagent's, though its start was never heard; one that
+    /// says nothing is the conversation's, as the first hook of a session found asking (Codex's reading).
+    @Test func aToolEndThatNamesItsSubagentIsTheSubagents() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.asked(), at: at(1))
+        s.apply(.toolEnded(call: "c1", agent: "ag"), at: at(2))
+        #expect(s.phase(at: at(3)) == .asking)
+        s.apply(.toolEnded(call: "c2"), at: at(4))
+        #expect(s.phase(at: at(5)) != .asking)
     }
 
     /// A subagent finishing after the main turn met the limit is no going on: the limit stands.
@@ -483,7 +495,7 @@ extension HookSessionTests {
         s.apply(.agentStarted("ag"), at: at(1))
         s.apply(.toolStarted(call: "c1", kind: .read, agent: "ag"), at: at(2))
         s.apply(.turnFailed(limit: true), at: at(3))
-        s.apply(.toolEnded(call: "c1"), at: at(4))
+        s.apply(.toolEnded(call: "c1", agent: "ag"), at: at(4))
         s.apply(.agentStopped("ag"), at: at(5))
         #expect(s.phase(at: at(6)) == .limited)
         #expect(s.resumedAt == nil)

@@ -181,6 +181,16 @@ import Testing
         #expect(s.sessions.background == 7)
     }
 
+    /// Del 5: `background` is the tasks that run on behind the sessions, all of them, not the sessions that have
+    /// some (Codex's reading of the branch).
+    @Test func backgroundCountsTheTasksNotTheSessions() {
+        var one = working(key: "a", heard: -1)
+        one.background = 2
+        var other = working(key: "b", heard: -1)
+        other.background = 1
+        #expect(AgentSum.signals([one, other], frontSince: nil, at: t).sessions.background == 3)
+    }
+
     @Test func theLimitsResetIsThatSessionsAgents() {
         var ledger = UsageLedger()
         ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(3600))), of: .claude, at: at(-300))

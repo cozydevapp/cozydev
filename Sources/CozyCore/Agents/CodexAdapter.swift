@@ -36,7 +36,7 @@ public enum CodexAdapter {
             if let tool, kinds[tool] == .command, let command = (json["tool_input"] as? [String: Any])?["command"] as? String {
                 commit = GitCommit.names(command)
             }
-            return .toolEnded(call: call, commit: commit)
+            return .toolEnded(call: call, commit: commit, agent: agent)
         case "PostModelRequest":
             // A subagent's request is its own: neither its failure nor its success moves the conversation's.
             guard inConversation else { return nil }

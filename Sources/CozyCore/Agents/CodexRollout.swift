@@ -9,6 +9,8 @@ public enum CodexRollout {
     public struct Found: Equatable, Sendable {
         /// The windows of the latest `token_count` line that held them.
         public var usage = UsageWindows()
+        /// The stamp of the line `usage` came from, nil when it had none: the reading is as old as that line.
+        public var usageAt: Date?
         /// The context's fill, a whole percent in 1...100, from the latest line that said it.
         public var percent: Int?
         /// The latest `token_count` line said the usage limit was met (`rate_limit_reached_type` set, A7).
@@ -126,7 +128,10 @@ public enum CodexRollout {
             if let since {
                 guard let stamp = (json["timestamp"] as? String).flatMap(Self.stamp), stamp >= since else { continue }
             }
-            if !reading.usage.isEmpty { found.usage = reading.usage }
+            if !reading.usage.isEmpty {
+                found.usage = reading.usage
+                found.usageAt = (json["timestamp"] as? String).flatMap(Self.stamp)
+            }
             if let percent = reading.percent { found.percent = percent }
             found.limited = reading.limited
             taken += 1

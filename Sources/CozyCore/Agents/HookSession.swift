@@ -225,7 +225,7 @@ public struct HookSession: Equatable, Sendable {
                let oldest = calls.min(by: { ($0.value.at, $0.key) < ($1.value.at, $1.key) }) {
                 calls[oldest.key] = nil
             }
-        case .toolEnded(let call, _):
+        case .toolEnded(let call, _, _):
             if calls.removeValue(forKey: call) == nil { Self.remember(call, in: &endedCalls) }
             // Only the end of the call a question waits on answers it.
             if question?.bound == .call(call) { answer(at: date) }
@@ -479,7 +479,7 @@ public struct HookSession: Equatable, Sendable {
         switch event {
         case .promptSubmitted, .agentStarted, .turnEnded, .turnFailed: return true
         case .toolStarted(_, _, let agent): return agent == nil
-        case .toolEnded(let call, _): return calls[call].map { !$0.bySubagent } ?? false
+        case .toolEnded(let call, _, let agent): return agent == nil && !(calls[call]?.bySubagent ?? false)
         default: return false
         }
     }

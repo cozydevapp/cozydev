@@ -11,7 +11,7 @@ public enum HookEvent: Equatable, Sendable {
     case promptSubmitted, toolStarted(call: String, kind: ToolKind, agent: String? = nil)
     /// `commit` says the call was a `git commit` that succeeded (`GitCommit`). It is the one thing kept from a
     /// tool's input, and it is a yes or a no.
-    case toolEnded(call: String, commit: Bool = false)
+    case toolEnded(call: String, commit: Bool = false, agent: String? = nil)
     case agentStarted(String), agentStopped(String), compactStarted, compactEnded
     /// `rests` says the turn ended with only shells or monitors left in the background, which is all that is kept
     /// of `background_tasks`; `background` is how many tasks still run behind the turn, in 0...7.
@@ -151,7 +151,7 @@ public struct HookLine: Equatable, Sendable {
     /// any other event is not one the helper could have sent, and the line is refused.
     static let fields: [String: Set<String>] = [
         "sessionStart": [], "sessionEnd": [], "prompt": [],
-        "toolStarted": ["call", "kind", "agent"], "toolEnded": ["call", "commit"],
+        "toolStarted": ["call", "kind", "agent"], "toolEnded": ["call", "commit", "agent"],
         "agentStarted": ["agent"], "agentStopped": ["agent"], "compactStarted": [], "compactEnded": [],
         "turnEnded": ["bg", "n"], "turnFailed": ["limit"], "request": ["failed", "limit"],
         "asked": ["call", "kind"], "interrupted": [], "resumed": [],
@@ -226,7 +226,7 @@ public struct HookLine: Equatable, Sendable {
             event = .toolStarted(call: call, kind: kind, agent: agent)
         case "toolEnded":
             guard let call else { return nil }
-            event = .toolEnded(call: call, commit: commit)
+            event = .toolEnded(call: call, commit: commit, agent: agent)
         case "agentStarted", "agentStopped":
             guard let agent else { return nil }
             event = name == "agentStarted" ? .agentStarted(agent) : .agentStopped(agent)
@@ -285,9 +285,10 @@ public struct HookLine: Equatable, Sendable {
         case .toolStarted(let call, let kind, let agent):
             fields = [("e", "toolStarted"), ("call", call), ("kind", kind.rawValue)]
             if let agent { fields.append(("agent", agent)) }
-        case .toolEnded(let call, let commit):
+        case .toolEnded(let call, let commit, let agent):
             fields = [("e", "toolEnded"), ("call", call)]
             if commit { fields.append(("commit", "1")) }
+            if let agent { fields.append(("agent", agent)) }
         case .agentStarted(let agent): fields = [("e", "agentStarted"), ("agent", agent)]
         case .agentStopped(let agent): fields = [("e", "agentStopped"), ("agent", agent)]
         case .compactStarted: fields = [("e", "compactStarted")]

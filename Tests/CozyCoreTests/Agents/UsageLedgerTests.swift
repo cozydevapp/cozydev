@@ -48,3 +48,27 @@ import Testing
         #expect(ledger.five(.claude)?.window.used == 100 && ledger.five(.codex)?.window.used == 30)
     }
 }
+
+/// The branch's two readers' common case: the ledger is the account's, read by every session of a kind, and the
+/// sessions' lines come side by side, so an older reading heard last must not stand over a newer one.
+@Suite struct UsageLedgerOrderTests {
+    let t = Date(timeIntervalSince1970: 1_000_000)
+
+    @Test func anOlderReadingHeardLastDoesNotReplaceANewerOne() {
+        var ledger = UsageLedger()
+        let full = UsageWindow(used: 100, resetsAt: t.addingTimeInterval(3600))
+        let morning = UsageWindow(used: 60, resetsAt: t.addingTimeInterval(-7200))
+        ledger.read(UsageWindows(five: full), of: .claude, at: t)
+        ledger.read(UsageWindows(five: morning), of: .claude, at: t.addingTimeInterval(-600))
+        #expect(ledger.five(.claude)?.window == full)
+        #expect(ledger.reset(for: .claude, limitedSince: t) == full.resetsAt)
+    }
+
+    /// A rollout's windows carry the stamp of the line that held them, so a turn's kept reading is as old as it is.
+    @Test func aRolloutsWindowsCarryTheirLinesStamp() {
+        let line = #"{"timestamp":"2026-12-16T10:00:00.000Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":70,"window_minutes":300,"resets_at":1765890000}}}}"#
+        var found = CodexRollout.Found()
+        CodexRollout.read(Data((line + "\n").utf8), into: &found)
+        #expect(found.usageAt == CodexRollout.stamp("2026-12-16T10:00:00.000Z"))
+    }
+}

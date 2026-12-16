@@ -36,6 +36,28 @@ import Testing
         #expect(!oldEnded && o.views(at: at(2)).map(\.tool) == [.edit])
     }
 
+    /// Codex's reading of the branch: a session resumed under a new process, then a late end from the old one,
+    /// which was still alive when it sent it. The end is the old process's, not the session's.
+    @Test func aLateEndFromTheProcessASessionLeftEndsNothing() {
+        var o = OutsideSessions()
+        _ = o.take(line("a", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.take(line("a", .toolStarted(call: "c", kind: .edit), at: 1), from: 200, at: at(1))
+        _ = o.take(line("a", .sessionEnd(session: "a"), at: 2), from: 100, at: at(2))
+        #expect(o.keys == [key("a")] && o.pid(of: key("a")) == 200)
+    }
+
+    /// A reading of `claude agents` begun before a hook said the process holds a new session is older than that
+    /// hook: the session it names is over, and it never replaces the new one (the branch's /code-review high).
+    @Test func aReadingOlderThanTheHooksOfItsProcessReplacesNothing() {
+        var o = OutsideSessions()
+        _ = o.take(line("b", .promptSubmitted, at: 5), from: 100, at: at(5))
+        let change = o.found(.init(pid: 100, session: "a", status: "busy"), inATab: false, at: at(6), readAt: at(3))
+        #expect(!change.changed && o.keys == [key("b")])
+        // One begun after the hooks is the process's now.
+        _ = o.found(.init(pid: 100, session: "a", status: "busy"), inATab: false, at: at(9), readAt: at(8))
+        #expect(o.keys == [key("a")])
+    }
+
     @Test func theThirtyThirdSessionPushesOutTheOldestFinishFirst() {
         var o = OutsideSessions()
         // The oldest works, the next is done: a finish goes before a session at work, however old.

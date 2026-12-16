@@ -19,10 +19,12 @@ public struct UsageLedger: Equatable, Sendable {
 
     public init() {}
 
-    /// The windows an agent reported at `date`; a window not in `windows` keeps its last reading.
+    /// The windows an agent reported at `date`; a window not in `windows` keeps its last reading, and so does one
+    /// read later than `date`: the windows are the account's, every session of the kind reports them, and the
+    /// sessions' lines come side by side, so the newest reading stands whichever is heard last.
     public mutating func read(_ windows: UsageWindows, of kind: AgentKind, at date: Date) {
-        if let five = windows.five { fives[kind] = Reading(window: five, readAt: date) }
-        if let week = windows.week { weeks[kind] = Reading(window: week, readAt: date) }
+        if let five = windows.five, date >= fives[kind]?.readAt ?? .distantPast { fives[kind] = Reading(window: five, readAt: date) }
+        if let week = windows.week, date >= weeks[kind]?.readAt ?? .distantPast { weeks[kind] = Reading(window: week, readAt: date) }
     }
 
     public func five(_ kind: AgentKind) -> Reading? { fives[kind] }

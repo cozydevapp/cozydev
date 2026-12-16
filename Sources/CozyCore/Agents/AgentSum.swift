@@ -123,7 +123,7 @@ public enum AgentSum {
         counts.asking = held(views.filter { $0.wait == .asking || $0.wait == .urgent }.count)
         counts.done = held(views.filter { $0.wait == .done || $0.wait == .failed }.count)
         counts.failed = held(views.filter { $0.wait == .failed }.count)
-        counts.background = held(views.filter { $0.background > 0 }.count)
+        counts.background = held(views.reduce(0) { $0 + $1.background })
         s.sessions = counts
     }
 

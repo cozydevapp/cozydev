@@ -114,6 +114,15 @@ enum CodexFixtures {
         #expect(CodexAdapter.kind(of: "mcp__someserver__sometool") == .other)
     }
 
+    /// A subagent's tool end says whose it is, as its start does, so the session never reads it as the person's
+    /// answer (Made: the recording held no subagent's PostToolUse; it is the recorded one with the subagent's id).
+    @Test func aSubagentsToolEndCarriesItsId() throws {
+        #expect(try C.event("PostToolUse", ["agent_id": C.subagent]) == .toolEnded(call: C.call, commit: false, agent: C.subagent))
+        let claude = try ClaudeFixtures.event("PostToolUse", ["agent_id": "a1b2c3"])
+        guard case .toolEnded(_, _, let agent)? = claude else { Issue.record("\(String(describing: claude))"); return }
+        #expect(agent == "a1b2c3")
+    }
+
     @Test func aShellCommandThatCommittedSaysSo() throws {
         #expect(try C.event("PostToolUse") == .toolEnded(call: C.call, commit: false))
         #expect(try C.event("PostToolUse", ["tool_input": ["command": "git commit -m x"]])
