@@ -125,31 +125,34 @@ import Testing
     /// A new day's crystal reads as a crystal from the room and not as a nub on the stone (it once stood about 15 pt
     /// over it, a speck at the window's size, and the low forms, the squat cluster, the comb and the one off its root,
     /// stood 12 to 22 pt when Monday's stood 28): with no hours worked, every weekday's seed stands at least 25 pt over
-    /// the root, read as the highest pixel in the crystal's box that is of one of the inks of its form's surfaces past
-    /// their darkest (which lies within an ink of the night's air), by night.
+    /// the root at every angle of its turn, read every 30° of one 60-s turn from 20 s on as the highest pixel in the
+    /// crystal's box that is of one of the inks of its form's surfaces past their darkest (which lies within an ink of
+    /// the night's air), by night; a form's lowest reading counts.
     @Test func aNewDaysSeedStandsTallOverTheStone() throws {
         let theme = Self.baked
         let box = Self.crystalBox
         let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
         var short: [String] = []
         for day in 1...7 {
-            let frame = try Self.frames(["worked": 0, "activity": 0, "weekday": Double(day)], at: [20 * 24 + 1])[0]
+            let ticks = (0..<12).map { 20 * 24 + 1 + $0 * 5 * 24 }
+            let frames = try Self.frames(["worked": 0, "activity": 0, "weekday": Double(day)], at: ticks)
             let form = try #require(theme.layers.first { $0.name == "crystal-\(day)" && $0.cloud != nil }, "no form crystal-\(day)")
             let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
             let inks = surfaces.flatMap { theme.surfaces[$0].ramp.dropFirst().map { night.colours[$0] } }
-            let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
-            var top: Double?
-            rows: for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
-                for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
-                    let i = (y * frame.width + x) * 4
-                    if inks.contains(where: { ink in
-                        abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
-                            && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
-                    }) { top = floor - Double(y) / scale; break rows }
+            let lowest = frames.map { frame -> Double in
+                let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
+                for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+                    for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                        let i = (y * frame.width + x) * 4
+                        if inks.contains(where: { ink in
+                            abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                                && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+                        }) { return floor - Double(y) / scale - Self.root.u }
+                    }
                 }
-            }
-            let high = (top ?? Self.root.u) - Self.root.u
-            if high < 25 { short.append("crystal-\(day) \(high) pt") }
+                return 0
+            }.min() ?? 0
+            if lowest < 25 { short.append("crystal-\(day) \(lowest) pt") }
         }
         #expect(short.isEmpty, "seeds under 25 pt over the root: \(short)")
     }
