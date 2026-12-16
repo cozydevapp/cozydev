@@ -502,11 +502,15 @@ final class GlyphMomentRun {
 
     /// The frames of `ticks`, in rising order, the run stepped on to each.
     func frames(_ ticks: [Int], renderer: SceneRenderer) throws -> [RGBAImage] {
-        try ticks.sorted().map { tick in
-            guard tick >= samples.count else { throw StudioError("tick \(tick) is behind the run, which is at tick \(samples.count)") }
-            while samples.count < tick { try advance() }
-            return try advance(drawing: renderer)!
-        }
+        try ticks.sorted().map { try frame($0, renderer: renderer) }
+    }
+
+    /// The frame of `tick`, the run stepped on to it without drawing the ticks between: one frame held at a time, for
+    /// a sheet or a film written as it is drawn.
+    func frame(_ tick: Int, renderer: SceneRenderer) throws -> RGBAImage {
+        guard tick >= samples.count else { throw StudioError("tick \(tick) is behind the run, which is at tick \(samples.count)") }
+        while samples.count < tick { try advance() }
+        return try advance(drawing: renderer)!
     }
 
     /// Ticks until the last tick's seconds reach `seconds`.

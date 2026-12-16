@@ -77,23 +77,29 @@ public enum GlyphStudio {
         let run = try GlyphMomentRun(moment: moment, theme: theme, size: size)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
+        return try looked(
+            image, rect: rect, tick: tick, region: region, moment: moment.name,
+            landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, out: out)
+    }
+
+    /// A moment's landed line on the tick its run was last stepped to: what the scene held, what the moment pinned,
+    /// and how the window is drawn.
+    static func landed(_ run: GlyphMomentRun, tick: Int, moment: Moment, theme: GlyphTheme) -> String {
         let state = run.samples.last?.state
             .filter { !$0.hasPrefix(GlyphScene.windPrefix) && !$0.hasPrefix(GlyphScene.numberPrefix) } ?? []
-        let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
+        return "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
             + "; " + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options)
-        return try looked(
-            image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, zoom: zoomed, out: out)
     }
 
     /// "pinned number:worked=300, fired:visit@1; ", or nothing when the moment pinned nothing.
-    private static func pinnedText(_ run: GlyphMomentRun) -> String {
+    static func pinnedText(_ run: GlyphMomentRun) -> String {
         let pinned = GlyphMoments.pinned(run)
         return pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; "
     }
 
     /// A `--zoom` as `<x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point), or the refusal that says so.
-    private static func zoomBox(_ text: String) throws -> (rect: PixelRect, scale: Int) {
+    static func zoomBox(_ text: String) throws -> (rect: PixelRect, scale: Int) {
         guard let zoom = Studio.zoom(text) else {
             throw StudioError("--zoom is <x>,<y>,<w>,<h>@<scale> in the window's pixels (two a point), not \(text)")
         }
@@ -102,7 +108,7 @@ public enum GlyphStudio {
 
     /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`, and with `zoom` a second
     /// ruled zoom (zoom-2.png) of its box at its scale.
-    private static func looked(
+    static func looked(
         _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, moment: String, landed: String,
         zoom: (rect: PixelRect, scale: Int)? = nil, out: URL
     ) throws -> StudioOutput {
@@ -158,9 +164,10 @@ public enum GlyphStudio {
             head: "the world at \(stamp(options)) at \(Check.seconds(from)) s; "
                 + GlyphShot.said(theme: theme, options: options),
             out: out
-        ) { ticks in
+        ) { ticks, each in
             try Shot.withRenderer { renderer in
-                try GlyphShot.frames(theme: theme, options: options, signalsAt: signalsAt, ticks: ticks, renderer: renderer)
+                let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
+                for tick in ticks { try each(tick, try run.draw(tick: tick, still: false, renderer: renderer)) }
             }
         }
     }
@@ -190,13 +197,15 @@ public enum GlyphStudio {
             head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s; "
                 + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options),
             out: out
-        ) { ticks in
-            try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
+        ) { ticks, each in
+            try Shot.withRenderer { renderer in
+                for tick in ticks { try each(tick, try run.frame(tick, renderer: renderer)) }
+            }
         }
     }
 
     /// Refuses a clip's seconds, its sheets and its every when they do not read.
-    private static func clipBounds(from: Double, to: Double, every: Int?, sheets: Int?) throws {
+    static func clipBounds(from: Double, to: Double, every: Int?, sheets: Int?) throws {
         guard from.isFinite, to.isFinite, from >= 0, from < to, to <= ShotOptions.longest else {
             throw StudioError(
                 "--from and --to are seconds with 0 ≤ from < to ≤ \(Int(ShotOptions.longest)), not \(from) and \(to)")
@@ -209,11 +218,13 @@ public enum GlyphStudio {
     }
 
     /// The region `rect` of the frames `draw` gives, on every `every`th tick from `first` to `last`, as numbered cells
-    /// on contact sheets written into `out`. The head is read after the frames are drawn, as a moment's run says what it
-    /// pinned only then.
-    private static func contactSheets(
+    /// on contact sheets written into `out`. `draw` is given the ticks in rising order and hands each frame to `each` as
+    /// it is drawn, which keeps only its cell. The head is read after the frames are drawn, as a moment's run says what
+    /// it pinned only then.
+    static func contactSheets(
         region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, moment: String,
-        head: @autoclosure () -> String, out: URL, draw: ([Int]) throws -> [RGBAImage]
+        head: @autoclosure () -> String, out: URL,
+        draw: ([Int], _ each: (Int, RGBAImage) throws -> Void) throws -> Void
     ) throws -> StudioOutput {
         let sheetCount = sheets ?? Pictures.mostSheets
         // A cell is the region at two pixels a point, or at one when two would not fit a sheet.
@@ -234,10 +245,10 @@ public enum GlyphStudio {
                 "\(ticks.count) cells would take more than \(sheetCount) sheets of \(perSheet); give a larger --every "
                     + "or more --sheets")
         }
-        let images = try draw(ticks)
-        let cells = zip(ticks, images).map { tick, image -> (tick: Int, picture: Raster) in
+        var cells: [(tick: Int, picture: Raster)] = []
+        try draw(ticks) { tick, image in
             let cut = GlyphShot.raster(image).cropped(rect)
-            return (tick, halve ? halved(cut) : cut)
+            cells.append((tick, halve ? halved(cut) : cut))
         }
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         var pictures: [Picture] = []
