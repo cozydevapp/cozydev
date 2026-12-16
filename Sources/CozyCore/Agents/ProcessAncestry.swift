@@ -43,3 +43,48 @@ public enum ProcessAncestry {
         return info.kp_eproc.e_ppid
     }
 }
+
+/// A process as the kernel gives it: its executable's path and its arguments, the first being its own name.
+public struct ProcessImage: Equatable, Sendable {
+    public var path: String
+    public var arguments: [String]
+
+    public init(path: String, arguments: [String]) {
+        self.path = path
+        self.arguments = arguments
+    }
+
+    /// The process's path and arguments, from the kernel, or nil when there is no such process or it is not
+    /// this user's. Its environment, which the kernel gives after the arguments, is not looked at. Three calls, each
+    /// a few microseconds.
+    public static func of(_ pid: pid_t) -> ProcessImage? {
+        guard pid > 0 else { return nil }
+        var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 else { return nil }
+        let path = String(cString: pathBuffer)
+
+        var name: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&name, u_int(name.count), nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else {
+            return nil
+        }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctl(&name, u_int(name.count), &bytes, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else {
+            return nil
+        }
+        // The kernel's layout: the count of arguments, the executable's path, the NULs that pad it, then each
+        // argument ending in a NUL, and after them the environment.
+        let count = bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }
+        var index = MemoryLayout<Int32>.size
+        while index < size, bytes[index] != 0 { index += 1 }
+        while index < size, bytes[index] == 0 { index += 1 }
+        var arguments: [String] = []
+        while arguments.count < Int(count), index < size {
+            let start = index
+            while index < size, bytes[index] != 0 { index += 1 }
+            arguments.append(String(decoding: bytes[start..<index], as: UTF8.self))
+            index += 1
+        }
+        return ProcessImage(path: path, arguments: arguments)
+    }
+}

@@ -108,9 +108,9 @@ private func runHelperCheckingTheWrite(stdin: Data, environment: [String: String
 
 /// Swift Testing runs tests side by side, so a run is timed as the best of three: the bound is on the helper,
 /// not on a busy machine.
-private func fastestRun(stdin: Data, environment: [String: String]) throws -> Run {
+private func fastestRun(stdin: Data, environment: [String: String], arguments: [String] = []) throws -> Run {
     var runs: [Run] = []
-    for _ in 0..<3 { runs.append(try runHelper(stdin: stdin, environment: environment)) }
+    for _ in 0..<3 { runs.append(try runHelper(stdin: stdin, environment: environment, arguments: arguments)) }
     return runs.min { $0.seconds < $1.seconds }!
 }
 
@@ -457,6 +457,32 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(run.out.isEmpty && run.err.isEmpty)
         let (line, _) = try #require(await received.take(within: 2))
         #expect(try #require(HookLine(line: line)).event == .turnEnded())
+    }
+
+    @Test func theCodexModeSendsACodexLine() async throws {
+        let (folder, server, received, environment) = try server()
+        defer { withExtendedLifetime(folder) { server.stop() } }
+        // In a tab, from a parent that is not Codex's shared daemon (this test), the line keeps the tab.
+        let run = try runHelper(stdin: try CodexFixtures.data("PreToolUse"), environment: environment, arguments: ["codex"])
+        #expect(run.status == 0)
+        #expect(run.out.isEmpty && run.err.isEmpty)
+        let (line, _) = try #require(await received.take(within: 2))
+        let parsed = try #require(HookLine(line: line))
+        #expect(parsed.kind == .codex && parsed.tab == F.tab && parsed.session == CodexFixtures.session)
+        #expect(parsed.event == .toolStarted(call: CodexFixtures.call, kind: .command))
+
+        // Outside a tab it is quick and quiet too, and names its session.
+        let (folder2, server2, received2, environment2) = try self.server()
+        defer { withExtendedLifetime(folder2) { server2.stop() } }
+        var outside = environment2
+        outside["COZYDEV_TAB"] = nil
+        let quick = try fastestRun(stdin: try CodexFixtures.data("PermissionRequest"), environment: outside, arguments: ["codex"])
+        #expect(quick.status == 0 && quick.out.isEmpty && quick.err.isEmpty)
+        #expect(quick.seconds < 0.2, "took \(quick.seconds) s")
+        let (other, _) = try #require(await received2.take(within: 2))
+        let away = try #require(HookLine(line: other))
+        #expect(away.origin == .outside && away.kind == .codex && away.session == CodexFixtures.session)
+        #expect(away.event == .asked(call: nil, kind: .command))
     }
 }
 

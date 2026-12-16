@@ -135,22 +135,12 @@ enum ClaudeFixtures {
         #expect(HookLine(hookJSON: try C.data("PreToolUse"), environment: ["COZYDEV_TAB": "not-a-uuid"], now: now) == nil)
     }
 
-    /// `value` with every string the scrubbing set to "x" set to "SECRET-<its key>".
-    static func secret(_ value: Any, key: String) -> Any {
-        switch value {
-        case let text as String: return text == "x" ? "SECRET-\(key)" : text
-        case let object as [String: Any]: return object.reduce(into: [String: Any]()) { $0[$1.key] = secret($1.value, key: $1.key) }
-        case let list as [Any]: return list.map { secret($0, key: key) }
-        default: return value
-        }
-    }
-
     @Test func nothingOfTheWorkIsInAnyLine() throws {
         let now = Date(timeIntervalSince1970: 1_762_500_000)
         var lines = 0
         let fixtures = try C.all()
         for (name, json) in fixtures {
-            let data = try JSONSerialization.data(withJSONObject: Self.secret(json, key: "top"))
+            let data = try JSONSerialization.data(withJSONObject: HookSweep.secret(json, key: "top"))
             for environment in [[:], ["COZYDEV_TAB": UUID().uuidString]] {
                 guard let line = HookLine(kind: .claude, hookJSON: data, environment: environment, now: now) else {
                     // The notifications are the only hooks the fixtures hold that are no event.
@@ -163,5 +153,26 @@ enum ClaudeFixtures {
             }
         }
         #expect(lines > fixtures.count)
+    }
+}
+
+/// The privacy sweep both adapters' tests make over every recorded hook.
+enum HookSweep {
+    /// The fields that carry the work or say where it is, which never leave the helper whatever they hold. The
+    /// scrubbing left their recorded values in, so the sweep marks them itself.
+    static let work: Set<String> = [
+        "tool_name", "prompt_id", "turn_id", "request_id", "response_id", "thread_id", "transcript_path",
+        "agent_transcript_path", "cwd", "model", "error", "agent_type", "permission_mode", "source",
+    ]
+
+    /// `value` with every string the scrubbing set to "x", and every string under a key of `work`, set to
+    /// "SECRET-<its key>", each key its own so that a line that lets one through names it.
+    static func secret(_ value: Any, key: String) -> Any {
+        switch value {
+        case let text as String: return text == "x" || work.contains(key) ? "SECRET-\(key)" : text
+        case let object as [String: Any]: return object.reduce(into: [String: Any]()) { $0[$1.key] = secret($1.value, key: $1.key) }
+        case let list as [Any]: return list.map { secret($0, key: key) }
+        default: return value
+        }
     }
 }

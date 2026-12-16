@@ -124,8 +124,7 @@ public struct HookLine: Equatable, Sendable {
         let event: HookEvent?
         switch kind {
         case .claude: event = ClaudeAdapter.event(json)
-        // Codex's hooks have no reading yet.
-        case .codex: event = nil
+        case .codex: event = CodexAdapter.event(json)
         }
         guard let event else { return nil }
         // Outside a tab the session is all a line is kept under; in one the tab keys it, as before lines named their
