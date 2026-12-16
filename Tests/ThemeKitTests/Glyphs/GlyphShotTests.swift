@@ -165,10 +165,17 @@ import Testing
         return bytes
     }
 
+    /// Runs a film of `tiny`, keeping what is written.
+    static func film(_ film: GlyphFilm, options: ShotOptions) throws -> (frames: [(tick: Int, png: Data)], bakes: Int) {
+        var written: [(tick: Int, png: Data)] = []
+        let done = try GlyphShot.film(folder: tiny, options: options, film: film) { written.append(($0, $1)) }
+        #expect(done.frames == written.count)
+        return (written, done.bakes)
+    }
+
     @Test func aFilmIsOneBakeAndEachFrameIsThatTicksShot() throws {
         // tiny's fish is a loop: each tick of the film shows another frame of it.
-        let film = try GlyphShot.film(
-            folder: Self.tiny, options: Self.options(seconds: 0), film: GlyphFilm(ticks: 0...5))
+        let film = try Self.film(GlyphFilm(from: 0, to: 5.0 / 24), options: Self.options(seconds: 0))
         #expect(film.bakes == 1)
         #expect(film.frames.map(\.tick) == Array(0...5))
         var seen = Set<[UInt8]>()
@@ -182,24 +189,96 @@ import Testing
         #expect(seen.count > 1)
     }
 
-    /// A film's ticks as `--film` and `--every` give them: a span that runs backwards, `--every` without `--film` and
-    /// a film of more frames than `GlyphFilm.longest` are refused before anything is drawn.
-    @Test func aFilmsTicksAreReadOrRefused() throws {
-        var given = ["--film", "0:10", "--every", "4", "--time", "2"]
-        #expect(try GlyphFilm.take(from: &given)?.shown == [0, 4, 8])
-        #expect(given == ["--time", "2"])
-        var none = ["--time", "2"]
+    /// Fixture tiny. A film of `--from 1 --to 2 --every 2` shows the ticks `clip` shows over the same seconds.
+    @Test func aFilmInSecondsHasAsManyFramesAsAClipOverTheSameSeconds() throws {
+        var given = ["--film", "--from", "1", "--to", "2", "--every", "2", "--out", "x"]
+        let film = try #require(try GlyphFilm.take(from: &given))
+        #expect(given == ["--out", "x"])
+        let clip = try GlyphStudio.clip(
+            folder: Self.tiny, options: Self.options(seconds: 0), from: 1, to: 2, every: 2,
+            out: FileManager.default.temporaryDirectory.appendingPathComponent("film-clip-\(UUID().uuidString)"))
+        struct Ticks: Decodable { var ticks: [Int] }
+        let ticks = try JSONDecoder().decode(Ticks.self, from: Data(clip.json.utf8)).ticks
+        #expect(film.shown == ticks, "\(film.shown) \(ticks)")
+        #expect(try Self.film(film, options: Self.options(seconds: 0)).frames.map(\.tick) == ticks)
+    }
+
+    /// A film's flags as `--film --from --to --every` give them: a span that runs backwards, `--every`, `--from` or
+    /// `--to` without `--film`, a missing end, `--time` beside `--film` and a film of more frames than
+    /// `GlyphFilm.longest` are refused before anything is drawn.
+    @Test func aFilmsSecondsAreReadOrRefused() throws {
+        var given = ["--film", "--from", "0", "--to", "0.5", "--every", "4", "--size", "full"]
+        #expect(try GlyphFilm.take(from: &given)?.shown == [0, 4, 8, 12])
+        #expect(given == ["--size", "full"])
+        var none = ["--at", "2026-12-21T22:00"]
         #expect(try GlyphFilm.take(from: &none) == nil)
         for refused in [
-            ["--film", "10:2"], ["--film", "0-10"], ["--every", "2"], ["--film", "0:10", "--every", "0"],
-            ["--film", "0:\(GlyphFilm.longest)"],
+            ["--film", "--from", "2", "--to", "1"], ["--film", "--from", "1"], ["--film", "--to", "1"],
+            ["--every", "2"], ["--from", "1"], ["--to", "1"], ["--film", "--from", "0", "--to", "1", "--every", "0"],
+            ["--film", "--from", "0", "--to", "1", "--time", "3"], ["--film", "--from", "-1", "--to", "1"],
+            ["--film", "--from", "0", "--to", "\(GlyphFilm.longest / 24 + 1)"],
         ] {
             var arguments = refused
             #expect(throws: ShotOptionsError.self, "\(refused)") { try GlyphFilm.take(from: &arguments) }
         }
         // As many frames as a film may have is taken.
-        var longest = ["--film", "0:\(GlyphFilm.longest - 1)"]
-        #expect(try GlyphFilm.take(from: &longest)?.shown.count == GlyphFilm.longest)
+        var longest = ["--film", "--from", "0", "--to", "\(GlyphFilm.longest / 24 - 1)"]
+        #expect(try GlyphFilm.take(from: &longest)?.shown.count == GlyphFilm.longest - 23)
+    }
+
+    @Test func theOldTickFormOfAFilmIsRefusedShowingTheNewOne() throws {
+        var arguments = ["--film", "0:72", "--every", "4"]
+        let refusal = #expect(throws: ShotOptionsError.self) { try GlyphFilm.take(from: &arguments) }
+        #expect("\(refusal!)".contains("--film --from <s> --to <s>"), "\(String(describing: refusal))")
+    }
+
+    /// Fixture tiny. A write that fails on the second frame leaves the first written, and the error names that tick.
+    @Test func aFilmsFramesAreWrittenBeforeItEnds() throws {
+        var written: [Int] = []
+        struct Full: Error {}
+        let refusal = #expect(throws: StudioError.self) {
+            try GlyphShot.film(folder: Self.tiny, options: Self.options(seconds: 0), film: GlyphFilm(from: 0, to: 1, every: 3)) {
+                tick, _ in
+                if !written.isEmpty { throw Full() }
+                written.append(tick)
+            }
+        }
+        #expect(written == [0])
+        #expect("\(refusal!)".contains("tick 3"), "\(String(describing: refusal))")
+    }
+
+    /// Fixture tiny. `--at` is the world at the film's first frame: it equals a shot at `--time <from>`.
+    @Test func aFilmsAtIsTheWorldAtItsFirstFrame() throws {
+        let film = try Self.film(GlyphFilm(from: 2, to: 2.25), options: Self.options(seconds: 0))
+        let first = try #require(film.frames.first)
+        let shot = try GlyphShot.png(folder: Self.tiny, options: Self.options(seconds: 2))
+        #expect(try Self.pixels(first.png) == (try Self.pixels(shot.png)))
+    }
+
+    /// A theme written here with the event `owl` and a clip on it. A film that starts a second before the event comes
+    /// plays it: a later frame shows what the first does not.
+    @Test func aFilmStartingJustBeforeAnEventPlaysIt() throws {
+        let body = """
+            g.event("owl", {every: 240});
+              g.clip("hoot", {seconds: 0.5, every: 4}, (f) => f.put(2, 2, {mark: "dot", ink: white})).on("owl");
+            """
+        let folder = try GlyphToneBakeTests.folder(body)
+        let owl = GlyphTimedEvent(name: "owl", every: 240)
+        // The first whole second at which the owl has come, found from the date alone.
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let came = try #require((0..<240).first { owl.stamp(at: base.addingTimeInterval(Double($0))) != owl.stamp(at: base) })
+        let event = try #require(owl.stamp(at: base.addingTimeInterval(Double(came))))
+        var options = Self.options(seconds: 0)
+        options.at = event.addingTimeInterval(-1)
+        var frames: [(tick: Int, png: Data)] = []
+        _ = try GlyphShot.film(folder: folder.url, options: options, film: GlyphFilm(from: 1, to: 3, every: 4)) {
+            frames.append(($0, $1))
+        }
+        // The world at the first frame is a second before the owl and at the last a second after it: both quiet, and
+        // the owl in between.
+        let pictures = try frames.map { try Self.pixels($0.png) }
+        #expect(pictures.first == pictures.last)
+        #expect(pictures.contains { $0 != pictures.first }, "no frame showed the owl")
     }
 
     @Test func aGlyphThemesShotTakesItsValues() throws {

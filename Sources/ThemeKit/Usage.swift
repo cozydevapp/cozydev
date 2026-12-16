@@ -66,8 +66,8 @@ public enum Usage {
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
                           and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); it takes
-                          --value <name>=<value>… too, and --film <from>:<to> [--every <ticks>] with --out <folder>: one PNG a
-                          tick shown, tick-<n>.png, in the scene's ticks (24 a second), from one bake and one run
+                          --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
+                          tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>

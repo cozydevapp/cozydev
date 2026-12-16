@@ -45,33 +45,46 @@ public enum GlyphShot {
 
     /// The frames of a glyph theme folder over `film` (`cozydev-theme shot --film`): the theme baked once for the
     /// film's whole span with its `values`, in the density the window shows, and one PNG a tick shown from one run, each
-    /// the shot of its tick; what it says of how the window is drawn, and how many bakes it took.
+    /// the shot of its tick, handed to `write` as it is drawn so a film that fails partway leaves its first frames
+    /// written (the error names the tick). The options' `seconds` is the film's `from`, so `--at` is the world at the
+    /// film's first frame, as `clip` has it. Returns how many frames were written, what it says of how the window is
+    /// drawn, and how many bakes it took.
     public static func film(
-        folder: URL, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm, values: [String: String] = [:]
-    ) throws -> (frames: [(tick: Int, png: Data)], said: String, bakes: Int) {
-        let (options, wanted) = window(options)
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm, values: [String: String] = [:],
+        write: (Int, Data) throws -> Void
+    ) throws -> (frames: Int, said: String, bakes: Int) {
+        var options = options
+        options.seconds = film.from
+        let (windowed, wanted) = window(options)
         var bakes = 0
         func bake(_ ticks: ClosedRange<Int>) throws -> GlyphTheme {
             bakes += 1
             return try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
         }
         let theme = try bake(film.ticks)
-        let frames = try filmed(theme: theme, options: options, signalsAt: signalsAt, film: film)
-        return (frames, said(theme: theme, options: options), bakes)
+        let frames = try filmed(theme: theme, options: windowed, signalsAt: signalsAt, film: film, write: write)
+        return (frames, said(theme: theme, options: windowed), bakes)
     }
 
-    /// The one loop both films share: the ticks `film` shows, from one run of a theme already baked for them, each
-    /// encoded with the prose test over it when the options ask for text.
-    private static func filmed(theme: GlyphTheme, options: ShotOptions, signalsAt: Double, film: GlyphFilm) throws
-        -> [(tick: Int, png: Data)]
-    {
-        try Shot.withRenderer { renderer -> [(tick: Int, png: Data)] in
+    /// The one loop the film runs: the ticks `film` shows, from one run of a theme already baked for them, each
+    /// encoded with the prose test over it when the options ask for text and written before the next is drawn.
+    private static func filmed(
+        theme: GlyphTheme, options: ShotOptions, signalsAt: Double, film: GlyphFilm, write: (Int, Data) throws -> Void
+    ) throws -> Int {
+        try Shot.withRenderer { renderer -> Int in
             let run = try GlyphShotRun(theme: theme, options: options, signalsAt: signalsAt)
-            return try film.shown.map { tick in
-                let image = try run.draw(tick: tick, still: false, renderer: renderer)
-                let rim = options.text ? run.scene.textRim(at: options.at) : nil
-                return (tick, try Shot.encode(try picture(image, text: rim, options: options)))
+            var written = 0
+            for tick in film.shown {
+                do {
+                    let image = try run.draw(tick: tick, still: false, renderer: renderer)
+                    let rim = options.text ? run.scene.textRim(at: options.at) : nil
+                    try write(tick, try Shot.encode(try picture(image, text: rim, options: options)))
+                } catch {
+                    throw StudioError("film: tick \(tick) failed after \(written) frame\(written == 1 ? "" : "s") written: \(error)")
+                }
+                written += 1
             }
+            return written
         }
     }
 
@@ -411,52 +424,71 @@ final class GlyphShotRun {
     }
 }
 
-/// A film's ticks: `--film <from>:<to>` in the scene's ticks (24 a second), both whole numbers from 0 with `to` not
-/// before `from`, and `--every <ticks>` between two frames shown, 1 when not given.
+/// A film as `clip` counts one: `--film --from <s> --to <s>` in the scene's seconds, `to` not before `from`, and
+/// `--every <ticks>` between two frames shown (24 ticks a second), 1 when not given. `--at` is the world at `from`.
 public struct GlyphFilm: Equatable, Sendable {
     /// The most frames a film shows, an hour at 24 frames a second.
     public static let longest = 24 * 3600
 
-    public var ticks: ClosedRange<Int>
+    public var from: Double
+    public var to: Double
     public var every: Int
 
-    public init(ticks: ClosedRange<Int>, every: Int = 1) {
-        self.ticks = ticks
+    public init(from: Double, to: Double, every: Int = 1) {
+        self.from = from
+        self.to = to
         self.every = max(every, 1)
+    }
+
+    /// The scene ticks the seconds fall on.
+    public var ticks: ClosedRange<Int> {
+        let first = GlyphShot.tick(of: from)
+        return first...max(first, GlyphShot.tick(of: to))
     }
 
     /// The ticks shown, rising: the first, then every `every` up to the last.
     public var shown: [Int] { Array(stride(from: ticks.lowerBound, through: ticks.upperBound, by: every)) }
 
-    /// Takes `--film` and `--every` and their values out of `arguments`, leaving the rest; nil when there is no
-    /// `--film`. Throws, naming the flag, for a value it cannot read or for `--every` without `--film`.
+    /// Takes `--film`, `--from`, `--to` and `--every` and their values out of `arguments`, leaving the rest; nil when
+    /// there is no `--film`. Throws, naming the flag, for a value it cannot read, for `--every`, `--from` or `--to`
+    /// without `--film`, for the old `--film <from>:<to>` and for `--time`, which the film's `--from` replaces.
     public static func take(from arguments: inout [String]) throws -> GlyphFilm? {
         func value(_ flag: String) throws -> String? {
             guard let at = arguments.firstIndex(of: flag) else { return nil }
-            guard at + 1 < arguments.count else { throw ShotOptionsError("\(flag) needs a value") }
+            guard at + 1 < arguments.count, !arguments[at + 1].hasPrefix("--") else { throw ShotOptionsError("\(flag) needs a value") }
             let value = arguments[at + 1]
             arguments.removeSubrange(at...(at + 1))
             return value
         }
-        let range = try value("--film"), stepText = try value("--every")
-        guard let range else {
-            if stepText != nil { throw ShotOptionsError("--every needs --film") }
+        guard let film = arguments.firstIndex(of: "--film") else {
+            for flag in ["--every", "--from", "--to"] where arguments.contains(flag) { throw ShotOptionsError("\(flag) needs --film") }
             return nil
         }
-        let parts = range.split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
-        guard parts.count == 2, let from = parts[0], let to = parts[1], from >= 0, to >= from else {
-            throw ShotOptionsError("--film: \(range) is not ticks <from>:<to> like 0:72")
+        if film + 1 < arguments.count, !arguments[film + 1].hasPrefix("--") {
+            throw ShotOptionsError("--film takes no value now: give `--film --from <s> --to <s>`")
         }
+        arguments.remove(at: film)
+        if arguments.contains("--time") { throw ShotOptionsError("--time with --film: the film's --from is its time") }
+        func seconds(_ flag: String) throws -> Double {
+            guard let text = try value(flag) else { throw ShotOptionsError("--film needs \(flag) <s>: give `--film --from <s> --to <s>`") }
+            guard let number = Double(text), number.isFinite, number >= 0 else {
+                throw ShotOptionsError("\(flag): \(text) is not seconds from 0")
+            }
+            return number
+        }
+        let from = try seconds("--from"), to = try seconds("--to")
+        guard to >= from else { throw ShotOptionsError("--to \(to) is before --from \(from)") }
         var every = 1
-        if let stepText {
+        if let stepText = try value("--every") {
             guard let step = Int(stepText), step >= 1 else { throw ShotOptionsError("--every: \(stepText) is not ticks from 1") }
             every = step
         }
-        let film = GlyphFilm(ticks: from...to, every: every)
+        let result = GlyphFilm(from: from, to: to, every: every)
         // Counted before the ticks are listed, so a film of a vast span is refused without being laid out.
-        guard (to - from) / every + 1 <= longest else {
-            throw ShotOptionsError("--film: \(range) shows over \(longest) frames")
+        let span = result.ticks
+        guard (span.upperBound - span.lowerBound) / every + 1 <= longest else {
+            throw ShotOptionsError("--film: \(from) to \(to) s shows over \(longest) frames")
         }
-        return film
+        return result
     }
 }

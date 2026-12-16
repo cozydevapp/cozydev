@@ -112,9 +112,10 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   a folder under its state folder, a row of numbers and a picture of each, and `frames <folder> --out <dir>` makes
   them whole frames: a ride or a hand-over seen tick by tick in the app, where `clip` is the tool's. It costs about
   0.04 ms of scene GPU a frame and the app's CPU from 12 % to 35 % while it runs.
-- For a glyph theme the tool has its own film: `shot <theme folder> --film <from>:<to> [--every <n>] --out <folder>`
-  bakes once and writes one PNG a tick shown, `tick-<n>.png`, in the scene's ticks (24 a second). It holds every
-  frame in memory until it writes, so give a long span `--every`. A glyph theme's `shot`, `look`, `clip` and `moments`
+- For a glyph theme the tool has its own film: `shot <theme folder> --film --from <s> --to <s> [--every <ticks>] --out <folder>`
+  bakes once and writes one PNG a tick shown, `tick-<n>.png`, as each is drawn, counting seconds as `clip` does
+  (`--every` is in ticks, 24 a second); `--at` is the world at `--from`, so a film from just before an event plays it.
+  A film that fails partway leaves the frames before it on disk. A glyph theme's `shot`, `look`, `clip` and `moments`
   take `--value <name>=<value>`, and its moments may pin a number or fire an event in a step (`number waited 30`,
   `fire meteor`) and expect `in:<number>:<from>:<to>`.
   Its `look` and `clip` with a moment also take `--moments <file>` (the MCP's `moments`): a moments file other than the

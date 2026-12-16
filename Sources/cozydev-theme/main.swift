@@ -226,13 +226,11 @@ case "shot", "sheet":
             if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
             if let film {
                 // One bake for the whole film, said once with how the window is drawn.
-                let filmed = try GlyphShot.film(
-                    folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film, values: values)
                 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-                for frame in filmed.frames {
-                    try frame.png.write(to: out.appendingPathComponent("tick-\(frame.tick).png"), options: .atomic)
-                }
-                let frames = "\(filmed.frames.count) frame\(filmed.frames.count == 1 ? "" : "s")"
+                let filmed = try GlyphShot.film(
+                    folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film, values: values
+                ) { tick, png in try png.write(to: out.appendingPathComponent("tick-\(tick).png"), options: .atomic) }
+                let frames = "\(filmed.frames) frame\(filmed.frames == 1 ? "" : "s")"
                 let bakes = "\(filmed.bakes) bake\(filmed.bakes == 1 ? "" : "s")"
                 print("shot: wrote \(frames) in \(out.path) (\(filmed.said); \(bakes))")
                 exit(0)
