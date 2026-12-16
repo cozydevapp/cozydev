@@ -56,6 +56,11 @@ why each matters):
   one colour edge to edge, no lattice shows, and no seam where the canvas ends.
 - **A cloud in characters in every density.** A denser grid has fewer points a cell: look for holes in it.
 
+## Drawing in tone
+
+- Is every face dithered in the theme's one language, and does a growing form only gain points, never move them?
+- Does the subject read at the whole window's size and at every angle it turns through, and does a wait or an urgency show as light and slowness, never as bars?
+
 ## Solid things written in materials
 
 What the eye checks in a theme whose solids are clouds in characters, in night, dusk and day (`build.md`, "Solid

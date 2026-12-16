@@ -596,6 +596,24 @@ round them is a model:
 - A letter's weight is fixed: a `|` is about a fifth of its cell wide, the references' about a third.
 - 32 materials: kinds times directions fill them, and soft areas then band.
 
+## Drawing in tone
+
+- **One drawing language.** In a theme drawn in dots, a face drawn flat reads as a second picture laid over the first:
+  the crystal's faces looked cut out until each got a ramp of its own in dither and a dithered lit edge.
+- **A cloud of points is added to, never moved.** A form that grows (the crystal's druse) places new points and
+  leaves the old ones where they stand, so every step is a whole form; points that slide read as a swarm.
+- **Size is judged at the window's size.** The crystal sat small and low and only the whole 960 x 600 frame showed it;
+  a form must read at every angle it turns through (a new day's seed: 25 pt at each) and a fine stroke, such as frost
+  needles, at the frame's size and not in a crop.
+- **A figure reads by contrast and form, not by size.** The crystal's man was lifted by lighter clothes and a lit
+  edge, not made larger.
+- **Light goes through the dots.** A source lights the tone of what it reaches (`takes`); a second drawn light beside
+  it reads as another source.
+- **Worry stays out of the window.** The tarn's and the crystal's wait and urgency never became bars, stripes or a
+  flaring edge: hard red strips read as an alarm. The red goes into the source's own halo, and a wait is a slowing.
+- **Count the caps while drawing.** The crystal filled 32 surfaces, a 24-deep stack and a file near 6 MiB; give each
+  form the fewest surfaces it can do with.
+
 ## Learned in Sea Railway
 
 - **The first theme built straight through with the studio's tools** (Sea Railway's write-up, 2026-11-18): two judges
