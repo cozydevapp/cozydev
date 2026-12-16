@@ -324,15 +324,24 @@ public enum GlyphMoments {
             + (words.isEmpty ? "nothing" : words.map(Printable.atom).joined(separator: ", "))
     }
 
-    /// What a moment pinned, as its landed line says it: the numbers of the run's last sample as `number:<name>=<v>`, and
-    /// each `fire <event>` step applied by then as `fired:<event>@<s>`.
+    /// What a moment pinned, as its landed line says it: each number a `number <name> <value>` step applied by then set
+    /// and no later `number <name> off` let go, as the run's last sample holds it (`number:<name>=<v>`), and each
+    /// `fire <event>` step applied by then as `fired:<event>@<s>`. The numbers the scene reads but the moment did not
+    /// set are left out.
     static func pinned(_ run: GlyphMomentRun) -> [String] {
-        let numbers = (run.samples.last?.state ?? []).filter { $0.hasPrefix(GlyphScene.numberPrefix) }
-        let fired = run.appliedSteps.compactMap { step -> String? in
-            let words = step.word.split(separator: " ").map(String.init)
-            guard words.count == 2, words[0] == "fire" else { return nil }
-            return "fired:\(words[1])@\(Expectations.plain(step.seconds))"
+        var set: [String] = []
+        var fired: [String] = []
+        for step in run.appliedSteps {
+            let words = step.word.split(whereSeparator: \.isWhitespace).map(String.init)
+            if words.count == 2, words[0] == "fire" {
+                fired.append("fired:\(words[1])@\(Expectations.plain(step.seconds))")
+            } else if words.count == 3, words[0] == "number" {
+                set.removeAll { $0 == words[1] }
+                if words[2] != "off" { set.append(words[1]) }
+            }
         }
+        let state = run.samples.last?.state ?? []
+        let numbers = set.compactMap { name in state.first { $0.hasPrefix(GlyphScene.numberPrefix + name + "=") } }
         return numbers + fired
     }
 

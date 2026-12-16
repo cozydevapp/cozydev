@@ -172,6 +172,8 @@ import Testing
             folder: folder.url, moment: "pinned", tick: 72, region: "window", out: out.appendingPathComponent("look"))
         let landed = try #require(look.text.split(separator: "\n").first.map(String.init))
         #expect(landed.contains("number:worked=12") && landed.contains("fired:owl@1"), "\(look.text)")
+        // A number the scene reads but the moment did not set is not said to be pinned.
+        #expect(!landed.contains("number:activity="), "\(look.text)")
         // A moment that fires nothing before the tick says nothing of it.
         let early = try GlyphStudio.look(
             folder: folder.url, moment: "pinned", tick: 12, region: "window", out: out.appendingPathComponent("early"))
