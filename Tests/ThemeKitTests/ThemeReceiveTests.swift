@@ -673,4 +673,15 @@ private func named(
         #expect(paths.contains("Themes/bundled.json") && paths.contains("Themes/COMMUNITY.md"), "\(paths)")
         #expect(try git("status", "--porcelain") == "")
     }
+
+    /// A stranger's moments file with a field this reader does not know is still received: the check says it was
+    /// passed over, and the moment is judged without it.
+    @Test func aReceivedThemesUnknownFieldIsANoteNotARefusal() throws {
+        let moments = #"{"moments": [{"name": "m", "at": "2026-10-26T13:00", "size": "full"}]}"#
+        let data = try GoodFile.shared.get().changed { $0.files[Moments.fileName] = moments }
+        let checkout = try ReceiveCheckout()
+        let output = try receive(data, in: checkout)
+        #expect(output.text.contains("ignored: moments.json: the moment m has no field \"size\""), "\(output.text)")
+        #expect(!output.text.contains("is not {\"moments\""), "\(output.text)")
+    }
 }

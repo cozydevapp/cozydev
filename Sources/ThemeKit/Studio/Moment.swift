@@ -1,3 +1,4 @@
+import CozyCore
 import Foundation
 
 /// A recipe for one moment of a theme, as its `moments.json` holds it: the scene's day, its world, where he starts,
@@ -68,6 +69,114 @@ public struct Moment: Codable, Equatable {
         self.pending = pending
     }
 
+    /// Every field of a moment, which is all `moments.json` may hold in one.
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case name, about, at, weather, place, speed, motion, sizes, textRight, start, steps, watch, watches, expect
+        case reads, sets, siblings, agent, hours, pending
+    }
+
+    /// A decoder's `userInfo` key: set to true only by the receive path, which takes a stranger's moments file and
+    /// says an unknown field in a note instead of refusing the file. Every other reader is strict.
+    public static let lenient = CodingUserInfoKey(rawValue: "cozydev.moment.lenient")!
+    /// A decoder's `userInfo` key holding a `Notes` that a lenient read puts its unknown-field notes in.
+    public static let notes = CodingUserInfoKey(rawValue: "cozydev.moment.notes")!
+
+    /// The notes a lenient read leaves.
+    public final class Notes {
+        public var lines: [String] = []
+        public init() {}
+    }
+
+    /// A field a moment does not have, with where it was met; the reader that knows the file puts its name before.
+    public struct UnknownField: Error, CustomStringConvertible {
+        public var moment: String
+        public var place: String
+        public var key: String
+        public var fields: [String]
+        public var description: String {
+            let where_ = place.isEmpty ? "" : " in \(place)"
+            let head = "the moment \(Printable.name(moment)) has no field \(Printable.quoted(key))\(where_)"
+            return head + "; its fields are " + fields.joined(separator: ", ")
+        }
+    }
+
+    private struct AnyKey: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { nil }
+    }
+
+    /// The keys an object holds, whatever it is, so that a nested type's keys can be held to its own list.
+    private struct KeysOf: Decodable {
+        var keys: [String]
+        init(from decoder: Decoder) throws {
+            keys = (try? decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue)) ?? []
+        }
+    }
+
+    private struct RegionKeys: Decodable {
+        var regions: [KeysOf]?
+    }
+
+    /// Decodes a moment, refusing a field it has no key for, at the top and in `start`, `steps`, `watch`, `watches`,
+    /// `expect`, `agent` and a region, unless the decoder is lenient.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        about = try c.decodeIfPresent(String.self, forKey: .about)
+        at = try c.decodeIfPresent(String.self, forKey: .at)
+        weather = try c.decodeIfPresent(String.self, forKey: .weather)
+        place = try c.decodeIfPresent(String.self, forKey: .place)
+        speed = try c.decodeIfPresent(Double.self, forKey: .speed)
+        motion = try c.decodeIfPresent(String.self, forKey: .motion)
+        sizes = try c.decodeIfPresent([String].self, forKey: .sizes)
+        textRight = try c.decodeIfPresent(TextRight.self, forKey: .textRight)
+        start = try c.decodeIfPresent(Start.self, forKey: .start)
+        steps = try c.decodeIfPresent([Step].self, forKey: .steps)
+        watch = try c.decodeIfPresent(Watch.self, forKey: .watch)
+        watches = try c.decodeIfPresent([Watch].self, forKey: .watches)
+        expect = try c.decodeIfPresent([Expectation].self, forKey: .expect)
+        reads = try c.decodeIfPresent([String].self, forKey: .reads)
+        sets = try c.decodeIfPresent([String].self, forKey: .sets)
+        siblings = try c.decodeIfPresent([String].self, forKey: .siblings)
+        agent = try c.decodeIfPresent([AgentStep].self, forKey: .agent)
+        hours = try c.decodeIfPresent(String.self, forKey: .hours)
+        pending = try c.decodeIfPresent(String.self, forKey: .pending)
+
+        func hold<K: CodingKey & CaseIterable>(_ found: [String], to keys: K.Type, _ place: String) throws {
+            let known = keys.allCases.map(\.stringValue)
+            guard let key = found.first(where: { !known.contains($0) }) else { return }
+            let error = UnknownField(moment: name, place: place, key: key, fields: known)
+            if decoder.userInfo[Moment.lenient] as? Bool == true {
+                (decoder.userInfo[Moment.notes] as? Notes)?.lines.append(error.description)
+            } else {
+                throw error
+            }
+        }
+        func holdEach<K: CodingKey & CaseIterable, T: Decodable>(
+            _ type: T.Type, _ key: CodingKeys, to keys: K.Type
+        ) throws {
+            guard let found = try c.decodeIfPresent([KeysOf].self, forKey: key) else { return }
+            for (i, one) in found.enumerated() { try hold(one.keys, to: keys, "\(key.stringValue)[\(i)]") }
+        }
+        try hold(try decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue), to: CodingKeys.self, "")
+        if let found = try c.decodeIfPresent(KeysOf.self, forKey: .start) { try hold(found.keys, to: Start.CodingKeys.self, "start") }
+        try holdEach(Step.self, .steps, to: Step.CodingKeys.self)
+        try holdEach(Expectation.self, .expect, to: Expectation.CodingKeys.self)
+        try holdEach(AgentStep.self, .agent, to: AgentStep.CodingKeys.self)
+        if let found = try c.decodeIfPresent(KeysOf.self, forKey: .watch) { try hold(found.keys, to: Watch.CodingKeys.self, "watch") }
+        try holdEach(Watch.self, .watches, to: Watch.CodingKeys.self)
+        if let one = try c.decodeIfPresent(RegionKeys.self, forKey: .watch) {
+            for (j, region) in (one.regions ?? []).enumerated() { try hold(region.keys, to: Region.Keys.self, "watch.regions[\(j)]") }
+        }
+        for (i, each) in (try c.decodeIfPresent([RegionKeys].self, forKey: .watches) ?? []).enumerated() {
+            for (j, region) in (each.regions ?? []).enumerated() {
+                try hold(region.keys, to: Region.Keys.self, "watches[\(i)].regions[\(j)]")
+            }
+        }
+    }
+
     /// The text's right edge a moment gives: a number of points (`720`), or `"none"`, no strip, so that nothing fades
     /// under the text, as a `shot` without `--text-right`.
     public enum TextRight: Codable, Equatable {
@@ -125,6 +234,7 @@ public struct Moment: Codable, Equatable {
     /// One thing an agent does, at a second after the play begins on the wall clock: a hook, a status line's context
     /// or an OSC 7501 report. Exactly one of `hook`, `context` and `report` is given.
     public struct AgentStep: Codable, Equatable {
+        enum CodingKeys: String, CodingKey, CaseIterable { case at, hook, tool, context, report }
         /// Seconds after the play begins, 0 to `Moments.longestAgentRun`.
         public var at: Double
         /// SessionStart, SessionEnd, UserPromptSubmit, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart,
@@ -149,6 +259,7 @@ public struct Moment: Codable, Equatable {
     /// Where he stands as the run begins, in a pose, and which way he faces; and the context's tenths laid out
     /// from the first frame.
     public struct Start: Codable, Equatable {
+        enum CodingKeys: String, CodingKey, CaseIterable { case place, pose, facingRight, tenths, yields, carry }
         public var place: String
         public var pose: String
         public var facingRight: Bool?
@@ -177,6 +288,7 @@ public struct Moment: Codable, Equatable {
 
     /// One of the remote's words, given at a second or when the state allows.
     public struct Step: Codable, Equatable {
+        enum CodingKeys: String, CodingKey, CaseIterable { case at, when, within, wait, `do` }
         /// At this second, or
         public var at: Double?
         /// when these atoms hold,
@@ -200,6 +312,7 @@ public struct Moment: Codable, Equatable {
 
     /// The seconds to look at, and where.
     public struct Watch: Codable, Equatable {
+        enum CodingKeys: String, CodingKey, CaseIterable { case from, to, regions }
         public var from: Double
         public var to: Double
         public var regions: [Region]?
@@ -227,7 +340,7 @@ public struct Moment: Codable, Equatable {
         /// counts them; it lies wholly inside the frame.
         case box(x: Int, y: Int, width: Int, height: Int)
 
-        private enum Keys: String, CodingKey { case item, place, margin, fromRight, up, width, height, x, y }
+        enum Keys: String, CodingKey, CaseIterable { case item, place, margin, fromRight, up, width, height, x, y }
 
         public init(from decoder: Decoder) throws {
             if let single = try? decoder.singleValueContainer(), let text = try? single.decode(String.self) {
@@ -285,6 +398,7 @@ public struct Moment: Codable, Equatable {
 
     /// Atoms that should hold: at one second, at some moment by a second, within a while of a step, or never.
     public struct Expectation: Codable, Equatable {
+        enum CodingKeys: String, CodingKey, CaseIterable { case at, by, after, within, never, from, holds }
         /// Holds on the first sample at or after this second (in a run, the tick `look --time` lands on), or
         public var at: Double?
         /// at some moment at or before this second, or

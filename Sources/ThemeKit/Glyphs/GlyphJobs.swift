@@ -177,6 +177,8 @@ public enum GlyphJobs {
             return try JSONDecoder().decode([GlyphJob].self, from: Data(text.utf8))
         } catch let error as StudioError {
             throw error
+        } catch let error as Moment.UnknownField {
+            throw StudioError("\(file.lastPathComponent): \(error)")
         } catch {
             throw StudioError(
                 "\(file.lastPathComponent) is not a list of jobs [{\"name\": \"…\", \"moment\": …, \"draw\": \"still\", …}]: "

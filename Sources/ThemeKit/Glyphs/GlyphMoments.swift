@@ -88,6 +88,33 @@ public enum GlyphMoments {
         }
     }
 
+    /// The names of the numbers a theme reads: those its conditions (`in:<number>:<from>:<to>`) and its follows name,
+    /// and the moonlight where a meteor falls, which thins them (`GlyphConditions.stamp`).
+    static func numbersRead(by theme: GlyphTheme) -> Set<String> {
+        var numbers = Set<String>()
+        func atoms(_ list: [String]) {
+            for text in list { if case .within(let number, _, _)? = GlyphAtom.parse(text)?.atom { numbers.insert(number.rawValue) } }
+        }
+        func source(_ source: GlyphSource) {
+            switch source {
+            case .number(let number): numbers.insert(number.rawValue)
+            case .pulse(let event, _): if event == GlyphEvent.meteor.rawValue { numbers.insert(GlyphNumber.moonlight.rawValue) }
+            case .holds(let list): atoms(list)
+            }
+        }
+        for entry in theme.stack {
+            atoms(entry.when)
+            switch entry {
+            case .field(_, _, _, let follows):
+                for follow in follows { if let follow = follow.follow { source(follow.of) } }
+            case .layer(let layer):
+                if layer.on == GlyphEvent.meteor.rawValue { numbers.insert(GlyphNumber.moonlight.rawValue) }
+                for follow in layer.follows { source(follow.follow.of) }
+            }
+        }
+        return numbers
+    }
+
     /// What is wrong with the moment, one line each; empty when nothing is.
     static func problems(_ moment: Moment, theme: GlyphTheme) -> [String] {
         var found: [String] = []
@@ -148,6 +175,10 @@ public enum GlyphMoments {
             }
         }
 
+        // What `fire` and `number` may name: the engine's events and the theme's own, and the numbers it reads.
+        let builtIns = Set(GlyphEvent.allCases.map(\.rawValue)), ownEvents = Set(theme.events.map(\.name))
+        let read = numbersRead(by: theme).intersection(SceneSignals.pinned)
+
         // The steps.
         let steps = moment.steps ?? []
         if steps.count > Moments.mostSteps { found.append("\(steps.count) steps, at most \(Moments.mostSteps)") }
@@ -181,6 +212,18 @@ public enum GlyphMoments {
                 found.append("steps[\(i)]: \(Printable.name(first)) moves nothing a glyph theme reads")
             }
             if case .place(nil) = command { found.append("place off would unpin the recipe's world") }
+            switch command {
+            case .fire(let event) where !builtIns.contains(event) && !ownEvents.contains(event):
+                found.append(
+                    "steps[\(i)]: fire \(Printable.name(event)): the theme has no event of that name; the engine's are "
+                        + builtIns.sorted().joined(separator: ", ") + (ownEvents.isEmpty
+                        ? ", and the theme has none of its own" : ", the theme's own are " + ownEvents.sorted().joined(separator: ", ")))
+            case .number(let name, _) where !read.contains(name):
+                found.append(
+                    "steps[\(i)]: number \(Printable.name(name)): nothing in the theme reads it, so pinning it changes "
+                        + "nothing; the theme reads " + (read.isEmpty ? "no number a moment can pin" : read.sorted().joined(separator: ", ")))
+            default: break
+            }
         }
 
         // What to watch.

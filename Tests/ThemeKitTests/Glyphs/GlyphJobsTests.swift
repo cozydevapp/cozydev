@@ -338,4 +338,13 @@ import Testing
             #expect(error?.message.contains("job t:") == true, "\(draw): \(error?.message ?? "")")
         }
     }
+
+    @Test func aJobsInlineMomentWithAnUnknownFieldIsRefused() throws {
+        let file = Self.out("inline").appendingPathExtension("json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try #"[{"name": "a", "moment": {"name": "x", "at": "2026-12-21T22:00", "size": "full"}, "draw": "still", "ticks": [1]}]"#
+            .write(to: file, atomically: true, encoding: .utf8)
+        let error = #expect(throws: StudioError.self) { try GlyphJobs.load(file) }
+        #expect(error?.message.contains("the moment x has no field \"size\"") == true, "\(error?.message ?? "")")
+    }
 }

@@ -541,19 +541,19 @@ extension StageOptions {
     }
 
     /// A saved moment takes the place of one of its name, or goes last, and the file's other moments stay as they
-    /// were, keys the tool does not read among them.
+    /// were. A file with a field the tool does not read is not written into: it is refused, as every reader refuses it.
     @Test func aSavedMomentIsWrittenInPlaceOrLast() throws {
-        let folder = try themed(#"{"moments": [{"name": "a", "at": "2026-10-26T13:00", "later": 1}, {"name": "b", "at": "2026-10-26T14:00"}]}"#)
+        let folder = try themed(#"{"moments": [{"name": "a", "at": "2026-10-26T13:00", "about": "old"}, {"name": "b", "at": "2026-10-26T14:00"}]}"#)
         #expect(try Studio.write(Moment(name: "a", about: "saved from the app", at: "2026-10-26T15:00"), into: folder)?.name == "a")
         #expect(try Studio.write(Moment(name: "c", about: "saved from the app", at: "2026-10-26T16:00"), into: folder) == nil)
         let moments = try Moments.load(theme: folder)
         #expect(moments.map(\.name) == ["a", "b", "c"])
         #expect(moments[0].at == "2026-10-26T15:00" && moments[1].at == "2026-10-26T14:00")
         let text = try String(contentsOf: folder.appendingPathComponent(Moments.fileName), encoding: .utf8)
-        #expect(!text.contains("later"))                   // the replaced one is the saved one, whole
-        let kept = try themed(#"{"moments": [{"name": "a", "at": "2026-10-26T13:00", "later": 1}]}"#)
-        try Studio.write(Moment(name: "c"), into: kept)
-        #expect(try String(contentsOf: kept.appendingPathComponent(Moments.fileName), encoding: .utf8).contains("\"later\""))
+        #expect(!text.contains("\"old\""))                  // the replaced one is the saved one, whole
+        let unknown = try themed(#"{"moments": [{"name": "a", "at": "2026-10-26T13:00", "later": 1}]}"#)
+        let error = #expect(throws: StudioError.self) { try Studio.write(Moment(name: "c"), into: unknown) }
+        #expect(error?.message.contains("has no field \"later\"") == true, "\(error?.message ?? "")")
     }
 
     /// The whole command against an app on a real socket, in real time: a short moment of tiny's staged, compared

@@ -19,14 +19,16 @@ enum MomentChecks {
         func fail(_ detail: String) -> Finding { Finding(rule: rule, severity: .fail, detail: detail) }
         let moments: [Moment]
         let taken: Set<String>
+        var unknown: [String] = []
         do {
-            moments = try source.map { try Moments.load(file: $0) } ?? Moments.load(theme: theme)
+            (moments, unknown) = try Moments.read(file: source ?? theme.appendingPathComponent(Moments.fileName))
             taken = Set(try Moments.all(theme: theme, doc: doc, file: source).filter { $0.origin != .theme }.map(\.moment.name))
         } catch let error as MomentsError {
             return [fail(error.message)]
         }
 
-        var findings: [Finding] = []
+        // A stranger's file read leniently: what the reader passed over is said, and the moment is still judged.
+        var findings: [Finding] = unknown.map { Finding(rule: rule, severity: .warn, detail: "ignored: \($0)") }
         var holding = 0, leftToTheApp = 0, waiting = 0
         // A `by` over 0 that held on the run's first tick (its second 0) would have held at any second it named.
         var fromTheFirstFrame: [String] = []

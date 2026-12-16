@@ -181,4 +181,28 @@ import Testing
         let clip = try GlyphStudio.clip(folder: folder.url, moment: "pinned", region: "window", out: out.appendingPathComponent("clip"))
         #expect(clip.text.contains("number:worked=12") && clip.text.contains("fired:owl@1"), "\(clip.text)")
     }
+
+    @Test func aGlyphMomentFiringAnEventTheThemeHasNotIsLinted() throws {
+        func fires(_ event: String) -> [Finding] {
+            GlyphMoments.lint(
+                Moment(name: "f", at: "2026-12-21T22:00", steps: [Moment.Step(at: 1, do: "fire \(event)")]), theme: Self.theme)
+        }
+        #expect(fires("meteor").isEmpty, "\(fires("meteor"))")
+        let lint = fires("owll")
+        #expect(lint.count == 1 && lint[0].detail.contains("the theme has no event of that name"), "\(lint)")
+    }
+
+    @Test func aGlyphMomentPinningANumberTheThemeDoesNotReadIsLinted() throws {
+        // tiny reads no number; a theme with a `in:waited` layer reads `waited`, and only that.
+        func pins(_ word: String, in theme: GlyphTheme) -> [Finding] {
+            GlyphMoments.lint(
+                Moment(name: "p", at: "2026-12-21T22:00", steps: [Moment.Step(at: 1, do: word)]), theme: theme)
+        }
+        let lint = pins("number worked 3", in: Self.theme)
+        #expect(lint.count == 1 && lint[0].detail.contains("nothing in the theme reads it"), "\(lint)")
+        let folder = try Self.waiting()
+        let waiting = try GlyphBake.theme(folder: folder.url, loopTicks: 0...0)
+        #expect(pins("number waited 30", in: waiting).isEmpty)
+        #expect(pins("number worked 3", in: waiting).count == 1)
+    }
 }

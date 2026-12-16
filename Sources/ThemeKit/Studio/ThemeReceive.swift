@@ -217,6 +217,18 @@ public enum ThemeReceive {
         page: (URL, URL) throws -> Void = ThemeReceive.page,
         git: ([String], URL) throws -> String = ThemeReceive.git
     ) throws -> StudioOutput {
+        // A stranger's moments file is read leniently: an unknown field in it is a note in the check's lines, not a
+        // refusal of the whole reception.
+        try Moments.leniently {
+            try receive(source: source, accept: accept, home: home, github: github, cost: cost, page: page, git: git)
+        }
+    }
+
+    private static func receive(
+        source: Source, accept: Bool, home: ToolHome, github: GitHub,
+        cost: (URL, ShotOptions) throws -> CostReport, page: (URL, URL) throws -> Void,
+        git: ([String], URL) throws -> String
+    ) throws -> StudioOutput {
         let checkout = try home.checkout(for: "receive")
         let fetched = try fetch(source, github: github)
         if accept { return try accepting(fetched, checkout: checkout, home: home, github: github, git: git) }

@@ -430,4 +430,50 @@ import Testing
     }
 
     private static func fails(_ findings: [Finding]) -> [Finding] { findings.filter { $0.severity == .fail } }
+
+    /// The globe probe's typo: `size` for `sizes` passed `moments --lint` and was never read.
+    @Test func aMomentWithAFieldTheReaderDoesNotKnowIsRefusedNamingIt() throws {
+        let top = #"{"moments": [{"name": "m", "at": "2026-10-26T13:00", "size": "full"}]}"#
+        let error = #expect(throws: MomentsError.self) { try Moments.load(theme: themed(top)) }
+        let said = error?.message ?? ""
+        #expect(said.hasPrefix("moments.json: the moment m has no field \"size\""), "\(said)")
+        #expect(said.contains("sizes"), "its fields are listed: \(said)")
+        let inStep = #"{"moments": [{"name": "m", "at": "2026-10-26T13:00", "steps": [{"at": 1, "do": "signal done", "when2": 3}]}]}"#
+        let nested = #expect(throws: MomentsError.self) { try Moments.load(theme: themed(inStep)) }
+        #expect(nested?.message.contains("\"when2\" in steps[0]") == true, "\(nested?.message ?? "")")
+        let inRegion = #"{"moments": [{"name": "m", "at": "2026-10-26T13:00", "watch": {"from": 0, "to": 2, "regions": [{"item": "x", "marginn": 3}]}}]}"#
+        #expect(throws: MomentsError.self) { try Moments.load(theme: themed(inRegion)) }
+    }
+
+    /// A guard: a file that no longer reads would be found here, not by the person who opens the theme.
+    @Test func everyMomentsFileInThemesAndSamplesStillReads() throws {
+        var read = 0
+        for top in ["Themes", "Samples"] {
+            let folder = repo.appendingPathComponent(top)
+            for name in try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() {
+                let file = folder.appendingPathComponent(name).appendingPathComponent(Moments.fileName)
+                guard FileManager.default.fileExists(atPath: file.path) else { continue }
+                do { _ = try Moments.load(file: file) } catch { Issue.record("\(top)/\(name): \(error)") }
+                read += 1
+            }
+        }
+        #expect(read > 0)
+    }
+
+    @Test func aStrangersFileReadLenientlyGivesTheUnknownFieldAsANote() throws {
+        let top = #"{"moments": [{"name": "m", "at": "2026-10-26T13:00", "size": "full"}]}"#
+        let file = try themed(top).appendingPathComponent(Moments.fileName)
+        let read = try Moments.leniently { try Moments.read(file: file) }
+        #expect(read.moments.map(\.name) == ["m"])
+        #expect(read.notes.count == 1 && read.notes[0].contains("has no field \"size\""), "\(read.notes)")
+    }
+
+    @Test func aScenesMomentWithANumberOrFireStepIsRefused() throws {
+        let tinyDoc = try TempTheme().bake().doc
+        for word in ["number waited 30", "fire meteor"] {
+            let moment = try recipe(#""at": "2026-10-26T13:00", "steps": [{"at": 1, "do": "\#(word)"}]"#)
+            let problems = Moments.problems(moment, doc: tinyDoc)
+            #expect(problems.contains { $0.contains("glyph theme's word") }, "\(word): \(problems)")
+        }
+    }
 }

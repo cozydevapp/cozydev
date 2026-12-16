@@ -96,7 +96,21 @@ public enum Moments {
 
     /// The moments of a moments file, the theme's or another (`diff --moments`); none when there is no such file.
     public static func load(file url: URL) throws -> [Moment] {
-        guard FileManager.default.fileExists(atPath: url.path) else { return [] }
+        try read(file: url).moments
+    }
+
+    /// True inside `Moments.leniently`: a moments file is read as a stranger's, an unknown field a note and not a
+    /// refusal. Only the receive path sets it.
+    @TaskLocal static var lenient = false
+
+    /// Runs `body` with every moments file read leniently (`Moment.lenient`).
+    static func leniently<T>(_ body: () throws -> T) rethrows -> T {
+        try $lenient.withValue(true, operation: body)
+    }
+
+    /// `load`, with the notes a lenient read leaves, the unknown fields it passed over, each with the file named.
+    static func read(file url: URL) throws -> (moments: [Moment], notes: [String]) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return ([], []) }
         // Read as a bake reads a theme's files: a regular file of at most the cap, before a byte is read.
         let text: String
         do {
@@ -106,8 +120,16 @@ public enum Moments {
         }
         struct File: Decodable { var moments: [Moment] }
         let moments: [Moment]
+        let decoder = JSONDecoder()
+        let notes = Moment.Notes()
+        if lenient {
+            decoder.userInfo[Moment.lenient] = true
+            decoder.userInfo[Moment.notes] = notes
+        }
         do {
-            moments = try JSONDecoder().decode(File.self, from: Data(text.utf8)).moments
+            moments = try decoder.decode(File.self, from: Data(text.utf8)).moments
+        } catch let error as Moment.UnknownField {
+            throw MomentsError("\(url.lastPathComponent): \(error)")
         } catch {
             throw MomentsError("\(url.lastPathComponent) is not {\"moments\": [{\"name\": \"…\", \"at\": \"…\", …}]}: \(Printable.quoted("\(error)"))")
         }
@@ -125,7 +147,7 @@ public enum Moments {
                 throw MomentsError("two moments are called \(moment.name)")
             }
         }
-        return moments
+        return (moments, notes.lines.map { "\(url.lastPathComponent): \($0)" })
     }
 
     /// Whether a moment may be called this: lower-case letters, digits, - and _, at most 64.
@@ -431,6 +453,11 @@ public enum Moments {
             switch command {
             case .now: found.append("now would unpin the recipe's world")
             case .place(nil): found.append("place off would unpin the recipe's world")
+            case .number, .fire:
+                let first = step.do.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? step.do
+                found.append(
+                    "steps[\(i)]: \(first) is a glyph theme's word: a scene has no numbers to pin and no events to fire "
+                        + "by name; its own are the remote's event words")
             default: break
             }
             switch command {
