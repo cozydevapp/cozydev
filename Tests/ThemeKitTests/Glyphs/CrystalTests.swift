@@ -123,30 +123,35 @@ import Testing
     }
 
     /// A new day's crystal reads as a crystal from the room and not as a nub on the stone (it once stood about 15 pt
-    /// over it, a speck at the window's size): with no hours worked, Monday's seed stands at least 25 pt over the root,
-    /// read as the highest pixel in the crystal's box that is of one of the inks of its form's surfaces past their
-    /// darkest (which lies within an ink of the night's air), by night.
+    /// over it, a speck at the window's size, and the low forms, the squat cluster, the comb and the one off its root,
+    /// stood 12 to 22 pt when Monday's stood 28): with no hours worked, every weekday's seed stands at least 25 pt over
+    /// the root, read as the highest pixel in the crystal's box that is of one of the inks of its form's surfaces past
+    /// their darkest (which lies within an ink of the night's air), by night.
     @Test func aNewDaysSeedStandsTallOverTheStone() throws {
         let theme = Self.baked
-        let frame = try Self.frames(["worked": 0, "activity": 0], at: [20 * 24 + 1])[0]
-        let form = try #require(theme.layers.first { $0.name == "crystal-1" && $0.cloud != nil }, "no form crystal-1")
-        let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
-        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
-        let inks = surfaces.flatMap { theme.surfaces[$0].ramp.dropFirst().map { night.colours[$0] } }
         let box = Self.crystalBox
-        let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
-        var top: Double?
-        rows: for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
-            for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
-                let i = (y * frame.width + x) * 4
-                if inks.contains(where: { ink in
-                    abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
-                        && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
-                }) { top = floor - Double(y) / scale; break rows }
+        let night = try #require(theme.inks.stops.min { $0.elevation < $1.elevation })
+        var short: [String] = []
+        for day in 1...7 {
+            let frame = try Self.frames(["worked": 0, "activity": 0, "weekday": Double(day)], at: [20 * 24 + 1])[0]
+            let form = try #require(theme.layers.first { $0.name == "crystal-\(day)" && $0.cloud != nil }, "no form crystal-\(day)")
+            let surfaces = Set((0..<form.cells.count / GlyphCloudPoint.bytes).map { GlyphCloudPoint.at($0, in: form.cells).material })
+            let inks = surfaces.flatMap { theme.surfaces[$0].ramp.dropFirst().map { night.colours[$0] } }
+            let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
+            var top: Double?
+            rows: for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+                for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                    let i = (y * frame.width + x) * 4
+                    if inks.contains(where: { ink in
+                        abs(Int(frame.pixels[i]) - Int(ink.r)) <= Self.sameInk && abs(Int(frame.pixels[i + 1]) - Int(ink.g)) <= Self.sameInk
+                            && abs(Int(frame.pixels[i + 2]) - Int(ink.b)) <= Self.sameInk
+                    }) { top = floor - Double(y) / scale; break rows }
+                }
             }
+            let high = (top ?? Self.root.u) - Self.root.u
+            if high < 25 { short.append("crystal-\(day) \(high) pt") }
         }
-        let high = try #require(top, "no seed in the crystal's box")
-        #expect(high - Self.root.u >= 25, "the seed's top stands \(high - Self.root.u) pt over the root")
+        #expect(short.isEmpty, "seeds under 25 pt over the root: \(short)")
     }
 
     /// Points are only ever added, so the first a form draws are its seed: every one of its first 5 % lies in the
@@ -285,8 +290,9 @@ import Testing
     }
     /// He comes to the stone and stands at it, not out at the next stem's foot (he once stood 22 pt from its flank,
     /// alone, and read as passing by): while he stands during a visit, the nearest of his pixels (those the visit draws,
-    /// against a night without one at the same tick) lies within 3 pt of the stone's widest reach to the right,
-    /// `STONE.x + STONE.rx` in wood.js, and none of them left of it, before the stone.
+    /// against a night without one at the same tick) lies within 3 pt of the stone's right flank in his rows, and none
+    /// of them left of it, before the stone. The flank is the stone's own: the right edge of the stone layer's cells in
+    /// the rows from his feet to his hat, as the bake laid them, so a stone drawn more ragged moves it with him.
     @Test func heStandsAtTheStone() throws {
         let tick = 15 * 24
         func frame(visit: Bool) throws -> RGBAImage {
@@ -297,7 +303,16 @@ import Testing
         }
         let empty = try frame(visit: false), visit = try frame(visit: true)
         let scale = Double(GlyphShot.scale), left = Double(visit.width) / scale - 256, floor = Double(visit.height) / scale
-        let reach = Self.stoneMiddle + Self.stoneReach
+        let stone = try #require(Self.baked.layers.first { $0.name == "stone" }, "no layer stone")
+        let cells = (0..<stone.cells.count / GlyphToneCell.recordBytes).map { GlyphToneCell.at($0, in: stone.cells) }
+        // Tone cells are counted from the canvas's left and its top, which stands over the window's.
+        let canvas = Self.baked.canvas, tone = try #require(canvas.toneCell, "the crystal has no tone")
+        let canvasHeight = Double(canvas.rows * canvas.cell.height)
+        let hat = Int((canvasHeight - Self.manStands.u - Self.manFrame.height) / Double(tone.height))
+        let rows = hat..<Int((canvasHeight - Self.manStands.u) / Double(tone.height))
+        let flankColumn = try #require(cells.filter { $0.coverage > 0 && rows.contains($0.row) }.map(\.column).max(),
+                                       "no stone in his rows")
+        let reach = Double((flankColumn + 1) * tone.width)
         var nearest: Double?
         for y in Int((floor - Self.manStands.u - Self.manFrame.height) * scale)..<Int((floor - Self.manStands.u) * scale) {
             for x in Int((left + Self.stoneBox.x0) * scale)..<visit.width {
@@ -392,7 +407,6 @@ import Testing
     /// ± its reach, from 10 pt under its foot to 4 over its top), and its middle, `STONE.x`.
     static let stoneBox = (x0: 41.0, x1: 197.0, u0: 4.0, u1: 96.0)
     static let stoneMiddle = 118.0
-    static let stoneReach = 75.0
 
     /// The pixels of a box of the canvas that are of one of `inks` (each channel within `sameInk` of it).
     static func ofInk(_ image: RGBAImage, _ inks: [RGB], in box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {

@@ -303,14 +303,17 @@ function druseOnCanvas(p, angle) {
 // the group's last, so a scene with no work day yet shows it: Monday leans left, Tuesday is a squat cluster, Wednesday a
 // twin, Thursday a wide fan, Friday's largest shaft stands off the root leaning, Saturday is a low comb and Sunday the
 // tall spire. Only Sunday's middle shaft stands more than half again over its neighbours.
+// `sprout` is the share of its points a form shows with no hours worked: the least that stands its seed about 25 pt
+// over the root at every angle of its turn, with a point or two to spare. The low forms grow their shafts together from
+// the stone, so their seed is a larger share of them: the comb's is most of it, and it grows from about 27 to 37 pt.
 const FORMS = [
-  { name: "crystal-1", seed: 12, kind: "lean" },
-  { name: "crystal-2", seed: 6, kind: "squat" },
-  { name: "crystal-3", seed: 6, kind: "twin" },
-  { name: "crystal-4", seed: 3, kind: "fan" },
-  { name: "crystal-5", seed: 3, kind: "off" },
-  { name: "crystal-6", seed: 3, kind: "comb" },
-  { name: "crystal-7", seed: 26, kind: "spire" },
+  { name: "crystal-1", seed: 12, kind: "lean", sprout: 0.14 },
+  { name: "crystal-2", seed: 6, kind: "squat", sprout: 0.32 },
+  { name: "crystal-3", seed: 6, kind: "twin", sprout: 0.14 },
+  { name: "crystal-4", seed: 3, kind: "fan", sprout: 0.2 },
+  { name: "crystal-5", seed: 3, kind: "off", sprout: 0.2 },
+  { name: "crystal-6", seed: 3, kind: "comb", sprout: 0.6 },
+  { name: "crystal-7", seed: 26, kind: "spire", sprout: 0.14 },
 ];
 // A form's points, grown once for the bake: the crystal, the urgency's glints and the new day's outline read them.
 const DRUSE_POINTS = {};
@@ -322,12 +325,15 @@ function formPoints(form) {
 // own size, so the lantern beside it and the air over it, which the dust rises through, are never crossed: refused at
 // the bake, read every 6° on every third point, 2 pt inside the box.
 const BOX_MARGIN = 2;
-// The share of a form's points the day's hours show (C8's line): its seed is the first seventh, so a new day's seed
-// shows every thick shaft's first stubs and not one nub, and the tall forms' seed stands about 25 pt over the stone.
+// The share of a form's points the day's hours show (C8's line), from its seed (`sprout`, a seventh for the tall forms)
+// to the whole form at six hours: the tall forms' line as it is written here, each other's the same line laid between
+// its own seed and the whole, so every form grows on the same hours.
 const GROWTH = [[0, 0.14], [1, 0.45], [3, 0.8], [6, 1]];
-const grownShare = (worked) => {
-  for (let k = 1; k < GROWTH.length; k++) {
-    if (worked <= GROWTH[k][0]) return mix(GROWTH[k - 1][1], GROWTH[k][1], (worked - GROWTH[k - 1][0]) / (GROWTH[k][0] - GROWTH[k - 1][0]));
+const growthOf = (form) => GROWTH.map(([w, v]) => [w, form.sprout + (1 - form.sprout) * (v - GROWTH[0][1]) / (1 - GROWTH[0][1])]);
+const grownShare = (form, worked) => {
+  const line = growthOf(form);
+  for (let k = 1; k < line.length; k++) {
+    if (worked <= line[k][0]) return mix(line[k - 1][1], line[k][1], (worked - line[k - 1][0]) / (line[k][0] - line[k - 1][0]));
   }
   return 1;
 };
@@ -361,7 +367,7 @@ function drawCrystals(g, S) {
     }).either("crystal");
     if (n < FORMS.length - 1) cloud.when(`in:weekday:${n + 1}:${n + 1}`);
     cloud
-      .follows({ what: "points", of: "worked", line: GROWTH, inertia: 4 })
+      .follows({ what: "points", of: "worked", line: growthOf(form), inertia: 4 })
       .follows({ what: "front", of: "activity", line: [[0, 0], [0.15, 0.25], [1, 1]], inertia: 1 })
       .follows({ what: "gloss", of: { pulse: "commit", seconds: 2 }, line: [[0, 1], [1, 3.5]] })
       .follows({ what: "light", of: "moonlight", line: [[0, 0.45], [1, 1]], inertia: 3 });
@@ -386,7 +392,7 @@ function drawGlints(g, S) {
     for (const [from, to] of GLINT_BANDS) {
       // The follow nears its share over five inertias and stands a hair under it, so a tip counts as whole only once a
       // fiftieth of the form short of the band's share.
-      const low = 0.98 * grownShare(from) * points.length, high = grownShare(to) * points.length;
+      const low = 0.98 * grownShare(form, from) * points.length, high = grownShare(form, to) * points.length;
       const tips = points.apexes.filter((t) => t.laid <= low && t.until >= high);
       if (!tips.length) continue;
       g.toneLoop(`glint-${day + 1}-${Math.round(from * 10)}`, { seconds: TURN_SECONDS, every: 1 }, (f, k) => {
