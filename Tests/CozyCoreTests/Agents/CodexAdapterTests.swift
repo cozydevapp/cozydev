@@ -81,6 +81,20 @@ enum CodexFixtures {
         #expect(turn.last == .turnEnded())
     }
 
+    @Test func aSubagentsRequestIsNotTheConversations() throws {
+        // Made: no subagent's request came in the recording, so these are the recorded requests with the agent_id a
+        // subagent's hooks carry. Neither its failure nor its success moves the conversation's request.
+        #expect(try C.event("PostModelRequest-failed", ["agent_id": C.subagent]) == nil)
+        #expect(try C.event("PostModelRequest", ["agent_id": C.subagent]) == nil)
+    }
+
+    @Test func aCompactionIsTheConversations() throws {
+        // Made: no compaction came in the recording, so these are the recorded Stop under the compaction's names.
+        #expect(try C.event("Stop", ["hook_event_name": "PreCompact"]) == .compactStarted)
+        #expect(try C.event("Stop", ["hook_event_name": "PostCompact"]) == .compactEnded)
+        #expect(try C.event("Stop", ["hook_event_name": "PreCompact", "agent_id": C.subagent]) == nil)
+    }
+
     @Test func aDenialOrAnEscIsAnInterruption() throws {
         // Codex sends the same Interrupt for both, with no reason, and no Stop follows.
         #expect(try C.event("Interrupt") == .interrupted)
@@ -104,6 +118,11 @@ enum CodexFixtures {
         #expect(try C.event("PostToolUse") == .toolEnded(call: C.call, commit: false))
         #expect(try C.event("PostToolUse", ["tool_input": ["command": "git commit -m x"]])
             == .toolEnded(call: C.call, commit: true))
+        // Made: every tool that runs a shell command is asked, not only the one the recording held.
+        for shell in ["exec_command", "shell", "local_shell"] {
+            #expect(try C.event("PostToolUse", ["tool_name": shell, "tool_input": ["command": "git commit -m x"]])
+                == .toolEnded(call: C.call, commit: true), "\(shell)")
+        }
         // Only the shell's command is read: a patch whose text names a commit is no commit.
         #expect(try C.event("PostToolUse", ["tool_name": "apply_patch", "tool_input": ["command": "git commit -m x"]])
             == .toolEnded(call: C.call, commit: false))

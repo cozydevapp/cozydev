@@ -10,8 +10,8 @@ public enum CodexAdapter {
         guard let name = json["hook_event_name"] as? String else { return nil }
         func id(_ key: String) -> String? { (json[key] as? String).flatMap(HookLine.plainID) }
         let agent = id("agent_id")
-        // A subagent's hooks carry the conversation's session and an agent_id of their own; a turn's end and an
-        // interruption in a subagent are its own, and say nothing of the turn.
+        // A subagent's hooks carry the conversation's session and an agent_id of their own; a turn's end, an
+        // interruption, a compaction and a model request in a subagent are its own, and say nothing of the turn.
         let inConversation = json["agent_id"] == nil
         let tool = json["tool_name"] as? String
         switch name {
@@ -29,15 +29,17 @@ public enum CodexAdapter {
             return .asked(call: id("tool_use_id"), kind: tool.map(kind(of:)))
         case "PostToolUse":
             guard let call = id("tool_use_id") else { return nil }
-            // The one place a tool's input is read: a shell command, for whether it was a commit. The answer is all
+            // The one place a tool's input is read: a command of any tool that runs one, for whether it was a commit. The answer is all
             // that is kept of it. Codex's hook gives the command's output alone, with no exit code, so a commit that
             // failed is counted as one too.
             var commit = false
-            if tool == "Bash", let command = (json["tool_input"] as? [String: Any])?["command"] as? String {
+            if let tool, kinds[tool] == .command, let command = (json["tool_input"] as? [String: Any])?["command"] as? String {
                 commit = GitCommit.names(command)
             }
             return .toolEnded(call: call, commit: commit)
         case "PostModelRequest":
+            // A subagent's request is its own: neither its failure nor its success moves the conversation's.
+            guard inConversation else { return nil }
             // A request that Codex gave up itself (`cancelled`) neither failed nor ended well, so it says nothing.
             // Whether a failed one met the usage limit is read from the session's rollout, not from here.
             switch json["status"] as? String {
