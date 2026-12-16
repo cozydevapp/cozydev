@@ -4,6 +4,8 @@
   },
   "enabledPlugins": {
     "superpowers@superpowers-marketplace": false,
-    "superpowers@claude-plugins-official": false
+    "superpowers@claude-plugins-official": false,
+    "arbetssatt@arbetssatt": false,
+    "codex@openai-codex": false
   }
 }

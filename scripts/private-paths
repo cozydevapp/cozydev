@@ -5,5 +5,7 @@ AGENTS.md
 .claude/skills/writing-plans
 .claude/skills/executing-plans
 .claude/skills/subagent-driven-development
+.claude/skills/research
+.claude/agents
 .claude/skills/SUPERPOWERS-LICENSE
 .claude/skills/cozydev-theme/in-the-repo.md
