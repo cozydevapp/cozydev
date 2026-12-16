@@ -214,7 +214,7 @@ final class HookInstaller {
 
     /// The line under Codex's switch, naming the file and the approval Codex asks for.
     var codexCaption: String {
-        String(localized: "Adds small hooks to \(codexDisplayPath). They send only the kind of event, never your prompts, commands or files. Codex runs them once you approve them under /hooks, and asks again when cozydev changes them. Turning this off leaves the approval in Codex.")
+        String(localized: "Adds small hooks to \(codexDisplayPath). They send only the kind of event, never your prompts, commands or files. Codex runs them once you approve them under /hooks, and asks again when cozydev changes them. Turning this off takes them out; when other hooks come after cozydev's, their approvals in Codex's config.toml move with them.")
     }
 
     /// The context's switch: wraps the status line (adding, or reconnecting whatever status line is there now) or
@@ -437,7 +437,10 @@ final class HookInstaller {
     private func showCodexRefusal(_ reason: String, installing: Bool, on window: NSWindow?) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "cozydev left \(codexDisplayPath) as it was")
+        // A put-back that failed has left the hooks file changed, and the headline says so.
+        alert.messageText = reason.contains("could not put it back")
+            ? String(localized: "cozydev changed \(codexDisplayPath) and could not put it back")
+            : String(localized: "cozydev left \(codexDisplayPath) as it was")
         let why = reason.prefix(1).uppercased() + reason.dropFirst() + "."
         if installing {
             alert.informativeText = why + "\n\n" + String(localized: "To show Codex in the scene, add these hooks to the file by hand, inside its \"hooks\" if it has one:")

@@ -167,7 +167,7 @@ public struct CodexHooksFile {
             if putBack { throw ClaudeSettingsFile.Refusal(why + "; cozydev left \(CodexHooks.file) as it was") }
             throw ClaudeSettingsFile.Refusal(why + "; cozydev changed Codex's hooks file and could not put it back, "
                 + "and did not change \(CodexTrust.file), so Codex may ask again for hooks that moved: approve them under "
-                + "/hooks in Codex, or turn cozydev's hooks on again")
+                + "/hooks in Codex")
         }
         return outcome
     }

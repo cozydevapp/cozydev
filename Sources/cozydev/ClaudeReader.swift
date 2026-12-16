@@ -16,6 +16,9 @@ import Foundation
 final class ClaudeReader {
     /// The longest a run may take before it is stopped and counts as no answer.
     static let timeLimit: TimeInterval = 2
+    /// How long after the child's clean end its stdout may stay open, held by something it started, before its
+    /// answer is taken as whole.
+    static let afterExit: TimeInterval = 0.1
     /// The most bytes of an answer read; a longer one counts as no answer.
     static let longestAnswer = 4 << 20
 
@@ -35,6 +38,8 @@ final class ClaudeReader {
     private var checked: [String: Bool] = [:]
     /// The process group of the child running now, 0 for none, for the app's quit. Under `groupLock`.
     private var group: pid_t = 0
+    /// The app quits: no child is started from here on. Under `groupLock`.
+    private var stopped = false
     private let groupLock = NSLock()
 
     /// Main thread: whether a run is under way, and who waits for the next.
@@ -60,6 +65,7 @@ final class ClaudeReader {
     /// The app quits: a child still running is killed with its group.
     func stop() {
         groupLock.lock()
+        stopped = true
         let running = group
         groupLock.unlock()
         if running > 0 { killpg(running, SIGKILL) }
@@ -145,10 +151,26 @@ final class ClaudeReader {
         var pid: pid_t = 0
         let argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) } + [nil]
         defer { for arg in argv { free(arg) } }
+        // A quit that came while the read waited or ran starts nothing, and one that came while this child was
+        // being started kills it here, since `stop` could not see it yet.
+        groupLock.lock()
+        let quitting = stopped
+        groupLock.unlock()
+        if quitting {
+            close(writeEnd)
+            return .failed
+        }
         let spawned = posix_spawn(&pid, path, &actions, &attributes, argv, environ)
         close(writeEnd)
         guard spawned == 0 else { return .failed }
         groupLock.lock()
+        if stopped {
+            groupLock.unlock()
+            killpg(pid, SIGKILL)
+            var ended: Int32 = 0
+            waitpid(pid, &ended, 0)
+            return .failed
+        }
         group = pid
         groupLock.unlock()
         defer {
@@ -163,10 +185,16 @@ final class ClaudeReader {
         var buffer = [UInt8](repeating: 0, count: 65536)
         var status: Int32 = 0
         var reaped = false
-        // Read until stdout ends and the child has ended, or until the deadline, never blocking past it.
+        var reapedAt: Date?
+        // Read until stdout ends and the child has ended, or until the deadline, never blocking past it. A child
+        // that has ended cleanly while something it started still holds its stdout has given its whole answer:
+        // it is taken a moment after the end, and the other process is left to itself.
         while true {
             let left = deadline.timeIntervalSinceNow
             if left <= 0 { break }
+            if let reapedAt, -reapedAt.timeIntervalSinceNow > Self.afterExit {
+                return Self.exitedCleanly(status) && !tooLong ? .output(output) : .failed
+            }
             var poller = pollfd(fd: readEnd, events: Int16(POLLIN), revents: 0)
             let ready = poll(&poller, 1, Int32(min(left, 0.05) * 1000) + 1)
             if ready > 0 {
@@ -186,7 +214,10 @@ final class ClaudeReader {
             }
             if !reaped {
                 let found = waitpid(pid, &status, WNOHANG)
-                if found == pid { reaped = true }
+                if found == pid {
+                    reaped = true
+                    reapedAt = Date()
+                }
             }
         }
         // Past the time limit: the group goes, the child is reaped, and stdout is closed by the defer above.

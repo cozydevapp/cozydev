@@ -191,6 +191,10 @@ import Testing
         #expect(tail("aaaa\nbbbb\ncccc\n", offset: 0, longest: 5) == ("cccc\n", 15))
         // A line longer than a whole read, with no end, is passed over.
         #expect(tail("aaaaaaaaaa", offset: 0, longest: 4) == ("", 10))
+        // Codex's reading of the branch: past the longest read, a short line begun after a long one's end, still
+        // being written, waits for its end; its start is not passed over, or its rest would read as nothing.
+        #expect(tail("aaaaaaaaaa\nbb", offset: 0, longest: 6) == ("", 11))
+        #expect(tail("aaaaaaaaaa\nbbb\n", offset: 11, longest: 6) == ("bbb\n", 15))
     }
 
     @Test func aToolsEndDoesNotTakeTheLimitTheTurnsEndNeeds() throws {

@@ -196,7 +196,9 @@ final class AgentStore {
         default: break
         }
         forgetGoneRollouts()
-        guard Self.readsRollout(line.event), let kept = codexSession(session, in: tab) else { return }
+        // With Codex's switch off its files are not read, though a Codex started before it went off still runs
+        // the hooks it loaded, in a tab too (A20).
+        guard readsCodex, Self.readsRollout(line.event), let kept = codexSession(session, in: tab) else { return }
         rolloutHolders[session] = .some(tab)
         rollouts.turnOrToolEnded(session: session, turnBegan: kept.turnBegan) { [weak self] found in
             self?.found(found, session: session, at: date)
@@ -308,6 +310,11 @@ final class AgentStore {
 
     /// An agent's switch was turned off: its sessions outside any tab go (A20).
     private func switchedOff(_ kind: AgentKind) {
+        if kind == .codex {
+            // Every rollout read or watched stops, a tab's as well.
+            for session in rolloutHolders.keys { rollouts.forget(session: session) }
+            rolloutHolders = [:]
+        }
         let change = outside.switchOff(kind)
         for pid in change.unwatch { processes.unwatch(pid) }
         if change.changed { outsideChanged() } else { paceReading() }

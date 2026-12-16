@@ -146,7 +146,12 @@ import Testing
                 return hs.first { if case .string(let c)? = member($0, "command") { return c == CodexHooks.command(helper: helper) } else { return false } }
             }
             #expect(entries.count == 1, "\(event)")
-            #expect(member(entries.first, "timeout") == .number("3"), "\(event)")
+            // Codex warns above 3 s; any timeout up to that runs without a warning.
+            if case .number(let n)? = member(entries.first, "timeout"), let seconds = Double(n) {
+                #expect(seconds > 0 && seconds <= 3, "\(event)")
+            } else {
+                Issue.record("no timeout for \(event)")
+            }
             #expect(member(entries.first, "async") == (event == "SessionEnd" ? nil : .bool(true)), "\(event)")
         }
     }
@@ -178,6 +183,14 @@ import Testing
          "trigger": "manual"]
     }
 
+    /// Whether an adapter keeps the hook `name`, in the conversation or within a subagent: a subagent's start and
+    /// stop are kept only with the subagent's id, so a name counts when either form is kept.
+    static func reads(_ name: String, _ event: ([String: Any]) -> HookEvent?) -> Bool {
+        var withAgent = hook(name)
+        withAgent["agent_id"] = "a1"
+        return event(hook(name)) != nil || event(withAgent) != nil
+    }
+
     /// Hook names Claude Code and Codex document or sent, and some they may add.
     static let names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PermissionRequest",
         "PostToolUse", "PostToolUseFailure", "Notification", "SubagentStart", "SubagentStop", "Stop", "StopFailure",
@@ -186,7 +199,7 @@ import Testing
 
     @Test func everyCodexEventCozydevReadsHasItsEntry() throws {
         let installed = try CodexHooks.installing(into: nil, helper: helper)
-        for name in Self.names where CodexAdapter.event(Self.hook(name)) != nil {
+        for name in Self.names where Self.reads(name, CodexAdapter.event) {
             #expect(CodexHooks.events.contains(name), "\(name)")
             #expect(try commands(installed, name) == [CodexHooks.command(helper: helper)], "\(name)")
         }

@@ -123,6 +123,9 @@ final class CodexRolloutReader {
         source.setCancelHandler { close(descriptor) }
         watches[session] = source
         source.resume()
+        // A line written after the read that found nothing and before the watch began sends no event of its own:
+        // the file is read once more now that every later write is seen.
+        readNew(session)
     }
 
     private func stopWatching(_ session: String) {

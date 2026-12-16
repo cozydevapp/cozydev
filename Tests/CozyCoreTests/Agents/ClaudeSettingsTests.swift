@@ -58,7 +58,7 @@ import Testing
 
     @Test func everyEventCozydevReadsHasItsEntry() throws {
         let installed = try ClaudeSettings.installing(into: nil, helper: helper)
-        for name in CodexHooksTests.names where ClaudeAdapter.event(CodexHooksTests.hook(name)) != nil {
+        for name in CodexHooksTests.names where CodexHooksTests.reads(name, ClaudeAdapter.event) {
             #expect(ClaudeSettings.events.contains(name), "\(name)")
             #expect(try commands(installed, name) == [ClaudeSettings.hookCommand(helper: helper)], "\(name)")
         }

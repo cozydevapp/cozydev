@@ -77,7 +77,9 @@ public enum CodexRollout {
             from = first + 1
         }
         guard from < data.endIndex, let last = data[from...].lastIndex(of: newline) else {
-            return Tail(lines: Data(), offset: skips ? size : offset)
+            // No whole line yet: a line begun after the first newline is still being written, and is read from its
+            // start once it ends; with no newline at all the read was inside one line longer than it.
+            return Tail(lines: Data(), offset: skips ? start + UInt64(from - data.startIndex) : offset)
         }
         return Tail(lines: Data(data[from...last]), offset: start + UInt64(last - data.startIndex + 1))
     }
