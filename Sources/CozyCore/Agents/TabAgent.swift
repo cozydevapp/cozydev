@@ -223,6 +223,11 @@ public struct TabAgent: Equatable, Sendable {
         }
     }
 
+    /// The reset of a limit the tab's session has just met, as `HookSession.takeReset` takes it.
+    public mutating func takeReset(from ledger: UsageLedger) {
+        hooks.takeReset(from: ledger, kind: kind ?? .claude)
+    }
+
     /// The kind shown as the hooks report it, before time passes.
     public var hookTool: ToolKind { hooks.shownTool }
 

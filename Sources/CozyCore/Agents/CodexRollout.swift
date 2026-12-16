@@ -50,17 +50,99 @@ public enum CodexRollout {
     /// The `token_count` lines among `lines`, read in order into `found`; a line that is not one, or not as
     /// expected (not JSON, cut short, `rate_limits` missing or of another shape, a window's numbers that are not
     /// numbers), is passed over whole.
-    public static func read(_ lines: Data, into found: inout Found) {
+    /// The whole lines of a file read from `offset`, and the offset after the last of them.
+    public struct Tail: Equatable, Sendable {
+        public var lines: Data
+        public var offset: UInt64
+    }
+
+    /// What is new in a file of `size` bytes last read to `offset`: its whole lines, at most the newest `longest`
+    /// bytes of them, read through `bytes(from, count)`. A file that shrank was written anew and is read from its
+    /// start. Past the longest read, a line cut at the read's start is passed over; one that starts there is kept,
+    /// which is why a byte before it is read. A line still being written waits for its end, and one longer than a
+    /// whole read is passed over.
+    public static func tail(size: UInt64, offset: UInt64, longest: UInt64, bytes: (UInt64, Int) -> Data?) -> Tail {
+        let offset = size < offset ? 0 : offset
+        guard size > offset, longest > 0 else { return Tail(lines: Data(), offset: offset) }
+        let skips = size - offset > longest
+        let start = skips ? size - longest - 1 : offset
+        guard let data = bytes(start, Int(size - start)), !data.isEmpty else { return Tail(lines: Data(), offset: offset) }
+        let newline = UInt8(ascii: "\n")
+        var from = data.startIndex
+        if skips {
+            // The byte before the read: the line after the first newline from here is the first whole one.
+            guard let first = data.firstIndex(of: newline) else { return Tail(lines: Data(), offset: size) }
+            from = first + 1
+        }
+        guard from < data.endIndex, let last = data[from...].lastIndex(of: newline) else {
+            return Tail(lines: Data(), offset: skips ? size : offset)
+        }
+        return Tail(lines: Data(data[from...last]), offset: start + UInt64(last - data.startIndex + 1))
+    }
+
+    /// One session's place in its rollout, and what its current turn's readings have said so far. Only numbers and a
+    /// flag are kept, so the reading a tool's end has read is still there for the turn's end, which may find nothing
+    /// new: a limit met on the turn's last request is never taken away from it.
+    public struct Follower: Equatable, Sendable {
+        public private(set) var offset: UInt64 = 0
+        /// The current turn's readings so far, nil before its first.
+        public private(set) var kept: Found?
+        /// When the current turn began, as the session's latest prompt says: no line stamped before it is taken.
+        public private(set) var turnBegan: Date?
+
+        public init() {}
+
+        /// What is new in the file, read for a turn that began at `turnBegan`; a turn other than the last read's
+        /// begins with nothing kept. The answer is the turn's readings so far, nil when it has none; `watch` says
+        /// nothing new was read, so the file is to be read again at its next change.
+        public mutating func read(turnBegan: Date?, size: UInt64, longest: UInt64, bytes: (UInt64, Int) -> Data?)
+            -> (answer: Found?, watch: Bool)
+        {
+            if turnBegan != self.turnBegan {
+                self.turnBegan = turnBegan
+                kept = nil
+            }
+            let tail = CodexRollout.tail(size: size, offset: offset, longest: longest, bytes: bytes)
+            offset = tail.offset
+            var found = kept ?? Found()
+            let taken = CodexRollout.read(tail.lines, into: &found, since: turnBegan)
+            if taken > 0 { kept = found }
+            return (kept, taken == 0)
+        }
+    }
+
+    /// The `token_count` lines among `lines`, read in order into `found`, and how many were taken. A line stamped
+    /// before `since`, or without a stamp when there is a `since`, is not taken; a line that is not a `token_count`,
+    /// or not as expected (not JSON, cut short, `rate_limits` missing or of another shape, a window's numbers that
+    /// are not numbers), is passed over whole.
+    @discardableResult public static func read(_ lines: Data, into found: inout Found, since: Date?) -> Int {
+        var taken = 0
         for line in lines.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: true) {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                 json["type"] as? String == "event_msg",
                 let payload = json["payload"] as? [String: Any], payload["type"] as? String == "token_count",
                 let reading = tokenCount(payload)
             else { continue }
+            if let since {
+                guard let stamp = (json["timestamp"] as? String).flatMap(Self.stamp), stamp >= since else { continue }
+            }
             if !reading.usage.isEmpty { found.usage = reading.usage }
             if let percent = reading.percent { found.percent = percent }
             found.limited = reading.limited
+            taken += 1
         }
+        return taken
+    }
+
+    /// The same, with every line's stamp taken.
+    public static func read(_ lines: Data, into found: inout Found) {
+        read(lines, into: &found, since: nil)
+    }
+
+    /// A line's `timestamp`, as Codex writes it: ISO 8601 in UTC, to the millisecond.
+    static func stamp(_ text: String) -> Date? {
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+            ?? (try? Date.ISO8601FormatStyle().parse(text))
     }
 
     /// One `token_count` payload, or nil when its `rate_limits` is not as expected. A window is the one of five hours

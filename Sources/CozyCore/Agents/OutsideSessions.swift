@@ -141,6 +141,16 @@ public struct OutsideSessions: Equatable, Sendable {
 
     public func pid(of key: Key) -> pid_t? { entries[key]?.pid }
 
+    /// The session kept under `key`.
+    public func session(_ key: Key) -> HookSession? { entries[key]?.session }
+
+    /// The resets of the limits sessions have just met, as `HookSession.takeReset` takes them. False when none was.
+    public mutating func takeResets(from ledger: UsageLedger) -> Bool {
+        var taken = false
+        for key in order where entries[key]?.session.takeReset(from: ledger, kind: key.kind) == true { taken = true }
+        return taken
+    }
+
     /// Every session as the scene's sum reads it, in the order they were first heard, each keyed by its kind and id.
     public func views(at date: Date) -> [AgentView] {
         order.compactMap { key in

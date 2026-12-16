@@ -187,6 +187,11 @@ extension OutsideSessionsTests {
         let rested = o.apply(.turnFailed(limit: true), to: key("a", .codex), at: at(7))
         #expect(rested)
         #expect(o.phases(at: at(8)).map(\.phase) == [.limited])
+        // Its reset is taken from the windows as they stand when the limit is met, once.
+        var ledger = UsageLedger()
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(3600))), of: .codex, at: at(7))
+        let taken = o.takeResets(from: ledger), takenAgain = o.takeResets(from: ledger)
+        #expect(taken && !takenAgain && o.views(at: at(8)).map(\.limitResetAt) == [at(3600)])
         // A reading of a session not kept begins none, and a reading that says nothing new changes nothing.
         let other = o.apply(reading, to: key("b", .codex), at: at(9))
         #expect(!other)

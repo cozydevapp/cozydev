@@ -408,3 +408,39 @@ import Testing
         #expect(s.phase(at: at(91)) == .idle && s.limitedSince == nil && s.resumedAt == at(90))
     }
 }
+
+extension HookSessionTests {
+    @Test func theResetIsTheOneThatStoodWhenTheLimitWasMet() {
+        let hour: TimeInterval = 3600
+        var ledger = UsageLedger()
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour)), week: UsageWindow(used: 60, resetsAt: at(80 * hour))),
+                    of: .codex, at: at(0))
+        var s = HookSession()
+        s.apply(.promptSubmitted, from: .codex, at: at(1))
+        s.apply(.turnFailed(limit: true), from: .codex, at: at(10))
+        s.takeReset(from: ledger, kind: .codex)
+        #expect(s.limitResetAt == at(hour))
+        // Two hours on, another session's readings: the five hours started again and are full again, with a later
+        // reset. The resting session keeps the reset that stood when its limit was met.
+        ledger.read(UsageWindows(five: UsageWindow(used: 0, resetsAt: at(7 * hour))), of: .codex, at: at(2 * hour))
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(7 * hour))), of: .codex, at: at(3 * hour))
+        s.takeReset(from: ledger, kind: .codex)
+        #expect(s.limitResetAt == at(hour))
+        // The limit met again while the session rests is the same rest, with the same reset.
+        s.apply(.turnFailed(limit: true), from: .codex, at: at(3 * hour + 1))
+        s.takeReset(from: ledger, kind: .codex)
+        #expect(s.limitResetAt == at(hour) && s.view(kind: .codex, at: at(3 * hour + 2)).limitResetAt == at(hour))
+        // The session goes on: the reset goes with the limit.
+        s.apply(.promptSubmitted, from: .codex, at: at(3 * hour + 10))
+        #expect(s.limitResetAt == nil)
+        // A limit met with no window full has no reset, and a full window read later does not make one up.
+        var calm = UsageLedger()
+        calm.read(UsageWindows(five: UsageWindow(used: 70, resetsAt: at(7 * hour))), of: .codex, at: at(3 * hour + 11))
+        s.apply(.turnFailed(limit: true), from: .codex, at: at(3 * hour + 20))
+        s.takeReset(from: calm, kind: .codex)
+        calm.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(9 * hour))), of: .codex, at: at(4 * hour))
+        s.takeReset(from: calm, kind: .codex)
+        #expect(s.limitedSince != nil && s.limitResetAt == nil)
+    }
+}
+

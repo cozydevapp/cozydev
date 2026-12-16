@@ -78,6 +78,10 @@ public struct HookSession: Equatable, Sendable {
     public private(set) var lastTurn: Ended?
     /// Since when the session has rested against the usage limit, until its next event.
     public private(set) var limitedSince: Date?
+    /// When the limit the session rests against lets go, as it stood when the limit was met (A17); nil when unknown.
+    public private(set) var limitResetAt: Date?
+    /// The limit was met and its reset not yet taken from the ledger (`takeReset`).
+    private var resetPending = false
     /// How many tasks ran on behind the last turn's end, until the next prompt.
     public private(set) var background = 0
     public private(set) var plan: Plan?
@@ -115,6 +119,22 @@ public struct HookSession: Equatable, Sendable {
 
     public init() {}
 
+    /// When the session's current turn began: its latest prompt's stamp, nil before any was heard.
+    public var turnBegan: Date? { promptAt }
+
+    /// The session's id, nil before a line that names one was heard.
+    public var sessionID: String? { session }
+
+    /// The reset of a limit just met, taken once from what the ledger knows now: a later reading, of this session or
+    /// another of the same plan, never moves it, and with no window full then it stays unknown (A17). The holder
+    /// calls it after every event it applies, after the readings that came with it. False when nothing was taken.
+    @discardableResult public mutating func takeReset(from ledger: UsageLedger, kind: AgentKind) -> Bool {
+        guard resetPending, let since = limitedSince else { return false }
+        resetPending = false
+        limitResetAt = ledger.reset(for: kind, limitedSince: since)
+        return true
+    }
+
     // MARK: Events
 
     /// A line of Claude Code's.
@@ -145,6 +165,8 @@ public struct HookSession: Equatable, Sendable {
         // The session speaks again after the limit: it went on. The limit met again is no going on.
         if next || event == .resumed, event != .turnFailed(limit: true), let since = limitedSince, date > since {
             limitedSince = nil
+            limitResetAt = nil
+            resetPending = false
             resumedAt = date
             if activity == .limited { begin(at: date) }
         }
@@ -346,6 +368,8 @@ public struct HookSession: Equatable, Sendable {
         endedAt = nil
         lastTurn = nil
         limitedSince = nil
+        limitResetAt = nil
+        resetPending = false
         background = 0
         plan = nil
     }
@@ -372,8 +396,12 @@ public struct HookSession: Equatable, Sendable {
 
     private mutating func rest(at date: Date) {
         activity = .limited
-        // The limit met again while the session rests is the same rest.
-        limitedSince = limitedSince ?? date
+        // The limit met again while the session rests is the same rest, with the same reset.
+        if limitedSince == nil {
+            limitedSince = date
+            limitResetAt = nil
+            resetPending = true
+        }
         lastTurn = Ended(end: .limit, at: date)
         workStart = nil
     }
@@ -660,6 +688,7 @@ public struct HookSession: Equatable, Sendable {
     /// What a view takes from the hooks whoever holds them.
     func fill(_ v: inout AgentView, at date: Date) {
         v.limitedSince = limitedSince
+        v.limitResetAt = limitResetAt
         v.heardAt = heardAt
         v.eventAt = eventAt
         v.tool = tool(at: date)

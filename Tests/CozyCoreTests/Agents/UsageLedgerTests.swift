@@ -20,32 +20,22 @@ import Testing
         #expect(ledger == before)
     }
 
-    @Test func theResetIsTheOneThatStoodWhenTheLimitWasMet() {
+    @Test func aLimitsResetIsAFullWindowsAndTheLaterWhenBothAreFull() {
         var ledger = UsageLedger()
-        let full = UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour)), week: UsageWindow(used: 60, resetsAt: at(80 * hour)))
-        ledger.read(full, of: .claude, at: at(0))
         let since = at(10)
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour)), week: UsageWindow(used: 60, resetsAt: at(80 * hour))),
+                    of: .claude, at: at(0))
         #expect(ledger.reset(for: .claude, limitedSince: since) == at(hour))
-        // Two hours on the five hours have started again and a later reading has replaced the one that stood when
-        // the limit was met: the session's reset is still that hour's end.
-        ledger.read(UsageWindows(five: UsageWindow(used: 0, resetsAt: at(7 * hour)), week: UsageWindow(used: 61, resetsAt: at(80 * hour))),
-                    of: .claude, at: at(2 * hour))
-        #expect(ledger.reset(for: .claude, limitedSince: since) == at(hour))
-        // A window that was not full when the limit was met is no reset: with neither full the reset is unknown.
-        var calm = UsageLedger()
-        calm.read(UsageWindows(five: UsageWindow(used: 70, resetsAt: at(hour)), week: UsageWindow(used: 60, resetsAt: at(80 * hour))),
-                  of: .codex, at: at(0))
-        #expect(calm.reset(for: .codex, limitedSince: since) == nil)
-        // A reading that comes just after the limit, as Codex's rollout is read after the turn failed, is the one
-        // that stood; a later one still does not move it.
-        calm.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour))), of: .codex, at: at(12))
-        calm.read(UsageWindows(five: UsageWindow(used: 3, resetsAt: at(6 * hour))), of: .codex, at: at(2 * hour))
-        #expect(calm.reset(for: .codex, limitedSince: since) == at(hour))
+        // Neither full: the reset is unknown.
+        ledger.read(UsageWindows(five: UsageWindow(used: 70, resetsAt: at(hour))), of: .claude, at: at(1))
+        #expect(ledger.reset(for: .claude, limitedSince: since) == nil)
+        // A full window whose reset came before the limit was met is no reset of it.
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(5))), of: .claude, at: at(2))
+        #expect(ledger.reset(for: .claude, limitedSince: since) == nil)
         // Both full: the limit lets go when the later of them starts again.
-        var both = UsageLedger()
-        both.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour)), week: UsageWindow(used: 100, resetsAt: at(80 * hour))),
-                  of: .claude, at: at(0))
-        #expect(both.reset(for: .claude, limitedSince: since) == at(80 * hour))
+        ledger.read(UsageWindows(five: UsageWindow(used: 100, resetsAt: at(hour)), week: UsageWindow(used: 100, resetsAt: at(80 * hour))),
+                    of: .claude, at: at(3))
+        #expect(ledger.reset(for: .claude, limitedSince: since) == at(80 * hour))
     }
 
     @Test func claudeCodesWindowsAreNotCodexs() {

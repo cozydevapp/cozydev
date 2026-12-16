@@ -18,6 +18,8 @@ public struct AgentView: Equatable, Sendable {
     public var works = false
     public var workingSince: Date?
     public var limitedSince: Date?
+    /// When the limit lets go, as it stood when it was met; nil when unknown.
+    public var limitResetAt: Date?
     public var heardAt: Date?
     public var eventAt: Date?
     public var tool: ToolKind = .none

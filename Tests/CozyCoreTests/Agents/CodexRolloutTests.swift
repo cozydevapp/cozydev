@@ -142,4 +142,103 @@ import Testing
         #expect(strings(found).isEmpty)
         #expect(!String(describing: found).contains("SECRET"))
     }
+
+    static func date(_ text: String) -> Date { ISO8601DateFormatter.fractional.date(from: text)! }
+
+    /// A `token_count` line of the fixture's shape with the five hours at `used`, stamped `stamp`, at the limit
+    /// when `limited`. Made: the recording never met the limit.
+    func tokenCount(used: Double, stamp: String, limited: Bool = false) throws -> [String: Any] {
+        var line = try lastTokenCount()
+        line["timestamp"] = stamp
+        var payload = try #require(line["payload"] as? [String: Any])
+        var limits = try #require(payload["rate_limits"] as? [String: Any])
+        limits["primary"] = ["resets_at": 1_797_452_146, "used_percent": used, "window_minutes": 300]
+        limits["rate_limit_reached_type"] = limited ? "primary" : NSNull()
+        payload["rate_limits"] = limits
+        line["payload"] = payload
+        return line
+    }
+
+    @Test func aReadingFromBeforeTheTurnBeganIsNotTaken() throws {
+        let all = try lines()
+        let firstTurn = try data(Array(all.prefix(4)))
+        var found = CodexRollout.Found()
+        #expect(CodexRollout.read(firstTurn, into: &found, since: Self.date("2026-12-16T16:41:50.413Z")) == 0)
+        #expect(found.isEmpty)
+        #expect(CodexRollout.read(firstTurn, into: &found, since: nil) == 2)
+        #expect(found.usage.five?.used == 73)
+        var lastTurn = CodexRollout.Found()
+        #expect(CodexRollout.read(try data(all), into: &lastTurn, since: Self.date("2026-12-16T16:43:01.035Z")) == 3)
+    }
+
+    @Test func theTailIsTheNewestWholeLinesAndAFileThatShrankIsReadAnew() {
+        func tail(_ text: String, offset: UInt64, longest: UInt64 = 100) -> (String, UInt64) {
+            let bytes = Data(text.utf8)
+            let t = CodexRollout.tail(size: UInt64(bytes.count), offset: offset, longest: longest) { from, count in
+                bytes.subdata(in: Int(from)..<min(Int(from) + count, bytes.count))
+            }
+            return (String(decoding: t.lines, as: UTF8.self), t.offset)
+        }
+        // A line still being written waits for its end.
+        #expect(tail("aaa\nbbb\ncc", offset: 0) == ("aaa\nbbb\n", 8))
+        #expect(tail("aaa\nbbb\nccc\nd", offset: 8) == ("ccc\n", 12))
+        #expect(tail("aaa\nbbb\nccc\nd", offset: 12) == ("", 12))
+        // A file that shrank was written anew, and is read from its start.
+        #expect(tail("xyz\n", offset: 12) == ("xyz\n", 4))
+        // Past the longest read only the newest whole lines are read: a line cut at the read's start is passed over,
+        // and one that starts there is not.
+        #expect(tail("aaaa\nbbbb\ncccc\n", offset: 0, longest: 7) == ("cccc\n", 15))
+        #expect(tail("aaaa\nbbbb\ncccc\n", offset: 0, longest: 5) == ("cccc\n", 15))
+        // A line longer than a whole read, with no end, is passed over.
+        #expect(tail("aaaaaaaaaa", offset: 0, longest: 4) == ("", 10))
+    }
+
+    @Test func aToolsEndDoesNotTakeTheLimitTheTurnsEndNeeds() throws {
+        var file = try data([try tokenCount(used: 90, stamp: "2026-12-16T17:00:01.000Z")])
+        var follower = CodexRollout.Follower()
+        func read() -> (answer: CodexRollout.Found?, watch: Bool) {
+            let bytes = file
+            return follower.read(turnBegan: Self.date("2026-12-16T17:00:00.000Z"), size: UInt64(bytes.count), longest: 1 << 20) { from, count in
+                bytes.subdata(in: Int(from)..<min(Int(from) + count, bytes.count))
+            }
+        }
+        // Tool A's end reads the turn's first reading.
+        let first = read()
+        #expect(first.answer?.usage.five?.used == 90 && first.answer?.limited == false && !first.watch)
+        // The last request meets the limit; tool B's end reads it.
+        file += try data([try tokenCount(used: 100, stamp: "2026-12-16T17:00:05.000Z", limited: true)])
+        let second = read()
+        #expect(second.answer?.limited == true)
+        // The turn's end finds nothing new, and still has the limit the turn met; it watches for what may come.
+        let last = read()
+        #expect(last.answer?.limited == true && last.answer?.usage.five?.used == 100 && last.watch)
+    }
+
+    @Test func aNewTurnBeginsWithNoneOfTheLastTurnsReadings() throws {
+        var file = try data([try tokenCount(used: 100, stamp: "2026-12-16T17:00:01.000Z", limited: true)])
+        var follower = CodexRollout.Follower()
+        func read(turnBegan: String) -> (answer: CodexRollout.Found?, watch: Bool) {
+            let bytes = file
+            return follower.read(turnBegan: Self.date(turnBegan), size: UInt64(bytes.count), longest: 1 << 20) { from, count in
+                bytes.subdata(in: Int(from)..<min(Int(from) + count, bytes.count))
+            }
+        }
+        // The first read of a session whose turn began after the file's last reading takes none of it, and watches.
+        let first = read(turnBegan: "2026-12-16T17:10:00.000Z")
+        #expect(first.answer == nil && first.watch)
+        file += try data([try tokenCount(used: 20, stamp: "2026-12-16T17:10:03.000Z")])
+        let second = read(turnBegan: "2026-12-16T17:10:00.000Z")
+        #expect(second.answer?.usage.five?.used == 20 && second.answer?.limited == false && !second.watch)
+        // The next turn keeps nothing of this one's.
+        let next = read(turnBegan: "2026-12-16T17:20:00.000Z")
+        #expect(next.answer == nil && next.watch)
+    }
+}
+
+extension ISO8601DateFormatter {
+    static var fractional: ISO8601DateFormatter {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }
 }
