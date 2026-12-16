@@ -22,6 +22,23 @@ public enum CodexTrust {
         // Every table of approvals, by its header's line.
         var keys = [Int: String]()
         for (n, line) in lines.enumerated() { if let key = header(line) { keys[n] = key } }
+        // Every approval must stand as Codex writes it, a header `[hooks.state."…"]` over its own lines: any other
+        // form (literal quotes, a dotted key, an inline table) could hold a key cozydev would not see move.
+        var table = ""
+        for (n, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") {
+                if keys[n] != nil { table = "approval" }
+                else if trimmed == "[hooks.state]" { table = "hooks.state" }
+                else if trimmed == "[hooks]" { table = "hooks" }
+                else if trimmed.contains("hooks.state") { throw refuse }
+                else { table = "" }
+                continue
+            }
+            if trimmed.contains("hooks.state") { throw refuse }
+            if table == "hooks", trimmed.hasPrefix("state") || trimmed.hasPrefix("\"state\"") || trimmed.hasPrefix("'state'") { throw refuse }
+            if table == "hooks.state", !trimmed.isEmpty, !trimmed.hasPrefix("#") { throw refuse }
+        }
         // A moving key must stand only as one table's header, or a rename would leave its other mention behind.
         for (event, slots) in renames {
             for slot in slots.keys {
@@ -48,8 +65,22 @@ public enum CodexTrust {
             }
         }
         guard !changes.isEmpty else { return config }
-        // An approval of ours whose place another's hook takes goes, since a key may stand once.
-        for (key, n) in vacated where taken.contains(key) { changes[n] = .some(nil) }
+        // An approval of ours whose place another's hook takes goes, since a key may stand once; only when its table
+        // holds nothing but the approval, so that nothing else is lost with it.
+        for (key, n) in vacated where taken.contains(key) {
+            var k = n + 1
+            while k < lines.count, !lines[k].trimmingCharacters(in: .whitespaces).hasPrefix("[") {
+                if !isApproval(lines[k]) { throw refuse }
+                k += 1
+            }
+            changes[n] = .some(nil)
+        }
+        // A key moved onto must stand nowhere but as a header that itself moves or goes.
+        for new in taken {
+            let mentions = config.components(separatedBy: quoted(new)).count - 1
+            let leaving = keys.filter { $0.value == new && changes[$0.key] != nil }.count
+            if mentions != leaving || config.contains("'\(new)'") { throw refuse }
+        }
         var final = [String]()
         for (n, key) in keys {
             switch changes[n] {
@@ -72,6 +103,16 @@ public enum CodexTrust {
             if !dropping { out.append(line) }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// A line of an approval's table as Codex writes it: blank, or `trusted_hash = "…"`.
+    static func isApproval(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return true }
+        let prefix = "trusted_hash = \""
+        guard trimmed.hasPrefix(prefix), trimmed.hasSuffix("\""), trimmed.count > prefix.count else { return false }
+        let value = trimmed.dropFirst(prefix.count).dropLast()
+        return !value.contains("\"") && !value.contains("\\")
     }
 
     /// The key of a line that is exactly a header `[hooks.state."…"]`, as Codex writes it, unquoted; else nil.

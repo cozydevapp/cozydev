@@ -134,6 +134,63 @@ import Testing
 }
 
 extension CodexHooksFileTests {
+
+    @Test func aConfigThatCannotBeOpenedIsNotNeededWhenNoOtherApprovalMoves() throws {
+        let ours = CodexHooks.command(helper: helper)
+        // A dangling link: turning off with another's group before ours, and a fresh install, never open it.
+        let (file, hooks, config) = try home(CodexHooksTests.starting(CodexHooksTests.rexLine, ours), config: nil)
+        try FileManager.default.createSymbolicLink(atPath: config, withDestinationPath: "/nowhere/config.toml")
+        #expect(try file.uninstall() == .wrote(backedUp: true))
+        #expect(try CodexHooksTests().commands(read(hooks) ?? "", "SessionStart") == [CodexHooksTests.rexLine])
+        #expect(try file.install(helper: helper) == .wrote(backedUp: false))
+        #expect(file.state(helper: helper) == .installed)
+        #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: config)) == "/nowhere/config.toml")
+
+        // A config with a second name, beside no hooks file at all.
+        let dir = folder.appendingPathComponent("fresh-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fresh = CodexHooksFile(path: dir.appendingPathComponent("hooks.json").path)
+        let toml = dir.appendingPathComponent("config.toml").path
+        try Data("model = \"m\"\n".utf8).write(to: URL(fileURLWithPath: toml))
+        #expect(link(toml, dir.appendingPathComponent("again.toml").path) == 0)
+        #expect(try fresh.install(helper: helper) == .wrote(backedUp: false))
+        #expect(try fresh.uninstall() == .wrote(backedUp: true))
+        #expect(read(toml) == "model = \"m\"\n")
+    }
+
+    @Test func aPutBackThatFailsSaysTheHooksChangedAndTheConfigDidNot() throws {
+        let ours = CodexHooks.command(helper: helper)
+        let text = CodexHooksTests.starting(ours, CodexHooksTests.rexLine)
+        let (file, hooks, config) = try home(text, config: nil)
+        let before = trust(hooks, [("session_start:0:0", "sha256:ours"), ("session_start:1:0", "sha256:rex")])
+        try Data(before.utf8).write(to: URL(fileURLWithPath: config))
+        let dir = (hooks as NSString).deletingLastPathComponent
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir) }
+        let reason = refusal {
+            try file.uninstall(betweenWrites: {
+                // Neither file can be written any more: the config's write fails, and so does the put-back.
+                try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: config)
+                try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir)
+            })
+        }
+        #expect(read(hooks) != text)
+        #expect(read(config) == before)
+        #expect(reason?.contains("changed Codex's hooks file") == true, "\(String(describing: reason))")
+        #expect(reason?.contains("/hooks") == true, "\(String(describing: reason))")
+        #expect(reason?.contains("as it was") == false, "\(String(describing: reason))")
+    }
+
+    @Test func anInstallOverTheBareLineWritesTheGuardedOneWhereItStood() throws {
+        let bare = CodexHooks.bareCommand(helper: helper)
+        let entry = OrderedJSON.object([("hooks", .array([.object([("type", .string("command")), ("command", .string(bare))])]))])
+        let rex = OrderedJSON.object([("hooks", .array([.object([("type", .string("command")), ("command", .string(CodexHooksTests.rexLine))])]))])
+        let text = OrderedJSON.object([("hooks", .object(CodexHooks.events.map { ($0, .array($0 == "SessionStart" ? [entry, rex] : [entry])) }))]).pretty()
+        let (file, hooks, _) = try home(text, config: nil)
+        #expect(file.state(helper: helper) == .notInstalled)
+        #expect(try file.install(helper: helper) == .wrote(backedUp: true))
+        #expect(try CodexHooksTests().commands(read(hooks) ?? "", "SessionStart") == [CodexHooks.command(helper: helper), CodexHooksTests.rexLine])
+        #expect(file.state(helper: helper) == .installed)
+    }
     @Test func aConfigThatCannotBeWrittenPutsTheHooksBackAsTheyWere() throws {
         let ours = CodexHooks.command(helper: helper)
         let text = CodexHooksTests.starting(ours, CodexHooksTests.rexLine)

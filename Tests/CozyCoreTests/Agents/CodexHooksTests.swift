@@ -226,11 +226,13 @@ import Testing
     @Test func anEarlierBareLineIsStillOursAndIsReplacedWhereItStands() throws {
         let bare = ClaudeSettings.shellQuoted("/old/cozydev-hook") + " codex"
         let text = Self.starting(bare, Self.rexLine)
-        // The bare line an earlier build wrote reads as installed, so it is not written anew for nothing.
+        // The bare line an earlier build wrote is ours but not installed, so turning the switch on writes the guarded
+        // line where it stood.
         func json(_ s: String) -> String { OrderedJSON.string(s).pretty().trimmingCharacters(in: .newlines) }
         let oldInstall = try CodexHooks.installing(into: "{}", helper: "/old/cozydev-hook")
             .replacingOccurrences(of: json(CodexHooks.command(helper: "/old/cozydev-hook")), with: json(bare))
-        #expect(CodexHooks.isInstalled(in: oldInstall, helper: "/old/cozydev-hook"))
+        #expect(!CodexHooks.isInstalled(in: oldInstall, helper: "/old/cozydev-hook"))
+        #expect(CodexHooks.isInstalled(in: try CodexHooks.installing(into: oldInstall, helper: "/old/cozydev-hook"), helper: "/old/cozydev-hook"))
         let edit = try CodexHooks.edit(text, helper: helper)
         #expect(try commands(edit.text, "SessionStart") == [CodexHooks.command(helper: helper), Self.rexLine])
         #expect(edit.moves["SessionStart", default: [:]].isEmpty)
@@ -276,6 +278,29 @@ import Testing
         #expect(after == expected)
         // Ours removed with nothing after it: its approval is left in Codex, and nothing changes.
         #expect(try CodexTrust.renaming(before, files: [file], moves: ["Stop": [s(0, 0): nil]]) == before)
+    }
+
+    @Test func approvalsInAFormCozydevDoesNotWriteRefuseTheMove() {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]] = ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]]
+        let ours = ("\(file):session_start:0:0", "trusted_hash = \"sha256:ours\"")
+        let rex = ("\(file):session_start:1:0", "trusted_hash = \"sha256:rex\"")
+        let strange = [
+            // A key in literal quotes, which cozydev would not see move.
+            "literal": config([ours]) + "\n[hooks.state.'\(file):session_start:1:0']\ntrusted_hash = \"sha256:rex\"\n",
+            // Keys inside the state table, inline.
+            "inline": "[hooks.state]\n\"\(file):session_start:1:0\" = { trusted_hash = \"sha256:rex\" }\n",
+            // The destination already stands as a dotted key.
+            "destination": config([rex]) + "\nhooks.state.\"\(file):session_start:0:0\".trusted_hash = \"sha256:x\"\n",
+            // Our own table holds more than its approval, which dropping it would lose.
+            "our table holds more": config([("\(file):session_start:0:0", "trusted_hash = \"sha256:ours\"\nenabled = false"), rex]),
+        ]
+        for (what, text) in strange {
+            #expect(throws: ClaudeSettingsFile.Refusal.self, "\(what)") { try CodexTrust.renaming(text, files: [file], moves: moves) }
+        }
+        // Our approval with blank lines after it is still only ours.
+        let plain = config([("\(file):session_start:0:0", "trusted_hash = \"sha256:a\"\n\n"), rex])
+        #expect((try? CodexTrust.renaming(plain, files: [file], moves: moves)) != nil)
     }
 
     @Test func aConfigThatNamesAMovingKeyOtherwiseThanAsATableIsRefused() {

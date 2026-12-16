@@ -131,8 +131,8 @@ public enum CodexHooks {
         return Edit(text: OrderedJSON.object(top).pretty(), moves: moves)
     }
 
-    /// True when every event has exactly one cozydev entry, and it runs `helper`, in the line `command` writes or
-    /// the earlier bare one.
+    /// True when every event has exactly one cozydev entry, and it is the line `command` writes for `helper`. The
+    /// earlier bare line is ours but not installed, so turning the switch on writes the guarded one where it stood.
     public static func isInstalled(in text: String, helper: String) -> Bool {
         guard let top = try? ClaudeSettings.topLevel(of: text, file: file),
               let hooks = (try? ClaudeSettings.hooksObject(in: top, file: file)) ?? nil else { return false }
@@ -141,9 +141,12 @@ public enum CodexHooks {
             var found = [String]()
             for group in groups {
                 guard case .object(let g) = group, case .array(let hs)? = g.first(where: { $0.0 == "hooks" })?.1 else { continue }
-                for h in hs { if let c = ourHelper(h) { found.append(c) } }
+                for h in hs where ourHelper(h) != nil {
+                    guard case .object(let m) = h, case .string(let line)? = m.first(where: { $0.0 == "command" })?.1 else { continue }
+                    found.append(line)
+                }
             }
-            if found != [helper] { return false }
+            if found != [command(helper: helper)] { return false }
         }
         return true
     }
