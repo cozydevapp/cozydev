@@ -19,24 +19,29 @@ public enum CodexTrust {
 
         let bySnake = Dictionary(moves.map { (snake($0.key), $0.value) }, uniquingKeysWith: { a, _ in a })
         let lines = config.components(separatedBy: "\n")
-        // Every table of approvals, by its header's line.
+        let inString = insideStrings(lines)
+        // Every table of approvals, by its header's line; a line within a multi-line string is that string's text.
         var keys = [Int: String]()
-        for (n, line) in lines.enumerated() { if let key = header(line) { keys[n] = key } }
+        for (n, line) in lines.enumerated() where !inString[n] { if let key = header(line) { keys[n] = key } }
         // Every approval must stand as Codex writes it, a header `[hooks.state."…"]` over its own lines: any other
-        // form (literal quotes, a dotted key, an inline table) could hold a key cozydev would not see move.
+        // form (literal quotes, a dotted key, an inline table, dots among spaces, quoted or escaped parts) could
+        // hold a key cozydev would not see move. Each line is read with its spaces and quotes taken out, so every
+        // spelling of `hooks.state` is seen, and a header with an escape in it is refused whole.
         var table = ""
         for (n, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("[") {
+            let bare = Self.bare(trimmed)
+            if !inString[n], trimmed.hasPrefix("[") {
                 if keys[n] != nil { table = "approval" }
-                else if trimmed == "[hooks.state]" { table = "hooks.state" }
-                else if trimmed == "[hooks]" { table = "hooks" }
-                else if trimmed.contains("hooks.state") { throw refuse }
+                else if bare == "[hooks.state]" { table = "hooks.state" }
+                else if bare == "[hooks]" { table = "hooks" }
+                else if bare.contains("hooks.state") || trimmed.contains("\\u") || trimmed.contains("\\U") { throw refuse }
                 else { table = "" }
                 continue
             }
-            if trimmed.contains("hooks.state") { throw refuse }
-            if table == "hooks", trimmed.hasPrefix("state") || trimmed.hasPrefix("\"state\"") || trimmed.hasPrefix("'state'") { throw refuse }
+            if bare.contains("hooks.state") { throw refuse }
+            if inString[n] { continue }
+            if table == "hooks", bare.hasPrefix("state") { throw refuse }
             if table == "hooks.state", !trimmed.isEmpty, !trimmed.hasPrefix("#") { throw refuse }
         }
         // A moving key must stand only as one table's header, or a rename would leave its other mention behind.
@@ -103,6 +108,33 @@ public enum CodexTrust {
             if !dropping { out.append(line) }
         }
         return out.joined(separator: "\n")
+    }
+
+    /// The line with its spaces and quotes taken out: `[hooks . "state"]` reads as `[hooks.state]`.
+    static func bare(_ line: String) -> String {
+        String(line.filter { !$0.isWhitespace && $0 != "\"" && $0 != "'" })
+    }
+
+    /// For each line, whether it begins within a multi-line string (`"""` or `'''`), whose text is no table.
+    static func insideStrings(_ lines: [String]) -> [Bool] {
+        var open: String?
+        return lines.map { line in
+            let starts = open != nil
+            var rest = Substring(line)
+            while true {
+                if let delimiter = open {
+                    guard let end = rest.range(of: delimiter) else { break }
+                    rest = rest[end.upperBound...]
+                    open = nil
+                } else {
+                    let first = ["\"\"\"", "'''"].compactMap { rest.range(of: $0) }.min { $0.lowerBound < $1.lowerBound }
+                    guard let first else { break }
+                    open = String(rest[first])
+                    rest = rest[first.upperBound...]
+                }
+            }
+            return starts
+        }
     }
 
     /// A line of an approval's table as Codex writes it: blank, or `trusted_hash = "…"`.

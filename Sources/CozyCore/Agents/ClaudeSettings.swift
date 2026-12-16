@@ -332,7 +332,9 @@ public enum ClaudeSettings {
         guard case .object(let m) = entry, case .string(let command)? = m.first(where: { $0.0 == "command" })?.1 else {
             return nil
         }
-        return ours(command)?.helper
+        // A hook in the older form is the helper alone: one with anything after it is someone's own line.
+        guard let found = ours(command), newForm(command) != nil || found.rest.allSatisfy(\.isWhitespace) else { return nil }
+        return found.helper
     }
 
     /// The helper's path and what follows it, for a command cozydev wrote. In the older form the first word ends in

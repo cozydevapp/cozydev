@@ -153,14 +153,15 @@ import Testing
     }
 
     @Test func whatIsOurs() throws {
-        let ours = ["/a/cozydev-hook", "'/a b/cozydev-hook'", "\"/a b/cozydev-hook\"", "  /a/cozydev-hook --x",
+        let ours = ["/a/cozydev-hook", "'/a b/cozydev-hook'", "\"/a b/cozydev-hook\"", "  /a/cozydev-hook ",
                     "/a\\ b/cozydev-hook", "'/it'\\''s/cozydev-hook'",
                     ClaudeSettings.hookCommand(helper: "/it's a/cozydev-hook")]
         for c in ours {
             let text = "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\(jsonString(c))}]}]}}"
             #expect(try ClaudeSettings.removing(from: text).contains("cozydev-hook") == false, "\(c)")
         }
-        for c in ["/a/not-cozydev-hook", "/a/cozydev-hook-x", "echo /a/cozydev-hook", "cozydev-hook", ""] {
+        // No cozydev ever wrote a hook with words after the helper: such a line is someone's own.
+        for c in ["/a/not-cozydev-hook", "/a/cozydev-hook-x", "echo /a/cozydev-hook", "cozydev-hook", "", "/a/cozydev-hook --x"] {
             let text = "{\"hooks\":{\"Stop\":[{\"hooks\":[{\"type\":\"command\",\"command\":\(jsonString(c))}]}]}}"
             #expect(try ClaudeSettings.removing(from: text).contains("\"Stop\"") == true, "\(c)")
         }
@@ -468,6 +469,16 @@ import Testing
             #expect(statusLine(of: again)?["command"] == .string(ClaudeSettings.statusLineCommand(helper: "/c/cozydev-hook", previous: "mine")), "\(command)")
             #expect(statusLine(of: try ClaudeSettings.unwrappingStatusLine(in: text))?["command"] == .string("mine"), "\(command)")
         }
+    }
+
+    /// The second reader's case: an older line someone made their own, with a command after the helper, is theirs.
+    /// Turning the new signals on, or the hooks off, never takes it out.
+    @Test func anOlderLineWithACommandAfterItIsTheirsAndStays() throws {
+        let theirs = "'/h/cozydev-hook' && my-session-logger"
+        let text = withHooks(theirs)
+        #expect(try commands(ClaudeSettings.removing(from: text), "Stop") == [theirs])
+        let upgraded = try ClaudeSettings.installing(into: text, helper: "/h/cozydev-hook")
+        #expect(try commands(upgraded, "Stop").contains(theirs))
     }
 
     @Test func aLineThatOnlyBeginsLikeOursIsNotOurs() throws {

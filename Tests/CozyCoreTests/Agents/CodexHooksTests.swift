@@ -326,4 +326,37 @@ import Testing
         let twice = config([("\(file):session_start:1:0", "a = 1"), ("\(file):session_start:1:0", "a = 2")])
         #expect(throws: ClaudeSettingsFile.Refusal.self) { try CodexTrust.renaming(twice, files: [file], moves: moves) }
     }
+
+    /// The second reader's cases: TOML lets a header's dots stand among spaces and a key's characters be escaped,
+    /// so a table cozydev does not read as ours could be the very key a rename lands on, and the file would then
+    /// hold it twice and no longer load in Codex.
+    @Test func aHeaderSpelledWithSpacesOrEscapesIsRefusedRatherThanMovedOnto() {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]] = ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]]
+        let rex = "[hooks.state.\"\(file):session_start:1:0\"]\ntrusted_hash = \"sha256:two\"\n"
+        let spelled = [
+            "spaces and an escape": "[hooks . state . \"\(file):session_start:\\u0030:0\"]\ntrusted_hash = \"sha256:one\"\n\n" + rex,
+            "spaces and literal quotes": "[hooks . state . '\(file):session_start:1:0']\ntrusted_hash = \"sha256:two\"\n",
+            "quoted parts": "[\"hooks\".\"state\".\"\(file):session_start:0:0\"]\ntrusted_hash = \"sha256:one\"\n\n" + rex,
+        ]
+        for (what, text) in spelled {
+            #expect(throws: ClaudeSettingsFile.Refusal.self, "\(what)") { try CodexTrust.renaming(text, files: [file], moves: moves) }
+        }
+    }
+
+    /// A header written inside a multi-line string, as an example in someone's instructions, is the string's text
+    /// and not a table: it is never renamed.
+    @Test func aHeaderInsideAMultiLineStringIsNeverRenamed() throws {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]] = ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]]
+        let example = "developer_instructions = \"\"\"\nA hook's approval looks like\n[hooks.state.\"\(file):session_start:1:0\"]\n\"\"\"\n\n"
+        let text = example + config([("\(file):session_start:0:0", "trusted_hash = \"sha256:ours\"")])
+        do {
+            let after = try CodexTrust.renaming(text, files: [file], moves: moves)
+            #expect(after.hasPrefix(example))
+        } catch {
+            // Refusing whole is as safe: neither file changes.
+            #expect(error is ClaudeSettingsFile.Refusal)
+        }
+    }
 }
