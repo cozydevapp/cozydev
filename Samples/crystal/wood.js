@@ -208,6 +208,7 @@ function farStemAt(x, u) {
 // clumps of boughs lie over each other, each lit on its top, the far ones darker, and where none lies the mass is the
 // shade between them.
 const CANOPY_FOOT = 520, CANOPY_TUFT = 13;
+const GAP_RIM = 1.16;                                  // how far out of the gap (`gapIn`) its checkered rim reaches
 // The underside's height at x: each tuft's rounded foot hangs lowest at its middle, the cusps between tufts higher.
 function canopyFoot(x) {
   const w = 9 + 3 * fbm(x / 40, 7.7);
@@ -369,6 +370,9 @@ function drawCanopy(g, S) {
       // the stars in it, show only in the hole.
       const gap = u > 480 ? gapIn(x, u) : 9;
       if (gap < 1) return;
+      // Its rim is a narrow band in which the needles and the sky take every other block, a checker of the two, so the
+      // hole is cut in the grain everything else is drawn in and not with a line.
+      if (gap < GAP_RIM && (i + j) % 2 === 0) return;
       if (gap < 1.8) { f.tone(i, j, { surface: S.canopy, tone: crownTone(crownAt(x, u) || { c: CANOPY_SHADE, k: 0.5, dx: 0, du: -0.6 }, x, u) }); return; }
       // The mass is closed: only its underside sinks into the air by the share of its block it covers, and toward the
       // text it thins through dots.

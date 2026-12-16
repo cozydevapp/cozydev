@@ -156,6 +156,34 @@ import Testing
         #expect(slabs.allSatisfy { $0 == 0 }, "3 × 3 pt blocks wholly of the facets' two lightest inks, every 30° of the turn: \(slabs)")
     }
 
+    /// The gap's sky by day is woven of dots as the night's is and not a flat blue cut-out (its day blues once stood so
+    /// near each other that the hole read as one slab beside the dithered crowns): in the middle of the gap, among its
+    /// blue pixels (the moon and the stars left out), the lighter dots stand at least as far from the darker by day as
+    /// by night, read as the spread between the 15th and the 85th percentile of their brightness (the sum of their
+    /// channels).
+    @Test func theGapsSkyByDayIsAWeaveAsByNight() throws {
+        func spread(at time: String) throws -> Int {
+            let moment = Moment(name: "gap", at: time, steps: [Moment.Step(at: 0, do: "number weekday 1")])
+            let run = try GlyphMomentRun(moment: moment, theme: Self.baked)
+            let frame = try Shot.withRenderer { renderer in try run.frames([24], renderer: renderer)[0] }
+            let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
+            var light: [Int] = []
+            for y in Int((floor - 562) * scale)..<Int((floor - 546) * scale) {
+                for x in Int((left + 175) * scale)..<Int((left + 210) * scale) {
+                    let i = (y * frame.width + x) * 4
+                    let (r, g, b) = (Int(frame.pixels[i]), Int(frame.pixels[i + 1]), Int(frame.pixels[i + 2]))
+                    if b > r + 15 && b >= g { light.append(r + g + b) }
+                }
+            }
+            light.sort()
+            #expect(light.count > 100, "too few blue pixels in the gap at \(time): \(light.count)")
+            guard light.count > 100 else { return 0 }
+            return light[light.count * 85 / 100] - light[light.count * 15 / 100]
+        }
+        let day = try spread(at: "2026-10-26T12:30"), night = try spread(at: "2026-10-26T23:30")
+        #expect(day >= night, "the gap's dots by day stand \(day) apart, by night \(night)")
+    }
+
     /// A new day's crystal reads as a crystal from the room and not as a nub on the stone (it once stood about 15 pt
     /// over it, a speck at the window's size, and the low forms, the squat cluster, the comb and the one off its root,
     /// stood 12 to 22 pt when Monday's stood 28): with no hours worked, every weekday's seed stands at least 25 pt over

@@ -17,9 +17,10 @@ const INK = {
   airDark: ["#04070c", "#0b0912", "#0c0710", "#142418"],
   airPale: ["#22364c", "#8c94c4", "#9a7280", "#e4e2a4"],
   // The gap's sky, and the moon's and the stars' white, which their lifts raise the sky's tone toward (sky.js).
-  // By day the gap's sky is held to about half the brightness of an open one, so it lies quiet beside the text's lines.
-  skyDark: ["#0a1222", "#2a2244", "#2c1a34", "#2e4a66"],
-  skyPale: ["#3a5078", "#f0aab0", "#f49a70", "#6e8a9e"],
+  // By day the gap's sky is held to about half the brightness of an open one, so it lies quiet beside the text's lines,
+  // and its two blues stand as far apart as the night's, so it is a faint weave of dots as the night's is and not a slab.
+  skyDark: ["#0a1222", "#2a2244", "#2c1a34", "#264060"],
+  skyPale: ["#3a5078", "#f0aab0", "#f49a70", "#7e9ab0"],
   skyBright: ["#f2f0e4", "#fff6ea", "#fff0e0", "#f6fbff"],
   // The crowns, high up: needles against the air.
   canopyDark: ["#020407", "#050509", "#060408", "#05100a"],
