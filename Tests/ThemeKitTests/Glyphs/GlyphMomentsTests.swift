@@ -207,6 +207,41 @@ import Testing
         #expect(pins("number worked 3", in: waiting).count == 1)
     }
 
+    /// Every new word works in a moment (the spec's Del 6): a failed turn, the limit with its reset ahead or unknown, a
+    /// count pinned by name and the event of a step done lint clean against the pond, which reads none of them.
+    @Test func aGlyphMomentMaySetEveryNewWord() throws {
+        let pond = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Themes/pond")
+        let theme = try GlyphBake.theme(folder: pond, loopTicks: 0...0)
+        let words = ["signal failed", "limit 45", "limit unknown", "count steps 5", "count sessionsAsking 2", "fire stepDone"]
+        let moment = Moment(
+            name: "every-new-word", at: "2026-12-21T22:00",
+            steps: words.enumerated().map { Moment.Step(at: Double($0.offset), do: $0.element) })
+        let lint = GlyphMoments.lint(moment, theme: theme)
+        #expect(lint.isEmpty, "\(lint)")
+    }
+
+    /// A theme that asks only for a stall reads the number `quiet` through it, so a moment may pin the quiet, and the
+    /// stall it brings is seen in the state an expectation reads.
+    @Test func aMomentMayPinTheQuietOfAThemeThatAsksOnlyForAStall() throws {
+        let source = try String(contentsOf: Self.tiny.appendingPathComponent("tiny.js"), encoding: .utf8)
+            .replacingOccurrences(
+                of: "  return g.doc();",
+                with: #"""
+                  g.still("stall", (f) => { f.put(0, 19, {mark: "dot", size: 1, ink: white}); }).when("stalled");
+                  return g.doc();
+                """#)
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#, files: ["tiny.js": source])
+        let moment = Moment(
+            name: "stalls", at: "2026-12-21T22:00", steps: [Moment.Step(at: 1, do: "number quiet 12")],
+            expect: [Moment.Expectation(after: 0, within: 0.5, holds: ["stalled", "shows:stall", "in:quiet:10:60"])])
+        let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 0...0)
+        #expect(GlyphMoments.lint(moment, theme: theme).isEmpty, "\(GlyphMoments.lint(moment, theme: theme))")
+        let findings = try GlyphMoments.run(moment, folder: folder.url)
+        #expect(findings.isEmpty, "\(findings)")
+    }
+
     /// A glyph stage's shot is the app's picture and the tool's drawn at the same tick, set side by side the way a
     /// scene's shot is: both written, the app's outlined where they differ, the worst region paired, and the ΔE said.
     /// Works on two given rasters, with no app. (Fixture: none; two flat pictures, one with a bright block.)

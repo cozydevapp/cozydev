@@ -207,6 +207,20 @@ import CozyCore
         #expect(!GlyphScene(theme: pond, world: { WorldInputs() }).readsNumbers)
     }
 
+    /// A theme that asks for a stall turns by the number `quiet`, so its window is asked again when only the quiet
+    /// moved, negated or not.
+    @Test func aSceneThatAsksForAStallReadsNumbers() {
+        func reads(_ when: [String]) -> Bool {
+            GlyphScene(
+                theme: Tone.theme([Tone.toneStill("tone", Tone.block(tone: 255), when: when)], surfaces: [Tone.plain(1)]),
+                world: { WorldInputs() }
+            ).readsNumbers
+        }
+        #expect(reads(["stalled"]))
+        #expect(reads(["!stalled"]))
+        #expect(!reads(["limited"]))
+    }
+
     /// A sinking cell of no coverage of its own replaces the sinking cell under it (one level of under, R3), with no
     /// cover following anything: what shows is the full cell under both.
     @Test func aCellOfNoCoverageStillReplacesTheSinkingCellUnderIt() throws {

@@ -1,10 +1,11 @@
 import Foundation
 
-/// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's and the
-/// counts the scene already gives.
+/// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's, the plan's
+/// share done, the quiet, the minutes to the limit's reset, and the counts the scene gives.
 public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
     case worked, waited, activity, moonlight, moonPhase, moonBearing, moonElevation, weekday, wind, cover, commits,
-        contextTenths, agents
+        contextTenths, agents, progress, quiet, reset, sessions, sessionsWorking, sessionsAsking, sessionsDone,
+        sessionsFailed, background, steps, stepsDone
 
     /// Whether the number is the world's and the moment's alone, the same in every window: the moon's, the wind and the
     /// cover. The others read the window's or the app's signals.
@@ -27,7 +28,12 @@ public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
         case .wind: 0...GlyphNumbers.strongestWind
         case .commits: 0...Double(GardenState.full)
         case .contextTenths: 0...10
-        case .agents: 0...Double(TabAgent.agentCap)
+        case .agents, .sessions, .sessionsWorking, .sessionsAsking, .sessionsDone, .sessionsFailed, .background:
+            0...Double(TabAgent.agentCap)
+        case .progress: 0...1
+        case .quiet: 0...60
+        case .reset: 0...SceneSignals.longestReset
+        case .steps, .stepsDone: 0...Double(SceneSignals.stepCap)
         }
     }
 }
@@ -88,6 +94,39 @@ public enum GlyphNumbers {
         case .commits: return Double(signals.commits)
         case .contextTenths: return Double(signals.contextTenths ?? 0)
         case .agents: return Double(signals.agents)
+        case .progress:
+            let steps = count(.steps, signals: signals), done = count(.stepsDone, signals: signals)
+            return steps >= 1 ? Double(done) / Double(steps) : 0
+        case .quiet:
+            guard let since = signals.quietSince else { return 0 }
+            return age(since) / 60
+        case .reset:
+            // Not limited, or limited with a reset nobody knows: a week, so no dawn comes on a guess. A reset that has
+            // passed while the session still rests is nothing: the dawn has come and stays.
+            guard signals.limitedSince != nil, let at = signals.limitResetAt else { return SceneSignals.longestReset }
+            return max(at.timeIntervalSince(date), 0) / 60
+        case .sessions, .sessionsWorking, .sessionsAsking, .sessionsDone, .sessionsFailed, .background, .steps,
+            .stepsDone:
+            return Double(GlyphCount(rawValue: number.rawValue).map { count($0, signals: signals) } ?? 0)
+        }
+    }
+
+    /// A count of the sessions or the plan as it is, before any cap: the one pinned by name when there is one, else the
+    /// signals' own. The plan's share done is worked out from these true values.
+    public static func count(_ count: GlyphCount, signals: SceneSignals) -> Int {
+        if let pinned = signals.counts[count.rawValue] { return pinned }
+        switch count {
+        case .commits: return signals.commits
+        case .contextTenths: return signals.contextTenths ?? 0
+        case .agents: return signals.agents
+        case .sessions: return signals.sessions.all
+        case .sessionsWorking: return signals.sessions.working
+        case .sessionsAsking: return signals.sessions.asking
+        case .sessionsDone: return signals.sessions.done
+        case .sessionsFailed: return signals.sessions.failed
+        case .background: return signals.sessions.background
+        case .steps: return signals.steps
+        case .stepsDone: return signals.stepsDone
         }
     }
 

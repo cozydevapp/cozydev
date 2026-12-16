@@ -91,6 +91,30 @@ import Testing
 
     // MARK: The container
 
+    /// A theme may use every word the signals outside the terminal brought (a failed turn, the limit, a stall, a plan,
+    /// its share done, its steps counted and a step done) and needs none of them: a file written before them, which
+    /// uses none, is read as it was.
+    @Test func aThemeMayUseEveryNewWordAndNeedsNone() throws {
+        var theme = tiny()
+        let dot = GlyphCell.put(column: 2, row: 2, mark: .dot, size: 3, ink: 1, through: 0, ground: 0)
+        for (name, when) in [
+            ("failure", ["failed"]), ("rest", ["limited"]), ("stall", ["!stalled"]), ("plan", ["planned"]),
+            ("halfway", ["in:progress:0.5:1", "in:quiet:0:60", "in:reset:0:10080", "in:sessionsAsking:1:7"]),
+        ] {
+            theme.stack.append(still(name, when: when, cells: [dot]))
+        }
+        guard case .layer(var counted) = still("steps", cells: [dot]) else { return }
+        counted.count = "steps"
+        theme.stack.append(.layer(counted))
+        guard case .layer(var done) = still("step-done", cells: [dot]) else { return }
+        done.kind = .clip
+        done.on = "stepDone"
+        theme.stack.append(.layer(done))
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+        let fixture = try Data(contentsOf: Bundle.module.resourceURL!.appendingPathComponent("one-density.scene.bin"))
+        #expect(try GlyphFile.write(GlyphFile.read(fixture)) == fixture)
+    }
+
     @Test func aThemeComesBackAsItWasWritten() throws { #expect(try GlyphFile.read(GlyphFile.write(tiny())) == tiny()) }
 
     @Test func theSameThemeWritesTheSameBytes() throws { #expect(try GlyphFile.write(tiny()) == GlyphFile.write(tiny())) }

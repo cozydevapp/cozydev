@@ -8,7 +8,8 @@ import SceneEngine
 ///
 /// A glyph moment has the day (`at`), the weather, the place and the motion of any recipe, steps of the remote's words
 /// that move the signals or the world (`signal …`, `at …`, `weather …`, `commits n`, `agents n`, `compact on|off`,
-/// `tool <kind>`, `number <name> <value|off>`, `fire <event>` and their like) at a second or when its atoms hold, one
+/// `tool <kind>`, `number <name> <value|off>`, `count <name> <n|off>`, `limit <minutes|unknown|off>`, `fire <event>`
+/// and their like) at a second or when its atoms hold, one
 /// `watch` of seconds, and expectations whose atoms are the theme's conditions (`asking`, `dark`, `tool:edit`,
 /// `windAtLeast:8`, `in:waited:5:45` …), `shows:<layer or field>` and
 /// `playing:<clip>`, each with `!` before it for not. It has no man to start and is never played as an agent.
@@ -70,7 +71,7 @@ public enum GlyphMoments {
     static func movesAGlyphTheme(_ command: RemoteCommand) -> Bool {
         switch command {
         case .at, .speed, .signal, .swarm, .swarmOff, .fish, .commits, .work, .typed, .welcome, .agents, .compact,
-            .tool, .weather, .motion, .place, .mark, .number, .fire:
+            .tool, .weather, .motion, .place, .mark, .number, .count, .limit, .fire:
             return true
         default:
             return false
@@ -89,11 +90,18 @@ public enum GlyphMoments {
     }
 
     /// The names of the numbers a theme reads: those its conditions (`in:<number>:<from>:<to>`) and its follows name,
-    /// and the moonlight where a meteor falls, which thins them (`GlyphConditions.stamp`).
+    /// `quiet` where it asks for a stall, which is read through it, and the moonlight where a meteor falls, which thins
+    /// them (`GlyphConditions.stamp`).
     static func numbersRead(by theme: GlyphTheme) -> Set<String> {
         var numbers = Set<String>()
         func atoms(_ list: [String]) {
-            for text in list { if case .within(let number, _, _)? = GlyphAtom.parse(text)?.atom { numbers.insert(number.rawValue) } }
+            for text in list {
+                switch GlyphAtom.parse(text)?.atom {
+                case .within(let number, _, _)?: numbers.insert(number.rawValue)
+                case .stalled?: numbers.insert(GlyphNumber.quiet.rawValue)
+                default: break
+                }
+            }
         }
         func source(_ source: GlyphSource) {
             switch source {

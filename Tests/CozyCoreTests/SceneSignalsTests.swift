@@ -168,3 +168,44 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     day.newDayAt = now
     #expect(!day.differsOnlyInNumbers(from: before))
 }
+
+/// The studio's words set each new signal: a failed turn (a wait that is done), the limit with its reset ahead or
+/// unknown, a plan, the sessions' counts, and the three new numbers pinned by name.
+@Test func theStudiosWordsSetEachNewSignal() throws {
+    let failed = try SceneSignals.parse("failed", now: now)
+    #expect(failed.failed && failed.waiting == .done && failed.waitingSince == now)
+    let limited = try SceneSignals.parse("limited=45", now: now)
+    #expect(limited.limitedSince == now && limited.limitResetAt == now.addingTimeInterval(45 * 60))
+    let unknown = try SceneSignals.parse("limited", now: now)
+    #expect(unknown.limitedSince == now && unknown.limitResetAt == nil)
+    let plan = try SceneSignals.parse("steps=5,stepsDone=2", now: now)
+    #expect(plan.steps == 5 && plan.stepsDone == 2)
+    let sessions = try SceneSignals.parse(
+        "sessions=4,sessionsWorking=1,sessionsAsking=2,sessionsDone=1,sessionsFailed=1,background=3", now: now)
+    #expect(sessions.sessions.all == 4 && sessions.sessions.working == 1 && sessions.sessions.asking == 2)
+    #expect(sessions.sessions.done == 1 && sessions.sessions.failed == 1 && sessions.sessions.background == 3)
+    #expect(try SceneSignals.parse("quiet=12,progress=0.5,reset=30", now: now).numbers
+        == ["quiet": 12, "progress": 0.5, "reset": 30])
+    for word in ["sessionsAsking=8", "steps=100", "limited=soon", "limited=-1", "background=-1"] {
+        #expect(throws: SceneSignalsError(word: word)) { try SceneSignals.parse(word, now: now) }
+    }
+}
+
+/// More steps done than the plan has is no plan, wherever the two words stand.
+@Test func moreStepsDoneThanStepsIsRefused() {
+    #expect(throws: SceneSignalsError(word: "stepsDone=6")) { try SceneSignals.parse("steps=5,stepsDone=6", now: now) }
+    #expect(throws: SceneSignalsError(word: "stepsDone=6")) { try SceneSignals.parse("stepsDone=6,steps=5", now: now) }
+}
+
+/// The quiet's stamp moves on every event of a session that works; a window whose scene reads no number is not asked
+/// again for it alone, and is for a stall's other signals.
+@Test func aQuietThatMovesAloneAsksNoSceneThatReadsNoNumber() {
+    var before = SceneSignals()
+    before.quietSince = now.addingTimeInterval(-60)
+    var after = before
+    after.quietSince = now
+    #expect(after != before)
+    #expect(after.differsOnlyInNumbers(from: before))
+    after.limitedSince = now
+    #expect(!after.differsOnlyInNumbers(from: before))
+}

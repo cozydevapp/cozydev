@@ -3,6 +3,9 @@ import Foundation
 /// A word a glyph theme's `when` may use.
 public enum GlyphAtom: Equatable, Sendable {
     case asking, urgent, done, working, compacting, agents, beckon, tool(ToolKind)
+    /// A wait that is a failed turn (done too), a session resting against the usage limit, a session that works and
+    /// has been quiet `SceneSignals.stalledAfter` minutes, and a plan of at least one step.
+    case failed, limited, stalled, planned
     case day, dark, wet, rain, snow, storm, aurora, fullMoon, windAtLeast(Double)
     /// `in:<number>:<from>:<to>`: the number lies in the span, both ends included.
     case within(GlyphNumber, from: Double, to: Double)
@@ -29,6 +32,10 @@ public enum GlyphAtom: Equatable, Sendable {
         case "storm": atom = .storm
         case "aurora": atom = .aurora
         case "fullMoon": atom = .fullMoon
+        case "failed": atom = .failed
+        case "limited": atom = .limited
+        case "stalled": atom = .stalled
+        case "planned": atom = .planned
         default:
             let pair = word.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { return nil }
@@ -53,10 +60,18 @@ public enum GlyphAtom: Equatable, Sendable {
     }
 }
 
-/// An event the engine gives: the agent layer's, a meteor (R22) and a new work day (R19). A theme's own events
-/// (`GlyphTimedEvent`) come beside them.
-public enum GlyphEvent: String, CaseIterable, Sendable { case commit, tenth, welcome, typed, meteor, newDay }
-public enum GlyphCount: String, Sendable { case commits, contextTenths, agents }
+/// An event the engine gives: the agent layer's, a meteor (R22), a new work day (R19), and a turn interrupted, a step
+/// of the plan done and a session that went on after the limit. A theme's own events (`GlyphTimedEvent`) come beside
+/// them.
+public enum GlyphEvent: String, CaseIterable, Sendable {
+    case commit, tenth, welcome, typed, meteor, newDay, interrupted, stepDone, resumed
+}
+/// A count a layer lays copies of: the garden's, the fish, the subagents, the sessions by what they do (each held to
+/// `TabAgent.agentCap`) and the plan's steps (held to `SceneSignals.stepCap`).
+public enum GlyphCount: String, CaseIterable, Sendable {
+    case commits, contextTenths, agents, sessions, sessionsWorking, sessionsAsking, sessionsDone, sessionsFailed,
+        background, steps, stepsDone
+}
 
 /// What a glyph theme's layers ask: the world and the window's signals at a moment.
 public struct GlyphConditions: Equatable, Sendable {
@@ -99,11 +114,14 @@ public struct GlyphConditions: Equatable, Sendable {
         return min(max(value, span.lowerBound), span.upperBound)
     }
 
+    /// The count now: the one pinned by name in the signals when there is one, else the signals' own, held to its cap.
     public func count(_ count: GlyphCount) -> Int {
+        if let pinned = signals.counts[count.rawValue] { return min(max(pinned, 0), count.cap) }
         switch count {
-        case .commits: signals.commits
-        case .contextTenths: signals.contextTenths ?? 0
-        case .agents: signals.agents
+        case .commits: return signals.commits
+        case .contextTenths: return signals.contextTenths ?? 0
+        case .agents: return signals.agents
+        default: return min(max(GlyphNumbers.count(count, signals: signals), 0), count.cap)
         }
     }
 
@@ -115,6 +133,9 @@ public struct GlyphConditions: Equatable, Sendable {
         case .welcome: return signals.welcomeAt
         case .typed: return signals.typedAt
         case .newDay: return signals.newDayAt
+        case .interrupted: return signals.interruptedAt
+        case .stepDone: return signals.stepDoneAt
+        case .resumed: return signals.resumedAt
         case .meteor:
             // A slot's rate is asked at its start, from the showers then and the night, the moon and the sky now (R22).
             let world = world, sky = sky, moonlight = number(.moonlight)
@@ -168,6 +189,25 @@ public struct GlyphConditions: Equatable, Sendable {
         case .fullMoon: world.fullMoon
         case .rain: [.drizzle, .rain, .thunder].contains(world.sky)
         case .snow: world.sky == .snow
+        // A failure is a finish too, so the mark alone on a wait that is no longer done is none.
+        case .failed: signals.failed && signals.waiting == .done
+        case .limited: signals.limitedSince != nil
+        // Read through the number, so a pinned `quiet` moves it.
+        case .stalled: number(.quiet) >= SceneSignals.stalledAfter
+        case .planned: GlyphNumbers.count(.steps, signals: signals) >= 1
+        }
+    }
+}
+
+extension GlyphCount {
+    /// The most a layer lays: the garden's full count, ten fish, the subagents' and the sessions' cap, and a plan's.
+    public var cap: Int {
+        switch self {
+        case .commits: GardenState.full
+        case .contextTenths: 10
+        case .agents, .sessions, .sessionsWorking, .sessionsAsking, .sessionsDone, .sessionsFailed, .background:
+            TabAgent.agentCap
+        case .steps, .stepsDone: SceneSignals.stepCap
         }
     }
 }

@@ -903,12 +903,14 @@ public final class GlyphScene: SceneSelfDrawing {
     public var scalesWithWindow: Bool { true }
 
     /// Whether the theme reads a number the agent layer's stamps move: it follows one in the new form, or one of its
-    /// conditions asks one (`in:<number>:<from>:<to>`, negated or not).
+    /// conditions asks one (`in:<number>:<from>:<to>`, or `stalled`, which turns by `quiet`; negated or not).
     public var readsNumbers: Bool {
         traits.follows || theme.stack.contains { entry in
             entry.when.contains { word in
-                guard case .within? = GlyphAtom.parse(word)?.atom else { return false }
-                return true
+                switch GlyphAtom.parse(word)?.atom {
+                case .within?, .stalled?: return true
+                default: return false
+                }
             }
         }
     }
@@ -975,7 +977,9 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// The atoms `state` asks, in the order it gives them: every atom a theme's `when` may use but `windAtLeast:`.
-    static let stateAtoms = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon"]
+    static let stateAtoms = [
+        "asking", "urgent", "done", "working", "compacting", "agents", "beckon", "failed", "limited", "stalled", "planned",
+    ]
         + ToolKind.allCases.map { "tool:\($0.rawValue)" }
         + ["day", "dark", "wet", "rain", "snow", "storm", "aurora", "fullMoon"]
 

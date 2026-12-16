@@ -620,3 +620,34 @@ private let emptyDoc: SceneDoc = {
     try apply(["number waited 12", "reset"], to: &overrides)
     #expect(overrides.signals(over: feedSignals()) == feedSignals())
 }
+
+/// A failed turn, the limit and a pinned count are laid into the signals a feed's scene is drawn with: the failure a
+/// wait that is done, the limit from the moment it was given on the scene's day with its reset ahead or unknown, and the
+/// count over the feed's own; each word's `off` gives the feed's back, and `reset` takes all away.
+@Test func aFailureTheLimitAndACountReachTheSignals() throws {
+    var overrides = SceneOverrides()
+    try apply(["at 2026-12-13T07:30", "signal failed 30", "limit 45", "count steps 5", "count sessionsAsking 2"],
+        to: &overrides)
+    let day = overrides.clock.date(real: real, live: real)
+    var signals = overrides.signals(over: feedSignals())
+    #expect(signals.failed && signals.waiting == .done && signals.waitingSince == day.addingTimeInterval(-30))
+    #expect(signals.limitedSince == day && signals.limitResetAt == day.addingTimeInterval(45 * 60))
+    #expect(signals.counts == ["steps": 5, "sessionsAsking": 2])
+    #expect(overrides.status(at: moment(), calendar: stockholm).contains(" signal=failed "))
+    try apply(["limit unknown", "count steps off", "signal done"], to: &overrides)
+    signals = overrides.signals(over: feedSignals())
+    #expect(signals.limitedSince == day && signals.limitResetAt == nil)
+    #expect(signals.counts == ["sessionsAsking": 2])
+    #expect(!signals.failed)
+    // The limit's moment moves with the scene's day, as a wait's does.
+    try apply(["limit 45", "at 2026-12-13T08:30"], to: &overrides)
+    let later = overrides.clock.date(real: real, live: real)
+    signals = overrides.signals(over: feedSignals())
+    #expect(signals.limitedSince == later && signals.limitResetAt == later.addingTimeInterval(45 * 60))
+    var limitedFeed = feedSignals()
+    limitedFeed.limitedSince = real
+    try apply(["limit off"], to: &overrides)
+    #expect(overrides.signals(over: limitedFeed).limitedSince == nil)
+    try apply(["reset"], to: &overrides)
+    #expect(overrides.signals(over: limitedFeed) == limitedFeed)
+}

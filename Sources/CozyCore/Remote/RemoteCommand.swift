@@ -15,6 +15,14 @@ public enum RemoteTime: Equatable, Sendable {
     case timeOfDay(TimeInterval)
 }
 
+/// What `limit` says: a session rests against the usage limit and it lets go that many minutes from now, or at a
+/// time nobody knows; or no session rests against it.
+public enum RemoteLimit: Equatable, Sendable {
+    case resetIn(minutes: Double)
+    case unknown
+    case off
+}
+
 /// One line sent to the app's remote (`cozydev-theme remote <command>`), as the words of the command.
 public enum RemoteCommand: Equatable, Sendable {
     case at(RemoteTime)
@@ -23,8 +31,14 @@ public enum RemoteCommand: Equatable, Sendable {
     case pause
     case play
     case step
-    /// `ago`: the seconds the wait is staged as already old; 0 for a wait that begins now.
-    case signal(SceneSignals.Waiting, urgent: Bool, ago: TimeInterval = 0)
+    /// `ago`: the seconds the wait is staged as already old; 0 for a wait that begins now. `failed`: the wait is a
+    /// turn that failed, which is done too.
+    case signal(SceneSignals.Waiting, urgent: Bool, ago: TimeInterval = 0, failed: Bool = false)
+    /// A session rests against the usage limit from now, its reset that many minutes ahead or not known, or none does.
+    case limit(RemoteLimit)
+    /// A count a glyph theme reads pinned by its name (one of `SceneSignals.pinnedCounts`), or nil for
+    /// `count <name> off`: the count the signals give again.
+    case count(String, Int?)
     /// A swarm of fireflies leaves his cap for the tab whose middle is `x` points from the window's left edge, as a
     /// tab that finished or asks does in the app: the light is `.asking`, `.urgent` or `.done`.
     case swarm(x: Double, light: AlarmLight)
@@ -172,8 +186,10 @@ public enum RemoteCommand: Equatable, Sendable {
         now                                   the scene's clock back at the world's now
         speed <x>                             the day x times as fast as real time, from now (1800: a day in 48 s)
         pause | play | step                   hold the scene still, let it run, or move it one tick (1/24 s)
-        signal asking|urgent|done|off         the agent's question, its alarm after 120 s, done, or nothing
-        signal asking|done <seconds>          the same, begun that long ago (0 to \(Int(oldestWait)))
+        signal asking|urgent|done|failed|off  the agent's question, its alarm after 120 s, done, a turn that failed (done too), or nothing
+        signal asking|done|failed <seconds>   the same, begun that long ago (0 to \(Int(oldestWait)))
+        limit <minutes>|unknown|off           a session rests against the usage limit from now, its reset that far ahead (0 to \(Int(SceneSignals.longestReset))) or not known; or none does
+        count <name> <n>|off                  pin a count a glyph theme reads (\(SceneSignals.pinnedCounts.keys.sorted().joined(separator: ", "))), or give it back
         swarm <x> asking|urgent|done          a swarm leaves his cap for the tab whose middle is x points from the window's left edge, as a tab's does when it waits
         swarm off                             no swarm
         fish <0-10>                           the fish on the line, caught now
@@ -191,7 +207,7 @@ public enum RemoteCommand: Equatable, Sendable {
         event <kind> once                     force it once, then no event at all, as after event off, until reset or event
         event <kind> <slot>                   force it in that slot (0 or more), so the scripts that take turns on its schedule play that round
         number <name> <value>|off             pin a number a glyph theme asks (\(SceneSignals.pinned.sorted().joined(separator: ", "))), or give it back
-        fire <event>                          fire an event now: meteor, newDay or a theme's own (letters, digits, - and _, at most 64)
+        fire <event>                          fire an event now: meteor, newDay, interrupted, stepDone, resumed or a theme's own (letters, digits, - and _, at most 64)
         mark <name>                           nothing changes: a named step a recipe's after can count from (letters, digits, - and _, at most 32)
         motion full|light|still               the motion every window applies, in place of the policy's
         guard 1pt|2pt|auto                    hold the guard at a grid, or give it back its judgement
@@ -249,22 +265,23 @@ public enum RemoteCommand: Equatable, Sendable {
         case "play": try none(); return .play
         case "step": try none(); return .step
         case "signal":
-            let kinds = "asking, urgent, done or off"
+            let kinds = "asking, urgent, done, failed or off"
             guard let word = rest.first, rest.count <= 2 else { throw RemoteCommandError("signal takes \(kinds)") }
             if rest.count == 2 {
-                guard word == "asking" || word == "done" else {
-                    throw RemoteCommandError("signal: \(word) takes no seconds; only asking and done do")
+                guard ["asking", "done", "failed"].contains(word) else {
+                    throw RemoteCommandError("signal: \(word) takes no seconds; only asking, done and failed do")
                 }
                 let range = "a number of seconds from 0 to \(Int(oldestWait))"
                 guard let ago = Double(rest[1]), ago.isFinite, (0...oldestWait).contains(ago) else {
                     throw RemoteCommandError("signal \(word): \(rest[1]) is not \(range)")
                 }
-                return .signal(word == "asking" ? .asking : .done, urgent: false, ago: ago)
+                return .signal(word == "asking" ? .asking : .done, urgent: false, ago: ago, failed: word == "failed")
             }
             switch word {
             case "asking": return .signal(.asking, urgent: false)
             case "urgent": return .signal(.asking, urgent: true)
             case "done": return .signal(.done, urgent: false)
+            case "failed": return .signal(.done, urgent: false, failed: true)
             case "off": return .signal(.none, urgent: false)
             case let other: throw RemoteCommandError("signal: \(other) is not \(kinds)")
             }
@@ -384,6 +401,36 @@ public enum RemoteCommand: Equatable, Sendable {
                 throw RemoteCommandError("number \(rest[0]): \(Printable.name(rest[1])) is neither a number nor off")
             }
             return .number(rest[0], value)
+        case "limit":
+            let what = "a number of minutes to the reset from 0 to \(Int(SceneSignals.longestReset)), unknown or off"
+            let text = try one(what)
+            switch text {
+            case "unknown": return .limit(.unknown)
+            case "off": return .limit(.off)
+            default:
+                guard let minutes = Double(text), minutes.isFinite, (0...SceneSignals.longestReset).contains(minutes) else {
+                    throw RemoteCommandError("limit: \(Printable.name(text)) is not \(what)")
+                }
+                return .limit(.resetIn(minutes: minutes))
+            }
+        case "count":
+            let counts = SceneSignals.pinnedCounts.keys.sorted().map { name in
+                "\(name) \(SceneSignals.pinnedCounts[name]!.lowerBound)-\(SceneSignals.pinnedCounts[name]!.upperBound)"
+            }.joined(separator: ", ")
+            let what = "<name> <n> or <name> off, a count of \(counts)"
+            guard rest.count == 2 else { throw RemoteCommandError("count takes \(what)") }
+            // Only the counts the studio may pin: any other name is refused alike, one with a word of its own or one
+            // nobody knows.
+            guard let range = SceneSignals.pinnedCounts[rest[0]] else {
+                throw RemoteCommandError("count: \(Printable.name(rest[0])) is not a count to pin: \(counts)")
+            }
+            if rest[1] == "off" { return .count(rest[0], nil) }
+            guard let n = Int(rest[1]), range.contains(n) else {
+                throw RemoteCommandError(
+                    "count \(rest[0]): \(Printable.name(rest[1])) is neither a whole number from \(range.lowerBound) to "
+                        + "\(range.upperBound) nor off; the counts: \(counts)")
+            }
+            return .count(rest[0], n)
         case "fire":
             let what = "an event's name: meteor, newDay or a theme's own (letters, digits, - and _, at most 64)"
             guard rest.count == 1 else { throw RemoteCommandError("fire takes \(what)") }

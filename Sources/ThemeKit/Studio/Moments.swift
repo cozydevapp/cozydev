@@ -458,6 +458,9 @@ public enum Moments {
                 found.append(
                     "steps[\(i)]: \(first) is a glyph theme's word: a scene has no numbers to pin and no events to fire "
                         + "by name; its own are the remote's event words")
+            case .count, .limit:
+                let first = step.do.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? step.do
+                found.append("steps[\(i)]: \(first) is a glyph theme's word: a scene reads no sessions, plan or limit")
             default: break
             }
             switch command {

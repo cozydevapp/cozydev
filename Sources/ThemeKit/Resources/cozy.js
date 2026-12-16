@@ -2855,11 +2855,13 @@
   // what a layer's follow may move (GlyphFollowTarget); a follow's points (.followPoints), its inertia in seconds
   // (.followInertia) and a pulse's seconds (.pulseSeconds); and the tone layers a theme may move (.movedToneLayers).
   const GLYPH_NUMBERS = ["worked", "waited", "activity", "moonlight", "moonPhase", "moonBearing", "moonElevation",
-    "weekday", "wind", "cover", "commits", "contextTenths", "agents"];
+    "weekday", "wind", "cover", "commits", "contextTenths", "agents", "progress", "quiet", "reset", "sessions",
+    "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone"];
   const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover"];
-  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay"];
+  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
-    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits"];
+    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
+    "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps"];
   const GLYPH_EVENT_EVERY = [30, 86400];
   const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row"];
   const GLYPH_FOLLOW_POINTS = [2, 8], GLYPH_FOLLOW_INERTIA = [0, 600], GLYPH_PULSE_SECONDS = [0.1, 600];
