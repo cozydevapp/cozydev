@@ -559,8 +559,9 @@ const FLAME_FRAMES = 24, BEATS = 12;
 // `tick`: from the hook down, the bail's arch to its pivots on the two side tubes, the vented top and its chimney, the
 // pear-shaped glass globe with two guard wires before it and the flame inside on its wick, and the fount at its foot.
 // The frame is dark metal, its edges catching the glass's light; the glass is lit from within, brightest round the
-// flame. `look`: {glass, tone, flame, height, shine, halo, haloCover, haloSpread, beat}, `shine` the frame's edges facing
-// the glass, `haloSpread` how far the halo reaches (3.5 pt to a share of about a third).
+// flame. `look`: {glass, tone, flame, height, shine, halo, haloCover, haloSpread, haloTone, beat}, `shine` the frame's
+// edges facing the glass, `haloSpread` how far the halo reaches (3.5 pt to a share of about a third), `haloTone` the
+// halo's tone at the beat's peak (without it, 0.4 and half the beat over it).
 function lantern(f, S, tick, look) {
   // At a point a tone cell, a few degrees' swing is under a point at the glass: the lantern is not turned, which would
   // break its small shapes into other cells every frame, but carried whole a point to each side at the swing's ends,
@@ -610,11 +611,13 @@ function lantern(f, S, tick, look) {
         return;
       }
     }
-    // The glass's halo, warm dots round it under the question.
+    // The glass's halo, warm dots round it under the question, red under the urgency.
     if (look.halo) {
       const d = Math.hypot(X, (Y - 11.5) * 0.75);
-      const cover = clamp(look.haloCover * beat * Math.exp(-(d - 4) / (look.haloSpread || 3.5)), 0, 0.8);
-      if (d > 3.5 && cover > 0.13) f.tone(i, j, { surface: look.halo, tone: 0.4 + 0.5 * beat, coverage: cover });
+      // Thinning to nothing 16 pt out, inside the box the lantern is drawn in, so the halo never shows its edges.
+      const cover = clamp(look.haloCover * beat * Math.exp(-(d - 4) / (look.haloSpread || 3.5)) * smooth(16, 11, d), 0, 0.8);
+      const tone = look.haloTone === undefined ? 0.4 + 0.5 * beat : look.haloTone * beat;
+      if (d > 3.5 && cover > 0.13) f.tone(i, j, { surface: look.halo, tone, coverage: cover });
     }
   });
 }
@@ -624,12 +627,15 @@ function lantern(f, S, tick, look) {
 // (the urgency's beat at its peak); `POOL.left`, the furthest left a dot of it can lie, which the frost keeps clear of.
 const POOL = { x: LANTERN.x - 2, spread: 26, least: 0.06, strongest: 0.95 };
 POOL.left = POOL.x - POOL.spread * Math.sqrt(Math.log(POOL.strongest * 1.25 / POOL.least));
-function pool(f, surface, strength) {
-  const cx = POOL.x;
-  eachCellIn(f, cx - 40, cx + 40, 0, PLACE.manStands.u - 0.5, (i, j, x, u) => {
+// `wide`: {right, most}, a pool spreading further right of the lantern, toward the near stem and away from the frost,
+// and thicker at its middle: the urgency's.
+function pool(f, surface, strength, wide) {
+  const cx = POOL.x, right = wide ? wide.right : POOL.spread, most = wide ? wide.most : 0.55;
+  eachCellIn(f, cx - 40, cx + (wide ? 2.2 * right : 40), 0, PLACE.manStands.u - 0.5, (i, j, x, u) => {
     if (stoneIn(x, u) < 1) return;
-    const spread = Math.exp(-Math.pow((x - cx) / POOL.spread, 2)) * smooth(0, 4, u) * smooth(PLACE.manStands.u, 7, u);
-    const cover = clamp(strength * spread * (0.75 + 0.5 * vnoise(x / 3, u / 1.5)), 0, 0.55);
+    const spread = Math.exp(-Math.pow((x - cx) / (x < cx ? POOL.spread : right), 2)) * smooth(0, 4, u)
+      * smooth(PLACE.manStands.u, 7, u);
+    const cover = clamp(strength * spread * (0.75 + 0.5 * vnoise(x / 3, u / 1.5)), 0, most);
     if (cover > POOL.least) f.tone(i, j, { surface, tone: clamp(0.25 + 0.6 * cover, 0, 1), coverage: cover });
   });
 }
@@ -676,27 +682,31 @@ function sparks(f, S, k, from, spread, rise) {
 
 // 19: the flame, one at a time. While the agent asks, the lantern's flame rises and brightens behind the glass, the glass
 // blazes and warm dots ring it, its light lies brighter on the floor under it and climbs the nearest stems. When the
-// question is urgent it burns red, beating once a second and never below a floor, sparks rising from its chimney, and
-// its light on the stems is the question's dithered climb turned toward red, lower, its dots thickening on each beat.
-// How far over the lantern the urgency's light climbs the stems, in points: lower than the question's, so the beat
-// lies round the lantern and never runs up the trunks.
-const URGENT_REACH = 125;
+// question is urgent it burns red, beating once a second and never below a floor, sparks rising from its chimney; the
+// red and the beat lie in the lantern's own halo and in its pool on the floor, while its light on the stems stays the
+// question's amber climb, so the urgency never reads as trunks on fire.
+// The question's climb up the stems: how strong, how far over the lantern, flickering with the flame.
+const ASKING_CLIMB = { strength: 0.9, reach: 170 };
+// The urgency's red pool, wider to the right and thicker than the question's, and its red halo's reach round the glass.
+const URGENT_POOL = { right: 60, most: 0.8 }, URGENT_HALO = 8;
 function drawFlame(g, S) {
   // Both loops are the lantern's swing long, so it swings on unbroken from the calm into the question and the urgency.
   g.toneLoop("flame-urgent", { seconds: 2, every: 2 }, (f, k) => {
     const pulse = 0.5 + 0.5 * Math.cos(k / BEATS * TAU);
     const beat = 0.75 + 0.25 * pulse;
     // Red, not amber: the glass held low in the urgency's ramp, between its red and its flame, the flame alone hot
-    // at the beat; the light it throws up the stems as soft as the question's, in a deeper red, beating in density.
-    climbStems(f, S.alarm, 1.3 * (0.75 + 0.25 * pulse), URGENT_REACH, 0.75, -0.6);
-    pool(f, S.flare, POOL.strongest * beat);
+    // at the beat; the stems keep the question's amber, as it flickers, and the floor under the lantern takes the red,
+    // its dots thickening on each beat.
+    const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
+    climbStems(f, S.flare, ASKING_CLIMB.strength * flicker, ASKING_CLIMB.reach);
+    pool(f, S.alarm, POOL.strongest * beat, URGENT_POOL);
     lantern(f, S, 2 * k, { glass: S.urgent, tone: 0.5, flame: S.urgent, height: 5.2 * beat, shine: S.flare, halo: S.spark,
-      haloCover: 0.95, haloSpread: 5, beat });
-    sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.5, 0.8);
+      haloCover: 1.3, haloSpread: URGENT_HALO, haloTone: 0.62, beat });
+    sparks(f, S, k, { x: LANTERN.x, u: LANTERN.u - 4 }, 0.7, 1);
   }).either("flame").when("urgent");
   g.toneLoop("flame-asking", { seconds: 2, every: 2 }, (f, k) => {
     const flicker = 0.92 + 0.08 * vnoise(Math.cos(k / FLAME_FRAMES * TAU) * 2 + 5, Math.sin(k / FLAME_FRAMES * TAU) * 2);
-    climbStems(f, S.flare, 0.9 * flicker, 170);
+    climbStems(f, S.flare, ASKING_CLIMB.strength * flicker, ASKING_CLIMB.reach);
     pool(f, S.flare, 0.7 * flicker);
     lantern(f, S, 2 * k, { glass: S.flame, tone: 0.9 * flicker, flame: S.flame, height: 4.6 * flicker, shine: S.flare,
       halo: S.flameNear, haloCover: 0.7 });

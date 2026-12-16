@@ -196,8 +196,8 @@ function makeSurfaces(g, ink) {
   // (wood.js, the core's `emit` follow, which holds for a surface wherever it is drawn), and never the question's.
   S.flare = g.surface({ ramp: [ink.litDark, ink.litMid, ink.litPale], grain: 0.5, threshold: "blue",
     emits: { strength: 1.6, reach: "wide" } });
-  // The same light under the urgency: the question's warm climb turned toward red, its dots no paler than a deep
-  // red, so it stays under the lantern's glass and never reads as a stem on fire.
+  // The lantern's pool on the floor under the urgency: the question's warm light turned toward red, its dots no paler
+  // than a deep red, so the red lies on the ground round the lantern and never on the stems.
   S.alarm = g.surface({ ramp: [ink.litDark, ink.redDark, ink.red], grain: 0.5, threshold: "blue",
     emits: { strength: 4, reach: "wide" } });
   // The frost: tone 0.5 its cold white, toward 0 warmed by the lantern, 1 a glint (wait.js).

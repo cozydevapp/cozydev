@@ -610,21 +610,15 @@ import Testing
     /// The lantern's flame, `PLACE.fire` in wood.js (the hook at u 127, the flame 12 pt under it), in points of the canvas.
     static let fire = (x: 190.0, u: 115.0)
 
-    /// The urgency's light lies round the lantern and never runs up the trunks (it once filled the two near stems with
-    /// red bars nearly 300 pt high, which read as trunks on fire): no tone cell the urgency lays, in any frame, lies more
-    /// than 130 pt over the lantern's flame; and over the lantern, on the two stems beside it, no pixel of an urgent
-    /// night comes within 15 % of the brightness of the lantern's glass at its brightest (the red bars came within 3 %).
+    /// The urgency's red lies round the lantern and never on the trunks (it once filled the two near stems with red bars
+    /// nearly 300 pt high, and later with crimson strips from the floor to over the lantern, which read as trunks on
+    /// fire): on an urgent night, over a beat, no pixel of the two stems beside the lantern, from over its pool on the
+    /// floor to 140 pt over its flame and clear of its halo, is of the urgency's red (red over twice its green and more
+    /// than 100 over it; the question's amber climb, which the stems keep, is at most 80 over); and over the lantern no
+    /// pixel of them comes within 15 % of the brightness of the lantern's glass at its brightest (the red bars came
+    /// within 3 %).
     @Test func theUrgencysLightStaysRoundTheLantern() throws {
         let theme = Self.baked
-        let tone = try #require(theme.canvas.toneCell, "the crystal has no tone")
-        let height = Double(tone.height) / theme.density
-        let canvasHeight = Double(theme.canvas.rows * theme.canvas.cell.height)
-        let urgent = try #require(theme.layers.first { $0.name == "flame-urgent" }, "no layer flame-urgent")
-        let highest = (0..<urgent.cells.count / GlyphToneCell.recordBytes).map {
-            canvasHeight - (Double(GlyphToneCell.at($0, in: urgent.cells).row) + 0.5) * height
-        }.max() ?? 0
-        #expect(highest <= Self.fire.u + 130, "the urgency lays a cell at u \(highest), \(highest - Self.fire.u) pt over the lantern")
-
         let ticks = Array(stride(from: 48, to: 72, by: 2))
         let run = try GlyphMomentRun(moment: Moment(name: "urgent", at: "2026-10-26T23:30",
                                                     steps: [Moment.Step(at: 0, do: "signal asking 121")]), theme: theme)
@@ -648,6 +642,24 @@ import Testing
         let stems = max(brightest((168, 182, Self.fire.u + 24, Self.fire.u + 140)),
                         brightest((204, 220, Self.fire.u + 24, Self.fire.u + 140)))
         #expect(100 * stems <= 85 * glass, "the stems over the lantern at their brightest, \(stems), and the glass, \(glass)")
+        func red(_ box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
+            let scale = Double(GlyphShot.scale)
+            return frames.map { image in
+                let left = Double(image.width) / scale - 256, floor = Double(image.height) / scale
+                var count = 0
+                for y in Int((floor - box.u1) * scale)..<Int((floor - box.u0) * scale) {
+                    for x in Int((left + box.x0) * scale)..<Int((left + box.x1) * scale) {
+                        let i = (y * image.width + x) * 4
+                        let r = Int(image.pixels[i]), g = Int(image.pixels[i + 1])
+                        if r > 2 * g && r - g > 100 { count += 1 }
+                    }
+                }
+                return count
+            }.max() ?? 0
+        }
+        // The stems' far sides, clear of the lantern's own halo and sparks between them, and over its pool on the floor.
+        let reds = [red((166, 173, 14, Self.fire.u + 140)), red((207, 220, 14, Self.fire.u + 140))]
+        #expect(reds.allSatisfy { $0 == 0 }, "pixels of the urgency's red on the stems left and right of the lantern: \(reds)")
     }
 
     // MARK: The sky
