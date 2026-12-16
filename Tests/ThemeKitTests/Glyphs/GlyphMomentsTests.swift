@@ -270,4 +270,149 @@ import Testing
         #expect(same.0.within == true && same.0.regions == 0, "\(same.0.line)")
         #expect(same.0.line.contains("no pixel differs"), Comment(rawValue: same.0.line))
     }
+
+    // MARK: An agent's moment
+
+    /// An agent's moment of a prompt, a tool for ten seconds and a Stop, on the wall clock (no day of its own).
+    static let agentMoment = Moment(
+        name: "works-then-stops",
+        agent: [
+            .init(at: 0.5, hook: "UserPromptSubmit"), .init(at: 1, hook: "PreToolUse", tool: "Bash"),
+            .init(at: 11, hook: "PostToolUse", tool: "Bash"), .init(at: 12, hook: "Stop"),
+        ])
+
+    /// tiny with a moments file holding the agent's moment and a plain question.
+    static func withAnAgentsMoment() throws -> ThemeFolder {
+        let moments = #"""
+            {"moments": [
+              {"name": "asks", "at": "2026-12-21T22:00", "steps": [{"at": 1, "do": "signal asking"}],
+               "expect": [{"after": 0, "within": 1, "holds": ["shows:lit"]}]},
+              {"name": "works-then-stops", "hours": "00-24", "agent": [
+                {"at": 0.5, "hook": "UserPromptSubmit"}, {"at": 1, "hook": "PreToolUse", "tool": "Bash"},
+                {"at": 11, "hook": "PostToolUse", "tool": "Bash"}, {"at": 12, "hook": "Stop"}]}
+            ]}
+            """#
+        return try ThemeFolder(
+            manifest: #"{"name": "tiny", "kind": "glyphs", "sources": ["tiny.js"]}"#,
+            files: [
+                "tiny.js": try String(contentsOf: tiny.appendingPathComponent("tiny.js"), encoding: .utf8),
+                "moments.json": moments,
+            ])
+    }
+
+    /// The pond takes an agent's moment as format 1 does: its steps and hours are checked, and nothing asks it for a
+    /// day of its own, since it plays on the wall clock.
+    @Test func anAgentsMomentInAGlyphThemeLintsClean() throws {
+        let pond = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Themes/pond")
+        let theme = try GlyphBake.theme(folder: pond, loopTicks: 0...0)
+        var moment = Self.agentMoment
+        moment.hours = "08-22"
+        let lint = GlyphMoments.lint(moment, theme: theme)
+        #expect(lint.isEmpty, "\(lint)")
+        // As for format 1: a day pinned or a step out of order is still said.
+        moment.at = "2026-12-21T22:00"
+        moment.agent?[3].at = 0.2
+        let wrong = GlyphMoments.lint(moment, theme: theme).map(\.detail)
+        #expect(wrong.contains { $0.contains("wall clock") } && wrong.contains { $0.contains("step 3") }, "\(wrong)")
+    }
+
+    /// The tool's run has no agent, so a moment of one asked for by name in look, clip, what or a job is refused with
+    /// a line that sends it to stage; check passes over it, as format 1's does.
+    @Test func anAgentsMomentIsNotRunInTheTool() throws {
+        let folder = try Self.withAnAgentsMoment()
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-agent-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let named = "works-then-stops"
+        let refusals: [StudioError?] = [
+            #expect(throws: StudioError.self) {
+                try GlyphStudio.look(folder: folder.url, moment: named, out: out.appendingPathComponent("look"))
+            },
+            #expect(throws: StudioError.self) {
+                try GlyphStudio.clip(folder: folder.url, moment: named, from: 0, to: 1, out: out.appendingPathComponent("clip"))
+            },
+            #expect(throws: StudioError.self) {
+                try GlyphStudio.what(folder: folder.url, moment: named, at: (10, 10))
+            },
+            #expect(throws: StudioError.self) {
+                try GlyphJobs.run(
+                    folder: folder.url, jobs: [GlyphJob(name: "a", moment: .named(named), draw: .still(ticks: [24]))],
+                    moments: nil, values: [:], out: out.appendingPathComponent("jobs"))
+            },
+        ]
+        for refusal in refusals {
+            #expect(refusal?.message.contains("cozydev-theme stage") == true, "\(String(describing: refusal?.message))")
+        }
+        let findings = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule])
+        #expect(!findings.contains { $0.rule == GlyphMoments.rule || $0.severity == .fail }, "\(findings)")
+    }
+
+    @Test func anAgentsMomentIsStagedOnlyWithAnApp() throws {
+        let app = GlyphApp()
+        let error = #expect(throws: StageError.self) {
+            try GlyphMoments.play(Self.agentMoment, transport: app, options: StageOptions.touched)
+        }
+        #expect(error?.message == "an agent's moment needs an app started with app start", "\(String(describing: error))")
+        #expect(app.sent.isEmpty, "\(app.sent)")
+    }
+
+    /// The play is written into the app's folder once the scene has restarted, with the moment's steps, and the record
+    /// names the second the player ran each at. The player's part is played here by the transport's waits.
+    @Test func anAgentsMomentWritesItsPlayForThePlayer() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-stage-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folder = try AppFolder(name: "main", root: root)
+        let app = GlyphApp()
+        let playFile = folder.url.appendingPathComponent(Player.playFile)
+        var beforeRestart = false
+        app.onWord = { word in if word == "restart" { beforeRestart = FileManager.default.fileExists(atPath: playFile.path) } }
+        var taken: Play?
+        var run = Set<Int>()
+        app.afterWait = { app in
+            if taken == nil, let play = try? Player.take(folder: folder.url)?.get() { taken = play }
+            guard let play = taken else { return }
+            for (index, step) in play.steps.enumerated() where step.at <= app.seconds && !run.contains(index) {
+                Player.played(index: index, at: step.at, session: play.session, folder: folder.url)
+                run.insert(index)
+            }
+        }
+        var options = StageOptions.touched
+        options.app = folder
+        let record = try GlyphMoments.play(Self.agentMoment, transport: app, options: options)
+        #expect(!beforeRestart)
+        let play = try #require(taken)
+        #expect(play.steps == Self.agentMoment.agent)
+        #expect(record.agentSent == [0.5, 1, 11, 12], "\(record.agentSent)")
+    }
+}
+
+/// A glyph app in a script: one window of 960 × 600 whose glyph state is empty, the scene's seconds moving with each
+/// wait and starting again at `restart`.
+final class GlyphApp: StageTransport {
+    var seconds = 0.0
+    var sent: [String] = []
+    var afterWait: ((GlyphApp) -> Void)?
+    var onWord: ((String) -> Void)?
+
+    func wait(_ s: Double) {
+        seconds += s
+        afterWait?(self)
+    }
+
+    func send(_ line: String) throws -> String {
+        if line == "state" {
+            let state = AppState(
+                seconds: seconds, day: Date(timeIntervalSince1970: 1_797_073_200), level: "1pt", guards: "1pt",
+                caption: nil, doc: "pond", reloads: 0,
+                windows: [
+                    AppState.WindowState(
+                        number: 1, width: 960, height: 600, textRight: 720, motion: "moving", scene: nil, glyphs: [])
+                ], digest: nil, saving: nil)
+            return "ok " + (try state.line())
+        }
+        onWord?(line)
+        sent.append(line)
+        if line == "restart" { seconds = 0 }
+        return "ok"
+    }
 }

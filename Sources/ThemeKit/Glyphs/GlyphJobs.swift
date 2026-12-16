@@ -324,7 +324,9 @@ public enum GlyphJobs {
         do {
             switch job.moment {
             case .named(let name): moment = try GlyphMoments.find(name, folder: folder, moments: moments)
-            case .inline(let written): moment = written
+            case .inline(let written):
+                if let refusal = GlyphMoments.agentRefusal(written) { throw StudioError(refusal) }
+                moment = written
             }
             if let sizes = moment.sizes, sizes.count > 1, job.size == nil {
                 throw StudioError(

@@ -206,12 +206,7 @@ public enum Stage {
         // An agent's moment is played by the player in the app's tab, which the tool reaches through the app's folder,
         // and on the wall clock, which may not be in its hours.
         let agent = moment.isAgents
-        if agent {
-            guard options.app != nil else { throw StageError("an agent's moment needs an app started with app start") }
-            if let hours = moment.hours, let refusal = outsideHours(hours, now: options.now()) {
-                throw StageError("\(Printable.name(moment.name)) \(refusal)")
-            }
-        }
+        try checkAgent(moment, options: options)
         // Shots the app can keep and the tool can name: each its own second, no more than the capture folders the
         // app keeps (an older one is removed before the play ends), and of the window the app captures, its first.
         try checkShots(options.shots)
@@ -264,22 +259,7 @@ public enum Stage {
         try say("reset")
         for word in header { try say(word) }
         try say("restart")
-        var play: Play?
-        var playedFrom: UInt64 = 0
-        if agent, let folder = options.app {
-            // The lines the player writes for this play come after what the file holds now.
-            playedFrom = Player.playedSize(folder: folder.url)
-            // The steps count from the restart's reply, so the play is written only once it has come.
-            let written = Play(session: UUID().uuidString, restarted: options.now(), steps: moment.agent ?? [])
-            do {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys]
-                try encoder.encode(written).write(to: folder.url.appendingPathComponent(Player.playFile), options: .atomic)
-            } catch {
-                throw StageError("the play could not be written into the app's folder: \(Printable.quoted("\(error)"))")
-            }
-            play = written
-        }
+        let play = try writePlay(moment, options: options)
         let forced = steps.isEmpty ? "nothing" : steps.map(\.do).joined(separator: " · ")
         try say("caption " + String("staged: \(moment.name) · forced: \(forced)".prefix(200)))
 
@@ -431,21 +411,64 @@ public enum Stage {
             transport.wait(poll)
         }
 
-        var agentSent: [Double?] = []
-        if let play, let folder = options.app {
-            let (played, refused) = Player.record(session: play.session, folder: folder.url, from: playedFrom)
-            agentSent = play.steps.indices.map { played[$0] }
-            notes += refused.map { "the player refused a play: \(Printable.quoted($0))" }
-            if played.isEmpty, !play.steps.isEmpty {
-                notes.append("the player ran no step: is the app's tab running it? (app start the app again)")
-            }
-        }
+        let (agentSent, playNotes) = readPlay(play, options: options)
+        notes += playNotes
         return StageRecord(
             sent: sent, applied: applied, gaveUp: gaveUp, unsent: Array(next..<steps.count),
             expectations: Expectations.judge(moment, samples: samples, applied: applied, slack: poll),
             window: arranged.line, guiding: guiding, size: size, notes: notes,
             route: MotionMeasures.route(samples, spots: spots(size[0], size[1])), doc: first.doc, held: held,
             textRight: textRight, afterTicks: afterTicks, shots: asked, agentSent: agentSent)
+    }
+
+    // MARK: An agent's play
+
+    /// An agent's moment is played by the player in the app's tab, which the tool reaches through the app's folder,
+    /// and on the wall clock, which may not be in its hours: refused without an app, and outside its hours. Nothing
+    /// for a moment that is not an agent's. A glyph theme's stage asks the same.
+    static func checkAgent(_ moment: Moment, options: StageOptions) throws {
+        guard moment.isAgents else { return }
+        guard options.app != nil else { throw StageError("an agent's moment needs an app started with app start") }
+        if let hours = moment.hours, let refusal = outsideHours(hours, now: options.now()) {
+            throw StageError("\(Printable.name(moment.name)) \(refusal)")
+        }
+    }
+
+    /// An agent's play as it was written into the app's folder, and the size played.jsonl had before it: the lines
+    /// the player writes for this play come after that.
+    struct WrittenPlay {
+        var play: Play
+        var playedFrom: UInt64
+    }
+
+    /// The moment's agent steps written into the app's folder as a play for the player in its tab, to be called just
+    /// after `restart` was answered, since the player counts the steps from then; nil for a moment that is not an
+    /// agent's.
+    static func writePlay(_ moment: Moment, options: StageOptions) throws -> WrittenPlay? {
+        guard moment.isAgents, let folder = options.app else { return nil }
+        let playedFrom = Player.playedSize(folder: folder.url)
+        let written = Play(session: UUID().uuidString, restarted: options.now(), steps: moment.agent ?? [])
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(written).write(to: folder.url.appendingPathComponent(Player.playFile), options: .atomic)
+        } catch {
+            throw StageError("the play could not be written into the app's folder: \(Printable.quoted("\(error)"))")
+        }
+        return WrittenPlay(play: written, playedFrom: playedFrom)
+    }
+
+    /// What the player said of a written play once the play has ended: the second it ran each step at (nil for one it
+    /// had not run), and notes for the plays it refused since and for a play of which it ran nothing.
+    static func readPlay(_ written: WrittenPlay?, options: StageOptions) -> (sent: [Double?], notes: [String]) {
+        guard let written, let folder = options.app else { return ([], []) }
+        let play = written.play
+        let (played, refused) = Player.record(session: play.session, folder: folder.url, from: written.playedFrom)
+        var notes = refused.map { "the player refused a play: \(Printable.quoted($0))" }
+        if played.isEmpty, !play.steps.isEmpty {
+            notes.append("the player ran no step: is the app's tab running it? (app start the app again)")
+        }
+        return (play.steps.indices.map { played[$0] }, notes)
     }
 
     /// A Mac nobody has touched for longer than the app's saving mode allows holds the scene still, and the play

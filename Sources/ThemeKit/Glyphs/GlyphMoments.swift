@@ -12,7 +12,9 @@ import SceneEngine
 /// and their like) at a second or when its atoms hold, one
 /// `watch` of seconds, and expectations whose atoms are the theme's conditions (`asking`, `dark`, `tool:edit`,
 /// `windAtLeast:8`, `in:waited:5:45` …), `shows:<layer or field>` and
-/// `playing:<clip>`, each with `!` before it for not. It has no man to start and is never played as an agent.
+/// `playing:<clip>`, each with `!` before it for not. It has no man to start. A moment may be an agent's (`agent`, with
+/// `hours`), checked as format 1 checks one; only `stage` plays it, in the app, and every other command refuses it by
+/// name and passes over it among all the theme's moments.
 public enum GlyphMoments {
     /// The rule `check` gives their findings under.
     public static let rule = "moments"
@@ -138,8 +140,11 @@ public enum GlyphMoments {
             return nil
         }
 
-        // The header.
-        if let at = moment.at {
+        // The header. An agent's moment is played on the wall clock, so it has no day of its own.
+        let agent = moment.isAgents
+        if agent {
+            found += Moments.wallClockProblems(moment)
+        } else if let at = moment.at {
             let whole: Bool
             if case .at(.date(_))? = try? RemoteCommand.parse("at \(at)", calendar: calendar) { whole = true } else { whole = false }
             if !whole || ShotOptions.date(at, in: ShotOptions.stockholmZone) == nil {
@@ -152,10 +157,10 @@ public enum GlyphMoments {
         if let place = moment.place, case .place(nil)? = word("place \(place)") {
             found.append("place: off would leave the place to the feed; a recipe's place is pinned")
         }
-        if let speed = moment.speed { _ = word("speed \(Moments.plain(speed))") }
+        if let speed = moment.speed, !agent { _ = word("speed \(Moments.plain(speed))") }
         if let motion = moment.motion { _ = word("motion \(motion)") }
         if moment.start != nil { found.append("start: a glyph theme has no man to place") }
-        if moment.isAgents || moment.hours != nil { found.append("agent: a glyph theme's moment is not played as an agent") }
+        found += Moments.agentAndHoursProblems(moment)
         if moment.pending != nil { found.append("pending: a glyph theme's moment does not wait") }
 
         // The atoms, wherever they are.
@@ -190,7 +195,7 @@ public enum GlyphMoments {
         // The steps.
         let steps = moment.steps ?? []
         if steps.count > Moments.mostSteps { found.append("\(steps.count) steps, at most \(Moments.mostSteps)") }
-        let runCap = Moments.longestRun
+        let runCap = agent ? Moments.longestAgentRun : Moments.longestRun
         for (i, step) in steps.enumerated() {
             switch (step.at, step.when) {
             case (nil, nil): found.append("steps[\(i)] has neither at nor when; give it one of them")
@@ -212,6 +217,9 @@ public enum GlyphMoments {
                 }
             }
             if let when = step.when { atoms(when) }
+            if agent, let first = step.do.split(whereSeparator: \.isWhitespace).first, ["at", "now", "speed"].contains(first) {
+                found.append("steps[\(i)]: \(first) sets the day or its pace, which an agent moment leaves to the wall clock")
+            }
             guard let command = word(step.do) else { continue }
             let first = step.do.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? step.do
             if !command.isForRecipes {
@@ -264,7 +272,10 @@ public enum GlyphMoments {
                 }
             }
             if expectation.from != nil, expectation.never != true { found.append("expect[\(j)]: from goes only with never") }
-            if let after = expectation.after {
+            if agent, expectation.after != nil {
+                found.append(
+                    "expect[\(j)]: after counts from a step of the remote's words, which an agent moment is not played by; use by")
+            } else if let after = expectation.after {
                 if !steps.indices.contains(after) {
                     found.append(
                         steps.isEmpty
@@ -301,6 +312,8 @@ public enum GlyphMoments {
     static func run(_ moment: Moment, theme: GlyphTheme) throws -> [Finding] {
         let lint = lint(moment, theme: theme)
         guard lint.isEmpty else { return lint }
+        // An agent's moment is played by the app's own player: its lint is all the tool can say of it.
+        if moment.isAgents { return [] }
         let run = try GlyphMomentRun(moment: moment, theme: theme)
         try run.advance(to: Expectations.seconds(moment))
         let results = judge(moment, samples: run.samples, applied: run.appliedSeconds)
@@ -404,20 +417,31 @@ public enum GlyphMoments {
     }
 
     /// The moment called `name` in the folder's moments, or in the moments file `moments` when one is given, as it is
-    /// written.
-    static func find(_ name: String, folder: URL, moments: URL? = nil) throws -> Moment {
+    /// written. An agent's moment is refused (`agentRefusal`) unless `agents` says the caller stages it in the app.
+    static func find(_ name: String, folder: URL, moments: URL? = nil, agents: Bool = false) throws -> Moment {
         let all = try moments.map { try Moments.load(file: $0) } ?? load(folder: folder)
         guard let moment = all.first(where: { $0.name == name }) else {
             throw StudioError(
                 moments.map { "no moment called \(Printable.name(name)) in \($0.path)" }
                     ?? "no moment called \(Printable.name(name)) in the theme's \(Moments.fileName) (cozydev-theme moments lists them)")
         }
+        if !agents, let refusal = agentRefusal(moment) { throw StudioError(refusal) }
         return moment
     }
 
+    /// Why a command that runs the moment in the tool cannot run it: it is an agent's, which only the app's player
+    /// plays. Nil for any other moment.
+    static func agentRefusal(_ moment: Moment) -> String? {
+        guard moment.isAgents else { return nil }
+        return "\(Printable.name(moment.name)) is played as an agent, which the tool's run has not: "
+            + "cozydev-theme stage plays it in the app"
+    }
+
     /// The moment called `name` in the folder's moments, refused with the lint's lines when the lint refuses it.
-    static func resolve(_ name: String, folder: URL, moments: URL? = nil, theme: GlyphTheme) throws -> Moment {
-        let moment = try find(name, folder: folder, moments: moments)
+    static func resolve(
+        _ name: String, folder: URL, moments: URL? = nil, theme: GlyphTheme, agents: Bool = false
+    ) throws -> Moment {
+        let moment = try find(name, folder: folder, moments: moments, agents: agents)
         let problems = problems(moment, theme: theme)
         guard problems.isEmpty else {
             throw StudioError(
@@ -611,7 +635,9 @@ extension GlyphMoments {
     /// seconds, or when the window's glyph state holds their atoms; and the expectations judged on the glyph state the
     /// app's `state` gives (`AppState.WindowState.glyphs`), with the time between two polls as slack. No pictures are
     /// taken, and a window that stops drawing ends the play. With `options.end` the remote is reset after the play,
-    /// and when it fails once the play has begun.
+    /// and when it fails once the play has begun. An agent's moment is played as `Stage.play` plays one: it needs
+    /// `options.app` and its hours, its play is written into the app's folder once the scene has restarted, and the
+    /// record says when the player ran each of its steps.
     static func play(_ moment: Moment, transport: StageTransport, options: StageOptions) throws -> StageRecord {
         var sent: [String] = []
         let record: StageRecord
@@ -636,6 +662,7 @@ extension GlyphMoments {
         _ moment: Moment, transport: StageTransport, options: StageOptions, sent: inout [String]
     ) throws -> StageRecord {
         let poll = options.poll
+        try Stage.checkAgent(moment, options: options)
         try Stage.checkShots(options.shots)
         let first = try Stage.state(transport)
         let judged = try Stage.judgedWindow(first, options.window).number
@@ -677,6 +704,8 @@ extension GlyphMoments {
         try say("reset")
         for word in header { try say(word) }
         try say("restart")
+        // The player counts the steps from the restart's reply, so the play is written only once it has come.
+        let play = try Stage.writePlay(moment, options: options)
         let forced = steps.isEmpty ? "nothing" : steps.map(\.do).joined(separator: " · ")
         try say("caption " + String("staged: \(moment.name) · forced: \(forced)".prefix(200)))
 
@@ -770,10 +799,12 @@ extension GlyphMoments {
             }
             transport.wait(poll)
         }
+        let (agentSent, playNotes) = Stage.readPlay(play, options: options)
+        notes += playNotes
         return StageRecord(
             sent: sent, applied: applied, gaveUp: gaveUp, unsent: Array(next..<steps.count),
             expectations: judge(moment, samples: samples, applied: applied, slack: poll), window: arranged.line,
             guiding: guiding, size: size, notes: notes, route: [], doc: first.doc, held: [], textRight: textRight,
-            afterTicks: afterTicks, shots: asked)
+            afterTicks: afterTicks, shots: asked, agentSent: agentSent)
     }
 }

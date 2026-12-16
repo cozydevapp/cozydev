@@ -309,9 +309,7 @@ public enum Moments {
 
         // The header.
         if agent {
-            // An agent moment is played on the wall clock: nothing in it pins the day or runs it faster.
-            if moment.at != nil { found.append("at: an agent moment is played on the wall clock; leave the day out") }
-            if moment.speed != nil { found.append("speed: an agent moment is played on the wall clock; leave it out") }
+            found += wallClockProblems(moment)
             if moment.start != nil { found.append("start: an agent moment has no man to place; leave it out") }
         } else if let at = moment.at {
             let read = try? RemoteCommand.parse("at \(at)", calendar: calendar)
@@ -554,14 +552,7 @@ public enum Moments {
         }
 
         // What an agent does.
-        if agent { found += agentProblems(moment.agent ?? []) }
-        if let hours = moment.hours {
-            if !agent {
-                found.append("hours: only an agent moment has hours")
-            } else if let problem = hoursProblem(hours) {
-                found.append("hours: \(problem)")
-            }
-        }
+        found += agentAndHoursProblems(moment)
 
         // Sizes and text.
         for size in moment.sizes ?? [] where (try? ShotOptions.parse(["--size", size])) == nil {
@@ -616,6 +607,30 @@ public enum Moments {
     /// Why the moment waits, when it is marked so in a form that may be printed; nil when it does not wait.
     public static func waits(_ moment: Moment) -> String? {
         moment.pending.flatMap { pendingProblem($0) == nil ? $0 : nil }
+    }
+
+    /// An agent moment is played on the wall clock: what in it pins the day or runs it faster, one line each. A glyph
+    /// theme's lint says the same.
+    static func wallClockProblems(_ moment: Moment) -> [String] {
+        var found: [String] = []
+        if moment.at != nil { found.append("at: an agent moment is played on the wall clock; leave the day out") }
+        if moment.speed != nil { found.append("speed: an agent moment is played on the wall clock; leave it out") }
+        return found
+    }
+
+    /// What is wrong with what an agent does and the hours it may be staged in: the agent's steps (`agentProblems`),
+    /// hours on a moment that is not an agent's, and hours that do not read. A glyph theme's lint says the same.
+    static func agentAndHoursProblems(_ moment: Moment) -> [String] {
+        var found: [String] = []
+        if moment.isAgents { found += agentProblems(moment.agent ?? []) }
+        if let hours = moment.hours {
+            if !moment.isAgents {
+                found.append("hours: only an agent moment has hours")
+            } else if let problem = hoursProblem(hours) {
+                found.append("hours: \(problem)")
+            }
+        }
+        return found
     }
 
     /// What is wrong with an agent moment's steps, by their index. A report's text is never repeated here: it is what
