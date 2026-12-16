@@ -1,5 +1,6 @@
 docs
 CLAUDE.md
+AGENTS.md
 .claude/skills/brainstorming
 .claude/skills/writing-plans
 .claude/skills/executing-plans
