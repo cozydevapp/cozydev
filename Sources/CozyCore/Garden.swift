@@ -182,6 +182,14 @@ public final class GardenStore {
     /// there, not a plain file, longer than `fileLimit`, cut short, or with a number that is no count. The day is
     /// only ever compared, never read as a date.
     static func read(_ url: URL) -> GardenState? {
+        guard let data = readSmall(url), var state = try? JSONDecoder().decode(GardenState.self, from: data)
+        else { return nil }
+        state.commits = min(max(state.commits, 0), most)
+        return state
+    }
+
+    /// The bytes of a plain file of at most `fileLimit` bytes; nil for anything else.
+    static func readSmall(_ url: URL) -> Data? {
         // Opened without waiting and without following a link, and looked at through the open file, so that
         // what is checked is what is read: a pipe, a device or a link put there cannot hold the launch up.
         let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
@@ -189,10 +197,8 @@ public final class GardenStore {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= off_t(fileLimit),
-              let data = try? handle.read(upToCount: fileLimit + 1), data.count <= fileLimit,
-              var state = try? JSONDecoder().decode(GardenState.self, from: data)
+              let data = try? handle.read(upToCount: fileLimit + 1), data.count <= fileLimit
         else { return nil }
-        state.commits = min(max(state.commits, 0), most)
-        return state
+        return data
     }
 }

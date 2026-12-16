@@ -45,6 +45,8 @@ protocol TerminalWindowOwner: AnyObject {
     var marks: UpdateMarkBoard { get }
     /// The update mark's main part was clicked: what is new is shown.
     func showUpdate()
+    /// The scene became another theme, which may be the man's or one of glyphs.
+    func sceneContentChanged()
 }
 
 /// One cozydev window: its tabs, one terminal per tab, the scene behind them
@@ -282,8 +284,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         stage.onLayout = { [weak self] in self?.layoutText() }
         // Another theme may be one of glyphs, or the man's, which reads only what it read before the sum.
         sceneView?.onContentChange = { [weak self] in
-            self?.layoutText()
-            self?.updateSceneSignals()
+            guard let self else { return }
+            self.layoutText()
+            // A new front is chosen from now: a tenth or an event from before the theme came is no new one.
+            self.frontKey = nil
+            self.frontSince = nil
+            self.updateSceneSignals()
+            self.windowOwner?.sceneContentChanged()
         }
     }
 
@@ -656,7 +663,8 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         guard !isClosed, let sceneView else { return }
         frontKey = nil
         frontSince = nil
-        if !updateSceneSignals() { sceneView.signalsChanged() }
+        // The man's themes follow the window's tabs whatever the choice, so their signals did not change.
+        if !updateSceneSignals(), sceneView.contentIsGlyphs { sceneView.signalsChanged() }
     }
 
     /// Whether this window's scene follows every agent on the Mac: the setting says so and the scene is a glyph
@@ -789,7 +797,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         next.tabsWorking = tabs.contains { $0.agent.works(at: now) }
         // The man's themes get no new signal.
         guard sceneView.contentIsGlyphs else { return next }
-        let views = tabs.filter { $0.agent.hasAgent }.map { $0.agent.view(at: now) }
+        let views = AgentSum.tabViews(tabs, at: now)
         let front = tabs.first { $0.id == strip.selectedID }?.agent.view(at: now)
         AgentSum.fill(&next, front: front, frontSince: selectedSince, over: views, at: now)
         return next

@@ -4,6 +4,16 @@ import Foundation
 /// plan, and the counts, sums and stamps over all of them. Nothing in it says which agent, project or session the
 /// signals came from.
 public enum AgentSum {
+    /// The views of the tabs that have an agent (`TabAgent.hasAgent`), each keyed by its tab's id: a tab whose agent
+    /// has exited is a shell, and is no session.
+    public static func tabViews(_ tabs: [(id: UUID, agent: TabAgent)], at date: Date) -> [AgentView] {
+        tabs.filter { $0.agent.hasAgent }.map { tab in
+            var v = tab.agent.view(at: date)
+            v.key = tab.id.uuidString
+            return v
+        }
+    }
+
     /// The most pressing wait whose alarm is not off: urgent, asking, failed, done; between equals the one that has
     /// waited longest.
     public static func wait(of views: [AgentView], at date: Date) -> (view: AgentView, since: Date)? {

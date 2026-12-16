@@ -353,12 +353,8 @@ final class AgentStore {
 
     /// Every tab with an agent, keyed by its id, then every session outside any tab.
     func views(at date: Date) -> [AgentView] {
-        let tabs = agents.sorted { $0.key.uuidString < $1.key.uuidString }.map { tab, agent in
-            var v = agent.view(at: date)
-            v.key = tab.uuidString
-            return v
-        }
-        return tabs + outside.views(at: date)
+        let tabs = agents.sorted { $0.key.uuidString < $1.key.uuidString }.map { (id: $0.key, agent: $0.value) }
+        return AgentSum.tabViews(tabs, at: date) + outside.views(at: date)
     }
 
     private func drop(_ count: WritableKeyPath<AgentStats.HookCounts, Int>) {

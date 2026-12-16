@@ -46,6 +46,9 @@ import Testing
         #expect(s.waiting == .asking)
         #expect(s.waitingSince == at(-10))
         #expect(!s.failed)
+        // A question that has turned urgent outranks one that has not, though that one was asked earlier.
+        let urgentFirst = [waiting(.asking, since: -100, key: "asking"), waiting(.urgent, since: -10, key: "urgent")]
+        #expect(AgentSum.wait(of: urgentFirst, at: t)?.view.key == "urgent")
         // Two that ask: the one that has waited longer.
         let two = [waiting(.asking, since: -10, key: "new"), waiting(.asking, since: -60, key: "old")]
         #expect(AgentSum.wait(of: two, at: t)?.view.key == "old")
@@ -268,5 +271,23 @@ import Testing
         // Both past: nothing more turns.
         #expect(resting.clockMoment(after: at(3601)) == nil)
         #expect(quiet.clockMoment(after: at(3 * 60)) == nil)
+    }
+
+    @Test func aTabWhoseAgentHasExitedIsNoSessionInTheSum() {
+        var exited = tab(.working, at: -600)
+        exited.apply(.status(session: "s", percent: 90, usage: UsageWindows()), from: .claude, at: at(-500))
+        exited.apply(ProgramStatusReport(state: .idle, app: "claude-code"), at: at(-400))
+        exited.apply(.sessionEnd(session: "s"), from: .claude, at: at(-300))
+        exited.programExited(at: at(-300))
+        #expect(!exited.hasAgent)
+        var idle = tab(.idle, at: -900)
+        idle.apply(.status(session: "t", percent: 20, usage: UsageWindows()), from: .claude, at: at(-800))
+        let exitedID = UUID(), idleID = UUID()
+        let views = AgentSum.tabViews([(exitedID, exited), (idleID, idle)], at: t)
+        #expect(views.map(\.key) == [idleID.uuidString])
+        // Nor is it the front, though it was heard from last, so its old fill is not shown.
+        let s = AgentSum.signals(views, frontSince: nil, at: t)
+        #expect(s.sessions.all == 1)
+        #expect(s.contextTenths == 2)
     }
 }
