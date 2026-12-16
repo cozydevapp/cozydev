@@ -274,7 +274,13 @@ public struct TabAgent: Equatable, Sendable {
             session = id
             // A status without the context's fill reads none.
             if let percent { read(min(percent / 10, 10), at: date) }
-        case .asked, .turnFailed, .requestEnded, .interrupted, .resumed, .plan, .stepAdded, .stepDone:
+        case .turnFailed:
+            // A failed turn was read as an ended one before the hooks told them apart, and still ends its calls and
+            // its rest until a tab reads why a turn ended.
+            calls = [:]
+            rest = nil
+            carried = nil
+        case .asked, .requestEnded, .interrupted, .resumed, .plan, .stepAdded, .stepDone:
             // Not read by a tab yet.
             break
         }

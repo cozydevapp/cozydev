@@ -95,59 +95,57 @@ public struct HookLine: Equatable, Sendable {
         return nil
     }
 
-    /// From Claude Code's stdin JSON and the environment; nil when it is not one cozydev keeps or COZYDEV_TAB is missing.
-    public init?(hookJSON: Data, environment: [String: String], now: Date) {
-        guard let tab = environment["COZYDEV_TAB"].flatMap(UUID.init(uuidString:)),
-            let json = try? JSONSerialization.jsonObject(with: hookJSON) as? [String: Any],
-            let name = json["hook_event_name"] as? String
-        else { return nil }
-        func id(_ key: String) -> String? { (json[key] as? String).flatMap(Self.plainID) }
-        let agent = id("agent_id")
-        let event: HookEvent
-        switch name {
-        case "SessionStart", "SessionEnd":
-            guard let session = id("session_id") else { return nil }
-            event = name == "SessionStart" ? .sessionStart(session: session) : .sessionEnd(session: session)
-        case "UserPromptSubmit":
-            event = .promptSubmitted
-        case "PreToolUse":
-            guard let call = id("tool_use_id"), let tool = json["tool_name"] as? String else { return nil }
-            event = .toolStarted(call: call, kind: ToolKinds.kind(of: tool), agent: agent)
-        case "PostToolUse", "PostToolUseFailure":
-            guard let call = id("tool_use_id") else { return nil }
-            // The one place a tool's input is read: a Bash command that succeeded, for whether it was a commit.
-            // The answer is all that is kept of it. A command that fails comes as PostToolUseFailure.
-            var commit = false
-            if name == "PostToolUse", json["tool_name"] as? String == "Bash",
-               let command = (json["tool_input"] as? [String: Any])?["command"] as? String {
-                commit = GitCommit.names(command)
-            }
-            event = .toolEnded(call: call, commit: commit)
-        case "SubagentStart", "SubagentStop":
-            guard let agent else { return nil }
-            event = name == "SubagentStart" ? .agentStarted(agent) : .agentStopped(agent)
-        case "PreCompact", "PostCompact":
-            // As solar-clawd: a subagent's compaction, or one ahead of time, is not the conversation's.
-            guard json["agent_id"] == nil, json["trigger"] as? String != "precompute" else { return nil }
-            event = name == "PreCompact" ? .compactStarted : .compactEnded
-        case "Stop", "StopFailure":
-            guard json["agent_id"] == nil else { return nil }
-            event = .turnEnded(rests: name == "Stop" && Self.onlyShellsOrMonitors(json["background_tasks"]))
-        default:
-            return nil
-        }
-        self.init(tab: tab, time: now, event: event)
+    /// Where a hook runs, from COZYDEV_TAB: a tab when it is a UUID, outside any tab when it is missing, and nil when
+    /// it is anything else.
+    static func origin(in environment: [String: String]) -> Origin? {
+        guard let value = environment["COZYDEV_TAB"] else { return .outside }
+        return UUID(uuidString: value).map { .tab($0) }
     }
 
-    /// From Claude Code's status line JSON: the session's id and the context's fill, and nothing else of it. Nil
-    /// without COZYDEV_TAB, a session id, or a fill that is a reading (`StatusLine.percent`).
-    public init?(statusJSON: Data, environment: [String: String], now: Date) {
-        guard let tab = environment["COZYDEV_TAB"].flatMap(UUID.init(uuidString:)),
-            let json = try? JSONSerialization.jsonObject(with: statusJSON) as? [String: Any],
-            let session = (json["session_id"] as? String).flatMap(Self.plainID),
-            let percent = StatusLine.percent(in: json)
+    /// A line the helper made from an agent's JSON. The event's own session, where it names one, is the line's: a
+    /// line whose sessions disagree is written so that no reader takes it, so an adapter that made one is wrong.
+    init(made origin: Origin, kind: AgentKind, session: String?, time: Date, event: HookEvent) {
+        assert(event.session == nil || event.session == session, "an adapter made a line whose sessions disagree")
+        self.init(origin: origin, kind: kind, session: session, time: time, event: event)
+    }
+
+    /// From Claude Code's stdin JSON and the environment, as `init(kind:hookJSON:environment:now:)` reads it.
+    public init?(hookJSON: Data, environment: [String: String], now: Date) {
+        self.init(kind: .claude, hookJSON: hookJSON, environment: environment, now: now)
+    }
+
+    /// From an agent's hook JSON and the environment, with the hook's session. Nil when it is not an event cozydev
+    /// keeps, when COZYDEV_TAB is set and is not a tab's, or outside a tab without a session id.
+    public init?(kind: AgentKind, hookJSON: Data, environment: [String: String], now: Date) {
+        guard let origin = Self.origin(in: environment),
+            let json = try? JSONSerialization.jsonObject(with: hookJSON) as? [String: Any]
         else { return nil }
-        self.init(tab: tab, time: now, event: .status(session: session, percent: percent, usage: UsageWindows()))
+        let session = (json["session_id"] as? String).flatMap(Self.plainID)
+        let event: HookEvent?
+        switch kind {
+        case .claude: event = ClaudeAdapter.event(json)
+        // Codex's hooks have no reading yet.
+        case .codex: event = nil
+        }
+        guard let event else { return nil }
+        // Outside a tab the session is all a line is kept under; in one the tab keys it, as before lines named their
+        // session.
+        if session == nil, origin == .outside { return nil }
+        self.init(made: origin, kind: kind, session: session, time: now, event: event)
+    }
+
+    /// From Claude Code's status line JSON: the session's id, the context's fill and the usage windows, and nothing
+    /// else of it. Nil without a session id, with neither a fill that is a reading (`StatusLine.percent`) nor a
+    /// window (`StatusLine.usage`), or when COZYDEV_TAB is set and is not a tab's.
+    public init?(statusJSON: Data, environment: [String: String], now: Date) {
+        guard let origin = Self.origin(in: environment),
+            let json = try? JSONSerialization.jsonObject(with: statusJSON) as? [String: Any],
+            let session = (json["session_id"] as? String).flatMap(Self.plainID)
+        else { return nil }
+        let percent = StatusLine.percent(in: json), usage = StatusLine.usage(in: json)
+        guard percent != nil || !usage.isEmpty else { return nil }
+        self.init(made: origin, kind: .claude, session: session, time: now,
+                  event: .status(session: session, percent: percent, usage: usage))
     }
 
     /// The fields each event may carry beside the line's own (`tab`, `k`, `session`, `t`, `e`). A field present on
@@ -345,16 +343,6 @@ public struct HookLine: Equatable, Sendable {
         let milliseconds = seconds.isFinite ? min(max((seconds * 1000).rounded(), 0), Double(Self.latestSecond) * 1000) : 0
         head.append("\"t\":" + String(format: "%.3f", milliseconds / 1000))
         return "{" + (head + text).joined(separator: ",") + "}"
-    }
-
-    /// Whether `background_tasks` lists at least one task and every one is a shell or a monitor. Anything the
-    /// documentation does not show, or a type the app does not know, is a no: the tab then works as it did.
-    static func onlyShellsOrMonitors(_ value: Any?) -> Bool {
-        guard let tasks = value as? [Any], !tasks.isEmpty else { return false }
-        return tasks.allSatisfy { task in
-            let type = (task as? [String: Any])?["type"] as? String
-            return type == "shell" || type == "monitor"
-        }
     }
 
     /// The id with only letters, digits and `_ - . :` kept, cut to `longestID`; nil when nothing is left.

@@ -254,6 +254,44 @@ private func fastestRun(stdin: Data, environment: [String: String]) throws -> Ru
         #expect(!line.contains("secret-words") && !line.contains("git"))
     }
 
+    // The hooks are in the user's own settings, so most runs are outside any tab: those reach the app too, under
+    // their session.
+    @Test func outsideATabTheHelperSendsItsLineAndStillSaysNothing() async throws {
+        let folder = try ShortFolder()
+        let path = folder.url.appendingPathComponent("agent.sock").path
+        let received = LineBox()
+        let server = try AgentServer(path: path, queue: DispatchQueue(label: "hook test")) { line, peer in
+            received.put(line, peer)
+        }
+        defer { server.stop() }
+
+        let stdin = try ClaudeFixtures.data("PreToolUse")
+        let run = try fastestRun(stdin: stdin, environment: ["COZYDEV_SOCKET": path, "HOME": folder.url.path])
+        #expect(run.status == 0)
+        #expect(run.out.isEmpty && run.err.isEmpty, "\(String(decoding: run.err, as: UTF8.self))")
+        #expect(run.seconds < 0.2, "took \(run.seconds) s")
+
+        let (line, _) = try #require(await received.take(within: 2))
+        #expect(line.utf8.count <= 512)
+        let parsed = try #require(HookLine(line: line))
+        #expect(parsed.origin == .outside && parsed.kind == .claude)
+        #expect(parsed.session == ClaudeFixtures.session)
+        #expect(parsed.event == .toolStarted(call: "toolu_20DDISnfvHZ3i5O2QRGaYz3H", kind: .command))
+    }
+
+    @Test func withNoAppTheHelperLeavesAtOnceOutsideATab() throws {
+        let folder = try ShortFolder()
+        let stdin = try ClaudeFixtures.data("PreToolUse")
+        // No app at the socket named, and none at the one under the home folder.
+        for environment in [["COZYDEV_SOCKET": folder.url.appendingPathComponent("none.sock").path], ["HOME": folder.url.path]] {
+            let run = try fastestRun(stdin: stdin, environment: environment)
+            #expect(run.status == 0)
+            #expect(run.out.isEmpty && run.err.isEmpty)
+            #expect(run.seconds < 0.2, "took \(run.seconds) s")
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).isEmpty)
+    }
+
     @Test func helperIsQuickWhenTheAppAcceptsAndNeverCloses() throws {
         let folder = try ShortFolder()
         let path = folder.url.appendingPathComponent("stuck.sock").path

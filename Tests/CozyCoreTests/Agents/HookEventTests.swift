@@ -47,9 +47,11 @@ enum HookFixtures {
                      #"{"used_percentage":null}"#, #"{"used_percentage":"37"}"#, #"{"used_percentage":true}"#, "{}", "null"] {
             #expect(line(none) == nil, "\(none)")
         }
-        // No tab, or no session: no line.
+        // Without a tab the fill is a line from outside one; a tab that is not one, or no session, is no line.
         #expect(HookLine(statusJSON: Data(#"{"session_id":"a","context_window":{"used_percentage":37}}"#.utf8),
-                         environment: [:], now: Date()) == nil)
+                         environment: [:], now: Date())?.origin == .outside)
+        #expect(HookLine(statusJSON: Data(#"{"session_id":"a","context_window":{"used_percentage":37}}"#.utf8),
+                         environment: ["COZYDEV_TAB": "not-a-uuid"], now: Date()) == nil)
         #expect(HookLine(statusJSON: Data(#"{"context_window":{"used_percentage":37}}"#.utf8), environment: env, now: Date()) == nil)
     }
 
@@ -116,7 +118,8 @@ enum HookFixtures {
             (F.json("PreCompact", ["trigger": "manual", "custom_instructions": ""]), .compactStarted),
             (F.json("PostCompact", ["trigger": "auto"]), .compactEnded),
             (F.json("Stop", ["stop_hook_active": false]), .turnEnded()),
-            (F.json("StopFailure", ["error": "rate_limit"]), .turnEnded()),
+            (F.json("StopFailure", ["error": "rate_limit"]), .turnFailed(limit: true)),
+            (F.json("PermissionRequest", ["tool_name": "Bash", "tool_input": [:]]), .asked(kind: .command)),
         ]
         for (data, event) in cases {
             let line = try #require(F.line(data), "\(event)")
@@ -127,7 +130,6 @@ enum HookFixtures {
 
     @Test func notKeptEventsAreNil() {
         #expect(F.line(F.json("Notification", ["message": "Claude needs your permission"])) == nil)
-        #expect(F.line(F.json("PermissionRequest", ["tool_name": "Bash", "tool_input": [:]])) == nil)
         #expect(F.line(F.json("Unknown")) == nil)
         // A compaction inside a subagent, or ahead of time, is not the conversation's.
         #expect(F.line(F.json("PreCompact", ["trigger": "auto", "agent_id": "ag_1"])) == nil)
@@ -137,9 +139,14 @@ enum HookFixtures {
         #expect(F.line(F.json("SubagentStart", ["agent_type": "Explore"])) == nil)
     }
 
-    @Test func noTabIsNil() {
+    @Test func withoutATabAndWithoutASessionIdIsNil() throws {
         let data = Data(F.preToolUse.utf8)
-        #expect(F.line(data, environment: [:]) == nil)
+        var unnamed = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        unnamed["session_id"] = nil
+        #expect(F.line(try JSONSerialization.data(withJSONObject: unnamed), environment: [:]) == nil)
+        // With its session it is a line from outside any tab.
+        #expect(F.line(data, environment: [:])?.origin == .outside)
+        // A tab that is set but is not one is no line.
         #expect(F.line(data, environment: ["COZYDEV_TAB": ""]) == nil)
         #expect(F.line(data, environment: ["COZYDEV_TAB": "not-a-uuid"]) == nil)
     }
@@ -227,8 +234,8 @@ enum HookFixtures {
             #expect(!line.line.contains("secret-words"))
             #expect(!line.line.contains("git"))
             #expect(line.line.utf8.count <= 512)
-            // The whole of it: the tab, the agent, the time, the event, the call and the flag.
-            #expect(line.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","t":1762500000.250,"e":"toolEnded","call":"toolu_9","commit":"1"}"#)
+            // The whole of it: the tab, the agent, the session, the time, the event, the call and the flag.
+            #expect(line.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","session":"abc123de-f456-4789-a012-3456789abcde","t":1762500000.250,"e":"toolEnded","call":"toolu_9","commit":"1"}"#)
         }
     }
 
@@ -317,32 +324,35 @@ enum HookFixtures {
     }
 
     @Test func aTurnThatEndsOnShellsAndMonitorsRests() throws {
-        for tasks in [[Self.task("shell")], [Self.task("monitor")], [Self.task("shell"), Self.task("monitor")]] {
-            #expect(try #require(F.line(Self.stop(tasks))).event == .turnEnded(rests: true))
+        let lists = [([Self.task("shell")], 1), ([Self.task("monitor")], 1), ([Self.task("shell"), Self.task("monitor")], 2)]
+        for (tasks, count) in lists {
+            #expect(try #require(F.line(Self.stop(tasks))).event == .turnEnded(rests: true, background: count))
         }
     }
 
     @Test func anythingElseBehindTheTurnDoesNotRest() throws {
-        // A subagent, a type the app does not know, an empty list, and lists the documentation does not show.
-        let lists: [Any] = [
-            [Self.task("agent")], [Self.task("shell"), Self.task("workflow")], [Self.task("mcp_task")], [Any](),
-            "shell", ["type": "shell"], ["shell"], [Self.task(1)], [["id": "b1"]], NSNull(),
+        // A subagent, a type the app does not know, an empty list, and lists the documentation does not show. Each
+        // task listed still counts as one behind the turn; what is not a task counts as none.
+        let lists: [(Any, Int)] = [
+            ([Self.task("agent")], 1), ([Self.task("shell"), Self.task("workflow")], 2), ([Self.task("mcp_task")], 1),
+            ([Any](), 0), ("shell", 0), (["type": "shell"], 0), (["shell"], 0), ([Self.task(1)], 1), ([["id": "b1"]], 1),
+            (NSNull(), 0),
         ]
-        for tasks in lists {
-            #expect(try #require(F.line(Self.stop(tasks))).event == .turnEnded(), "\(tasks)")
+        for (tasks, count) in lists {
+            #expect(try #require(F.line(Self.stop(tasks))).event == .turnEnded(background: count), "\(tasks)")
         }
         // An older Claude Code sends no list at all; a failed turn and a subagent's own stop never rest.
         #expect(try #require(F.line(F.json("Stop"))).event == .turnEnded())
         let failed = F.json("StopFailure", ["error": "rate_limit", "background_tasks": [Self.task("shell")]])
-        #expect(try #require(F.line(failed)).event == .turnEnded())
+        #expect(try #require(F.line(failed)).event == .turnFailed(limit: true))
         #expect(F.line(F.json("Stop", ["agent_id": "ag_1", "background_tasks": [Self.task("shell")]])) == nil)
     }
 
     @Test func theRestCrossesTheWireAsOneBit() throws {
         let sent = try #require(F.line(Self.stop([Self.task("shell")])))
-        #expect(sent.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","t":1762500000.250,"e":"turnEnded","bg":"1"}"#)
+        #expect(sent.line == #"{"tab":"\#(F.tab.uuidString)","k":"claude","session":"abc123de-f456-4789-a012-3456789abcde","t":1762500000.250,"e":"turnEnded","bg":"1","n":"1"}"#)
         #expect(!sent.line.contains("secret-words") && !sent.line.contains("bdu9jzj10"))
-        #expect(try #require(HookLine(line: sent.line)).event == .turnEnded(rests: true))
+        #expect(try #require(HookLine(line: sent.line)).event == .turnEnded(rests: true, background: 1))
         #expect(try #require(HookLine(line: HookLine(tab: F.tab, time: F.now, event: .turnEnded()).line)).event == .turnEnded())
     }
 

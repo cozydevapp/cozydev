@@ -358,6 +358,19 @@ import Testing
         #expect(a.waitingSince == at(30))
     }
 
+    // A failed turn came as a turn's end before the hooks told the two apart; until a tab reads why a turn ended, it
+    // ends the turn's calls and rest as it did.
+    @Test func aFailedTurnEndsTheTabsCallsAndRestAsBefore() {
+        var a = working()
+        a.apply(.toolStarted(call: "c1", kind: .read), at: at(0))
+        a.apply(.turnFailed(limit: false), at: at(2))
+        #expect(a.dot(at: at(4)) == .working(.none))
+        var b = resting(at: 10)
+        b.apply(.promptSubmitted, at: at(29))
+        b.apply(.turnFailed(limit: true), at: at(30))
+        #expect(b.waiting(at: at(31)) == .none)
+    }
+
     @Test func aTurnWithNothingBehindItEndsTheChain() {
         var a = resting(at: 10)
         a.apply(.promptSubmitted, at: at(29))

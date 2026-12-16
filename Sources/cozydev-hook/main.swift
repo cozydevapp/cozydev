@@ -2,12 +2,12 @@ import CozyCore
 import Darwin
 import Foundation
 
-// cozydev-hook: run by Claude Code's hooks with the hook's JSON on stdin. It keeps the event's name, the session's
-// id, a tool call's kind and id, a subagent's id and the tab, and sends them to cozydev as one line over the
-// agents' socket. Of a Bash command that succeeded it looks at the text to see whether it was a `git commit`
-// (`GitCommit`), and sends that as one flag; the command's text is never sent, kept or written anywhere.
-// Whatever happens (no app, no socket, bad JSON, no tab) it writes nothing to stdout or stderr
-// and exits 0 within 200 ms, so the agent never waits on it or sees it.
+// cozydev-hook: run by Claude Code's hooks with the hook's JSON on stdin, in a cozydev tab or in any other terminal.
+// It keeps the event's name, the session's id, a tool call's kind and id, a subagent's id, flags and counts, and the
+// tab when there is one, and sends them to cozydev as one line over the agents' socket (`ClaudeAdapter`). Of a Bash
+// command that succeeded it looks at the text to see whether it was a `git commit` (`GitCommit`), and sends that as
+// one flag; the command's text is never sent, kept or written anywhere. Whatever happens (no app, no socket, bad
+// JSON) it writes nothing to stdout or stderr and exits 0 within 200 ms, so the agent never waits on it or sees it.
 
 /// Everything is timed from here: stdin may take 100 ms, and the whole run, the wait for the app included, 120 ms,
 /// which leaves room under 200 ms for the process to start and end on a busy Mac.
@@ -46,12 +46,14 @@ func run() {
     // Claude Code writes the whole payload, which can be far more than a pipe holds, so every way out that has not
     // read it reads the rest first and throws it away: its write then never meets a closed pipe. A payload that
     // takes more than 100 ms to arrive is left unread, and its writer may meet a closed pipe. The hooks are in
-    // the user's own settings, so most runs are in sessions outside cozydev, with no tab.
+    // the user's own settings, so most runs are in sessions outside any tab, and those are sent too, under their
+    // session; with no app the send fails at once.
     let leave = { drain(STDIN_FILENO, until: 0.1) }
-    guard environment["COZYDEV_TAB"] != nil else { return leave() }
     // Above the cap the JSON is cut short, so it reads as no line.
     let input = readInput(STDIN_FILENO, limit: 1 << 20, until: 0.1)
-    guard let line = HookLine(hookJSON: Data(input), environment: environment, now: Date()) else { return leave() }
+    guard let line = HookLine(kind: .claude, hookJSON: Data(input), environment: environment, now: Date()) else {
+        return leave()
+    }
     let path: String
     if let socket = environment["COZYDEV_SOCKET"], !socket.isEmpty {
         path = socket
@@ -66,9 +68,9 @@ func run() {
 // MARK: - Status line mode
 
 // `cozydev-hook statusline [-- <command>…]`: run by Claude Code as its status line, with the status line's JSON on
-// stdin. It sends cozydev the session's id and the context's percent, then replaces itself with the status line
-// command the user had before, which reads the same bytes on stdin and writes the status line. With no such command
-// it writes a short line of its own. Whatever goes wrong before the command starts, the command still runs.
+// stdin. It sends cozydev the session's id, the context's percent and the usage windows, from a tab or from outside
+// one, then replaces itself with the status line command the user had before, which reads the same bytes on stdin
+// and writes the status line. With no such command it writes a short line of its own. Whatever goes wrong before the command starts, the command still runs.
 
 /// The bytes of `fd` to its end, as long as they are at most `limit` and come within `seconds` of the start; past
 /// either the rest is read too, without a cap or a clock, so that the command still gets every byte. `whole` says
