@@ -225,6 +225,87 @@ import Testing
         #expect(StudioRun.textRight(width: 1200, height: 900, given: nil) == nil)
     }
 
+    /// A copy of a fixture with a moments file of one moment, `held`, on a still second.
+    private func themeWithMoment(_ fixture: String) throws -> ThemeFolder {
+        let root = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/\(fixture)")
+        let source = try String(contentsOf: root.appendingPathComponent("\(fixture).js"), encoding: .utf8)
+        return try ThemeFolder(
+            manifest: try String(contentsOf: root.appendingPathComponent("manifest.json"), encoding: .utf8),
+            files: [
+                "\(fixture).js": source,
+                "moments.json": #"{"moments": [{"name": "held", "at": "2026-12-21T22:00", "watch": {"from": 0, "to": 1}}]}"#,
+            ])
+    }
+
+    @Test func aGlyphMomentLookedAtInFullScreenIsDrawnInFullScreensSizeAndDensity() throws {
+        let folder = try themeWithMoment("dense")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-full-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let small = try GlyphStudio.look(folder: folder.url, moment: "held", tick: 0, out: out.appendingPathComponent("small"))
+        #expect(small.text.contains("density 1,"), "\(small.text)")
+        let full = try GlyphStudio.look(
+            folder: folder.url, moment: "held", tick: 0, size: "full", out: out.appendingPathComponent("full"))
+        // The density the full window asks for, which the 960 × 600 window does not.
+        let text = StudioRun.textRight(
+            width: ShotOptions.fullSize.width, height: ShotOptions.fullSize.height, given: nil, glyphs: true)
+        let desired = GlyphFit.desired(
+            width: Double(ShotOptions.fullSize.width), height: Double(ShotOptions.fullSize.height), textRight: text)
+        let picked = GlyphFit.density(desired: desired, of: [1, 1.5])
+        #expect(picked == 1.5)
+        #expect(full.text.contains("density 1.5,"), "\(full.text)")
+        // The frame is two pixels a point of the full window, written at one a point as it is over a picture's side.
+        let whole = try Self.pixels(Data(contentsOf: out.appendingPathComponent("full/whole.png")))
+        #expect(whole.count == ShotOptions.fullSize.width * ShotOptions.fullSize.height * 4)
+        let core = try #require(full.pictures.first { $0.kind == "zoom" }?.rect)
+        #expect(core.maxY <= 2 * ShotOptions.fullSize.height && core.maxX == 2 * ShotOptions.fullSize.width, "\(core)")
+    }
+
+    @Test func aGlyphMomentsZoomIsTheBoxItNames() throws {
+        let folder = try themeWithMoment("tiny")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-zoom-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let look = try GlyphStudio.look(
+            folder: folder.url, moment: "held", tick: 0, zoom: "1700,100,120,80@3", out: out)
+        let zoom = try #require(look.pictures.first { $0.path.hasSuffix("zoom-2.png") })
+        #expect(zoom.rect == PixelRect(x: 1700, y: 100, w: 120, h: 80) && zoom.scale == 3, "\(zoom)")
+        // The box × the scale, and the ruler's band at the left and the top.
+        let drawn = try Self.size(of: Data(contentsOf: out.appendingPathComponent("zoom-2.png")))
+        #expect(drawn.width == 120 * 3 + Pictures.rulerBand && drawn.height == 80 * 3 + Pictures.rulerBand, "\(drawn)")
+        // The region's own zoom is still there beside it.
+        #expect(look.pictures.contains { $0.path.hasSuffix("zoom-1.png") })
+        #expect(throws: StudioError.self) {
+            try GlyphStudio.look(folder: folder.url, moment: "held", tick: 0, zoom: "1700,100,120,80", out: out)
+        }
+    }
+
+    @Test func aGivenTextEdgeStandsOverTheMomentsAndTheWindowsOwn() throws {
+        let moment = Moment(name: "m", sizes: ["960x600"])
+        let theme = try GlyphBake.theme(folder: Self.tiny)
+        #expect(try GlyphMomentRun(moment: moment, theme: theme).textRight == 720)
+        #expect(try GlyphMomentRun(moment: moment, theme: theme, textRight: .at(500)).textRight == 500)
+        let sized = try GlyphMomentRun(moment: moment, theme: theme, size: "1200x900")
+        #expect(sized.width == 1200 && sized.height == 900)
+    }
+
+    /// A moment gives the world; a shot's `--at` with it is refused, naming it, whatever else is given.
+    @Test func aGlyphMomentStillRefusesTheWorldsFlags() throws {
+        let folder = try themeWithMoment("tiny")
+        let run = try runTool([
+            "look", folder.url.path, "--moment", "held", "--size", "full", "--at", "2026-12-21T22:00",
+            "--out", folder.url.appendingPathComponent("out").path,
+        ])
+        #expect(run.status == 2, "\(run.stderr)")
+        #expect(run.stderr.contains("give no shot's flags with it (--at)"), "\(run.stderr)")
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("out").path))
+    }
+
+    /// A PNG's size in pixels.
+    static func size(of png: Data) throws -> (width: Int, height: Int) {
+        let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        return (image.width, image.height)
+    }
+
     @Test func aCommandWithNoGlyphWaySaysSoAndChangesNothing() throws {
         let names = ["manifest.json", "tiny.js"]
         let folder = try ThemeFolder(

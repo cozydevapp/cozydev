@@ -354,11 +354,19 @@ public enum GlyphMoments {
         return moment
     }
 
-    /// The window a moment is run in: its first size, else 960 × 600, and the text's edge by the size's rule for a
-    /// glyph theme (the moment's own, else the app's in that window).
-    static func window(_ moment: Moment) throws -> (width: Int, height: Int, textRight: Double?) {
+    /// The window a moment is run in: a `size` given (`--size`, "960x600" or "full"), else the moment's first size,
+    /// else 960 × 600, and the text's edge by the size's rule for a glyph theme (a `textRight` given, else the
+    /// moment's own, else the app's in that window).
+    static func window(
+        _ moment: Moment, size given: String? = nil, textRight: Moment.TextRight? = nil
+    ) throws -> (width: Int, height: Int, textRight: Double?) {
         var size = (width: 960, height: 600)
-        if let first = moment.sizes?.first {
+        if let given {
+            guard let options = try? ShotOptions.parse(["--size", given]) else {
+                throw StudioError("--size: \(Printable.quoted(given)) is neither full nor points like 960x600")
+            }
+            size = (options.width, options.height)
+        } else if let first = moment.sizes?.first {
             guard let options = try? ShotOptions.parse(["--size", first]) else {
                 throw StudioError("sizes: \(Printable.quoted(first)) is neither full nor points like 960x600")
             }
@@ -366,13 +374,14 @@ public enum GlyphMoments {
         }
         return (
             size.width, size.height,
-            StudioRun.textRight(width: size.width, height: size.height, given: moment.textRight, glyphs: true)
+            StudioRun.textRight(
+                width: size.width, height: size.height, given: textRight ?? moment.textRight, glyphs: true)
         )
     }
 
     /// The scale the moment's window asks for (`GlyphFit.desired`), at which a bake runs the density it shows (R5).
-    static func wanted(_ moment: Moment) throws -> Double {
-        let window = try window(moment)
+    static func wanted(_ moment: Moment, size: String? = nil, textRight: Moment.TextRight? = nil) throws -> Double {
+        let window = try window(moment, size: size, textRight: textRight)
         return GlyphFit.desired(
             width: Double(window.width), height: Double(window.height), textRight: window.textRight)
     }
@@ -415,8 +424,8 @@ final class GlyphMomentRun {
     private var heldOn: Int?
     private var prepared = false
 
-    init(moment: Moment, theme: GlyphTheme) throws {
-        (width, height, textRight) = try GlyphMoments.window(moment)
+    init(moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil) throws {
+        (width, height, self.textRight) = try GlyphMoments.window(moment, size: size, textRight: textRight)
         let plumbing = Plumbing(), calendar = Moments.calendar
         for word in Moments.header(moment) {
             plumbing.overrides.apply(try StudioRun.parse(word, calendar: calendar), at: plumbing.moment, calendar: calendar)

@@ -114,7 +114,9 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   take `--value <name>=<value>`, and its moments may pin a number or fire an event in a step (`number waited 30`,
   `fire meteor`) and expect `in:<number>:<from>:<to>`.
   Its `look` and `clip` with a moment also take `--moments <file>` (the MCP's `moments`): a moments file other than the
-  theme's own, to draw a moment kept apart from the theme.
+  theme's own, to draw a moment kept apart from the theme. With a moment they take `--size 960x600|full` as well, which
+  stands before the moment's own `sizes` (the window, its text edge and the density it is baked at follow), and `look`
+  takes `--zoom <x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point) as a second ruled picture, `zoom-2.png`.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
   the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
   refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before

@@ -121,7 +121,8 @@ public enum Usage {
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]
                    cozydev-theme look <glyph theme folder> [--region canvas|strip|core|layer:<name>] [--signals-at <s>]
                           [--out <folder>] [--json] [the shot's flags]      the frame and a ruled zoom of the region (core)
-                   cozydev-theme look <glyph theme folder> --moment <name> [--moments <file>] [--time <s> | --tick <n>] [--region …] [--out <folder>] [--json]
+                   cozydev-theme look <glyph theme folder> --moment <name> [--moments <file>] [--size 960x600|full] [--time <s> | --tick <n>]
+                          [--zoom <x>,<y>,<w>,<h>@<scale>] [--region …] [--out <folder>] [--json]
                           a glyph theme's look takes --value <name>=<value>… either way
             """),
         (name: "clip", lines: """
@@ -131,7 +132,7 @@ public enum Usage {
                    cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>]
                           [--region canvas|strip|core|layer:<name>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]
                           the region (core) tick by tick as contact sheets; --at is the world's moment at --from
-                   cozydev-theme clip <glyph theme folder> <moment> [--moments <file>] [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
+                   cozydev-theme clip <glyph theme folder> <moment> [--moments <file>] [--size 960x600|full] [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
                           [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
                           a glyph theme's clip takes --value <name>=<value>… either way
             """),

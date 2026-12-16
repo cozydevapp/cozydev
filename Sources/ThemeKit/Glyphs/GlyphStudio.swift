@@ -62,7 +62,7 @@ public enum GlyphStudio {
     /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's.
     public static func look(
         folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
-        region: String = "core", values: [String: String] = [:], out: URL
+        size: String? = nil, zoom: String? = nil, region: String = "core", values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
@@ -70,10 +70,11 @@ public enum GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
+        let zoomed = try zoom.map { try zoomBox($0) }
         let theme = try GlyphBake.theme(
-            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found))
+            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found, size: size))
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         let state = run.samples.last?.state
@@ -81,12 +82,23 @@ public enum GlyphStudio {
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "the scene holding " + (state.isEmpty ? "nothing" : state.map(Printable.atom).joined(separator: ", "))
             + "; " + GlyphShot.said(theme: theme, options: run.options)
-        return try looked(image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, out: out)
+        return try looked(
+            image, rect: rect, tick: tick, region: region, moment: moment.name, landed: landed, zoom: zoomed, out: out)
     }
 
-    /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`.
+    /// A `--zoom` as `<x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point), or the refusal that says so.
+    private static func zoomBox(_ text: String) throws -> (rect: PixelRect, scale: Int) {
+        guard let zoom = Studio.zoom(text) else {
+            throw StudioError("--zoom is <x>,<y>,<w>,<h>@<scale> in the window's pixels (two a point), not \(text)")
+        }
+        return zoom
+    }
+
+    /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`, and with `zoom` a second
+    /// ruled zoom (zoom-2.png) of its box at its scale.
     private static func looked(
-        _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, moment: String, landed: String, out: URL
+        _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, moment: String, landed: String,
+        zoom: (rect: PixelRect, scale: Int)? = nil, out: URL
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let frame = GlyphShot.raster(image)
@@ -107,6 +119,13 @@ public enum GlyphStudio {
         pictures.append(picture(
             "zoom-1.png", "zoom", rect, scale,
             "\(region) at \(rect) px of the frame (two a point), × \(scale); the rulers count the frame's pixels"))
+        if let zoom {
+            let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: zoom.rect, scale: zoom.scale), rect: zoom.rect, scale: zoom.scale)
+            try ruled.write(out.appendingPathComponent("zoom-2.png"))
+            pictures.append(picture(
+                "zoom-2.png", "zoom", zoom.rect, zoom.scale,
+                "the box \(zoom.rect) px of the frame (two a point), × \(zoom.scale); the rulers count the frame's pixels"))
+        }
         struct Output: Encodable { var landed: String, tick: Int, pictures: [Picture] }
         let lines = [landed] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
@@ -145,7 +164,8 @@ public enum GlyphStudio {
     /// them.
     public static func clip(
         folder: URL, moment name: String, moments: URL? = nil, from: Double? = nil, to: Double? = nil,
-        every: Int? = nil, region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
+        every: Int? = nil, size: String? = nil, region: String = "core", sheets: Int? = nil,
+        values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         let watch = found.watch
@@ -155,9 +175,9 @@ public enum GlyphStudio {
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
         let theme = try GlyphBake.theme(
-            folder: folder, values: values, loopTicks: first...last, wanted: try GlyphMoments.wanted(found))
+            folder: folder, values: values, loopTicks: first...last, wanted: try GlyphMoments.wanted(found, size: size))
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
             region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: moment.name,
