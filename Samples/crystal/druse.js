@@ -392,6 +392,12 @@ function drawGlints(g, S) {
   // The lantern's glass, about the root.
   const lamp = [LANTERN.x - PLACE.root.x, LANTERN.u - 12 - PLACE.root.u, 0];
   const turn = (p, c, s) => [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]];
+  // The glints' loop is the druse's own motion's, and its angle at a tick is the one `druseOnCanvas` takes. The engine
+  // turns a point counter-clockwise seen from above (+x toward +z), the other way to `druseOnCanvas`; a sway swings the
+  // eye about the druse by the sine of its phase, which turns the points the other way.
+  const LOOP_SECONDS = DRUSE_MOTION === "turn" ? TURN_SECONDS : SWAY_SECONDS;
+  const druseAngle = (k) => DRUSE_MOTION === "turn" ? -k / (TURN_SECONDS * 24) * TAU
+    : SWAY_DEGREES * Math.sin(TAU * k / (SWAY_SECONDS * 24)) * Math.PI / 180;
   FORMS.forEach((form, day) => {
     const points = formPoints(form), shafts = points.shafts;
     for (const [from, to] of GLINT_BANDS) {
@@ -400,13 +406,12 @@ function drawGlints(g, S) {
       const low = 0.98 * grownShare(form, from) * points.length, high = grownShare(form, to) * points.length;
       const tips = points.apexes.filter((t) => t.laid <= low && t.until >= high);
       if (!tips.length) continue;
-      g.toneLoop(`glint-${day + 1}-${Math.round(from * 10)}`, { seconds: TURN_SECONDS, every: 1 }, (f, k) => {
+      g.toneLoop(`glint-${day + 1}-${Math.round(from * 10)}`, { seconds: LOOP_SECONDS, every: 1 }, (f, k) => {
         const phase = (k + 1) % GLINT_TICKS;                // ticks 23, 0 and 1 of each beat
         if (phase > 2) return;
         // The loop's last tick is the first beat's lead, so its beats are counted round the loop and the seam is one beat.
-        const beat = Math.floor((k + 1) / GLINT_TICKS) % (TURN_SECONDS * 24 / GLINT_TICKS);
-        // The engine turns a point counter-clockwise seen from above (+x toward +z), the other way to `druseOnCanvas`.
-        const angle = -k / (TURN_SECONDS * 24) * TAU, c = Math.cos(angle), s = Math.sin(angle);
+        const beat = Math.floor((k + 1) / GLINT_TICKS) % Math.floor(LOOP_SECONDS * 24 / GLINT_TICKS);
+        const angle = druseAngle(k), c = Math.cos(angle), s = Math.sin(angle);
         const shown = [];
         for (const t of tips) {
           const at = turn([t.x, t.y, t.z], c, s), axis = turn(shafts[t.n].axis, c, s);
