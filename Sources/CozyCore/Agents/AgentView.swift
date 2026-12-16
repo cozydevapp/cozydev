@@ -42,4 +42,13 @@ public struct AgentView: Equatable, Sendable {
         guard works else { return nil }
         return [heardAt, workingSince].compactMap { $0 }.max()
     }
+
+    /// The next moment after `date` at which the agent changes what a scene reads by the clock alone, with no signal
+    /// moving: its quiet reaching `SceneSignals.stalledAfter`, or the reset of the limit it rests against passing.
+    public func clockMoment(after date: Date) -> Date? {
+        // One never heard from, as a tab that works with no hooks, is never quiet.
+        let stalled = heardAt == nil ? nil : quietSince.map { $0.addingTimeInterval(SceneSignals.stalledAfter * 60) }
+        let reset = limitedSince == nil ? nil : limitResetAt
+        return [stalled, reset].compactMap { $0 }.filter { $0 > date }.min()
+    }
 }

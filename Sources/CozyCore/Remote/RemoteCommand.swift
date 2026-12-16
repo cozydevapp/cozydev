@@ -146,13 +146,13 @@ public enum RemoteCommand: Equatable, Sendable {
     /// The keys `setting` takes: the settings window's own, which keep their names.
     public static let settingKeys = [
         "motion", "saving", "tabLook", "tabRowGlass", "textColumns", "sceneGap", "agentNotifications",
-        "latitude", "longitude", "place", "city", "claudeHooksOffer", "contextMeterOffer",
+        "latitude", "longitude", "place", "city", "claudeHooksOffer", "contextMeterOffer", SceneSourceSetting.key,
     ] + LookValues.colorKeys + LookValues.tuneKeys + [LookValues.partKey]
 
     /// The value as the key's control stores it: text for the keys that hold text, a number for those that hold
     /// numbers, else a boolean for yes/no/true/false/1/0, else the text.
     public static func settingValue(key: String, _ raw: String) -> Any {
-        if ["motion", "saving", "tabLook", "place", "city", LookValues.partKey].contains(key)
+        if ["motion", "saving", "tabLook", "place", "city", LookValues.partKey, SceneSourceSetting.key].contains(key)
             || LookValues.colorKeys.contains(key) { return raw }
         if ["textColumns", "sceneGap", "latitude", "longitude"].contains(key) || LookValues.tuneKeys.contains(key) { return Double(raw).map { $0 as Any } ?? raw }
         switch raw.lowercased() {

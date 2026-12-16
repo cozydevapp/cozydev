@@ -43,6 +43,18 @@ struct ScenePane: View {
                     .labelsHidden()
                     .fixedSize()
                 }
+                SettingsRow(
+                    title: String(localized: "The scene follows"),
+                    lines: [String(localized: "A theme made of glyphs can show every agent on this Mac, in cozydev or in another terminal. The man's themes follow the window's tabs.")],
+                    lock: model.lock(for: SceneSourceSetting.key)
+                ) {
+                    Picker(String(localized: "The scene follows"), selection: $model.sceneSource) {
+                        Text(String(localized: "This window's tabs")).tag(SceneSourceSetting.Source.tabs)
+                        Text(String(localized: "Every agent on this Mac")).tag(SceneSourceSetting.Source.all)
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
             }
             Section {
                 SettingsRow(

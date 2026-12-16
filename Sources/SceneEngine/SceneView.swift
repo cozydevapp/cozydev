@@ -113,6 +113,13 @@ public final class SceneView: NSView {
         return (inner as? SceneSelfDrawing)?.readsNumbers ?? false
     }
 
+    /// Whether the content is a glyph theme, also under `LoadedScene`: only such a scene reads what the sum of every
+    /// agent gives, and the man's themes read what they read before.
+    public var contentIsGlyphs: Bool {
+        let content = engine.content
+        return ((content as? LoadedScene)?.content ?? content) is GlyphScene
+    }
+
     /// Called on the main thread when the engine shows another content, so the window can lay its text out again.
     public var onContentChange: (() -> Void)?
 

@@ -387,6 +387,8 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try parse("setting tabLook clear") == .setting(key: "tabLook", value: "clear"))
     #expect(try parse("setting textColumns 80") == .setting(key: "textColumns", value: "80"))
     #expect(try parse("setting city New York") == .setting(key: "city", value: "New York"))
+    // What the scene follows is a choice of the Scene pane's, so the remote can stage a scene that follows every agent.
+    #expect(try parse("setting sceneFollows all") == .setting(key: "sceneFollows", value: "all"))
     #expect(try !parse("setting motion still").isForRecipes)
     for bad in ["setting", "setting tabLook", "setting fontSize 16", "setting tablook clear", "setting font-size=16",
                 "setting tabLook cl\u{1B}ear"] {

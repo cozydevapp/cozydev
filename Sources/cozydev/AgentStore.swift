@@ -42,6 +42,9 @@ final class AgentStore {
     /// When a Claude Code session outside a tab that asks is next read (`ReadingPace`): one more due entry for the
     /// one timer, nil while none asks.
     private var readingDue: Date?
+    /// When a session, in a tab or outside any, next turns stalled or sees its limit's reset pass: what a scene reads
+    /// then moves by the clock alone, with no signal changing. One more due entry for the one timer.
+    private var clockDue: Date?
 
     /// The tabs that changed, on the main queue, after a change or a timed
     /// step.
@@ -63,6 +66,9 @@ final class AgentStore {
     var onOutsideChange: (() -> Void)?
     /// An agent outside any tab made a git commit: once for each line let in that ends a tool with the commit flag.
     var onOutsideCommit: (() -> Void)?
+    /// A session turned stalled or the reset of a limit passed: no signal changed, but what a scene that reads numbers
+    /// shows did.
+    var onClock: (() -> Void)?
     /// `claude agents` answered: only `readings` may have changed.
     var onReading: (() -> Void)?
     /// A usage window of an agent changed: how much of it is used, or when it starts again.
@@ -419,7 +425,9 @@ final class AgentStore {
     }
 
     private func schedule() {
-        guard let next = (Array(due.values) + [outsideDue, readingDue].compactMap { $0 }).min() else {
+        let now = Date()
+        clockDue = views(at: now).compactMap { $0.clockMoment(after: now) }.min()
+        guard let next = (Array(due.values) + [outsideDue, readingDue, clockDue].compactMap { $0 }).min() else {
             timer?.invalidate()
             timer = nil
             return
@@ -450,6 +458,7 @@ final class AgentStore {
         }
         let outsideCame = outsideDue.map { $0 <= now } ?? false
         if outsideCame { outsideDue = outside.nextChange(after: now) }
+        let clockCame = clockDue.map { $0 <= now } ?? false
         let readingCame = readingDue.map { $0 <= now } ?? false
         if readingCame { readQuestions() }
         if outsideCame { readStalls(at: now) }
@@ -459,5 +468,6 @@ final class AgentStore {
             paceReading()
             onOutsideChange?()
         }
+        if clockCame { onClock?() }
     }
 }

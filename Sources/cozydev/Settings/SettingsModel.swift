@@ -22,7 +22,7 @@ import Observation
 
     static let keys = ["motion", "saving", TabLook.key, TabRowStyle.glassKey, "latitude", "longitude", "place", "placeSource", "city",
                        AgentNotificationSetting.key, "fontFamily", "fontSize", "fontThicken", TextWidth.columnsKey,
-                       TextWidth.gapKey]
+                       TextWidth.gapKey, SceneSourceSetting.key]
 
     /// What the person's config file and launch arguments decide of Text's rows, worked out by the app when the
     /// window opens and after a reload the person asked for. Set by the app delegate.
@@ -97,6 +97,12 @@ import Observation
                 reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         }
         set { write(newValue.rawValue, "motion") }
+    }
+
+    /// What the scenes follow: each window's tabs, or every agent on the Mac.
+    var sceneSource: SceneSourceSetting.Source {
+        get { _ = revision; return SceneSourceSetting.source(defaults) }
+        set { write(newValue.rawValue, SceneSourceSetting.key) }
     }
 
     var saving: SavingMode {
