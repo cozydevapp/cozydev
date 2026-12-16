@@ -283,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
         agents.onChange = { [weak self] tabs in self?.agentsChanged(tabs) }
         agents.onDrop = { [weak self] in self?.writeAgentStatsSoon() }
+        agents.onReading = { [weak self] in self?.writeAgentStatsSoon() }
         agents.onCommit = { [weak self] _ in self?.committed() }
         agents.onOutsideChange = { [weak self] in self?.writeAgentStats() }
         agents.onTyped = { [weak self] in
@@ -311,6 +312,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // idle until a line comes.
         agents.listen(at: AgentStore.socketPath)
         hooks.refreshHelperIfInstalled()
+        agents.tabForegroundPIDs = { [weak self] in
+            self?.controllers.filter { !$0.isClosed }.flatMap { $0.surfaces.values.compactMap(\.foregroundPID) } ?? []
+        }
+        // Claude Code's sessions that already live are found now, with the hooks' switch on, and again on waking.
+        hooks.onToolsMayHaveChanged = { [weak self] in
+            guard let self else { return }
+            self.agents.readsClaude = self.hooks.toolsOn
+        }
+        agents.readsClaude = hooks.toolsOn
         hooks.lookInUse = { [weak self] in
             guard let self else { return (.cozydev, LookPalette.ink) }
             let ink = self.configSource.ink
@@ -338,6 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             guard let self else { return }
             self.asleep = false
             self.agents.catchUp()
+            self.agents.findClaudeSessions()
             self.workMayHaveChanged()
             self.gardenMayHaveTurned()
             for controller in self.controllers { controller.systemDidWake() }
@@ -1063,7 +1074,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         let all = controllers.filter { !$0.isClosed }.flatMap(\.strip.tabs).map { agents.agent($0.id) }
         let now = Date()
         let outside = AgentStats.Outside(accepted: agents.outsideAccepted, sessions: agents.outside.phases(at: now))
-        let json = AgentStats.json(all, at: now, hooks: agents.hookCounts, outside: outside)
+        let json = AgentStats.json(all, at: now, hooks: agents.hookCounts, outside: outside, readings: agents.readings)
         try? json.write(toFile: path, atomically: true, encoding: .utf8)
     }
 

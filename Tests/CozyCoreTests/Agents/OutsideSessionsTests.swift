@@ -200,3 +200,113 @@ extension OutsideSessionsTests {
         #expect(!again)
     }
 }
+
+/// What `claude agents --json` tells of the sessions outside any tab.
+extension OutsideSessionsTests {
+    typealias Reading = ClaudeAgentsReading.Entry
+
+    func phases(_ o: OutsideSessions, at s: Double) -> [HookSession.Phase] { o.phases(at: at(s)).map(\.phase) }
+
+    @Test func aSessionFoundAtStartHasItsStateBeforeItsFirstHook() {
+        var o = OutsideSessions()
+        let busy = o.found(Reading(pid: 100, session: "a", status: "busy"), inATab: false, at: at(0))
+        let asks = o.found(Reading(pid: 101, session: "b", status: "waiting", waitingFor: "permission prompt"),
+                           inATab: false, at: at(0))
+        let idle = o.found(Reading(pid: 102, session: "c", status: "idle"), inATab: false, at: at(0))
+        #expect(busy.watch == 100 && asks.watch == 101 && idle.watch == 102)
+        #expect(busy.changed && busy.taken)
+        #expect(o.keys == [key("a"), key("b"), key("c")])
+        #expect(phases(o, at: 1) == [.working, .asking, .idle])
+        // Found again on waking, a session already kept keeps what its hooks said.
+        _ = o.take(line("c", .promptSubmitted, at: 2), from: 102, at: at(2))
+        let again = o.found(Reading(pid: 102, session: "c", status: "idle"), inATab: false, at: at(3))
+        #expect(again == OutsideSessions.Change())
+        #expect(phases(o, at: 3) == [.working, .asking, .working])
+        // Its first hook goes on from the state found: the question is over at the conversation's next event.
+        let first = o.take(line("b", .toolEnded(call: "t", commit: false), at: 4), from: 101, at: at(4))
+        #expect(first.watch == nil && first.taken)
+        #expect(phases(o, at: 5) == [.working, .working, .working])
+        // And it ends with its process, as a session heard from does.
+        let ended = o.exited(100)
+        #expect(ended && o.keys == [key("b"), key("c")])
+    }
+
+    @Test func aQuestionEndsWhenTheReadingSaysTheSessionNoLongerWaits() {
+        var o = OutsideSessions()
+        _ = o.take(line("a", .toolStarted(call: "t", kind: .command), at: 0), from: 100, at: at(0))
+        _ = o.take(line("a", .asked(kind: .command), at: 1), from: 100, at: at(1))
+        _ = o.take(line("b", .asked(), at: 1), from: 200, at: at(1))
+        #expect(phases(o, at: 2) == [.asking, .asking])
+        // Still waiting, or not listed: the question stands.
+        let waiting = o.readQuestions([Reading(pid: 100, session: "a", status: "waiting", waitingFor: "permission prompt")], at: at(5))
+        #expect(!waiting && phases(o, at: 5) == [.asking, .asking])
+        // Busy again after the yes, while the command still runs: only that session's question is over.
+        let answered = o.readQuestions([Reading(pid: 100, session: "a", status: "busy"),
+                                        Reading(pid: 200, session: "b", status: "waiting")], at: at(10))
+        #expect(answered && phases(o, at: 10) == [.working, .asking])
+        #expect(o.views(at: at(10)).first?.tool == .command)
+    }
+
+    @Test func aSessionTheReadingNoLongerListsIsGone() {
+        var o = OutsideSessions()
+        let quiet = SceneSignals.stalledAfter * 60
+        _ = o.take(line("gone", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.take(line("asks", .promptSubmitted, at: 0), from: 101, at: at(0))
+        _ = o.take(line("stopped", .promptSubmitted, at: 0), from: 102, at: at(0))
+        _ = o.take(line("works", .promptSubmitted, at: 0), from: 103, at: at(0))
+        _ = o.take(line("heard", .promptSubmitted, at: 0), from: 104, at: at(0))
+        _ = o.take(line("heard", .toolStarted(call: "t", kind: .edit), at: quiet - 1), from: 104, at: at(quiet - 1))
+        _ = o.take(line("codex", .promptSubmitted, kind: .codex, at: 0), from: 105, at: at(0))
+        // Before the quiet's end nothing is read.
+        #expect(o.takeStalls(at: at(quiet - 1)).isEmpty)
+        // At its end the Claude Code sessions quiet that long are read, once.
+        let stalls = o.takeStalls(at: at(quiet))
+        #expect(stalls == [key("gone"), key("asks"), key("stopped"), key("works")])
+        #expect(o.takeStalls(at: at(quiet + 60)).isEmpty)
+        let change = o.readStalls([
+            Reading(pid: 101, session: "asks", status: "waiting", waitingFor: "permission prompt"),
+            Reading(pid: 102, session: "stopped", status: "idle"),
+            Reading(pid: 103, session: "works", status: "busy"),
+            Reading(pid: 104, session: "heard", status: "idle"),
+        ], of: stalls, at: at(quiet))
+        #expect(change.changed && change.unwatch == [100])
+        #expect(o.keys == [key("asks"), key("stopped"), key("works"), key("heard"), key("codex", .codex)])
+        #expect(phases(o, at: quiet + 1) == [.asking, .idle, .working, .working, .working])
+        // A session that speaks again after its stall is read again at its next.
+        _ = o.take(line("works", .toolStarted(call: "u", kind: .edit), at: quiet + 2), from: 103, at: at(quiet + 2))
+        #expect(o.takeStalls(at: at(2 * quiet + 2)).contains(key("works")))
+    }
+
+    @Test func anAnswerThatCannotBeUsedEndsNoSession() {
+        var o = OutsideSessions()
+        let quiet = SceneSignals.stalledAfter * 60
+        _ = o.take(line("a", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.take(line("b", .asked(), at: 0), from: 200, at: at(0))
+        let before = o
+        let stalls = o.takeStalls(at: at(quiet))
+        #expect(stalls == [key("a")])
+        let unusable = ClaudeAgentsReading.entries(Data("claude: unknown command agents".utf8))
+        let change = o.readStalls(unusable, of: stalls, at: at(quiet))
+        let answered = o.readQuestions(unusable, at: at(quiet))
+        #expect(change == OutsideSessions.Change() && !answered)
+        #expect(o.keys == before.keys && phases(o, at: quiet) == phases(before, at: quiet))
+    }
+
+    @Test func aTabsOwnSessionIsNotFoundASecondTimeOutside() {
+        var o = OutsideSessions()
+        let change = o.found(Reading(pid: 100, session: "a", status: "busy"), inATab: true, at: at(0))
+        #expect(change == OutsideSessions.Change() && o.keys.isEmpty)
+    }
+
+    @Test func aSwitchTurnedOffDropsItsKindsSessionsOutside() {
+        var o = OutsideSessions()
+        _ = o.take(line("a", .promptSubmitted, at: 0), from: 100, at: at(0))
+        _ = o.found(Reading(pid: 101, session: "b", status: "waiting"), inATab: false, at: at(0))
+        _ = o.take(line("c", .promptSubmitted, kind: .codex, at: 0), from: 200, at: at(0))
+        let change = o.drop(.claude)
+        #expect(change.changed && change.unwatch == [100, 101])
+        #expect(o.keys == [key("c", .codex)])
+        let again = o.drop(.claude)
+        #expect(again == OutsideSessions.Change())
+    }
+}

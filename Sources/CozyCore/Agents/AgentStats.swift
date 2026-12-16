@@ -41,7 +41,10 @@ public enum AgentStats {
         }
     }
 
-    public static func json(_ agents: [TabAgent], at date: Date, hooks: HookCounts? = nil, outside: Outside? = nil) -> String {
+    /// `readings` is how many times `claude agents` has run since the app started.
+    public static func json(
+        _ agents: [TabAgent], at date: Date, hooks: HookCounts? = nil, outside: Outside? = nil, readings: Int? = nil
+    ) -> String {
         var object: [String: Any] = [:]
         for (index, agent) in agents.enumerated() {
             var entry = [
@@ -63,6 +66,7 @@ public enum AgentStats {
                 "sessions": outside.sessions.map { ["kind": $0.kind.rawValue, "phase": name($0.phase)] },
             ] as [String: Any]
         }
+        if let readings { object["readings"] = readings }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
     }

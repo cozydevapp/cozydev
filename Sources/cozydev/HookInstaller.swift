@@ -79,6 +79,11 @@ final class HookInstaller {
 
     private var state: ClaudeSettingsFile.State { file.state(helper: helper) }
 
+    /// Whether cozydev's hooks are in Claude Code's settings: the tools' switch is on.
+    var toolsOn: Bool { state == .installed }
+    /// The tools' switch or the sheet may have added or taken out the hooks.
+    var onToolsMayHaveChanged: (() -> Void)?
+
     /// The status line as the meter sees it.
     private var meter: ClaudeSettingsFile.MeterState { file.meter(helper: helper) }
 
@@ -114,6 +119,7 @@ final class HookInstaller {
     /// written, else why the file was left alone.
     func setTools(_ on: Bool) -> String? {
         store.set("answered", for: Self.answeredKey)
+        defer { onToolsMayHaveChanged?() }
         do {
             if on {
                 try install()
@@ -263,6 +269,7 @@ final class HookInstaller {
     /// colours' refusal is said only when nothing before it was.
     private func write(_ picks: ClaudeOffer.Picks, on window: NSWindow?) {
         var said = false
+        defer { onToolsMayHaveChanged?() }
         if picks.tools || picks.context {
             do {
                 try HelperCopy.refresh(from: helperSource, to: helper)

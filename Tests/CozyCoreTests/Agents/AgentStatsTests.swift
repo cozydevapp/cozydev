@@ -53,6 +53,11 @@ import Testing
         #expect(!json.contains("secret"))
     }
 
+    @Test func theRunsOfClaudeAgentsAreWrittenSoAQuietMinuteCanBeSeenToRunNone() {
+        // The real-agent check reads it twice a minute apart with nothing asking and expects the same number.
+        #expect(AgentStats.json([], at: t, readings: 3) == #"{"readings":3}"#)
+    }
+
     @Test func noTabsIsAnEmptyObject() {
         #expect(AgentStats.json([], at: t) == "{}")
     }

@@ -55,6 +55,8 @@ public struct OutsideSessions: Equatable, Sendable {
         var session = HookSession()
         var pid: pid_t
         var rate = HookRate()
+        /// The quiet whose stall `claude agents` has been read for: once a quiet.
+        var stallRead: Date?
     }
 
     private var entries: [Key: Entry] = [:]
@@ -199,5 +201,97 @@ public struct OutsideSessions: Equatable, Sendable {
                 .min { (entries[$0]?.session.heardAt ?? .distantPast) < (entries[$1]?.session.heardAt ?? .distantPast) }
         }
         return oldest([.done, .failed]) ?? oldest([.idle, .working, .limited])
+    }
+}
+
+/// What `claude agents --json` says of Claude Code's sessions (`ClaudeAgentsReading`), read at the app's start and
+/// on waking, while a session asks and once at a session's stall. An answer that could not be read is nil, and
+/// changes nothing (A18).
+extension OutsideSessions {
+    /// A session the reading lists that no hook has been heard from: kept, bound to the process the reading names,
+    /// working, asking or idle as the reading says, until its first hook goes on from there. A question found so
+    /// names no call, and is over at the conversation's next event. One in a tab is the tab's and is never taken;
+    /// one already kept keeps what its hooks said. The cap holds as it does for a line.
+    public mutating func found(_ entry: ClaudeAgentsReading.Entry, inATab: Bool, at date: Date) -> Change {
+        let key = Key(kind: .claude, id: entry.session)
+        guard !inATab, entries[key] == nil else { return Change() }
+        let before = pids
+        var session = HookSession()
+        session.apply(.sessionStart(session: entry.session), from: .claude, at: date)
+        if ClaudeAgentsReading.waits(entry) {
+            session.apply(.asked(), from: .claude, at: date)
+        } else if ClaudeAgentsReading.works(entry) {
+            session.apply(.promptSubmitted, from: .claude, at: date)
+        }
+        replaceClaude(at: entry.pid, for: key)
+        if order.count >= Self.cap {
+            guard let victim = victim(at: date) else { return Change() }
+            remove(victim)
+        }
+        entries[key] = Entry(session: session, pid: entry.pid)
+        order.append(key)
+        return Change(
+            watch: pids.subtracting(before).first, unwatch: before.subtracting(pids).sorted(), changed: true, taken: true)
+    }
+
+    /// A reading while a Claude Code session asks: each that asks and is listed as no longer waiting has its question
+    /// over. One the reading does not list is left to its process's end. False when nothing changed.
+    public mutating func readQuestions(_ reading: [ClaudeAgentsReading.Entry]?, at date: Date) -> Bool {
+        guard let reading else { return false }
+        var changed = false
+        for key in order where key.kind == .claude && entries[key]?.session.phase(at: date) == .asking {
+            guard let entry = reading.first(where: { $0.session == key.id }), !ClaudeAgentsReading.waits(entry)
+            else { continue }
+            if answered(key, at: date) { changed = true }
+        }
+        return changed
+    }
+
+    /// The Claude Code sessions at work that have been quiet `SceneSignals.stalledAfter` minutes by `date` and have
+    /// not been read for that quiet, now marked as read: a quiet is read once, and a session heard again is read at
+    /// its next.
+    public mutating func takeStalls(at date: Date) -> [Key] {
+        order.filter { key in
+            guard key.kind == .claude, let entry = entries[key], entry.session.phase(at: date) == .working,
+                  let quiet = entry.session.quietSince, entry.stallRead != quiet,
+                  date.timeIntervalSince(quiet) >= SceneSignals.stalledAfter * 60
+            else { return false }
+            entries[key]?.stallRead = quiet
+            return true
+        }
+    }
+
+    /// The reading taken at the stall of `keys`: a session listed as waiting asks, one listed as idle has stopped and
+    /// its work is over, one listed at work goes on, and one the reading no longer lists is gone.
+    public mutating func readStalls(_ reading: [ClaudeAgentsReading.Entry]?, of keys: [Key], at date: Date) -> Change {
+        guard let reading else { return Change() }
+        let before = self
+        for key in keys where entries[key] != nil {
+            guard let entry = reading.first(where: { $0.session == key.id }) else {
+                remove(key)
+                continue
+            }
+            if ClaudeAgentsReading.waits(entry) {
+                entries[key]?.session.apply(.asked(), from: .claude, at: date)
+            } else if !ClaudeAgentsReading.works(entry) {
+                entries[key]?.session.dropWork()
+            }
+        }
+        return change(since: before)
+    }
+
+    /// The agent's switch was turned off: its sessions outside any tab go.
+    public mutating func drop(_ kind: AgentKind) -> Change {
+        let before = self
+        for key in order where key.kind == kind { remove(key) }
+        return change(since: before)
+    }
+
+    /// What changed since `before`, in the processes watched and the sessions shown.
+    private func change(since before: OutsideSessions) -> Change {
+        let was = before.pids, now = pids
+        let changed = before.order != order || order.contains { before.entries[$0]?.session != entries[$0]?.session }
+        return Change(
+            watch: now.subtracting(was).first, unwatch: was.subtracting(now).sorted(), changed: changed, taken: changed)
     }
 }

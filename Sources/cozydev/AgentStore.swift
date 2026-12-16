@@ -31,6 +31,12 @@ final class AgentStore {
     private let rollouts = CodexRolloutReader()
     /// The Codex sessions whose rollout has been read, and where each is kept: in a tab, or outside any (nil).
     private var rolloutHolders: [String: Tab.ID?] = [:]
+    private let claude = ClaudeReader()
+    /// When `claude agents` last answered, usable or not.
+    private var claudeReadAt: Date?
+    /// When a Claude Code session outside a tab that asks is next read (`ReadingPace`): one more due entry for the
+    /// one timer, nil while none asks.
+    private var readingDue: Date?
 
     /// The tabs that changed, on the main queue, after a change or a timed
     /// step.
@@ -52,11 +58,27 @@ final class AgentStore {
     var onOutsideChange: (() -> Void)?
     /// An agent outside any tab made a git commit: once for each line let in that ends a tool with the commit flag.
     var onOutsideCommit: (() -> Void)?
+    /// `claude agents` answered: only `readings` may have changed.
+    var onReading: (() -> Void)?
     /// A usage window of an agent changed: how much of it is used, or when it starts again.
     var onUsage: (() -> Void)?
     /// The process in the foreground of the tab's terminal, nil for a tab
     /// that is not open. A hook line counts only from beneath it.
     var foregroundPID: ((Tab.ID) -> pid_t?)?
+    /// The process in the foreground of every open tab's terminal: a session `claude agents` lists beneath one of
+    /// them is that tab's.
+    var tabForegroundPIDs: (() -> [pid_t])?
+    /// Whether Claude Code's switch is on: its sessions are read only then, found when it is turned on, and those
+    /// outside any tab dropped when it is turned off (A20).
+    var readsClaude = false {
+        didSet {
+            guard readsClaude != oldValue else { return }
+            if readsClaude { findClaudeSessions() } else { switchedOff(.claude) }
+        }
+    }
+
+    /// How many times `claude agents` has run since the app started.
+    var readings: Int { claude.readings }
 
     /// Listens for the hooks' lines at `path`. A socket that cannot be opened,
     /// as when another cozydev holds it, leaves the tabs to their programs'
@@ -212,8 +234,91 @@ final class AgentStore {
     private func outsideChanged() {
         forgetGoneRollouts()
         outsideDue = outside.nextChange(after: Date())
+        paceReading()
         schedule()
         onOutsideChange?()
+    }
+
+    // MARK: Claude Code's sessions
+
+    /// At the app's start and on waking: the Claude Code sessions that already live, outside any tab, are kept with
+    /// the state the reading gives them before their first hook, and their processes watched.
+    func findClaudeSessions() {
+        readClaude { [weak self] entries in
+            guard let self, let entries else { return }
+            let now = Date()
+            var changed = false
+            for entry in entries where Self.isAlive(entry.pid) {
+                let change = self.outside.found(entry, inATab: self.isInATab(entry), at: now)
+                if let pid = change.watch { self.processes.watch(pid) }
+                for pid in change.unwatch { self.processes.unwatch(pid) }
+                if change.changed { changed = true }
+            }
+            if changed { self.outsideChanged() } else { self.paceReading() }
+        }
+    }
+
+    /// Claude Code's switch was turned off: its sessions outside any tab go (A20).
+    private func switchedOff(_ kind: AgentKind) {
+        let change = outside.drop(kind)
+        for pid in change.unwatch { processes.unwatch(pid) }
+        if change.changed { outsideChanged() } else { paceReading() }
+    }
+
+    /// Runs `claude agents` when Claude Code's switch is on; an answer that cannot be used reaches `then` as nil.
+    private func readClaude(then: @escaping ([ClaudeAgentsReading.Entry]?) -> Void) {
+        guard readsClaude else { return }
+        claude.read { [weak self] entries in
+            self?.claudeReadAt = Date()
+            then(entries)
+            self?.onReading?()
+        }
+    }
+
+    /// The pace's reading came due: a question the reading says is no longer waited on is over.
+    private func readQuestions() {
+        readingDue = nil
+        readClaude { [weak self] entries in
+            guard let self else { return }
+            if self.outside.readQuestions(entries, at: Date()) { self.outsideChanged() } else { self.paceReading() }
+        }
+    }
+
+    /// Sessions at work that have gone quiet long enough are read once: one that waits asks, one gone is removed.
+    private func readStalls(at date: Date) {
+        guard readsClaude else { return }
+        let keys = outside.takeStalls(at: date)
+        guard !keys.isEmpty else { return }
+        readClaude { [weak self] entries in
+            guard let self else { return }
+            let change = self.outside.readStalls(entries, of: keys, at: Date())
+            for pid in change.unwatch { self.processes.unwatch(pid) }
+            if change.changed { self.outsideChanged() }
+        }
+    }
+
+    /// Sets when the sessions are next read for a question, from the latest question asked outside any tab.
+    private func paceReading() {
+        let now = Date()
+        if readsClaude, let since = outside.asking(.claude, at: now) {
+            readingDue = ReadingPace.next(askingSince: since, lastRead: claudeReadAt, now: now)
+        } else {
+            readingDue = nil
+        }
+        schedule()
+    }
+
+    /// Whether the session is one of cozydev's own tabs': beneath a tab's foreground process, or named by a tab's
+    /// hooks.
+    private func isInATab(_ entry: ClaudeAgentsReading.Entry) -> Bool {
+        if agents.values.contains(where: { $0.hooks.sessionID == entry.session }) { return true }
+        return (tabForegroundPIDs?() ?? []).contains {
+            ProcessAncestry.descends(entry.pid, from: $0, parent: ProcessAncestry.parent(of:))
+        }
+    }
+
+    private static func isAlive(_ pid: pid_t) -> Bool {
+        kill(pid, 0) == 0 || errno == EPERM
     }
 
     /// Every tab with an agent, keyed by its id, then every session outside any tab.
@@ -290,7 +395,7 @@ final class AgentStore {
     }
 
     private func schedule() {
-        guard let next = (Array(due.values) + [outsideDue].compactMap { $0 }).min() else {
+        guard let next = (Array(due.values) + [outsideDue, readingDue].compactMap { $0 }).min() else {
             timer?.invalidate()
             timer = nil
             return
@@ -321,8 +426,14 @@ final class AgentStore {
         }
         let outsideCame = outsideDue.map { $0 <= now } ?? false
         if outsideCame { outsideDue = outside.nextChange(after: now) }
+        let readingCame = readingDue.map { $0 <= now } ?? false
+        if readingCame { readQuestions() }
+        if outsideCame { readStalls(at: now) }
         schedule()
         if !changed.isEmpty { onChange?(changed) }
-        if outsideCame { onOutsideChange?() }
+        if outsideCame {
+            paceReading()
+            onOutsideChange?()
+        }
     }
 }
