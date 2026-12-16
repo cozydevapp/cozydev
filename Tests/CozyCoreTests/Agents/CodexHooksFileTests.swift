@@ -135,6 +135,22 @@ import Testing
 
 extension CodexHooksFileTests {
 
+    @Test func anInstallOverEntriesWithTheEarlierFieldsWritesTheNewOnesWhereTheyStood() throws {
+        // The entries an earlier build of this pass wrote: the guarded line, async and five seconds for every event.
+        let old = OrderedJSON.object([("type", .string("command")), ("command", .string(CodexHooks.command(helper: helper))),
+                                      ("async", .bool(true)), ("timeout", .number("5"))])
+        let rex = OrderedJSON.object([("hooks", .array([.object([("type", .string("command")), ("command", .string(CodexHooksTests.rexLine))])]))])
+        let ours = OrderedJSON.object([("hooks", .array([old]))])
+        let text = OrderedJSON.object([("hooks", .object(CodexHooks.events.map { ($0, .array($0 == "SessionEnd" ? [ours, rex] : [ours])) }))]).pretty()
+        let (file, hooks, _) = try home(text, config: nil)
+        #expect(file.state(helper: helper) == .notInstalled)
+        #expect(try file.install(helper: helper) == .wrote(backedUp: true))
+        #expect(file.state(helper: helper) == .installed)
+        let ends = try CodexHooksTests().groups(read(hooks) ?? "", "SessionEnd")
+        #expect(ends.count == 2 && ends.last == rex)
+        #expect(!(read(hooks) ?? "").contains("\"timeout\": 5"))
+    }
+
     @Test func aConfigThatCannotBeOpenedIsNotNeededWhenNoOtherApprovalMoves() throws {
         let ours = CodexHooks.command(helper: helper)
         // A dangling link: turning off with another's group before ours, and a fresh install, never open it.

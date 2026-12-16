@@ -37,14 +37,24 @@ public enum CodexHooks {
         return "test -x \(h) && exec \(h) codex ; true"
     }
 
+    /// The entry cozydev writes under `event`. Codex 0.178 clamps a hook's timeout to 3 s and runs SessionEnd's hook
+    /// in step whatever it says, warning at every start for either; so every entry has 3 s, and SessionEnd's runs in
+    /// step without being told otherwise. The rest run without Codex waiting for them.
+    static func entry(_ event: String, helper: String) -> OrderedJSON {
+        var members: [(String, OrderedJSON)] = [("type", .string("command")), ("command", .string(command(helper: helper)))]
+        if event != "SessionEnd" { members.append(("async", .bool(true))) }
+        members.append(("timeout", .number("3")))
+        return .object(members)
+    }
+
     /// The bare line an earlier build of this pass wrote, still known as ours so that it is found and replaced.
     static func bareCommand(helper: String) -> String {
         ClaudeSettings.shellQuoted(helper) + " codex"
     }
 
     /// The text with cozydev's entry for every event; nil text is a new file. An entry of ours that is there is
-    /// replaced where it stands; a new one goes in a group of its own after the groups that are there. The entry is
-    /// the shape the probe saw Codex run without waiting.
+    /// replaced where it stands; a new one goes in a group of its own after the groups that are there. Each entry is
+    /// `entry(_:helper:)`'s.
     public static func installing(into text: String?, helper: String) throws -> String {
         try edit(text, helper: helper).text
     }
@@ -60,10 +70,6 @@ public enum CodexHooks {
         var top = try ClaudeSettings.topLevel(of: text ?? "{}", file: file)
         let found = try ClaudeSettings.hooksObject(in: top, file: file)
         var hooks = found ?? []
-        let entry = helper.map { h in
-            OrderedJSON.object([("type", .string("command")), ("command", .string(command(helper: h))),
-                                ("async", .bool(true)), ("timeout", .number("5"))])
-        }
         var moves = [String: [Slot: Slot?]]()
         var removedAny = false
         var k = 0
@@ -71,7 +77,7 @@ public enum CodexHooks {
             let event = hooks[k].0
             guard case .array(let groups) = hooks[k].1 else { throw ClaudeSettings.notArray(event, file: file) }
             // Ours goes back where the first of ours stood, in an event cozydev still reads.
-            var placing = events.contains(event) ? entry : nil
+            var placing = events.contains(event) ? helper.map { entry(event, helper: $0) } : nil
             var kept = [OrderedJSON]()
             var moved = [Slot: Slot?]()
             var changed = false
@@ -120,9 +126,9 @@ public enum CodexHooks {
                 k += 1
             }
         }
-        if let entry {
+        if let helper {
             for event in events where !hooks.contains(where: { $0.0 == event }) {
-                hooks.append((event, .array([.object([("hooks", .array([entry]))])])))
+                hooks.append((event, .array([.object([("hooks", .array([entry(event, helper: helper)]))])])))
             }
             ClaudeSettings.setHooks(&top, .object(hooks))
         } else if found != nil, removedAny {
@@ -131,22 +137,19 @@ public enum CodexHooks {
         return Edit(text: OrderedJSON.object(top).pretty(), moves: moves)
     }
 
-    /// True when every event has exactly one cozydev entry, and it is the line `command` writes for `helper`. The
+    /// True when every event has exactly one cozydev entry, and it is the entry `entry` writes for `helper`. The
     /// earlier bare line is ours but not installed, so turning the switch on writes the guarded one where it stood.
     public static func isInstalled(in text: String, helper: String) -> Bool {
         guard let top = try? ClaudeSettings.topLevel(of: text, file: file),
               let hooks = (try? ClaudeSettings.hooksObject(in: top, file: file)) ?? nil else { return false }
         for event in events {
             guard case .array(let groups)? = hooks.first(where: { $0.0 == event })?.1 else { return false }
-            var found = [String]()
+            var found = [OrderedJSON]()
             for group in groups {
                 guard case .object(let g) = group, case .array(let hs)? = g.first(where: { $0.0 == "hooks" })?.1 else { continue }
-                for h in hs where ourHelper(h) != nil {
-                    guard case .object(let m) = h, case .string(let line)? = m.first(where: { $0.0 == "command" })?.1 else { continue }
-                    found.append(line)
-                }
+                for h in hs where ourHelper(h) != nil { found.append(h) }
             }
-            if found != [command(helper: helper)] { return false }
+            if found != [entry(event, helper: helper)] { return false }
         }
         return true
     }

@@ -136,6 +136,21 @@ import Testing
         }
     }
 
+    @Test func everyEntryIsOneCodexRunsWithoutAWarning() throws {
+        // Codex 0.178 clamps a hook's timeout above 3 s, and runs SessionEnd's hook in step whatever it says, with a
+        // warning at every start for either.
+        let installed = try CodexHooks.installing(into: Self.anothers, helper: helper)
+        for event in CodexHooks.events {
+            let entries = try groups(installed, event).compactMap { g -> OrderedJSON? in
+                guard case .array(let hs)? = member(g, "hooks") else { return nil }
+                return hs.first { if case .string(let c)? = member($0, "command") { return c == CodexHooks.command(helper: helper) } else { return false } }
+            }
+            #expect(entries.count == 1, "\(event)")
+            #expect(member(entries.first, "timeout") == .number("3"), "\(event)")
+            #expect(member(entries.first, "async") == (event == "SessionEnd" ? nil : .bool(true)), "\(event)")
+        }
+    }
+
     @Test func installingTwiceLeavesOneEntryAnEvent() throws {
         // A path with a blank and a quote still reaches the helper as one word, before `codex`.
         let odd = "/Users/some one/it's/cozydev-hook"
