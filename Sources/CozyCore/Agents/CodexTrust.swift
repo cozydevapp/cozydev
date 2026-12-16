@@ -115,23 +115,35 @@ public enum CodexTrust {
         String(line.filter { !$0.isWhitespace && $0 != "\"" && $0 != "'" })
     }
 
-    /// For each line, whether it begins within a multi-line string (`"""` or `'''`), whose text is no table.
+    /// For each line, whether it begins within a multi-line string (`"""` or `'''`), whose text is no table. Three
+    /// quotes in a comment or within a one-line string open nothing.
     static func insideStrings(_ lines: [String]) -> [Bool] {
         var open: String?
         return lines.map { line in
             let starts = open != nil
-            var rest = Substring(line)
-            while true {
+            let chars = Array(line)
+            var i = 0
+            func triple(_ q: Character) -> Bool { i + 2 < chars.count && chars[i] == q && chars[i + 1] == q && chars[i + 2] == q }
+            while i < chars.count {
                 if let delimiter = open {
-                    guard let end = rest.range(of: delimiter) else { break }
-                    rest = rest[end.upperBound...]
-                    open = nil
-                } else {
-                    let first = ["\"\"\"", "'''"].compactMap { rest.range(of: $0) }.min { $0.lowerBound < $1.lowerBound }
-                    guard let first else { break }
-                    open = String(rest[first])
-                    rest = rest[first.upperBound...]
+                    let q = delimiter.first!
+                    if q == "\"", chars[i] == "\\" { i += 2; continue }
+                    if triple(q) { open = nil; i += 3 } else { i += 1 }
+                    continue
                 }
+                let c = chars[i]
+                if c == "#" { break }
+                if c == "\"" || c == "'" {
+                    if triple(c) { open = String(repeating: c, count: 3); i += 3; continue }
+                    // A one-line string to its closing quote; a basic one takes escapes.
+                    i += 1
+                    while i < chars.count, chars[i] != c {
+                        i += (c == "\"" && chars[i] == "\\") ? 2 : 1
+                    }
+                    i += 1
+                    continue
+                }
+                i += 1
             }
             return starts
         }

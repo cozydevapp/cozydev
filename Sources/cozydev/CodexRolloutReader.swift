@@ -71,7 +71,9 @@ final class CodexRolloutReader {
 
     // MARK: On the queue
 
-    private func readNew(_ session: String) {
+    /// `onlyNew` answers only when the read took new lines: the read that follows a watch's start would otherwise
+    /// give the turn's kept readings a second time.
+    private func readNew(_ session: String, onlyNew: Bool = false) {
         guard let url = file(of: session), let turnBegan = turns[session] else { return }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? handle.close() }
@@ -82,7 +84,7 @@ final class CodexRolloutReader {
             return try? handle.read(upToCount: count)
         }
         followers[session] = follower
-        if let found = read.answer, let answer = answers[session] {
+        if let found = read.answer, let answer = answers[session], !(onlyNew && read.watch) {
             DispatchQueue.main.async { answer(found) }
         }
         if read.watch {
@@ -125,7 +127,7 @@ final class CodexRolloutReader {
         source.resume()
         // A line written after the read that found nothing and before the watch began sends no event of its own:
         // the file is read once more now that every later write is seen.
-        readNew(session)
+        readNew(session, onlyNew: true)
     }
 
     private func stopWatching(_ session: String) {

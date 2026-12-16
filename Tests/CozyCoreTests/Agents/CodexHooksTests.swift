@@ -357,6 +357,19 @@ import Testing
         }
     }
 
+    /// The second round: three quotes in a comment or inside a one-line string open no multi-line string, so the
+    /// approvals after them are still read and moved.
+    @Test func threeQuotesInACommentOrAOneLineStringOpenNoString() throws {
+        let s = CodexHooks.Slot.init(group:hook:)
+        let moves: [String: [CodexHooks.Slot: CodexHooks.Slot?]] = ["SessionStart": [s(0, 0): nil, s(1, 0): s(0, 0)]]
+        let tables = config([("\(file):session_start:0:0", "trusted_hash = \"sha256:ours\""),
+                             ("\(file):session_start:1:0", "trusted_hash = \"sha256:rex\"")])
+        for above in ["# use \"\"\" for prompts\n", "note = \"it's '''\"\n", "note = 'say \"\"\"'\n"] {
+            let after = try CodexTrust.renaming(above + tables, files: [file], moves: moves)
+            #expect(after.contains("[hooks.state.\"\(file):session_start:0:0\"]\ntrusted_hash = \"sha256:rex\""), "\(above)")
+        }
+    }
+
     /// A header written inside a multi-line string, as an example in someone's instructions, is the string's text
     /// and not a table: it is never renamed.
     @Test func aHeaderInsideAMultiLineStringIsNeverRenamed() throws {

@@ -699,4 +699,25 @@ import Testing
         #expect(!a.hasAgent)
         #expect(a.waiting(at: at(4)) == .none)
     }
+    /// The second round: a finish not yet seen outlives the program, as a reporting program's does.
+    @Test func aFinishNotYetSeenOutlivesItsProgram() {
+        var a = TabAgent()
+        a.apply(.sessionStart(session: "s1"), from: .codex, at: at(0))
+        a.apply(.promptSubmitted, from: .codex, at: at(1))
+        a.apply(.turnEnded(rests: false, background: 0), from: .codex, at: at(2))
+        a.programExited(at: at(3))
+        #expect(a.waiting(at: at(4)) == .done)
+    }
+
+    /// A failure the grace made, aged past the alarm, is neither a wait nor work in the scene's signals.
+    @Test func aFailureAgedPastTheAlarmIsNotWork() {
+        var a = TabAgent()
+        a.apply(.sessionStart(session: "s1"), from: .codex, at: at(0))
+        a.apply(.promptSubmitted, from: .codex, at: at(1))
+        a.apply(.requestEnded(failed: true, limit: false), from: .codex, at: at(2))
+        let late = at(2 + HookSession.requestGrace + TabAgent.alarmEnds + 1)
+        #expect(a.signals(at: at(5)).workingSince != nil)
+        #expect(a.signals(at: late).workingSince == nil)
+    }
 }
+

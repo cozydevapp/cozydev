@@ -155,7 +155,11 @@ public struct TabAgent: Equatable, Sendable {
     /// after the program has gone, and is then no longer the tab's.
     public mutating func programExited(at date: Date) {
         dropUnfinished()
-        hooks.forget()
+        // A finish not yet seen stays until it is, as a reporting program's does.
+        switch hooks.phase(at: date) {
+        case .done, .failed: break
+        default: hooks.forget()
+        }
         reported = false
     }
 
@@ -400,7 +404,7 @@ public struct TabAgent: Equatable, Sendable {
     /// Since when the tab has worked without a break, as the scene counts it: from the program's reports, but for a
     /// wake still in its bridge, which is not yet work; from the hooks in a tab they feed.
     private func workStart(at date: Date) -> Date? {
-        if hookFed { return hooks.workingSince }
+        if hookFed { return hooks.phase(at: date) == .working ? hooks.workingSince : nil }
         return isBridging(at: date) ? nil : workingSince
     }
 

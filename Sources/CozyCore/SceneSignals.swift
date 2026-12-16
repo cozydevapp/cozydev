@@ -109,7 +109,8 @@ public struct SceneSignals: Equatable, Sendable {
     public var fired: [String: Date] = [:]
 
     /// How many sessions there are and what each does, each 0...7 (`TabAgent.agentCap`): those at work, those that
-    /// ask, those whose turn is over (a failed one too), those whose turn failed, and those that run in the background.
+    /// ask, those whose turn is over (a failed one too), those whose turn failed, and the tasks that run on in the
+    /// background behind them all, which may be more than the sessions.
     public struct SessionCounts: Equatable, Sendable {
         public var all = 0, working = 0, asking = 0, done = 0, failed = 0, background = 0
         public init() {}
