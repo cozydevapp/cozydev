@@ -1,0 +1,17 @@
+{
+ "context_window": {
+  "context_window_size": 1000000
+ },
+ "cwd": "x",
+ "effort": {
+  "level": "medium"
+ },
+ "error": "server_error",
+ "hook_event_name": "StopFailure",
+ "last_assistant_message": "x",
+ "model": "x",
+ "prompt_id": "3fa5dd57-c8f2-bf0c-8d28-fd8236065dc8",
+ "scratchpad_dir": "x",
+ "session_id": "7580d7e8-2df2-a22b-486a-c5f847744448",
+ "transcript_path": "x"
+}

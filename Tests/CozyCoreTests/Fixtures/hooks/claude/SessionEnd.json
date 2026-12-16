@@ -1,0 +1,9 @@
+{
+ "cwd": "x",
+ "hook_event_name": "SessionEnd",
+ "prompt_id": "95842bff-e910-e431-5aa5-4114687d9986",
+ "reason": "prompt_input_exit",
+ "scratchpad_dir": "x",
+ "session_id": "6a01cd88-928f-72ce-5a07-005339439f70",
+ "transcript_path": "x"
+}

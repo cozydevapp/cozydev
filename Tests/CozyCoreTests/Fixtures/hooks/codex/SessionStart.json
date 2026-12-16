@@ -1,0 +1,9 @@
+{
+ "cwd": "x",
+ "hook_event_name": "SessionStart",
+ "model": "x",
+ "permission_mode": "default",
+ "session_id": "26d21fde-ce2a-878b-2a81-08a2a70f6c23",
+ "source": "startup",
+ "transcript_path": "x"
+}
