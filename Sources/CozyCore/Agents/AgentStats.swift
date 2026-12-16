@@ -2,8 +2,9 @@ import Foundation
 
 /// The agents of every tab as one JSON text, for smoke and measurements
 /// (`COZYDEV_AGENT_STATS`): `{"0": {"waiting": "asking", "dot": "asking",
-/// "app": "claude-code"}, ...}`, keyed by the tab's place in the app, counted
-/// across windows. `app` is left out when the tab has none. With `hooks`,
+/// "phase": "asking", "app": "claude-code"}, ...}`, keyed by the tab's place in
+/// the app, counted across windows. `phase` tells a failed turn and one at the
+/// limit from a finish, which a scene's pictures may not. `app` is left out when the tab has none. With `hooks`,
 /// the key `"hooks"` holds what became of the hook lines that came in.
 public enum AgentStats {
     /// The hook lines the app took, and those it dropped: from a process
@@ -26,7 +27,10 @@ public enum AgentStats {
     public static func json(_ agents: [TabAgent], at date: Date, hooks: HookCounts? = nil) -> String {
         var object: [String: Any] = [:]
         for (index, agent) in agents.enumerated() {
-            var entry = ["waiting": name(agent.waiting(at: date)), "dot": name(agent.dot(at: date))]
+            var entry = [
+                "waiting": name(agent.waiting(at: date)), "dot": name(agent.dot(at: date)),
+                "phase": name(agent.phase(at: date)),
+            ]
             if let app = agent.app { entry["app"] = app }
             object[String(index)] = entry
         }
@@ -47,6 +51,17 @@ public enum AgentStats {
         case .urgent: return "urgent"
         case .done: return "done"
         case .failed: return "failed"
+        }
+    }
+
+    static func name(_ phase: HookSession.Phase) -> String {
+        switch phase {
+        case .idle: return "idle"
+        case .working: return "working"
+        case .asking: return "asking"
+        case .done: return "done"
+        case .failed: return "failed"
+        case .limited: return "limited"
         }
     }
 

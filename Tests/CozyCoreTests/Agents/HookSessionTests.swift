@@ -62,9 +62,10 @@ import Testing
         #expect(s.nextChange(after: at(2)) == at(600))
         s.apply(.status(session: "s", percent: 40, usage: UsageWindows()), at: at(600))
         #expect(s.compactingSince == nil)
-        // The call and the subagent it heard of are still open: silence ends neither.
+        // The call and the subagent it heard of are still open: silence ends neither. The one moment ahead is the
+        // quiet's, ten minutes after the reading, when the session that works turns stalled.
         #expect(s.tool(at: at(600)) == .command && s.agents == 1)
-        #expect(s.nextChange(after: at(600)) == nil)
+        #expect(s.nextChange(after: at(600)) == at(1200))
     }
 
     @Test func anInterruptEndsTheTurnsCallsButNotItsSubagents() throws {
@@ -90,5 +91,265 @@ import Testing
         s.apply(.toolStarted(call: "c1", kind: .read), at: at(1))
         s.apply(.status(session: "s", percent: 40, usage: UsageWindows()), at: at(2))
         #expect(s.eventAt == at(1) && s.heardAt == at(2))
+    }
+
+    // MARK: What the hooks alone say
+
+    @Test func aQuestionStaysWhileAnotherToolEnds() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.toolStarted(call: "A", kind: .command), at: at(1))
+        s.apply(.asked(kind: .command), at: at(1.01))
+        #expect(s.phase(at: at(2)) == .asking)
+        // A call of another kind, run beside the question, starts and ends.
+        s.apply(.toolStarted(call: "B", kind: .read), at: at(3))
+        s.apply(.toolEnded(call: "B"), at: at(4))
+        #expect(s.phase(at: at(5)) == .asking && s.phaseSince(at: at(5)) == at(1.01))
+        s.apply(.toolEnded(call: "A"), at: at(6))
+        #expect(s.phase(at: at(7)) == .working && s.workingSince == at(6))
+    }
+
+    @Test func aQuestionThatNamesNothingEndsAtTheNextEvent() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.asked(), at: at(1))
+        // A reading of the session and an event stamped before the question are not the conversation's next event.
+        s.apply(.status(session: "s", percent: 30, usage: UsageWindows()), at: at(2))
+        s.apply(.toolEnded(call: "old"), at: at(0.5))
+        #expect(s.phase(at: at(3)) == .asking)
+        s.apply(.toolStarted(call: "c", kind: .read), at: at(4))
+        #expect(s.phase(at: at(5)) == .working)
+    }
+
+    @Test func aQuestionHeardBeforeItsToolsStartIsNotEndedByThatStart() {
+        for kind in [AgentKind.claude, .codex] {
+            var s = HookSession()
+            s.apply(.promptSubmitted, from: kind, at: at(0))
+            s.apply(.asked(kind: .command), from: kind, at: at(1))
+            s.apply(.toolStarted(call: "c", kind: .command), from: kind, at: at(1))
+            #expect(s.phase(at: at(2)) == .asking, "\(kind)")
+            s.apply(.toolEnded(call: "c"), from: kind, at: at(9))
+            #expect(s.phase(at: at(10)) == .working, "\(kind)")
+        }
+    }
+
+    @Test func aCodexQuestionBindsToTheNextCallOfItsKindAndNotToOneAlreadyOpen() {
+        // Codex asks before its call starts (A5): a command already running is another call, and its end is not the
+        // answer. Claude Code asks after its call starts, so its question is the newest open call's.
+        var codex = HookSession()
+        codex.apply(.promptSubmitted, from: .codex, at: at(0))
+        codex.apply(.toolStarted(call: "running", kind: .command), from: .codex, at: at(1))
+        codex.apply(.asked(kind: .command), from: .codex, at: at(2))
+        codex.apply(.toolStarted(call: "asked", kind: .command), from: .codex, at: at(2))
+        codex.apply(.toolEnded(call: "running"), from: .codex, at: at(3))
+        #expect(codex.phase(at: at(4)) == .asking)
+        codex.apply(.toolEnded(call: "asked"), from: .codex, at: at(5))
+        #expect(codex.phase(at: at(6)) == .working)
+        var claude = HookSession()
+        claude.apply(.promptSubmitted, at: at(0))
+        claude.apply(.toolStarted(call: "older", kind: .command), at: at(1))
+        claude.apply(.toolStarted(call: "asked", kind: .command), at: at(2))
+        claude.apply(.asked(kind: .command), at: at(2.01))
+        claude.apply(.toolEnded(call: "older"), at: at(3))
+        #expect(claude.phase(at: at(4)) == .asking)
+        claude.apply(.toolEnded(call: "asked"), at: at(5))
+        #expect(claude.phase(at: at(6)) == .working)
+    }
+
+    @Test func aStatusReadingEndsNeitherAQuestionNorTheLimit() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.asked(), at: at(1))
+        s.apply(.status(session: "s", percent: 40, usage: UsageWindows()), at: at(2))
+        #expect(s.phase(at: at(3)) == .asking)
+        var limit = HookSession()
+        limit.apply(.promptSubmitted, at: at(0))
+        limit.apply(.turnFailed(limit: true), at: at(1))
+        limit.apply(.status(session: "s", percent: 40, usage: UsageWindows()), at: at(1.5))
+        #expect(limit.phase(at: at(3)) == .limited && limit.limitedSince == at(1) && limit.resumedAt == nil)
+    }
+
+    @Test func workWithoutAPromptEndsAFinish() {
+        // A background task wakes the conversation with no prompt of the person's.
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.turnEnded(), at: at(5))
+        #expect(s.phase(at: at(6)) == .done)
+        s.apply(.toolStarted(call: "c", kind: .command), at: at(20))
+        #expect(s.phase(at: at(21)) == .working && s.workingSince == at(20))
+        // The turn that ended is still the last until a prompt.
+        #expect(s.lastTurn == HookSession.Ended(end: .done, at: at(5)))
+    }
+
+    @Test func aDenialEndsWithTheTurnOrAnInterrupt() throws {
+        var ended = HookSession()
+        ended.apply(.promptSubmitted, at: at(0))
+        ended.apply(.toolStarted(call: "c", kind: .command), at: at(1))
+        ended.apply(.asked(kind: .command), at: at(1.01))
+        // The call denied gets no end; the turn's end ends the question.
+        ended.apply(.turnEnded(), at: at(4))
+        #expect(ended.phase(at: at(5)) == .done)
+        // A denial and an Esc are an Interrupt in both agents (A3), from each one's recording.
+        let interrupts = [
+            try ClaudeFixtures.event("Interrupt-permission_denied"), try ClaudeFixtures.event("Interrupt-stop"),
+            try CodexFixtures.event("Interrupt"),
+        ]
+        for interrupt in interrupts {
+            var s = HookSession()
+            s.apply(.promptSubmitted, at: at(0))
+            s.apply(.toolStarted(call: "c", kind: .command), at: at(1))
+            s.apply(.asked(kind: .command), at: at(1.01))
+            s.apply(try #require(interrupt), at: at(4))
+            #expect(s.phase(at: at(5)) == .idle && s.interruptedAt == at(4), "\(String(describing: interrupt))")
+        }
+    }
+
+    @Test func aReadingThatSaysAnsweredEndsTheQuestion() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.asked(), at: at(1))
+        s.answered(at: at(30))
+        #expect(s.phase(at: at(31)) == .working && s.workingSince == at(30))
+    }
+
+    @Test func aRequestThatFailsAndThenSucceedsIsNoFailedTurn() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, from: .codex, at: at(0))
+        s.apply(.requestEnded(failed: true), from: .codex, at: at(1))
+        s.apply(.requestEnded(failed: false), from: .codex, at: at(3))
+        s.apply(.turnEnded(), from: .codex, at: at(5))
+        #expect(s.phase(at: at(6)) == .done && s.lastTurn?.end == .done)
+    }
+
+    @Test func aFailedRequestThenASubagentsStopThenTheEndIsAFailedTurn() {
+        // Only a request that succeeded clears the mark (A15): a subagent's stop says nothing of the request.
+        var s = HookSession()
+        s.apply(.promptSubmitted, from: .codex, at: at(0))
+        s.apply(.agentStarted("ag"), from: .codex, at: at(1))
+        s.apply(.requestEnded(failed: true), from: .codex, at: at(2))
+        s.apply(.agentStopped("ag"), from: .codex, at: at(3))
+        s.apply(.turnEnded(), from: .codex, at: at(4))
+        #expect(s.phase(at: at(5)) == .failed && s.lastTurn == HookSession.Ended(end: .failed, at: at(4)))
+    }
+
+    @Test func aRequestThatFailsAndIsFollowedByNothingFailsAfterThirtySeconds() {
+        // Codex retries a request that failed and then waits for the network with no end (A6).
+        var s = HookSession()
+        s.apply(.promptSubmitted, from: .codex, at: at(0))
+        s.apply(.requestEnded(failed: true), from: .codex, at: at(1))
+        // A further failed request does not restart the grace.
+        s.apply(.requestEnded(failed: true), from: .codex, at: at(10))
+        #expect(s.phase(at: at(30)) == .working)
+        #expect(s.phase(at: at(32)) == .failed && s.phaseSince(at: at(32)) == at(31))
+        #expect(s.nextChange(after: at(10)) == at(31))
+    }
+
+    @Test func theLimitRestsUntilTheSessionSpeaksAgain() {
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.turnFailed(limit: true), at: at(5))
+        #expect(s.phase(at: at(600)) == .limited && s.limitedSince == at(5))
+        s.apply(.promptSubmitted, at: at(900))
+        #expect(s.phase(at: at(901)) == .working && s.resumedAt == at(900) && s.limitedSince == nil)
+        // A turn held at the limit that goes on by itself ends it too (A16).
+        var held = HookSession()
+        held.apply(.turnFailed(limit: true), at: at(5))
+        held.apply(.resumed, at: at(700))
+        #expect(held.phase(at: at(701)) != .limited && held.resumedAt == at(700) && held.limitedSince == nil)
+    }
+
+    @Test func aFinishIsOverAfterThirtyMinutesAndAQuestionIsNot() {
+        var done = HookSession()
+        done.apply(.promptSubmitted, at: at(0))
+        done.apply(.turnEnded(), at: at(10))
+        #expect(done.phase(at: at(10 + TabAgent.alarmEnds - 1)) == .done)
+        #expect(done.phase(at: at(10 + TabAgent.alarmEnds)) == .idle)
+        #expect(done.nextChange(after: at(11)) == at(10 + TabAgent.alarmEnds))
+        var asked = HookSession()
+        asked.apply(.promptSubmitted, at: at(0))
+        asked.apply(.asked(), at: at(10))
+        #expect(asked.phase(at: at(10 + 2 * TabAgent.alarmEnds)) == .asking)
+    }
+
+    @Test func aLateEndOfAnOlderTurnDoesNotEndTheNewOne() {
+        // Review Focus 2: the socket reads lines side by side, so the older turn's end can come after the new prompt.
+        var s = HookSession()
+        s.apply(.promptSubmitted, at: at(0))
+        s.apply(.promptSubmitted, at: at(5))
+        s.apply(.turnEnded(), at: at(3))
+        #expect(s.phase(at: at(6)) == .working && s.workingSince == at(5))
+        s.apply(.interrupted, at: at(4))
+        s.apply(.turnFailed(limit: true), at: at(4))
+        #expect(s.phase(at: at(7)) == .working && s.lastTurn == nil)
+    }
+
+    @Test func aPlanCountsItsStepsAndStampsEachOneDone() {
+        var s = HookSession()
+        s.apply(.plan(steps: 3, done: 0), at: at(0))
+        #expect(s.plan == HookSession.Plan(steps: 3, done: 0) && s.stepDoneAt == nil)
+        s.apply(.stepDone, at: at(1))
+        #expect(s.plan == HookSession.Plan(steps: 3, done: 1) && s.stepDoneAt == at(1))
+        s.apply(.stepAdded, at: at(2))
+        #expect(s.plan == HookSession.Plan(steps: 4, done: 1))
+        // A plan written again with more done stamps a step; one with as many done stamps nothing.
+        s.apply(.plan(steps: 4, done: 3), at: at(3))
+        #expect(s.plan == HookSession.Plan(steps: 4, done: 3) && s.stepDoneAt == at(3))
+        s.apply(.plan(steps: 5, done: 3), at: at(4))
+        #expect(s.stepDoneAt == at(3))
+        // Never past its steps.
+        for k in 5..<9 { s.apply(.stepDone, at: at(Double(k))) }
+        #expect(s.plan == HookSession.Plan(steps: 5, done: 5) && s.stepDoneAt == at(6))
+        // A step added to a plan all done begins a new plan of one.
+        s.apply(.stepAdded, at: at(10))
+        #expect(s.plan == HookSession.Plan(steps: 1, done: 0))
+    }
+
+    @Test func aPlanAllDoneIsLetGoAtTheNextPrompt() {
+        var s = HookSession()
+        s.apply(.plan(steps: 2, done: 1), at: at(0))
+        s.apply(.promptSubmitted, at: at(1))
+        #expect(s.plan == HookSession.Plan(steps: 2, done: 1))
+        s.apply(.stepDone, at: at(2))
+        s.apply(.promptSubmitted, at: at(3))
+        #expect(s.plan == nil)
+        // And any plan at the session's end.
+        s.apply(.sessionStart(session: "s"), at: at(4))
+        s.apply(.plan(steps: 2, done: 0), at: at(5))
+        s.apply(.sessionEnd(session: "s"), at: at(6))
+        #expect(s.plan == nil)
+    }
+
+    /// The hooks of one recorded turn, each as its agent's adapter reads it (nil for a hook cozydev does not keep),
+    /// with its second in the turn.
+    func recorded(_ kind: AgentKind, _ name: String) throws -> [(t: Double, event: HookEvent?)] {
+        let folder = kind == .claude ? ClaudeFixtures.folder : CodexFixtures.folder
+        let data = try Data(contentsOf: folder.appendingPathComponent(name + ".jsonl"))
+        return try String(decoding: data, as: UTF8.self).split(separator: "\n").map { line in
+            let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            let t = try #require(json["t"] as? Double)
+            return (t, kind == .claude ? ClaudeAdapter.event(json) : CodexAdapter.event(json))
+        }
+    }
+
+    @Test func aRecordedTurnOfEachAgentWalksThePhasesInOrder() throws {
+        // Each line is applied at its own stamp, in the order the hooks ran, and the phase is read at every line's
+        // stamp, a hook cozydev does not keep among them, so a grace that passes between two events is seen.
+        func walk(_ kind: AgentKind, _ name: String) throws -> [HookSession.Phase] {
+            var s = HookSession()
+            var phases: [HookSession.Phase] = []
+            for (second, event) in try recorded(kind, name) {
+                if let event { s.apply(event, from: kind, at: at(second)) }
+                let phase = s.phase(at: at(second))
+                if phases.last != phase { phases.append(phase) }
+            }
+            return phases
+        }
+        #expect(try walk(.claude, "turn-permission") == [.working, .asking, .working, .done])
+        #expect(try walk(.codex, "turn-permission") == [.working, .asking, .working, .done])
+        #expect(try walk(.claude, "turn-failed") == [.working, .failed])
+        // Codex's failed turn has no end (A6): ten requests fail, the first at 0.123 s, so the turn counts as failed
+        // from 30.123 s, which the request at 31.351 s is the first line to see; the person's Esc at 90.5 s is an
+        // interrupt, which leaves the session idle.
+        #expect(try walk(.codex, "turn-failed") == [.working, .failed, .idle])
     }
 }

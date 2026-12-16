@@ -68,7 +68,7 @@ final class AgentStore {
         guard let tab = line.tab, let agent = foregroundPID?(tab), peer.descends(from: agent) else { return drop(\.strangers) }
         guard rates[tab, default: HookRate()].admit(at: Date()) else { return drop(\.flooded) }
         hookCounts.accepted += 1
-        hook(line.event, tab: tab)
+        hook(line.event, from: line.kind, at: min(line.time, Date()), tab: tab)
     }
 
     private func drop(_ count: WritableKeyPath<AgentStats.HookCounts, Int>) {
@@ -103,9 +103,11 @@ final class AgentStore {
         }
     }
 
-    /// What a hook said about the tab, once its line has been let in.
-    func hook(_ e: HookEvent, tab: Tab.ID) {
-        mutate(tab) { $0.apply(e, at: Date()) }
+    /// What a hook said about the tab, once its line has been let in, at the line's own stamp: both agents run their
+    /// hooks without waiting and lines are read side by side, so arrival is not the order things happened in. A
+    /// stamp after now is taken as now.
+    func hook(_ e: HookEvent, from kind: AgentKind, at date: Date, tab: Tab.ID) {
+        mutate(tab) { $0.apply(e, from: kind, at: date) }
         if case .toolEnded(_, commit: true) = e { onCommit?(tab) }
     }
 

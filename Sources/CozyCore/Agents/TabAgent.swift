@@ -17,7 +17,14 @@ public enum TabDot: Equatable, Sendable { case none, working(ToolKind), asking, 
 /// decide what the tab waits for; what the hooks said is kept in `hooks`, and
 /// adds the tool kind, the subagents, the compaction and the rest: a turn that
 /// ended with only shells or monitors behind it, which shows as a finished
-/// turn while the root record still says `working`.
+/// turn while the root record still says `working`. The hooks also say why a
+/// finish the program reports came: a failed turn shows as failed, and one at
+/// the usage limit as no wait at all.
+///
+/// A tab whose program has sent no report since it started, as Codex sends
+/// none, is fed by its hooks alone (call 10): what they say the session does
+/// is what the tab waits for, and a key in the tab ends a finish. The first
+/// root record ends that, and from it the program rules.
 public struct TabAgent: Equatable, Sendable {
     /// The alarm goes out this long after the wait began.
     public static let alarmEnds: TimeInterval = 30 * 60
@@ -65,6 +72,10 @@ public struct TabAgent: Equatable, Sendable {
 
     /// What the hooks said.
     public private(set) var hooks = HookSession()
+    /// The agent whose hooks the tab has heard, nil before any.
+    public private(set) var kind: AgentKind?
+    /// The program has reported for itself since it started, so the hooks never begin or end the tab's wait.
+    private var reported = false
     /// The rest the tab is in, nil when it is in none.
     private var rest: Rest?
     /// An unseen rest that work ended, so that the rest after it is the same wait: a monitor that wakes Claude
@@ -104,6 +115,7 @@ public struct TabAgent: Equatable, Sendable {
         if report.id == nil, report.state != .working, report.state != .blocked { hooks.dropWork() }
         // The root's unbroken work: it begins with the first report of it and ends with any other state.
         if report.id == nil {
+            reported = true
             if report.state != .working {
                 // The program's own word wins over a rest, and ends it.
                 rest = nil
@@ -138,8 +150,11 @@ public struct TabAgent: Equatable, Sendable {
     /// so all it said is over, except a finish the user has not seen yet.
     public mutating func promptStarted(at date: Date) { dropUnfinished() }
 
-    /// The program ended: the same as a new prompt.
-    public mutating func programExited(at date: Date) { dropUnfinished() }
+    /// The program ended: the same as a new prompt, and the next program may be one that sends no reports.
+    public mutating func programExited(at date: Date) {
+        dropUnfinished()
+        reported = false
+    }
 
     /// The user pressed a key or clicked in the tab with its window in front.
     /// This only clears what has finished; a question stays until answered.
@@ -147,6 +162,7 @@ public struct TabAgent: Equatable, Sendable {
         if let since = waitingSince, (inputAt ?? .distantPast) < since { inputAt = date }
         rest?.seen = true
         carried = nil
+        hooks.seen(at: date)
         for key in records.keys {
             switch records[key]?.report.state {
             case .done?, .error?: records[key]?.seen = true
@@ -172,10 +188,14 @@ public struct TabAgent: Equatable, Sendable {
         hooks.forgetTenths()
     }
 
-    /// What a hook said, as the helper passed it on. The session keeps what it said; the tab answers it with its
-    /// rest and the wake's bridge.
-    public mutating func apply(_ event: HookEvent, at date: Date) {
-        let applied = hooks.apply(event, at: date)
+    /// What a hook of Claude Code's said.
+    public mutating func apply(_ event: HookEvent, at date: Date) { apply(event, from: .claude, at: date) }
+
+    /// What a hook said, as the helper passed it on, at its line's own stamp. The session keeps what it said; the
+    /// tab answers it with its rest and the wake's bridge.
+    public mutating func apply(_ event: HookEvent, from kind: AgentKind, at date: Date) {
+        self.kind = kind
+        let applied = hooks.apply(event, from: kind, at: date)
         if applied.endedSession || applied.forgot {
             // What the last session left is over, its rest with it.
             rest = nil
@@ -194,8 +214,8 @@ public struct TabAgent: Equatable, Sendable {
             }
             carried = nil
         case .turnFailed:
-            // A failed turn was read as an ended one before the hooks told them apart, and still ends its rest until
-            // a tab reads why a turn ended.
+            // A failed turn leaves nothing running behind it, so its rest ends as after a turn with nothing behind
+            // it; the program's own report then begins the wait, which the hooks mark as failed or at the limit.
             rest = nil
             carried = nil
         default:
@@ -241,27 +261,40 @@ public struct TabAgent: Equatable, Sendable {
         bridged.map { date < $0.woke.addingTimeInterval(Self.wakeBridge) } ?? false
     }
 
-    /// A root record with an app.
-    public var hasAgent: Bool { root?.report.app != nil }
+    /// The tab is fed by its hooks alone: its program has sent no report, and a session has spoken.
+    private var hookFed: Bool { root == nil && !reported && hooks.isOpen }
+
+    /// A root record with an app, or a session whose hooks feed the tab.
+    public var hasAgent: Bool { root?.report.app != nil || hookFed }
 
     public var app: String? { root?.report.app }
 
     /// What the tab waits for, urgent once a question has waited
     /// `SceneSignals.urgentAfter`.
     public func waiting(at date: Date) -> AgentWait {
+        if hookFed { return hooks.wait(at: date) }
         if let rest = shownRest { return rest.seen ? .none : .done }
         if bridged != nil { return isBridging(at: date) ? .done : .none }
         guard let root, !root.seen else { return .none }
-        let wait = Self.wait(of: root.report)
+        let wait = finish(Self.wait(of: root.report))
         if wait == .asking, date.timeIntervalSince(root.since) >= SceneSignals.urgentAfter { return .urgent }
         return wait
     }
 
+    /// A finish the program reports, as the hooks say it came: failed when the turn failed, and no wait while the
+    /// session rests against the limit, which is no answer to read.
+    private func finish(_ wait: AgentWait) -> AgentWait {
+        guard wait == .done || wait == .failed else { return wait }
+        if hooks.limitedSince != nil { return .none }
+        return hooks.lastTurn?.end == .failed ? .failed : wait
+    }
+
     /// When the current wait began, nil when nothing waits.
     public var waitingSince: Date? {
+        if hookFed { return hooks.waitBegan }
         if let rest = shownRest { return rest.seen ? nil : rest.since }
         if let bridged { return bridged.since }
-        guard let root, !root.seen, Self.wait(of: root.report) != .none else { return nil }
+        guard let root, !root.seen, finish(Self.wait(of: root.report)) != .none else { return nil }
         return root.since
     }
 
@@ -275,7 +308,13 @@ public struct TabAgent: Equatable, Sendable {
     }
 
     public func alarm(at date: Date) -> AlarmPhase {
-        guard let since = waitingSince, waiting(at: date) != .none else { return .off }
+        guard waiting(at: date) != .none else { return .off }
+        return Self.alarm(since: waitingSince, at: date)
+    }
+
+    /// The alarm of a wait that began at `since`.
+    static func alarm(since: Date?, at date: Date) -> AlarmPhase {
+        guard let since else { return .off }
         let waited = date.timeIntervalSince(since)
         if waited < Director.sweep { return .moving }
         if waited < Self.alarmEnds { return .still }
@@ -289,6 +328,7 @@ public struct TabAgent: Equatable, Sendable {
         case .done: return .done
         case .failed: return .failed
         case .none:
+            if hookFed { return hooks.phase(at: date) == .working ? .working(tool(at: date)) : .none }
             return root?.report.state == .working && shownRest == nil ? .working(tool(at: date)) : .none
         }
     }
@@ -306,7 +346,11 @@ public struct TabAgent: Equatable, Sendable {
         if alarm(at: date) != .off {
             switch waiting(at: date) {
             case .asking, .urgent: s.waiting = .asking
-            case .done, .failed: s.waiting = .done
+            case .done: s.waiting = .done
+            case .failed:
+                // A theme that does not ask for a failure shows it as a finish.
+                s.waiting = .done
+                s.failed = true
             case .none: break
             }
             s.waitingSince = waitingSince
@@ -317,8 +361,7 @@ public struct TabAgent: Equatable, Sendable {
         s.agents = hooks.agents
         if let since = compactingSince, HookSession.isLive(since, at: date) { s.compactingSince = since }
         s.compactedAt = compactedAt
-        // A bridged wake is not yet work.
-        s.workingSince = isBridging(at: date) ? nil : workingSince
+        s.workingSince = workStart(at: date)
         s.contextTenths = contextTenths
         s.lastTenthAt = lastTenthAt
         return s
@@ -326,17 +369,59 @@ public struct TabAgent: Equatable, Sendable {
 
     /// The next moment after `date` at which the wait, urgency, alarm, tool
     /// kind or compaction change by themselves, nil when none will.
+    /// The quiet of a tab that works reaching `SceneSignals.stalledAfter` is one of them.
     public func nextChange(after date: Date) -> Date? {
         var moments: [Date] = []
-        if let since = waitingSince, let root {
+        if let since = waitingSince, root != nil || hookFed {
             moments += [since.addingTimeInterval(Director.sweep), since.addingTimeInterval(Self.alarmEnds)]
-            if Self.wait(of: root.report) == .asking {
-                moments.append(since.addingTimeInterval(SceneSignals.urgentAfter))
-            }
+            let asks = hookFed ? hooks.phase(at: date) == .asking : root.map { Self.wait(of: $0.report) == .asking } ?? false
+            if asks { moments.append(since.addingTimeInterval(SceneSignals.urgentAfter)) }
         }
         if let bridged { moments.append(bridged.woke.addingTimeInterval(Self.wakeBridge)) }
-        if let hooks = hooks.nextChange(after: date) { moments.append(hooks) }
+        if let hooks = hooks.nextChange(after: date, quiet: false) { moments.append(hooks) }
+        if let quiet = quietSince(at: date) { moments.append(quiet.addingTimeInterval(SceneSignals.stalledAfter * 60)) }
         return moments.filter { $0 > date }.min()
+    }
+
+    /// Since when the tab has worked without a break, as the scene counts it: from the program's reports, but for a
+    /// wake still in its bridge, which is not yet work; from the hooks in a tab they feed.
+    private func workStart(at date: Date) -> Date? {
+        if hookFed { return hooks.workingSince }
+        return isBridging(at: date) ? nil : workingSince
+    }
+
+    /// Since when the tab that works has said nothing: the later of its last hook line and its work's start, so a
+    /// line of an older turn makes no new turn stalled at its start. Nil while it does not work.
+    private func quietSince(at date: Date) -> Date? {
+        guard works(at: date) else { return nil }
+        return [hooks.heardAt, workStart(at: date)].compactMap { $0 }.max()
+    }
+
+    /// What the tab does, in the hooks' words: its wait first, as the program or the hooks decide it, then its work,
+    /// then the limit. For `AgentStats.json`, where a failed turn is read beside the wait the scene is given.
+    public func phase(at date: Date) -> HookSession.Phase {
+        switch waiting(at: date) {
+        case .asking, .urgent: return .asking
+        case .done: return .done
+        case .failed: return .failed
+        case .none: break
+        }
+        if works(at: date) { return .working }
+        return hooks.limitedSince != nil ? .limited : .idle
+    }
+
+    /// The tab as the scene's sum reads it. Its `key` is left for the holder, who knows the tab.
+    public func view(at date: Date) -> AgentView {
+        var v = AgentView()
+        v.kind = kind
+        v.wait = waiting(at: date)
+        v.alarm = alarm(at: date)
+        if v.wait != .none { v.waitingSince = waitingSince }
+        v.waitedSince = waitSince(at: date)
+        v.works = works(at: date)
+        v.workingSince = v.works ? workStart(at: date) : nil
+        hooks.fill(&v, at: date)
+        return v
     }
 
     /// What a notification would say about the tab's wait.
@@ -371,3 +456,4 @@ public struct TabAgent: Equatable, Sendable {
         return key == parent || key.hasPrefix(parent + "/")
     }
 }
+

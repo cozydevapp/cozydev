@@ -105,8 +105,9 @@ import Testing
         #expect(a.signals(at: eleven).tool == .command)
         #expect(a.dot(at: eleven) == .working(.command))
         #expect(a.signals(at: eleven).agents == 1)
-        // Nothing is waiting to end them by itself.
-        #expect(a.nextChange(after: at(1)) == nil)
+        // Nothing is waiting to end them by itself: the one moment ahead is the quiet's, when the tab that works
+        // turns stalled, and it ends nothing.
+        #expect(a.nextChange(after: at(1)) == at(SceneSignals.stalledAfter * 60))
         // Their ends end them.
         a.apply(.toolEnded(call: "build"), at: eleven)
         a.apply(.agentStopped("ag"), at: eleven)
@@ -374,17 +375,18 @@ import Testing
         #expect(a.waitingSince == at(30))
     }
 
-    // A failed turn came as a turn's end before the hooks told the two apart; until a tab reads why a turn ended, it
-    // ends the turn's calls and rest as it did.
-    @Test func aFailedTurnEndsTheTabsCallsAndRestAsBefore() {
+    // A failed turn ends the turn's calls and its rest, as a turn with nothing behind it does; while the program
+    // still says working it begins no wait, and at the limit it shows none. (This replaced on purpose the interim
+    // rule under which a failure was read as a plain end.)
+    @Test func aFailedTurnEndsTheTabsCallsAndRest() {
         var a = working()
         a.apply(.toolStarted(call: "c1", kind: .read), at: at(0))
         a.apply(.turnFailed(limit: false), at: at(2))
-        #expect(a.dot(at: at(4)) == .working(.none))
+        #expect(a.dot(at: at(4)) == .working(.none) && a.waiting(at: at(4)) == .none)
         var b = resting(at: 10)
         b.apply(.promptSubmitted, at: at(29))
         b.apply(.turnFailed(limit: true), at: at(30))
-        #expect(b.waiting(at: at(31)) == .none)
+        #expect(b.waiting(at: at(31)) == .none && b.phase(at: at(31)) != .done)
     }
 
     @Test func aTurnWithNothingBehindItEndsTheChain() {
@@ -405,10 +407,13 @@ import Testing
         a.userInput(at: at(2))
         a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(3))
         #expect(a.waiting(at: at(4)) == .none && isWorking(a, at: 4))
-        // Hooks alone, with no report from the program, show nothing.
+        // Hooks alone, with no report from the program, feed the tab (call 10): the turn's end is a finish, though
+        // no rest begins without the program's working.
         var bare = TabAgent()
         bare.apply(.turnEnded(rests: true), at: at(1))
-        #expect(bare.waiting(at: at(2)) == .none && bare.dot(at: at(2)) == .none)
+        #expect(bare.waiting(at: at(2)) == .done && bare.dot(at: at(2)) == .done)
+        bare.userInput(at: at(3))
+        #expect(bare.waiting(at: at(4)) == .none && bare.dot(at: at(4)) == .none)
     }
 
     @Test func theProgramsEndAndAnotherSessionEndTheRest() {
@@ -424,6 +429,105 @@ import Testing
         #expect(other.waiting(at: at(11)) == .done)
         other.apply(.sessionStart(session: "b"), at: at(20))
         #expect(other.waiting(at: at(21)) == .none && isWorking(other, at: 21))
+    }
+
+    // MARK: The program's wait and the hooks'
+
+    @Test func inATabTheProgramBeginsAndEndsTheWaitWhateverTheHooksSay() {
+        var a = working()
+        a.apply(.promptSubmitted, at: at(1))
+        a.apply(.asked(), at: at(2))
+        #expect(a.waiting(at: at(3)) == .none && isWorking(a, at: 3))
+        a.apply(.turnFailed(limit: false), at: at(4))
+        #expect(a.waiting(at: at(5)) == .none && isWorking(a, at: 5))
+        // A program that says it is done with no hook heard is done.
+        var plain = TabAgent()
+        plain.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(1))
+        #expect(plain.waiting(at: at(2)) == .done && plain.dot(at: at(2)) == .done)
+    }
+
+    @Test func aTurnThatFailedShowsAsFailedOnceTheProgramSaysDone() {
+        // P5: Claude Code reports a failed turn's end as done; StopFailure says why it ended, before or after.
+        for hookFirst in [true, false] {
+            var a = working()
+            a.apply(.promptSubmitted, at: at(1))
+            if hookFirst { a.apply(.turnFailed(limit: false), at: at(5)) }
+            a.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(5.1))
+            if !hookFirst { a.apply(.turnFailed(limit: false), at: at(5.2)) }
+            #expect(a.waiting(at: at(6)) == .failed && a.dot(at: at(6)) == .failed, "\(hookFirst)")
+            #expect(a.waitingSince == at(5.1) && a.alarm(at: at(6)) == .moving)
+            // The scene sees a finish, and the failure beside it.
+            let signals = a.signals(at: at(6))
+            #expect(signals.waiting == .done && signals.failed, "\(hookFirst)")
+            #expect(a.phase(at: at(6)) == .failed)
+            // The next prompt is a new turn.
+            a.userInput(at: at(7))
+            a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(8))
+            a.apply(.promptSubmitted, at: at(8))
+            a.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(9))
+            a.apply(.turnEnded(), at: at(9))
+            #expect(a.waiting(at: at(10)) == .done && !a.signals(at: at(10)).failed)
+        }
+    }
+
+    @Test func aTabAtTheLimitShowsNeitherDoneNorFailed() {
+        var a = working()
+        a.apply(.promptSubmitted, at: at(1))
+        a.apply(.turnFailed(limit: true), at: at(5))
+        a.apply(ProgramStatusReport(state: .done, app: "claude-code"), at: at(5.1))
+        #expect(a.waiting(at: at(6)) == .none && a.dot(at: at(6)) == .none && a.alarm(at: at(6)) == .off)
+        #expect(a.signals(at: at(6)).waiting == .none && a.phase(at: at(6)) == .limited)
+        #expect(a.view(at: at(6)).limitedSince == at(5))
+    }
+
+    @Test func aTabWhoseProgramSaysNothingIsFedByItsHooks() {
+        // Codex sends no OSC 7501 (call 10): its hooks alone say what the tab waits for.
+        var a = TabAgent()
+        a.apply(.sessionStart(session: "s"), from: .codex, at: at(0))
+        a.apply(.promptSubmitted, from: .codex, at: at(1))
+        #expect(a.hasAgent && a.works(at: at(2)) && a.dot(at: at(2)) == .working(.none) && a.waiting(at: at(2)) == .none)
+        a.apply(.asked(kind: .command), from: .codex, at: at(3))
+        a.apply(.toolStarted(call: "c", kind: .command), from: .codex, at: at(3))
+        #expect(a.waiting(at: at(4)) == .asking && a.waitingSince == at(3) && a.dot(at: at(4)) == .asking)
+        #expect(a.waiting(at: at(3 + SceneSignals.urgentAfter)) == .urgent)
+        a.apply(.toolEnded(call: "c"), from: .codex, at: at(10))
+        #expect(a.waiting(at: at(11)) == .none && a.works(at: at(11)))
+        a.apply(.turnEnded(), from: .codex, at: at(20))
+        #expect(a.waiting(at: at(21)) == .done && a.waitingSince == at(20) && a.dot(at: at(21)) == .done)
+        #expect(a.view(at: at(21)).kind == .codex && a.view(at: at(21)).wait == .done)
+        // No notification is posted for it.
+        #expect(a.notice == nil)
+        // Done until a key.
+        #expect(a.waiting(at: at(600)) == .done)
+        a.userInput(at: at(601))
+        #expect(a.waiting(at: at(602)) == .none && a.dot(at: at(602)) == .none)
+    }
+
+    @Test func aProgramThatBeginsToReportTakesTheWaitFromTheHooks() {
+        var a = TabAgent()
+        a.apply(.promptSubmitted, at: at(0))
+        a.apply(.asked(), at: at(1))
+        #expect(a.waiting(at: at(2)) == .asking)
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(3))
+        #expect(a.waiting(at: at(4)) == .none && isWorking(a, at: 4))
+        a.apply(.asked(), at: at(5))
+        #expect(a.waiting(at: at(6)) == .none && isWorking(a, at: 6))
+    }
+
+    @Test func aTurnJustBegunIsNotStalledByAnOlderTurnsLine() {
+        // The new turn begins at 1000 s; a line of the older turn, stamped 300 s, comes after it.
+        var a = TabAgent()
+        a.apply(ProgramStatusReport(state: .idle, app: "claude-code"), at: at(0))
+        a.apply(ProgramStatusReport(state: .working, app: "claude-code"), at: at(1000))
+        a.apply(.toolEnded(call: "old"), at: at(300))
+        let stalled = at(1000 + SceneSignals.stalledAfter * 60)
+        #expect(a.nextChange(after: at(1000)) == stalled)
+        #expect(a.view(at: at(1000)).quietSince == at(1000))
+        // A Codex session in a tab whose program says nothing is counted the same way.
+        var b = TabAgent()
+        b.apply(.promptSubmitted, from: .codex, at: at(1000))
+        b.apply(.toolEnded(call: "old"), from: .codex, at: at(300))
+        #expect(b.nextChange(after: at(1000)) == stalled)
     }
 
     // MARK: The context's tenths
