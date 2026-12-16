@@ -1,0 +1,1668 @@
+{
+  "moments": [
+    {
+      "name": "night",
+      "about": "The wood on an autumn night, the sun far under (-43\u00b0), nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
+      "at": "2026-10-26T23:30",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-night",
+      "about": "The question at 2 s on an autumn night, the sun far under (-43\u00b0): the lantern blazes and its light climbs the stems beside it.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-night",
+      "about": "A question asked 121 s ago on an autumn night, the sun far under (-43\u00b0), so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dawn",
+      "about": "The wood on an autumn dawn, the sun rising at -2\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
+      "at": "2026-10-26T06:42",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-dawn",
+      "about": "The question at 2 s on an autumn dawn, the sun rising at -2\u00b0: the lantern blazes and its light climbs the stems beside it.",
+      "at": "2026-10-26T06:42",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-dawn",
+      "about": "A question asked 121 s ago on an autumn dawn, the sun rising at -2\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T06:42",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "day",
+      "about": "The wood on an autumn noon, the sun at 17\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
+      "at": "2026-10-26T12:30",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-day",
+      "about": "The question at 2 s on an autumn noon, the sun at 17\u00b0: the lantern blazes and its light climbs the stems beside it.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-day",
+      "about": "A question asked 121 s ago on an autumn noon, the sun at 17\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dusk",
+      "about": "The wood on an autumn dusk, the sun setting at -2\u00b0, nothing asked: the stems, the mossy stone and the lantern in the tree at rest.",
+      "at": "2026-10-26T16:20",
+      "watch": {
+        "from": 0,
+        "to": 8
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "asking-dusk",
+      "about": "The question at 2 s on an autumn dusk, the sun setting at -2\u00b0: the lantern blazes and its light climbs the stems beside it.",
+      "at": "2026-10-26T16:20",
+      "steps": [
+        {
+          "at": 2,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 6.5
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 0.2,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "after": 0,
+          "within": 3,
+          "holds": [
+            "shows:flame-asking"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "shows:flame-urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "urgent-dusk",
+      "about": "A question asked 121 s ago on an autumn dusk, the sun setting at -2\u00b0, so urgent from the first: the flame burns red and beats once a second.",
+      "at": "2026-10-26T16:20",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "at": 1,
+          "holds": [
+            "urgent",
+            "shows:flame-urgent"
+          ]
+        },
+        {
+          "at": 1,
+          "holds": [
+            "!shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visit",
+      "about": "The visit fired at 1 s on an autumn night, its slot's own visit past: in behind the near stem with his mug, by the stone, a look up, a sip, out the way he came, in under a minute.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:visit"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "!playing:visit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visit-waits-for-the-answer",
+      "about": "The agent asks at 0 and the visit is fired at 2 s on an autumn night: it never begins under a question.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        },
+        {
+          "at": 2,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 10
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "playing:visit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "visit-walks-on-through-a-question",
+      "about": "The visit fired at 1 s on an autumn night and the agent asks at 12 s, while he stands by the stone: he walks on to his end while the lantern blazes.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        },
+        {
+          "at": 12,
+          "do": "signal asking"
+        }
+      ],
+      "watch": {
+        "from": 10,
+        "to": 16
+      },
+      "expect": [
+        {
+          "at": 15,
+          "holds": [
+            "playing:visit",
+            "shows:flame-asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-5",
+      "about": "Monday on an autumn night, three minutes worked: the druse at 5 % of its points, stubby crystals at the root with their tips, the core breathing beside them.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0.05"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:0.035:0.065"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-25",
+      "about": "Monday on an autumn night, half an hour worked: the druse at about a quarter of its points, every shaft whole and short.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0.5"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:0.44:0.56"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-60",
+      "about": "Monday on an autumn night, nearly two hours worked: the druse at about 60 % of its points, the small ones budding at its foot.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 1.9"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:1.7:2.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "grown-100",
+      "about": "Monday on an autumn night, six hours worked: the druse grown whole, turning slowly under the gap's light.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "quiet",
+      "about": "Three hours worked on an autumn night while a tab works in silence (activity 0.15): the growing tip lifted a little and a few grains of dust rising off the druse.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "number activity 0.15"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:activity:0.1:0.2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "active",
+      "about": "Three hours worked on an autumn night while the agents are busy (activity 1): the growing tip sparks and dust rises thick off the druse.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "number activity 1"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20,
+          "holds": [
+            "shows:crystal-1",
+            "in:activity:0.9:1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "commit",
+      "about": "A commit at 2 s on an autumn night, three hours worked: the druse's facets glint and the glint fades over two seconds, while the druse still grows toward its share.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        },
+        {
+          "at": 0,
+          "do": "commits 0"
+        },
+        {
+          "at": 2,
+          "do": "commits 1"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 5
+      },
+      "expect": [
+        {
+          "at": 3,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:2.9:3.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spirits",
+      "about": "The spirits fired at 1 s on an autumn night: out from behind the leftmost stem and the stone, a look at the crystal, one climbs the stem, all gone in under half a minute.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 33
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:spirits"
+          ]
+        },
+        {
+          "at": 32,
+          "holds": [
+            "!playing:spirits"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spirits-wait-for-the-answer",
+      "about": "The agent asks at 0 and the spirits are fired at 2 s on an autumn night: they never come out under a question.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "signal asking"
+        },
+        {
+          "at": 2,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 10
+      },
+      "expect": [
+        {
+          "never": true,
+          "holds": [
+            "playing:spirits"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "spirits-and-the-visit-keep-apart",
+      "about": "The visit fired at 1 s and the spirits at 5 s on an autumn night: both play at once, the man on the stone's right and the spirits on its left, never crossing.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 1,
+          "do": "fire visit"
+        },
+        {
+          "at": 5,
+          "do": "fire spirits"
+        }
+      ],
+      "watch": {
+        "from": 4,
+        "to": 16
+      },
+      "expect": [
+        {
+          "at": 12,
+          "holds": [
+            "playing:visit",
+            "playing:spirits"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "new-day",
+      "about": "Monday's druse grown whole on an autumn night; at 2 s the work day turns to Tuesday: yesterday's form rises away in pale dots that warm to gold as they climb, and Tuesday's seed stands at the root.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 2,
+          "do": "fire newDay"
+        },
+        {
+          "at": 2,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 2,
+          "do": "number worked 0"
+        }
+      ],
+      "watch": {
+        "from": 1,
+        "to": 7
+      },
+      "expect": [
+        {
+          "after": 2,
+          "within": 0.2,
+          "holds": [
+            "playing:new-day",
+            "shows:crystal-2"
+          ]
+        },
+        {
+          "at": 6.5,
+          "holds": [
+            "!playing:new-day"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "first-morning",
+      "about": "Tuesday's first morning on an autumn night, nothing worked yet: Tuesday's seed, a few stubby tips at the root.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-2",
+            "in:worked:0:0.01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tuesday",
+      "about": "Tuesday on an autumn night, six hours worked: Tuesday's own druse grown whole, turning slowly.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 2"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-2",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "saturday",
+      "about": "Saturday on an autumn night, six hours worked: Saturday's own druse grown whole, turning slowly.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 6"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 26
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:crystal-6",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-0",
+      "about": "Monday grown on an autumn night, nobody waiting: no frost, the lantern's light at its full on the stems and the crystal's side.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 0"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:0:0.01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-5",
+      "about": "Monday grown, an autumn night, a question five minutes unanswered: still no frost, the lantern's light on the stems a little lower.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 5"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:4.9:5.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-15",
+      "about": "Monday grown, an autumn night, fifteen minutes waited: needles of frost on the moss at the stone's foot and its lowest cushions, the lantern's light sinking.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 15"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:14.9:15.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-45",
+      "about": "Monday grown, an autumn night, 45 minutes waited: needles of frost up the dome to a ragged line short of its top, a glint now and then; the lantern's light at its floor.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 45"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:44.9:45.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-45-day",
+      "about": "Monday grown, a day under the crowns, 45 minutes waited: the frost's needles up to half the dome, thickest on its side toward the gap.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 45"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:44.9:45.1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "waited-long",
+      "about": "Monday grown, an autumn night, four hours waited: as at 45 minutes, the frost stopped where the cold air ends and the lantern at its floor, never further.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number waited 240"
+        }
+      ],
+      "watch": {
+        "from": 30,
+        "to": 34
+      },
+      "expect": [
+        {
+          "at": 30.05,
+          "holds": [
+            "in:waited:239:240"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "moon-in-the-gap",
+      "about": "Monday grown on an autumn night, a waxing gibbous moon at 30\u00b0 a little east of its highest stand: in the gap's left half, cut by the needles round it, its light on the stone and the stems.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing -15"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 30"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.3"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0.45"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:moon",
+            "shows:moonlight"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "moon-outside-the-gap",
+      "about": "Monday grown on an autumn night, the full moon 60\u00b0 west of its highest stand: out of the gap's span, so the gap shows only stars, while its light still falls on the wood.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing 60"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 25"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.5"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0.4"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "!shows:moon",
+            "shows:moonlight"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "moon-enters-the-gap",
+      "about": "A full moon at 35\u00b0 stepped two degrees a second from beyond the gap's span on its east side into the gap: it comes out from behind the crowns' needles and never shows on the tick its span begins.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 35"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.5"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0.6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing -62"
+        },
+        {
+          "at": 1,
+          "do": "number moonBearing -60"
+        },
+        {
+          "at": 2,
+          "do": "number moonBearing -58"
+        },
+        {
+          "at": 3,
+          "do": "number moonBearing -56"
+        },
+        {
+          "at": 4,
+          "do": "number moonBearing -54"
+        },
+        {
+          "at": 5,
+          "do": "number moonBearing -52"
+        },
+        {
+          "at": 6,
+          "do": "number moonBearing -50"
+        },
+        {
+          "at": 7,
+          "do": "number moonBearing -48"
+        },
+        {
+          "at": 8,
+          "do": "number moonBearing -46"
+        },
+        {
+          "at": 9,
+          "do": "number moonBearing -44"
+        },
+        {
+          "at": 10,
+          "do": "number moonBearing -42"
+        },
+        {
+          "at": 11,
+          "do": "number moonBearing -40"
+        },
+        {
+          "at": 12,
+          "do": "number moonBearing -38"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 13
+      },
+      "expect": [
+        {
+          "at": 0.5,
+          "holds": [
+            "!shows:moon"
+          ]
+        },
+        {
+          "at": 12.5,
+          "holds": [
+            "shows:moon"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "new-moon",
+      "about": "Monday grown on an autumn night at a new moon: no moon in the gap and no moonlight in the wood; the lantern alone lights the stone, the stems near it and the crystal's side.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing 0"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 30"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "in:moonlight:0:0.01",
+            "in:moonPhase:0:0.01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "full-moon",
+      "about": "Monday grown on an autumn night, the full moon at its highest stand at 40\u00b0: it stands in the gap's middle, its light in patches on the stone's top, the moss and the stems' sides turned to the gap.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing 0"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 40"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.5"
+        },
+        {
+          "at": 0,
+          "do": "number moonlight 0.65"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      },
+      "expect": [
+        {
+          "at": 20.05,
+          "holds": [
+            "shows:moon",
+            "shows:moonlight",
+            "in:moonPhase:0.49:0.51"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "overcast",
+      "about": "Monday grown on an overcast autumn night, the full moon at its highest stand behind the cloud: no stars and no moon in the gap, and the wood lit by the lantern alone. For the page; it expects nothing.",
+      "at": "2026-10-26T23:30",
+      "weather": "3 2 100",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "number moonBearing 0"
+        },
+        {
+          "at": 0,
+          "do": "number moonElevation 35"
+        },
+        {
+          "at": 0,
+          "do": "number moonPhase 0.5"
+        }
+      ],
+      "watch": {
+        "from": 20,
+        "to": 24
+      }
+    },
+    {
+      "name": "meteor",
+      "about": "A meteor at 2 s on an autumn night, the moon a little east of its highest stand: the middle third's way across the gap, in half a second.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number moonBearing -10"
+        },
+        {
+          "at": 2,
+          "do": "fire meteor"
+        }
+      ],
+      "watch": {
+        "from": 1.5,
+        "to": 3
+      },
+      "expect": [
+        {
+          "after": 1,
+          "within": 0.2,
+          "holds": [
+            "playing:meteor-b"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "playing:meteor-a"
+          ]
+        },
+        {
+          "never": true,
+          "holds": [
+            "playing:meteor-c"
+          ]
+        },
+        {
+          "at": 2.9,
+          "holds": [
+            "!playing:meteor-b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-night-grows",
+      "about": "Monday on an autumn night, worked stepped from 3 minutes to six hours over 36 s (a working night sped up): the druse from seed to grown under the gap's moon.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 0.05"
+        },
+        {
+          "at": 6,
+          "do": "number worked 0.25"
+        },
+        {
+          "at": 12,
+          "do": "number worked 1"
+        },
+        {
+          "at": 18,
+          "do": "number worked 2.5"
+        },
+        {
+          "at": 24,
+          "do": "number worked 4.5"
+        },
+        {
+          "at": 30,
+          "do": "number worked 6"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 36
+      },
+      "expect": [
+        {
+          "at": 35,
+          "holds": [
+            "shows:crystal-1",
+            "in:worked:5.39:6.61"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-wait",
+      "about": "Monday grown on an autumn night: a question at 0 s, the minutes waited stepped 5, 15, 30, 45 at 2, 6, 10 and 14 s so the frost spreads, then the answer at 20 s and the thaw, for the whole-scene judge.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 0,
+          "do": "signal asking"
+        },
+        {
+          "at": 2,
+          "do": "number waited 5"
+        },
+        {
+          "at": 6,
+          "do": "number waited 15"
+        },
+        {
+          "at": 10,
+          "do": "number waited 30"
+        },
+        {
+          "at": 14,
+          "do": "number waited 45"
+        },
+        {
+          "at": 20,
+          "do": "signal off"
+        },
+        {
+          "at": 20,
+          "do": "number waited 0"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 30
+      },
+      "expect": [
+        {
+          "at": 19,
+          "holds": [
+            "in:waited:44.9:45.1"
+          ]
+        },
+        {
+          "at": 29,
+          "holds": [
+            "!asking"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-question",
+      "about": "Monday grown on an autumn night: calm until 6 s, the question then, and from 18 s the question has stood past two minutes so it is urgent, for the whole-scene judge.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 6,
+          "do": "signal asking"
+        },
+        {
+          "at": 18,
+          "do": "signal asking 121"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 28
+      },
+      "expect": [
+        {
+          "at": 10,
+          "holds": [
+            "asking"
+          ]
+        },
+        {
+          "at": 24,
+          "holds": [
+            "urgent"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-day",
+      "about": "A calm autumn afternoon (15:00) with three hours worked, Monday, nothing asked, for the whole-scene judge.",
+      "at": "2026-10-26T15:00",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 3"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 12
+      },
+      "expect": [
+        {
+          "at": 8,
+          "holds": [
+            "in:worked:2.7:3.3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-visit",
+      "about": "The visit fired at 1 s on an autumn night with Monday's druse grown whole (six hours worked): he comes in by the stone, looks up, sips and goes, for the whole-scene judge.",
+      "at": "2026-10-26T23:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 1,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:visit"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "!playing:visit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "film-visit-day",
+      "about": "The visit fired at 1 s on an autumn noon with Monday's druse grown whole: he comes in by the stone, looks up, sips and goes, by day.",
+      "at": "2026-10-26T12:30",
+      "steps": [
+        {
+          "at": 0,
+          "do": "number weekday 1"
+        },
+        {
+          "at": 0,
+          "do": "number worked 6"
+        },
+        {
+          "at": 1,
+          "do": "fire visit"
+        }
+      ],
+      "watch": {
+        "from": 0,
+        "to": 62
+      },
+      "expect": [
+        {
+          "after": 0,
+          "within": 1,
+          "holds": [
+            "playing:visit"
+          ]
+        },
+        {
+          "at": 61,
+          "holds": [
+            "!playing:visit"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -594,3 +594,9 @@ cozydev's inks are opaque and knock out what is under them.
 - **A tidy set of tricks is a set of different silhouettes.** Count tricks you can tell apart in a still at 2 px a
   point (a grab with crossed skis, a spread eagle, a full spin, a flip, a cork, a held grab), not names; the spin and
   the cork read worst, and the cork and the flip are close. Claim no more than the frames show.
+
+## From the crystal and the tarn
+
+- **A smooth face beside dots reads as a second drawing.** Dither every face, and keep what is flat for what the theme draws flat everywhere.
+- **Urgency drawn as hard red bars reads as alarm, a fire or a second light.** Put the red in the light source's halo.
+- **Judging a form from a crop.** The crystal looked right close up and small and low at 960 x 600; look at the whole frame first.
