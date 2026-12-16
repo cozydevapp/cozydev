@@ -205,4 +205,33 @@ import Testing
         #expect(pins("number waited 30", in: waiting).isEmpty)
         #expect(pins("number worked 3", in: waiting).count == 1)
     }
+
+    /// A glyph stage's shot is the app's picture and the tool's drawn at the same tick, set side by side the way a
+    /// scene's shot is: both written, the app's outlined where they differ, the worst region paired, and the ΔE said.
+    /// Works on two given rasters, with no app. (Fixture: none; two flat pictures, one with a bright block.)
+    @Test func aGlyphStagesShotsAreSetBesideTheToolsAtTheSameTick() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-shots-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let tool = Raster(width: 96, height: 64, fill: SIMD3(20, 30, 50))
+        var app = tool
+        for y in 20..<40 { for x in 30..<60 { app[x, y] = SIMD3(240, 220, 120) } }
+        let moment = Moment(name: "asks")
+        let (verdict, pictures) = try Studio.compared(
+            app: app, tool: tool, label: "2", moment: moment, tick: 48, head: "shot 2 s: tick 48",
+            verdict: Studio.ShotVerdict(asked: 2, folder: "f", nothingNew: false, line: ""), out: folder)
+        let names = pictures.map { URL(fileURLWithPath: $0.path).lastPathComponent }
+        #expect(names.contains("app-2.png") && names.contains("tool-2.png") && names.contains("outline-2.png"), "\(names)")
+        #expect(names.contains("pair-2-1.png"), "\(names)")
+        #expect(pictures.allSatisfy { $0.ticks == [48] }, "both pictures stand at the one tick")
+        #expect(verdict.within == false)
+        #expect((verdict.meanDeltaE ?? 0) > 0 && (verdict.worstTileDeltaE ?? 0) > 0, "\(verdict)")
+        #expect(verdict.line.hasPrefix("shot 2 s: tick 48: ") && verdict.line.contains("ΔE"), Comment(rawValue: verdict.line))
+
+        let same = try Studio.compared(
+            app: tool, tool: tool, label: "3", moment: moment, tick: 72, head: "shot 3 s: tick 72",
+            verdict: Studio.ShotVerdict(asked: 3, folder: "f", nothingNew: false, line: ""), out: folder)
+        #expect(same.0.within == true && same.0.regions == 0, "\(same.0.line)")
+        #expect(same.0.line.contains("no pixel differs"), Comment(rawValue: same.0.line))
+    }
 }

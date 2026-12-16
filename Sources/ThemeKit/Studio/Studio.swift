@@ -745,6 +745,23 @@ public enum Studio {
     static func shot(
         _ shot: StageShot, moment: Moment, record: StageRecord, file: URL, stateFolder: URL, out: URL
     ) throws -> (ShotVerdict, [Picture]) {
+        try Self.shot(shot, moment: moment, record: record, stateFolder: stateFolder, out: out, tool: { aligned, tick in
+            try Shot.withRenderer { renderer -> Raster in
+                let run = try StudioRun(
+                    file: file, source: .recipe(aligned), size: (record.size[0], record.size[1]), renderer: renderer)
+                try run.advance(to: Double(tick) / StudioRun.perSecond)
+                return try run.frame()
+            }
+        })
+    }
+
+    /// One shot of a staging, for a scene or a glyph theme: the capture read and composed, the moment as the app was
+    /// given it (`Stage.aligned`, with the window's text edge) drawn by `tool` to the frame's tick, and the two
+    /// compared (`compared`). `tool` is not asked for an agent's moment.
+    static func shot(
+        _ shot: StageShot, moment: Moment, record: StageRecord, stateFolder: URL, out: URL,
+        tool: (_ aligned: Moment, _ tick: Int) throws -> Raster
+    ) throws -> (ShotVerdict, [Picture]) {
         let label = Moments.plain(shot.asked)
         var verdict = ShotVerdict(asked: shot.asked, folder: shot.folder, nothingNew: false, line: "")
         let inside = try AppFrames.inside(URL(fileURLWithPath: shot.folder), stateFolder: stateFolder)
@@ -766,13 +783,32 @@ public enum Studio {
         verdict.tick = tick
         verdict.motion = row.motion
         verdict.nothingNew = frames.allSatisfy { $0.new.isEmpty }
-        let app = frame.picture
         let new = frame.new.isEmpty ? "nothing new" : frame.new.joined(separator: ", ")
         var head = "shot \(label) s: tick \(tick) (\(Check.seconds(Double(tick) / StudioRun.perSecond)) s), "
             + "\(Printable.name(row.motion)), frame \(row.index) of \(frames.count) (\(new))"
         if row.presented == 0 { head += ", dropped by the display (presented 0)" }
         if verdict.nothingNew { head += "; the app's frames had nothing new" }
 
+        // An agent's moment is not run in the tool: a tool's picture of it would lack the agent, and so would differ.
+        if moment.isAgents {
+            return try compared(
+                app: frame.picture, tool: nil, label: label, moment: moment, tick: tick, head: head, verdict: verdict, out: out)
+        }
+        var aligned = Stage.aligned(moment, applied: record.applied, afterTicks: record.afterTicks)
+        aligned.textRight = record.textRight.map(Moment.TextRight.at)
+        let drawn = try tool(aligned, tick)
+        return try compared(
+            app: frame.picture, tool: drawn, label: label, moment: moment, tick: tick, head: head, verdict: verdict, out: out)
+    }
+
+    /// The app's picture of a shot written, and with the tool's picture of the same tick set beside it: both written,
+    /// the two compared by the perceptual measure (mean and worst-tile ΔE), the app's picture outlined where they
+    /// differ and the largest regions paired. Without a tool picture only the app's is written. `head` is the shot's
+    /// line so far and `verdict` the verdict it starts from; the verdict's line is `head` and what was found.
+    static func compared(
+        app: Raster, tool: Raster?, label: String, moment: Moment, tick: Int, head: String, verdict start: ShotVerdict, out: URL
+    ) throws -> (ShotVerdict, [Picture]) {
+        var verdict = start
         func picture(_ name: String, _ kind: String, _ rect: PixelRect?, _ scale: Int, _ note: String) -> Picture {
             let whole = PixelRect(x: 0, y: 0, w: app.width, h: app.height)
             return Picture(
@@ -783,19 +819,9 @@ public enum Studio {
         var pictures: [Picture] = []
         try app.write(out.appendingPathComponent("app-\(label).png"))
         pictures.append(picture("app-\(label).png", "whole", nil, 1, "the app's"))
-        // An agent's moment is not run in the tool: a tool's picture of it would lack the agent, and so would differ.
-        if moment.isAgents {
+        guard let tool else {
             verdict.line = head + ": the app's picture only"
             return (verdict, pictures)
-        }
-
-        var aligned = Stage.aligned(moment, applied: record.applied, afterTicks: record.afterTicks)
-        aligned.textRight = record.textRight.map(Moment.TextRight.at)
-        let tool = try Shot.withRenderer { renderer -> Raster in
-            let run = try StudioRun(
-                file: file, source: .recipe(aligned), size: (record.size[0], record.size[1]), renderer: renderer)
-            try run.advance(to: Double(tick) / StudioRun.perSecond)
-            return try run.frame()
         }
         try tool.write(out.appendingPathComponent("tool-\(label).png"))
         pictures.append(picture("tool-\(label).png", "whole", nil, 1, "the tool's"))

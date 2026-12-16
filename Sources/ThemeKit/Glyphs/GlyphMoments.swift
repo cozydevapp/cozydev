@@ -616,6 +616,8 @@ extension GlyphMoments {
             throw error
         }
         if options.end {
+            // `reset` ends a running capture, so a shot asked near the play's end is let finish first.
+            if let state = options.stateFolder ?? options.app?.url { Stage.waitForShots(record.shots, stateFolder: state, transport: transport) }
             let reply = try transport.send("reset")
             guard reply.hasPrefix("ok") else { throw StageError("cozydev answered \"reset\" with \(Printable.quoted(reply))") }
         }
@@ -626,8 +628,12 @@ extension GlyphMoments {
         _ moment: Moment, transport: StageTransport, options: StageOptions, sent: inout [String]
     ) throws -> StageRecord {
         let poll = options.poll
+        try Stage.checkShots(options.shots)
         let first = try Stage.state(transport)
         let judged = try Stage.judgedWindow(first, options.window).number
+        if !options.shots.isEmpty, judged != first.windows.map(\.number).min() {
+            throw StageError("--shots takes the app's first window, and the play judges window \(judged)")
+        }
         if let digest = options.digest, first.digest != digest {
             throw StageError(
                 first.digest == nil
@@ -676,6 +682,8 @@ extension GlyphMoments {
         var size = [0, 0]
         var textRight: Double?
         var lastSeconds = -Double.infinity, stillFor = 0.0
+        let shots = options.shots.sorted()
+        var asked: [StageShot] = []
         while true {
             let app = try Stage.state(transport)
             guard let shown = app.windows.first(where: { $0.number == judged }) else {
@@ -725,6 +733,17 @@ extension GlyphMoments {
                     next += 1
                     sentNow = true
                 }
+                // Each shot on the first poll at or past its second, asked again when the last shot's capture still runs.
+                while asked.count < shots.count, app.seconds >= shots[asked.count] {
+                    let word = "frames \(Stage.shotFrames)"
+                    let reply = try transport.send(word)
+                    sent.append(word)
+                    if reply.hasPrefix("error: a capture is running") { break }
+                    guard reply.hasPrefix("ok frames "), let into = reply.range(of: " into ") else {
+                        throw StageError("cozydev answered \(Printable.quoted(word)) with \(Printable.quoted(reply))")
+                    }
+                    asked.append(StageShot(asked: shots[asked.count], folder: String(reply[into.upperBound...])))
+                }
             } else if shown.glyphs == nil, app.seconds > Stage.stillLimit {
                 throw StageError(
                     "window \(judged) has not said what its glyph scene shows \(Expectations.plain(app.seconds)) s into the "
@@ -747,6 +766,6 @@ extension GlyphMoments {
             sent: sent, applied: applied, gaveUp: gaveUp, unsent: Array(next..<steps.count),
             expectations: judge(moment, samples: samples, applied: applied, slack: poll), window: arranged.line,
             guiding: guiding, size: size, notes: notes, route: [], doc: first.doc, held: [], textRight: textRight,
-            afterTicks: afterTicks, shots: [])
+            afterTicks: afterTicks, shots: asked)
     }
 }

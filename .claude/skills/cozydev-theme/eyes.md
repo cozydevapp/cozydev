@@ -111,7 +111,8 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   "run app start again" when they differ, and it holds the scene while its window is hidden. `--compare` runs the
   moment in the tool too and says where his routes differ; a difference is something only the app has. `--end` sends
   `reset` after any play that ended, a failed one too.
-- `stage --shots 2,6.5` gives the app's own picture of the tick the app's director stood at (floor of seconds × 24)
+- `stage --shots 2,6.5` (a glyph theme too, with `--app`: the tool draws the moment as the app was given it with its own
+  run, at the window's size) gives the app's own picture of the tick the app's director stood at (floor of seconds × 24)
   beside the tool's picture of the same tick, with the outline of what differs; the reply to a word says "taken at
   <s> s · after tick <N>", and the tool's picture is of tick N + 1, since the app computes a frame about one link
   period before it shows it. **What the app's picture lacks**: the terminal's text, and what Core Animation draws

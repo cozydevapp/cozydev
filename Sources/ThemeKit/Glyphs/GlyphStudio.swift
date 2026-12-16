@@ -316,11 +316,19 @@ public enum GlyphStudio {
     /// `cozydev-theme stage <glyph theme folder> <moment> [--app <name>]`: the moment played in the app through its
     /// remote and judged on the glyph state the app's `state` gives (`GlyphMoments.play`). Nothing is baked: a glyph
     /// theme is read once, when the app starts, so with `--app` the app is held to the scene its last start baked from
-    /// this folder, and the moment is linted against that bake's theme as the folder bakes it now. No pictures.
+    /// this folder, and the moment is linted against that bake's theme as the folder bakes it now.
+    ///
+    /// With `shots` (needs `app`), the app keeps three frames at each of those seconds of the play, and after it the
+    /// tool draws the moment as the app was given it (`Stage.aligned`) at the window's size to each frame's tick with
+    /// `GlyphMomentRun`, and sets the two side by side as a scene's shot is (`Studio.compared`): `app-<s>.png`,
+    /// `tool-<s>.png`, `outline-<s>.png` and the largest regions' `pair-<s>-<n>.png` go into `out`, or a fresh folder.
     public static func stage(
         folder: URL, moment name: String, socket: String, app: String?, window: Int?, end: Bool, anyway: Bool,
-        idle: @escaping () -> Double = { Quiet.idleSeconds() }
+        shots: [Double] = [], out: URL? = nil, idle: @escaping () -> Double = { Quiet.idleSeconds() }
     ) throws -> StudioOutput {
+        if !shots.isEmpty, app == nil {
+            throw StudioError("--shots needs an app started with app start: its frames are kept by the app's own state folder")
+        }
         var digest: String?
         var notes: [String] = []
         if let app {
@@ -331,10 +339,18 @@ public enum GlyphStudio {
         }
         let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
         let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme)
+        let played = Expectations.seconds(moment)
+        if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
+            throw StudioError(
+                "a shot at \(Moments.plain(shot)) s lies outside the play, which runs 0 to \(Expectations.plain(played)) s")
+        }
         try Studio.waitForListener(socket)
         let record: StageRecord
         do {
             var options = StageOptions()
+            options.shots = shots
+            options.app = try app.map { try AppFolder(name: $0) }
+            options.stateFolder = URL(fileURLWithPath: socket).deletingLastPathComponent()
             options.window = window
             options.digest = digest
             options.end = end
@@ -360,12 +376,44 @@ public enum GlyphStudio {
         lines += Studio.gaveUpLines(record.gaveUp)
         lines += record.unsent.map { "step \($0) was not sent: the play ended first" }
         lines += record.expectations.map { "expect[\($0.index)] \($0.verdict): \($0.detail)" }
+        var verdicts: [Studio.ShotVerdict] = []
+        var pictures: [Picture] = []
+        if !shots.isEmpty {
+            let into = out ?? GlyphStudio.freshFolder("stage")
+            try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+            let state = URL(fileURLWithPath: socket).deletingLastPathComponent()
+            let size = "\(record.size[0])x\(record.size[1])"
+            for shot in record.shots {
+                let (verdict, made) = try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into) {
+                    aligned, tick in
+                    let baked = try GlyphBake.theme(
+                        folder: folder, loopTicks: tick...tick,
+                        wanted: try GlyphMoments.wanted(aligned, size: size, textRight: aligned.textRight))
+                    let run = try GlyphMomentRun(moment: aligned, theme: baked, size: size, textRight: aligned.textRight)
+                    return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
+                }
+                verdicts.append(verdict)
+                pictures += made
+                lines.append(verdict.line)
+            }
+            for asked in shots.sorted() where !record.shots.contains(where: { $0.asked == asked }) {
+                lines.append("shot \(Moments.plain(asked)) s: not asked: the play ended first")
+            }
+            lines += pictures.map { "\($0.path)  \($0.line)" }
+            lines.append(
+                "shots: a shot's tick is the app's scene seconds × 24 rounded down, the tick its director stood at, "
+                    + "and the tool is run to it")
+            lines.append("shots: " + AppFrames.lacks)
+        }
         lines.append(end ? "stage: the remote is reset" : "stage: the scene stays as staged (--end resets it)")
-        struct Output: Encodable { var record: StageRecord, ended: Bool, notes: [String] }
+        struct Output: Encodable {
+            var record: StageRecord, ended: Bool, notes: [String], shots: [Studio.ShotVerdict], pictures: [Picture]
+        }
         let failed = record.expectations.contains { $0.judged && !$0.holds } || !record.gaveUp.isEmpty || !record.unsent.isEmpty
         return StudioOutput(
-            text: lines.joined(separator: "\n"), json: try Studio.json(Output(record: record, ended: end, notes: notes)),
-            exit: failed ? 1 : 0, origin: Origin(scenes: []))
+            text: lines.joined(separator: "\n"),
+            json: try Studio.json(Output(record: record, ended: end, notes: notes, shots: verdicts, pictures: pictures)),
+            pictures: pictures, exit: failed ? 1 : 0, origin: Origin(scenes: []))
     }
 
     /// Why `stage` cannot play the folder's moments in the app `app` names, or nil when it can: no such app was

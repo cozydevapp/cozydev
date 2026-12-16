@@ -171,8 +171,9 @@ public enum Usage {
         (name: "stage", lines: """
                    cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway]
                           [--shots <s>,<s>…] [--out <folder>] [--json]      with shots, the app's picture beside the tool's at each
-                   cozydev-theme stage <glyph theme folder> <moment> [--window <n>] [--app <name>] [--end] [--anyway] [--json]
-                          judged on the glyph state the app's state gives; nothing baked, no pictures
+                   cozydev-theme stage <glyph theme folder> <moment> [--window <n>] [--app <name>] [--end] [--anyway]
+                          [--shots <s>,<s>…] [--out <folder>] [--json]      judged on the glyph state the app's state gives; with shots (needs --app),
+                          the app's picture beside the tool's drawn at the same tick
             """),
         (name: "frames", lines: """
                    cozydev-theme frames <folder> [--app <name>] --out <folder> [--json]      a capture of the app's (remote frames) as pictures

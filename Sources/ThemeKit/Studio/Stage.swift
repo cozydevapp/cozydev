@@ -172,11 +172,22 @@ public enum Stage {
         return record
     }
 
+    /// Shots the app can keep and the tool can name: each its own second, no more than the capture folders the app keeps
+    /// (an older one is removed before the play ends).
+    static func checkShots(_ shots: [Double]) throws {
+        guard Set(shots).count == shots.count else {
+            throw StageError("--shots names a second twice: each shot's pictures are named by its second")
+        }
+        guard shots.count <= CapturedFrame.kept else {
+            throw StageError("--shots asks \(shots.count) shots; the app keeps \(CapturedFrame.kept) captures at most")
+        }
+    }
+
     /// The most wall seconds a shot's capture is waited for before `reset`, and before the shot is read.
     static let captureWait = 10.0
 
     /// Waits until every shot's capture folder (inside the app's state folder) has ended, or `captureWait` passed.
-    private static func waitForShots(_ shots: [StageShot], stateFolder: URL, transport: StageTransport) {
+    static func waitForShots(_ shots: [StageShot], stateFolder: URL, transport: StageTransport) {
         let folders = shots.compactMap { try? AppFrames.inside(URL(fileURLWithPath: $0.folder), stateFolder: stateFolder) }
         var waited = 0.0
         while waited < captureWait, !folders.allSatisfy(AppFrames.ended) {
@@ -203,14 +214,7 @@ public enum Stage {
         }
         // Shots the app can keep and the tool can name: each its own second, no more than the capture folders the
         // app keeps (an older one is removed before the play ends), and of the window the app captures, its first.
-        if !options.shots.isEmpty {
-            guard Set(options.shots).count == options.shots.count else {
-                throw StageError("--shots names a second twice: each shot's pictures are named by its second")
-            }
-            guard options.shots.count <= CapturedFrame.kept else {
-                throw StageError("--shots asks \(options.shots.count) shots; the app keeps \(CapturedFrame.kept) captures at most")
-            }
-        }
+        try checkShots(options.shots)
         // What the app is, before anything is sent.
         let first = try state(transport)
         let judged = try judgedWindow(first, options.window).number

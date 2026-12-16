@@ -619,10 +619,12 @@ func runStage(_ arguments: [String]) -> Never {
         }
     }
     if GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme)) {
-        // A glyph theme's play is judged on the app's state alone: nothing to compare, no shot, no value yet.
-        if compare || !shots.isEmpty || !values.isEmpty || out != nil {
-            fail("stage: a glyph theme takes --window, --app, --end, --anyway and --json, not --compare, --shots, --value or --out", code: 2)
+        // A glyph theme's play is judged on the app's state; its shots are set beside the tool's. Nothing to compare as
+        // a route (it has no man), no value yet.
+        if compare || !values.isEmpty {
+            fail("stage: a glyph theme takes --window, --app, --end, --anyway, --shots, --out and --json, not --compare or --value", code: 2)
         }
+        if out != nil, shots.isEmpty { fail("stage: --out is for the pictures of --shots", code: 2) }
         do {
             let target = try Studio.remoteTarget(app: app)
             // An app that does not show the folder's theme as it is now is refused before anything is sent.
@@ -634,7 +636,8 @@ func runStage(_ arguments: [String]) -> Never {
             finish(
                 try GlyphStudio.stage(
                     folder: URL(fileURLWithPath: theme, isDirectory: true), moment: moment, socket: target.socket,
-                    app: target.app, window: window, end: end, anyway: anyway),
+                    app: target.app, window: window, end: end, anyway: anyway, shots: shots,
+                    out: out.map { URL(fileURLWithPath: $0, isDirectory: true) }),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
