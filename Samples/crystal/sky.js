@@ -207,13 +207,10 @@ function moonlightAt(x, u) {
   return 0;
 }
 function drawMoonlight(g, S) {
+  // It lies under the frost (crystal.js), so the needles keep their own tone over the moonlit stone, and with no
+  // frost the stone's lit side is lifted whole.
   g.toneStill("moonlight", { lift: true }, (f) => {
-    // The frost's needles keep their own tone, cold white and warmed on the lantern's side, crisp on the moonlit stone:
-    // a lift would carry the warm ones to the cold white and the cold ones into the stone's moonlit dots.
-    const needles = new Set();
-    for (const n of frostNeedles(f)) for (const [i, j] of n.cells) needles.add(i * 4096 + j);
     eachCell(f, (i, j, x, u) => {
-      if (needles.has(i * 4096 + j)) return;
       const tone = moonlightAt(x, u);
       if (tone >= 0.012) f.tone(i, j, { tone: clamp(tone, 0, 1) });
     });

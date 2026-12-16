@@ -22,10 +22,11 @@ function generate() {
 
   // The stack, bottom first (the plan's budget). The sky, its stars, the moon and the meteors lie
   // before the crowns, which cut them round the gap. The frost lies on the stone and the stems' feet,
-  // so it comes after them, and before the spirits, who walk over it, and the lantern's light, which
-  // keeps it off the floor under it (wait.js). The moonlight is a lift on what lies before it: the
-  // stems, the man, the stone and the frost, not the spirits, the lantern's light or the crystal,
-  // which has its own `light` follow. The spirits come after the stone, which they stand on, and
+  // so it comes after them and after the moonlight, which would carry its needles' own cold and warm
+  // tones into the stone's moonlit dots, and before the spirits, who walk over it, and the lantern's
+  // light, which keeps it off the floor under it (wait.js). The moonlight is a lift on what lies
+  // before it: the stems, the man and the stone, not the frost, the spirits, the lantern's light or
+  // the crystal, which has its own `light` follow. The spirits come after the stone, which they stand on, and
   // leave out what the stone and the stem cover while they are behind them (spirits.js).
   g.sky(0.08);                                          // the gap shows a small part of the sky (C14)
   drawAir(g, S);
@@ -39,9 +40,9 @@ function generate() {
   drawVisit(g, S);
   drawNearStem(g, S);
   drawStone(g, S);
+  drawMoonlight(g, S);
   drawFrost(g, S);
   drawFrostGlints(g, S);
-  drawMoonlight(g, S);
   drawSpirits(g, S);
   drawSunbeams(g, S);
   drawCore(g, S);
