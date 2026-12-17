@@ -169,19 +169,30 @@ final class SideBySideCommand {
     private func putBack() -> Result<Void, Words> {
         guard let kept else { return .failure(Words(text: "No window was put side by side.")) }
         // A window that is gone (closed, or its app quit) cannot be put back, and is let go of.
-        guard kept.window.frame != nil else {
-            self.kept = nil
-            clearSideWidth?()
+        if kept.window.isGone {
+            letGo()
             return .failure(Words(text: "\(kept.name)'s window is gone."))
         }
         switch SideBySide.putBack(kept.window, to: kept.before) {
         case .placed:
-            self.kept = nil
-            clearSideWidth?()
+            letGo()
             return .success(())
-        case .refused(let words), .failed(_, let words):
+        case .refused(let words):
+            // Refused before any write (a full screen of its own, a window slow to answer): kept, to be tried again.
             return .failure(Words(text: words))
+        case .failed(_, let words):
+            // The writes ran and the window stands elsewhere (its screen gone, a size it keeps): trying again would do
+            // the same, so it is let go of where it stands, and side by side is free for another window.
+            letGo()
+            return .failure(Words(text: words + " It stays where it stands now."))
         }
+    }
+
+    /// The kept window let go of: the panel's width goes, and a side by side still on its way comes to nothing.
+    private func letGo() {
+        kept = nil
+        choices += 1
+        clearSideWidth?()
     }
 
     // MARK: The permission

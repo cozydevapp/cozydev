@@ -49,6 +49,13 @@ final class AccessibilityWindow: MovableWindow {
         return ScreenFlip.appKit(fromTopLeft: CGRect(origin: point, size: extent), primaryHeight: Self.primaryHeight)
     }
 
+    /// The window is closed or its app has quit: the element no longer answers as one. A window that is only slow
+    /// to answer is not gone.
+    var isGone: Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &value) == .invalidUIElement
+    }
+
     var canMove: Bool { settable(kAXPositionAttribute) }
     var canResize: Bool { settable(kAXSizeAttribute) }
     /// A window that does not have the attribute is not in a full screen; one that does not answer for it is taken

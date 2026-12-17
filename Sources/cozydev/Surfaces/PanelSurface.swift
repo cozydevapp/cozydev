@@ -208,7 +208,7 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         let screens = NSScreen.screens
         if PanelTarget.missionControlIsOpen(onScreen, screens: screens.map(\.frame)) { return hide() }
         let target = PanelTarget.choose(
-            onScreen: onScreen, isOpen: { open?.contains($0) ?? false }, pid: app.processIdentifier, held: asked)
+            onScreen: onScreen, isOpen: { open?.contains($0) ?? true }, pid: app.processIdentifier, held: asked)
         // A held window that is in no list at all is closed: let go of it, so an app left with no window does not
         // cost a read of every window at each beat.
         if let asked, let open, !open.contains(asked) { held = nil }

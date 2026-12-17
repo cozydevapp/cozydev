@@ -174,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// Whether the last window that closed was a terminal window: AppKit asks whether to quit after any last window,
     /// and only a terminal window's close may quit (a surface let go of by Off leaves the app in the menu bar).
     private var lastClosedWasTerminal = true
+    /// Hears every window's close as it begins, before AppKit asks whether to quit.
+    private var closeObserver: NSObjectProtocol?
 
     /// The launch has opened what it opens: from here what is said has its own alert when no terminal window is open.
     private var launchDone = false
@@ -1337,8 +1339,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             for controller in self.controllers { controller.everySessionMayHaveChanged() }
             self.followDockIcon()
         }
-        // A window the surfaces let go of is not a terminal window's close.
-        host.willShow = { [weak self] in self?.lastClosedWasTerminal = false }
         self.host = host
         let windowList = WindowListReader()
         self.windowList = windowList
@@ -1397,7 +1397,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             case .sideBySide, .putBack: return sideBySide.remote(word)
             default: break
             }
-            self.choose(word, in: host)
+            guard self.choose(word, in: host) else {
+                return "error: surface background: that screen is no longer connected"
+            }
             let said: String
             switch word {
             case .off: said = "surface off"
@@ -1412,6 +1414,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
             return "ok \(said)"
         }
+        // Told as each window begins to close, before AppKit can ask whether to quit after the last one.
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification, object: nil, queue: nil
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                self?.lastClosedWasTerminal = (note.object as? NSWindow)?.windowController is TerminalWindowController
+            }
+        }
         host.start()
         // Every session counts from now if a place was kept from the last run.
         if host.choice.place != .off { host.onChange?() }
@@ -1419,7 +1429,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// The menu's and the remote's one way to choose a place. `sideWidth` is side by side's width for the panel;
     /// choosing any place without it lets that width go.
-    private func choose(_ word: SurfaceWord, in host: SurfaceHost, sideWidth: Double? = nil) {
+    /// False when nothing was chosen: a screen asked for by its number that is not there (it left meanwhile).
+    @discardableResult
+    private func choose(_ word: SurfaceWord, in host: SurfaceHost, sideWidth: Double? = nil) -> Bool {
+        // A screen that is not there chooses nothing, and changes nothing on the way: never every screen in its stead.
+        let displays = BackgroundSurface.displays()
+        if case .background(let screen?) = word, !displays.indices.contains(screen - 1) { return false }
         var choice = host.choice
         // A process named through the remote holds only while the panel it was named for is chosen.
         host.panelProcess = nil
@@ -1448,16 +1463,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         case .background(let screen):
             // A screen by its number is kept by its display, so it is found again when it comes back. The remote
             // has refused a number past the screens.
-            let displays = BackgroundSurface.displays()
-            // A screen that is not there (it left meanwhile) chooses nothing: never every screen in its stead.
-            if let screen, !displays.indices.contains(screen - 1) { return }
             choice.place = .background
             choice.screens = screen.map { [displays[$0 - 1].id] }
         case .sideBySide, .putBack:
             // Side by side's command answers them and chooses the panel itself.
-            return
+            return true
         }
         host.choose(choice)
+        return true
     }
 
     /// Why the remote cannot put the panel, or side by side, at that app: cozydev itself, an app that is not running,
@@ -1610,7 +1623,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     func windowControllerDidClose(_ controller: TerminalWindowController) {
         controllers.removeAll { $0 === controller }
-        lastClosedWasTerminal = true
         // With the last window gone and the app still running, this saves
         // an empty session, so the next launch opens one fresh window.
         sessionDidChange()
@@ -1901,7 +1913,8 @@ extension AppDelegate: SurfaceMenuActions {
     @objc func chooseSceneBackground(_ sender: Any?) {
         guard let host else { return }
         guard let id = (sender as? NSMenuItem)?.representedObject as? String else {
-            return choose(.background(screen: nil), in: host)
+            choose(.background(screen: nil), in: host)
+            return
         }
         // A screen that left while the menu was open is not chosen.
         guard let index = BackgroundSurface.displays().firstIndex(where: { $0.id == id }) else { return }

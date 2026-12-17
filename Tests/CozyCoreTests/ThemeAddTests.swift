@@ -304,9 +304,10 @@ extension ThemeAddTests {
             var question: ((Bool) -> Void)?
             var refusal: (() -> Void)?
 
-            init(asks: Bool = true, gate: @escaping @Sendable (SceneDoc) -> String? = { _ in nil }) throws {
+            init(asks: Bool = true, pinned: Bool = false, gate: @escaping @Sendable (SceneDoc) -> String? = { _ in nil }) throws {
                 root = try Root()
-                adder = ThemeAdder(folder: root.folder, bundled: [], environment: [:], queue: queue, gate: gate)
+                adder = ThemeAdder(
+                    folder: root.folder, bundled: [], environment: [:], pinned: pinned, queue: queue, gate: gate)
                 if asks {
                     adder.ask = { [unowned self] addition, answer in
                         asked.append(addition)
@@ -346,6 +347,14 @@ extension ThemeAddTests {
             func good(_ id: String, file: String? = nil) throws -> URL {
                 try root.file(file ?? "\(id).cozytheme", Root.theme(named: id))
             }
+        }
+
+        @Test func aFileOpenedFromFinderUnderAPinnedPreviewIsRefusedNotAsked() throws {
+            let rig = try Rig(pinned: true)
+            rig.adder.add([try rig.good("a")])
+            rig.drain()
+            #expect(rig.asked.isEmpty)
+            #expect(rig.told.first?.reason.contains("preview") == true)
         }
 
         @Test func eachFileIsAskedAboutInTurn() throws {

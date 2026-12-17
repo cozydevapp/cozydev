@@ -281,9 +281,9 @@ public final class ThemeAdder {
         guard !waiting.isEmpty else { isBusy = false; return }
         isBusy = true
         let file = waiting.removeFirst()
-        let (folder, bundled, environment, gate) = (self.folder, self.bundled, self.environment, self.gate)
+        let (folder, bundled, environment, pinned, gate) = (self.folder, self.bundled, self.environment, self.pinned, self.gate)
         queue.async { [weak self] in
-            let result = folder.judge(file, bundled: bundled, environment: environment, gate: gate)
+            let result = folder.judge(file, bundled: bundled, environment: environment, pinned: pinned, gate: gate)
             Self.onMain { self?.judged(result, file: file) }
         }
     }
