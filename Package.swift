@@ -27,7 +27,7 @@ let package = Package(
             checksum: "4c2e48a3e50ebcc2c88a58a4c7264a1a99c3c31857ce754357afb9cdb323022a"),
         // Pure Swift. Imports neither AppKit nor GhosttyKit.
         .target(
-            name: "CozyCore", resources: [.copy("Resources/Man"), .copy("Resources/Glyphs")], swiftSettings: fastDebug),
+            name: "CozyCore", resources: [.copy("Resources/Man"), .copy("Resources/Glyphs"), .copy("Resources/PanelShadow")], swiftSettings: fastDebug),
         // The only target that imports GhosttyKit.
         .target(
             name: "TerminalKit",
