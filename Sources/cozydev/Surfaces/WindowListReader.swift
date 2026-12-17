@@ -50,9 +50,10 @@ final class WindowListReader {
     /// Reads the windows on screen on the reader's queue and hands them to the main thread, front to back. When
     /// `held` is missing from that answer, every window is read too in the same pass and their numbers are handed
     /// over as `open` (nil when that read was not needed). A read asked for while one runs, or while the reader is
-    /// quiet, is dropped. Called on the main thread.
-    func read(held: Int?, done: @escaping @MainActor (_ onScreen: [ListedWindow], _ open: Set<Int>?, _ gaveFrames: Bool) -> Void) {
-        guard !reading, !isQuiet else { return }
+    /// quiet, is dropped, and false is returned. Called on the main thread.
+    @discardableResult
+    func read(held: Int?, done: @escaping @MainActor (_ onScreen: [ListedWindow], _ open: Set<Int>?, _ gaveFrames: Bool) -> Void) -> Bool {
+        guard !reading, !isQuiet else { return false }
         reading = true
         // The primary screen's height turns CoreGraphics' top-left frames; screens are AppKit's, read here.
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? 0)
@@ -71,6 +72,7 @@ final class WindowListReader {
                 MainActor.assumeIsolated { done(read.windows, open, read.gaveFrames) }
             }
         }
+        return true
     }
 
     private static func copy(_ options: CGWindowListOption) -> [[String: Any]] {

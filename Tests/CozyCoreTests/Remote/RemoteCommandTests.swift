@@ -535,6 +535,22 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel pid:x") }
 }
 
+/// Side by side moves another app's window, so the remote names it as the panel's app is named, and puts it back.
+@Test func theRemotePutsAnAppAndTheSceneSideBySideAndBack() throws {
+    #expect(try RemoteCommand.parse("surface side com.apple.Terminal") == .surface(.sideBySide(.app("com.apple.Terminal"))))
+    #expect(try RemoteCommand.parse("surface side pid:4242") == .surface(.sideBySide(.process(4242))))
+    #expect(try RemoteCommand.parse("surface back") == .surface(.putBack))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface side") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface side pid:0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface back now") }
+}
+
+/// Side by side's own switch is stored, and a run with its own state turns it on through the remote.
+@Test func theRemoteTurnsSideBySideOnForARun() throws {
+    #expect(try RemoteCommand.parse("setting sideBySide true") == .setting(key: "sideBySide", value: "true"))
+    #expect(RemoteCommand.settingValue(key: "sideBySide", "true") as? Bool == true)
+}
+
 @Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
     #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
     #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }

@@ -166,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private(set) var host: SurfaceHost?
     /// The app's one reader of the window list, made with the host.
     private var windowList: WindowListReader?
+    /// Side by side, made with the host; offered only with the developer tools and its stored switch.
+    private var sideBySide: SideBySideCommand?
 
     /// Whether a place outside the terminal is chosen, shown or kept under a theme that is no glyph theme.
     private var placeChosen: Bool { host.map { $0.choice.place != .off } ?? false }
@@ -1341,11 +1343,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 reader: windowList, aim: aim, sideWidth: choice.sideWidth)
             return [panel]
         }
+        let sideBySide = SideBySideCommand(settings: self.store, developer: developer != nil, windowList: windowList)
+        sideBySide.choosePanel = { [weak self, weak host] aim, width in
+            guard let self, let host else { return nil }
+            self.choose(.panel(aim), in: host, sideWidth: width)
+            return host.surfaces.first as? PanelSurface
+        }
+        sideBySide.clearSideWidth = { [weak host] in
+            guard let host, host.choice.sideWidth != nil else { return }
+            var choice = host.choice
+            choice.sideWidth = nil
+            host.choose(choice)
+        }
+        sideBySide.present = { [weak self] alert, then in self?.present(alert, then: then) }
+        self.sideBySide = sideBySide
         developer?.chooseSurface = { [weak self] word in
             guard let self, let host = self.host else {
                 return "error: surface: the app shows no scene outside the terminal"
             }
-            if case .panel(let aim) = word, let refused = Self.refusal(of: aim) { return refused }
+            if case .panel(let aim) = word, let refused = Self.refusal(of: aim, by: "surface panel") { return refused }
+            if case .sideBySide(let aim) = word, sideBySide.offered {
+                if let refused = Self.refusal(of: aim, by: "surface side") { return refused }
+                if !host.showsGlyphs { return "error: surface side: the theme is not a glyph theme, so no scene would stand beside the window" }
+            }
+            switch word {
+            case .sideBySide, .putBack: return sideBySide.remote(word)
+            default: break
+            }
             self.choose(word, in: host)
             let said: String
             switch word {
@@ -1353,6 +1377,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             case .window(let spot): said = "surface window \(spot.rawValue)"
             case .panel(.app(let id)): said = "surface panel \(id)"
             case .panel(.process(let pid)): said = "surface panel pid:\(pid)"
+            case .sideBySide, .putBack: return "error: surface: side by side answers its own words"   // answered above
             }
             if host.choice.place != .off, host.surfaces.isEmpty {
                 return "ok \(said) (kept: the theme is not a glyph theme, so nothing shows)"
@@ -1363,11 +1388,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         if host.choice.place != .off { host.onChange?() }
     }
 
-    /// The menu's and the remote's one way to choose a place.
-    private func choose(_ word: SurfaceWord, in host: SurfaceHost) {
+    /// The menu's and the remote's one way to choose a place. `sideWidth` is side by side's width for the panel;
+    /// choosing any place without it lets that width go.
+    private func choose(_ word: SurfaceWord, in host: SurfaceHost, sideWidth: Double? = nil) {
         var choice = host.choice
         // A process named through the remote holds only while the panel it was named for is chosen.
         host.panelProcess = nil
+        choice.sideWidth = sideWidth
         switch word {
         case .off:
             choice.place = .off
@@ -1379,7 +1406,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         case .panel(let aim):
             // Chosen again, the panel is made anew and holds the app's frontmost window.
             choice.place = .panel
-            choice.sideWidth = nil
             switch aim {
             case .app(let id):
                 choice.app = id
@@ -1388,26 +1414,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 choice.app = nil
                 host.panelProcess = pid
             }
+        case .sideBySide, .putBack:
+            // Side by side's command answers them and chooses the panel itself.
+            return
         }
         host.choose(choice)
     }
 
-    /// Why the remote cannot put the panel beside that app: cozydev itself, an app that is not running, or a
-    /// process that is no other cozydev of this build. Nil when it can.
-    private static func refusal(of aim: PanelAim) -> String? {
+    /// Why the remote cannot put the panel, or side by side, at that app: cozydev itself, an app that is not running,
+    /// or a process that is no other cozydev of this build. Nil when it can. `said` is the remote's words.
+    private static func refusal(of aim: PanelAim, by said: String) -> String? {
         let own = Bundle.main.bundleIdentifier ?? ""
         switch aim {
         case .app(let id):
-            if id == own { return "error: surface panel: \(id) is cozydev itself: name another cozydev by pid:<n>" }
+            if id == own { return "error: \(said): \(id) is cozydev itself: name another cozydev by pid:<n>" }
             if NSRunningApplication.runningApplications(withBundleIdentifier: id).allSatisfy(\.isTerminated) {
-                return "error: surface panel: \(id) is not running"
+                return "error: \(said): \(id) is not running"
             }
         case .process(let pid):
             let ours = Bundle.main.bundleURL.standardizedFileURL
             guard pid != ProcessInfo.processInfo.processIdentifier,
                   let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
                   app.bundleURL?.standardizedFileURL == ours
-            else { return "error: surface panel: pid:\(pid) is no other cozydev of this build" }
+            else { return "error: \(said): pid:\(pid) is no other cozydev of this build" }
         }
         return nil
     }
@@ -1433,7 +1462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         menu.removeAllItems()
         guard let host else { return }
         let scene = NSMenu(title: String(localized: "Scene"))
-        SurfaceMenu.fill(scene, host: host, target: self)
+        SurfaceMenu.fill(scene, host: host, sideBySide: sideBySideItems(), target: self)
         let sceneItem = NSMenuItem(title: String(localized: "Scene"), action: nil, keyEquivalent: "")
         sceneItem.submenu = scene
         menu.addItem(sceneItem)
@@ -1729,7 +1758,7 @@ extension AppDelegate: NSMenuDelegate {
     /// and a change shows at the next opening.
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu.identifier == SurfaceMenu.menuIdentifier, let host {
-            SurfaceMenu.fill(menu, host: host, target: self)
+            SurfaceMenu.fill(menu, host: host, sideBySide: sideBySideItems(), target: self)
             return
         }
         if menu.identifier == SurfaceMenu.panelMenuIdentifier {
@@ -1792,6 +1821,41 @@ extension AppDelegate: SurfaceMenuActions {
         SurfaceMenu.fillApps(
             menu, apps: PanelApps.ordered(running, own: Bundle.main.bundleIdentifier ?? ""),
             gaveFrames: latest.gaveFrames, choice: host.choice, enabled: host.showsGlyphs, target: self)
+    }
+
+    @objc func putSceneSideBySide(_ sender: Any?) {
+        guard let sideBySide, sideBySide.offered, let id = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        let name = NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.localizedName ?? id
+        sideBySide.choose(.app(id), name: name)
+    }
+
+    @objc func putSideBySideBack(_ sender: Any?) {
+        sideBySide?.putBackChosen()
+    }
+
+    /// Side by side's items, when it is offered: the panel's app, else the frontmost known terminal, never cozydev
+    /// itself; and the app whose window can be put back.
+    fileprivate func sideBySideItems() -> SurfaceMenu.SideBySideItems? {
+        guard let host, let sideBySide, sideBySide.offered else { return nil }
+        let own = Bundle.main.bundleIdentifier ?? ""
+        func running(_ id: String?) -> NSRunningApplication? {
+            guard let id, id != own else { return nil }
+            return NSRunningApplication.runningApplications(withBundleIdentifier: id).first { !$0.isTerminated }
+        }
+        func terminal(_ app: NSRunningApplication?) -> NSRunningApplication? {
+            guard let app, !app.isTerminated, let id = app.bundleIdentifier, id != own,
+                  PanelApps.terminals.contains(id) else { return nil }
+            return app
+        }
+        let panelApp = host.choice.place == .panel && host.panelProcess == nil ? running(host.choice.app) : nil
+        // The frontmost known terminal: the app in front, else the first in the window list's latest answer, else
+        // the first running in the known terminals' order.
+        let listed = PanelApps.processes(withWindows: windowList?.latest.windows ?? [])
+            .lazy.compactMap { terminal(NSRunningApplication(processIdentifier: $0)) }.first
+        let app = panelApp ?? terminal(NSWorkspace.shared.frontmostApplication) ?? listed
+            ?? PanelApps.terminals.lazy.compactMap { running($0) }.first
+        let offer = app.flatMap { app in app.bundleIdentifier.map { (id: $0, name: app.localizedName ?? $0) } }
+        return SurfaceMenu.SideBySideItems(app: offer, back: sideBySide.keptName)
     }
 
     @objc func toggleSceneOnTop(_ sender: Any?) {

@@ -7,12 +7,14 @@ public struct RemoteCommandError: Error, Equatable, CustomStringConvertible {
     public var description: String { message }
 }
 
-/// What the remote's `surface` chooses: no place outside the terminal, a window in one of its ready places, or a
-/// panel beside another app's window.
+/// What the remote's `surface` chooses: no place outside the terminal, a window in one of its ready places, a
+/// panel beside another app's window, or that app's window and the scene side by side and the window put back.
 public enum SurfaceWord: Equatable, Sendable {
     case off
     case window(SurfaceChoice.Spot)
     case panel(PanelAim)
+    case sideBySide(PanelAim)
+    case putBack
 }
 
 /// The app a panel stands beside: by its bundle id, or, through the remote alone, another running cozydev by its
@@ -162,10 +164,11 @@ public enum RemoteCommand: Equatable, Sendable {
         "disk-home",      // the eject question after a move to the Applications folder in the home folder
     ]
 
-    /// The keys `setting` takes: the settings window's own, which keep their names.
+    /// The keys `setting` takes: the settings window's own, which keep their names, and side by side's switch.
     public static let settingKeys = [
         "motion", "saving", "tabLook", "tabRowGlass", "textColumns", "sceneGap", "agentNotifications",
         "latitude", "longitude", "place", "city", "claudeHooksOffer", "contextMeterOffer", SceneSourceSetting.key,
+        "sideBySide",
     ] + LookValues.colorKeys + LookValues.tuneKeys + [LookValues.partKey]
 
     /// The value as the key's control stores it: text for the keys that hold text, a number for those that hold
@@ -251,15 +254,17 @@ public enum RemoteCommand: Equatable, Sendable {
         dialog <name>                         one of the app's alerts over the front window, and nothing else (\(dialogs.joined(separator: ", ")))
         disk look                             the mounted disk images judged as a first start from Applications would judge them, with nothing asked: how many, how many are cozydev's, and the time
         surface off|window <corner|left|right|full>|panel <bundle id>|panel pid:<n>   the scene's place outside the terminal: none, a window of its own in a corner, a half or the full screen, or a panel beside an app's window (another cozydev of this build by its process)
+        surface side <bundle id>|side pid:<n>|back   that app's window laid on the left half of its screen through the Accessibility API and the panel beside it, or the window put back; with the switch on (setting sideBySide true) and the permission already given, which the remote never asks for
         close                                 the terminal window in front closed, as its close button closes it
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
 
-    /// A panel's app: `pid:<n>` names a process, a whole number over 0; any other word is a bundle id.
-    static func panelAim(_ word: String) throws -> PanelAim {
+    /// A panel's app, or side by side's: `pid:<n>` names a process, a whole number over 0; any other word is a
+    /// bundle id. `said` is the word it came after.
+    static func panelAim(_ word: String, after said: String) throws -> PanelAim {
         guard word.hasPrefix("pid:") else { return .app(word) }
         guard let pid = Int32(word.dropFirst(4)), pid > 0 else {
-            throw RemoteCommandError("surface: panel \(Printable.name(word)) is no process: pid: takes a whole number over 0")
+            throw RemoteCommandError("surface: \(said) \(Printable.name(word)) is no process: pid: takes a whole number over 0")
         }
         return .process(pid)
     }
@@ -622,11 +627,14 @@ public enum RemoteCommand: Equatable, Sendable {
             }
         case "surface":
             let spots = "corner, left, right or full"
-            let what = "off, window and its place (\(spots)), or panel and an app's bundle id or pid:<process>"
+            let what = "off, window and its place (\(spots)), panel or side and an app's bundle id or pid:<process>, or back"
             switch rest.first {
             case "off" where rest.count == 1: return .surface(.off)
             case "panel" where rest.count == 2:
-                return .surface(.panel(try panelAim(rest[1])))
+                return .surface(.panel(try panelAim(rest[1], after: "panel")))
+            case "side" where rest.count == 2:
+                return .surface(.sideBySide(try panelAim(rest[1], after: "side")))
+            case "back" where rest.count == 1: return .surface(.putBack)
             case "window" where rest.count == 2:
                 guard let spot = SurfaceChoice.Spot(rawValue: rest[1]) else {
                     throw RemoteCommandError("surface: window \(Printable.name(rest[1])) is not a place it knows: \(spots)")

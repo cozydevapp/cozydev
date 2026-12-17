@@ -11,6 +11,10 @@ import CozyCore
     func toggleSceneOnTop(_ sender: Any?)
     /// The panel beside an app's window; the sender's `representedObject` is the app's bundle id.
     func chooseScenePanel(_ sender: Any?)
+    /// That app's window and the scene side by side; the sender's `representedObject` is the app's bundle id.
+    func putSceneSideBySide(_ sender: Any?)
+    /// The window side by side moved, put back where it stood.
+    func putSideBySideBack(_ sender: Any?)
 }
 
 /// The scene's places outside the terminal as menu items: the menu bar icon's Scene and the main menu's Scene menu
@@ -21,6 +25,13 @@ enum SurfaceMenu {
     /// Beside a Window's own menu, filled by the app delegate as it opens from the window list's latest answer.
     static let panelMenuIdentifier = NSUserInterfaceItemIdentifier("cozydev.scene.panel")
 
+    /// Side by side's two items, when it is offered: the app it would put beside the scene, if there is one, and the
+    /// name of the app whose window it can put back, while one is kept.
+    struct SideBySideItems {
+        var app: (id: String, name: String)?
+        var back: String?
+    }
+
     /// The spots of the window, in the order the menu shows them.
     private static let spots: [(SurfaceChoice.Spot, String)] = [
         (.corner, String(localized: "Corner")), (.left, String(localized: "Left Half")),
@@ -30,7 +41,7 @@ enum SurfaceMenu {
     /// Fills `menu` with the places as the host's choice stands: the chosen one ticked, and under a theme that is no
     /// glyph theme every place greyed below one line that says why. Off can always be chosen, so a kept place can be
     /// let go of under any theme.
-    static func fill(_ menu: NSMenu, host: SurfaceHost, target: AnyObject) {
+    static func fill(_ menu: NSMenu, host: SurfaceHost, sideBySide: SideBySideItems? = nil, target: AnyObject) {
         menu.removeAllItems()
         menu.autoenablesItems = false
         let choice = host.choice
@@ -82,6 +93,25 @@ enum SurfaceMenu {
         appsMenu.delegate = target as? NSMenuDelegate
         panel.submenu = appsMenu
         menu.addItem(panel)
+
+        guard let sideBySide, sideBySide.app != nil || sideBySide.back != nil else { return }
+        menu.addItem(.separator())
+        if let app = sideBySide.app {
+            let side = NSMenuItem(
+                title: String(localized: "Put \(app.name) and the Scene Side by Side"),
+                action: #selector(SurfaceMenuActions.putSceneSideBySide(_:)), keyEquivalent: "")
+            side.target = target
+            side.representedObject = app.id
+            side.isEnabled = glyphs
+            menu.addItem(side)
+        }
+        if let name = sideBySide.back {
+            let back = NSMenuItem(
+                title: String(localized: "Put \(name) Back"), action: #selector(SurfaceMenuActions.putSideBySideBack(_:)),
+                keyEquivalent: "")
+            back.target = target
+            menu.addItem(back)
+        }
     }
 
     /// Fills Beside a Window's menu: the apps with a window on screen, known terminals first, the chosen one ticked;
