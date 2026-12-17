@@ -26,5 +26,7 @@ worst = 0
 for own, system in [('ownR','dark2'),('ownL','sysL'),('ownRl','light'),('ownLl','sysLl')]:
     d = max(np.abs(a-b).max() for a, b in zip(k(own), k(system)))
     worst = max(worst, d); print(f'{own} against {system}: at most {d} of 255 apart')
-print('remake: ok' if worst <= 1 else 'remake: the pictures differ from the system by more than rounding')
+if worst > 1:
+    raise SystemExit('remake: the pictures differ from the system by more than rounding')
+print('remake: ok')
 PY
