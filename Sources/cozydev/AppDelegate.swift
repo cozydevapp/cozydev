@@ -349,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 return "error: close now: there is no terminal window"
             }
             // The last terminal window with no place chosen would end the app with it: refused, not quit.
-            if self.controllers.count <= 1,
+            if self.controllers.filter({ !$0.isClosed }).count <= 1,
                AppLife.quitsAfterLastWindow(setting: self.terminal.quitAfterLastWindowClosed, placeChosen: self.placeChosen) {
                 return "error: close now: the last terminal window with no place chosen would quit the app"
             }
