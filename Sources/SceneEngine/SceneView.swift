@@ -270,6 +270,8 @@ public final class SceneView: NSView {
 
     /// What the policy wants before the guard, which the engine's guard reads.
     private(set) var wantsMotion = false
+    /// Whether the view was in a window macOS says is visible when it last decided its motion.
+    private(set) var isSeen = false
     private var motion = SceneMotion.hidden
     /// The `still` and `light` the layers were last drawn with. A change of
     /// either redraws every layer: a still image has its own man and sea,
@@ -484,6 +486,10 @@ public final class SceneView: NSView {
         }
         var inputs = engine.system.inputs
         inputs.windowVisible = isWindowVisible && window != nil
+        if inputs.windowVisible != isSeen {
+            isSeen = inputs.windowVisible
+            engine.seenMayHaveChanged()
+        }
         inputs.windowInFront = isWindowInFront
         inputs.outside = isOutside
         var could = inputs

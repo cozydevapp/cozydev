@@ -96,6 +96,8 @@ final class DeveloperTools {
     /// The app's one way of choosing the scene's place outside the terminal, as its menu does: it answers the
     /// remote's line. Set by the app delegate when the app offers the places; without it the word is refused.
     var chooseSurface: ((SurfaceWord) -> String)?
+    /// The remote's `close`: the terminal window in front closed as its close button closes it, and the reply.
+    var closeTerminal: (() -> String)?
     /// A reload or a restart has put a scene in, perhaps in place of the ink a launch waited in: the app starts the
     /// world feed if no scene has asked for it yet.
     var onSceneShown: (() -> Void)?
@@ -430,6 +432,10 @@ final class DeveloperTools {
         if case .surface(let word) = command {
             guard let chooseSurface else { return "error: surface: the app shows no scene outside the terminal" }
             return chooseSurface(word)
+        }
+        // Answered here: it closes a terminal window, which is the app's, not the scene's.
+        if command == .close {
+            return closeTerminal?() ?? "error: close: there is no terminal window"
         }
         // Answered here, as `state` is: they act on a window, not on the scene.
         if command == .front { return front() }

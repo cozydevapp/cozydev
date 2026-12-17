@@ -39,6 +39,9 @@ final class SurfaceHost {
 
     var choice: SurfaceChoice { store.choice }
 
+    /// Whether the scene is a glyph theme, the only kind a place outside the terminal shows.
+    var showsGlyphs: Bool { engine.contentIsGlyphs }
+
     /// Makes and removes surfaces to match, and keeps the choice. A place under a theme that is no glyph theme
     /// shows nothing and is kept.
     func choose(_ choice: SurfaceChoice) {

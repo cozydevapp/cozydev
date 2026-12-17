@@ -136,6 +136,8 @@ public enum RemoteCommand: Equatable, Sendable {
     case diskLook
     /// The scene's place outside the terminal chosen as the menu chooses it, or none; with the developer switch only.
     case surface(SurfaceWord)
+    /// The terminal window in front closed as its close button closes it; with the developer switch only.
+    case close
 
     /// The alerts `dialog` can put up.
     public static let dialogs = [
@@ -179,7 +181,7 @@ public enum RemoteCommand: Equatable, Sendable {
         switch self {
         case .pause, .play, .step, .hud, .guardLevel, .reset, .status, .state, .restart, .caption, .frames, .front, .size,
              .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
-             .surface:
+             .surface, .close:
             return false
         default: return true
         }
@@ -240,6 +242,7 @@ public enum RemoteCommand: Equatable, Sendable {
         dialog <name>                         one of the app's alerts over the front window, and nothing else (\(dialogs.joined(separator: ", ")))
         disk look                             the mounted disk images judged as a first start from Applications would judge them, with nothing asked: how many, how many are cozydev's, and the time
         surface off|window <corner|left|right|full>   the scene's place outside the terminal: none, or a window of its own in a corner, a half or the full screen
+        close                                 the terminal window in front closed, as its close button closes it
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
 
@@ -611,6 +614,7 @@ public enum RemoteCommand: Equatable, Sendable {
                 return .surface(.window(spot))
             default: throw RemoteCommandError("surface takes \(what)")
             }
+        case "close": try none(); return .close
         case "reset": try none(); return .reset
         case "status": try none(); return .status
         default:

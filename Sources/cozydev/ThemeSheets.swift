@@ -36,10 +36,16 @@ extension AppDelegate {
         panel.allowedContentTypes = [UTType(exportedAs: "io.cozydev.theme"),
                                      UTType(filenameExtension: ThemeFolder.fileExtension, conformingTo: .data), .json]
             .compactMap { $0 }
-        guard let window = windowForSheet() else { return }
-        panel.beginSheetModal(for: window) { [weak self] response in
+        let chosen: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK else { return }
             self?.addThemes(panel.urls)
+        }
+        // With no terminal window open (the menu bar's Theme), the panel is a window of its own.
+        if let window = windowForSheet() {
+            panel.beginSheetModal(for: window, completionHandler: chosen)
+        } else {
+            NSApp.activate()
+            panel.begin(completionHandler: chosen)
         }
     }
 
@@ -98,17 +104,19 @@ extension AppDelegate {
         show(alert) { _ in }
     }
 
-    /// The terminal window in front, or one opened for the sheet when none is open, as a click on the Dock icon
-    /// opens one. Nil only when the opened one has no window: a sheet on a window nobody sees would never be answered.
+    /// The terminal window in front; with none open, one opened for the sheet as a click on the Dock icon opens one,
+    /// as in 1.0, unless the app offers the places outside the terminal: then nil, and the sheet is a window of its
+    /// own beside the scene.
     private func windowForSheet() -> NSWindow? {
         if let window = frontTerminalWindow { return window }
-        return openWindow(inheritingFrom: nil).window
+        return host == nil ? openWindow(inheritingFrom: nil).window : nil
     }
 
-    /// The alert as a sheet, its answer given once: from the sheet, or nil when the window under it closes first
-    /// (a terminal window closes by itself when its shell exits, and the adder goes on only when the answer comes).
+    /// The alert as a sheet on the terminal window in front, its answer given once: from the sheet, or nil when the
+    /// window under it closes first (a terminal window closes by itself when its shell exits, and the adder goes on
+    /// only when the answer comes). With no terminal window open it is an alert of its own.
     private func show(_ alert: NSAlert, answered: @escaping (NSApplication.ModalResponse?) -> Void) {
-        guard let window = windowForSheet() else { return answered(nil) }
+        guard let window = windowForSheet() else { return present(alert, then: { answered($0) }) }
         var done = false
         var closing: NSObjectProtocol?
         func finish(_ response: NSApplication.ModalResponse?) {

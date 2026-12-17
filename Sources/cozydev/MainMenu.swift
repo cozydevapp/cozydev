@@ -67,15 +67,23 @@ enum MainMenu {
 
     /// The menu bar; with `developer`, View also holds Developer View, and with `updates` the app menu holds Check
     /// for Updates…. The app menu's Themes starts with the bundled `themes`, and `themesDelegate` fills it anew as it
-    /// opens.
+    /// opens. With `sceneDelegate`, made only when the app offers the scene's places outside the terminal, a Scene
+    /// menu stands between View and Window, and the delegate fills it as it opens (`SurfaceMenu.fill`).
     static func make(
-        developer: Bool = false, updates: Bool = false, themes: [ThemeEntry] = [], themesDelegate: NSMenuDelegate? = nil
+        developer: Bool = false, updates: Bool = false, themes: [ThemeEntry] = [], themesDelegate: NSMenuDelegate? = nil,
+        sceneDelegate: NSMenuDelegate? = nil
     ) -> NSMenu {
         let bar = NSMenu()
         bar.addItem(submenu(appMenu(updates: updates, themes: themes, delegate: themesDelegate)))
         bar.addItem(submenu(fileMenu()))
         bar.addItem(submenu(editMenu()))
         bar.addItem(submenu(viewMenu(developer: developer)))
+        if let sceneDelegate {
+            let scene = NSMenu(title: String(localized: "Scene"))
+            scene.identifier = SurfaceMenu.menuIdentifier
+            scene.delegate = sceneDelegate
+            bar.addItem(submenu(scene))
+        }
         let window = windowMenu()
         bar.addItem(submenu(window))
         NSApp.windowsMenu = window

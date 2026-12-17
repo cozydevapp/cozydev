@@ -110,6 +110,24 @@ import Observation
         set { write(newValue.rawValue, "saving") }
     }
 
+    /// Whether the app offers the scene's places outside the terminal: the start at login and the saving mode's line
+    /// about them show only then. Set by the app delegate.
+    @ObservationIgnored var surfacesOffered = false
+    /// Whether the start at login can be changed: never in a run with its own state, which is not the person's app.
+    @ObservationIgnored var loginCanChange = true
+    /// What the system said when the start at login could not be changed, until the next change.
+    private(set) var loginRefusal: String?
+
+    /// Whether the system starts cozydev at login, as it says now.
+    var startsAtLogin: Bool {
+        get { _ = revision; return LoginItem.isOn }
+        set {
+            guard loginCanChange else { return }
+            loginRefusal = LoginItem.set(newValue)
+            revision += 1
+        }
+    }
+
     /// The updater's own setting, read and written by the app delegate's closures; nil for a package without an
     /// updater, which has no Updates row.
     @ObservationIgnored var updateChecks: (read: () -> Bool, write: (Bool) -> Void)?

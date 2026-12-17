@@ -91,6 +91,21 @@ private final class WorldCounter: SceneContent {
         #expect(loose.windowState().window == nil)
     }
 
+    /// The world feed fetches while any scene can be seen: the engine says when the first view is seen and when the
+    /// last is hidden.
+    @Test func theEngineSaysWhenItsLastSeenSceneIsHiddenAndWhenOneIsSeenAgain() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let engine = rig.engine, view = rig.view
+        var told = 0
+        engine.onSeenChange = { told += 1 }
+        view.isWindowVisible = true
+        #expect(engine.anySceneSeen)
+        #expect(told == 1)
+        view.isWindowVisible = false
+        #expect(!engine.anySceneSeen)
+        #expect(told == 2)
+    }
+
     /// A state written by a build from before the surfaces still reads, with no kind and no window number.
     @Test func aStateFromABuildThatSaysNoKindStillReads() throws {
         let old = #"{"number":1,"width":960,"height":600,"motion":"still"}"#

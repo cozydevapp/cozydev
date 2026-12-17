@@ -224,6 +224,7 @@ public final class SceneEngine {
     func viewClosed(_ number: Int) {
         content.viewClosed(number)
         views.removeAll { $0.view == nil }
+        seenMayHaveChanged()
     }
 
     /// Every open window as it last drew, in the order they were made. Like the remote's `status`, it changes
@@ -299,6 +300,22 @@ public final class SceneEngine {
     /// Called on the main thread once every view has the content `replace` put in: whoever makes views by the
     /// content (the surfaces outside the terminal, which show only a glyph theme) hears it with no view of its own.
     public var onContentChange: (() -> Void)?
+
+    /// Whether any view's scene can be seen now: one in a window that macOS says is visible, of a terminal or of a
+    /// place outside it. What only matters while someone looks (the world's fetches) follows it.
+    public private(set) var anySceneSeen = false
+
+    /// Told on the main thread when the first view becomes visible and when the last is hidden.
+    public var onSeenChange: (() -> Void)?
+
+    /// A view was seen or hidden, opened or closed: `anySceneSeen` follows, and is told when it turns.
+    func seenMayHaveChanged() {
+        views.removeAll { $0.view == nil }
+        let seen = views.contains { $0.view?.isSeen == true }
+        guard seen != anySceneSeen else { return }
+        anySceneSeen = seen
+        onSeenChange?()
+    }
 
     /// A content that draws itself has every window draw again when it says it changed (`whenChanged`), so a still
     /// window shows it at once; a content shown no longer redraws nothing.

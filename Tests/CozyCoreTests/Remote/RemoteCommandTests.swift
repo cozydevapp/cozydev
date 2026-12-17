@@ -104,7 +104,7 @@ private func parse(_ line: String) throws -> RemoteCommand {
     for word in [
         "at ", "now", "speed", "pause", "play", "step", "signal", "fish", "commits", "work", "typed", "welcome", "yawn", "conjure", "compact", "tool", "weather", "event", "motion", "guard",
         "hud", "reset", "status", "agents", "restart", "place", "caption", "state", "frames", "front", "size", "once", "update", "swarm <x>", "swarm off",
-        "surface",
+        "surface", "close",
     ] {
         #expect(RemoteCommand.usage.contains(word), "\(word)")
     }
@@ -526,4 +526,12 @@ private func parse(_ line: String) throws -> RemoteCommand {
 @Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
     #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
     #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }
+}
+
+/// `close` closes the terminal window in front as its close button does: how a staging reaches the app's life with no
+/// terminal window. It takes nothing after it and is the app's word, not a recipe's.
+@Test func theRemoteClosesTheTerminalWindowInFront() throws {
+    #expect(try RemoteCommand.parse("close") == .close)
+    #expect(try !RemoteCommand.parse("close").isForRecipes)
+    #expect(throws: RemoteCommandError.self) { try RemoteCommand.parse("close 2") }
 }

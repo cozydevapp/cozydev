@@ -168,6 +168,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// Whether a place outside the terminal is chosen, shown or kept under a theme that is no glyph theme.
     private var placeChosen: Bool { host.map { $0.choice.place != .off } ?? false }
 
+    /// The launch has opened what it opens: from here what is said has its own alert when no terminal window is open.
+    private var launchDone = false
+    /// The menu bar's icon, made at launch only beside the host.
+    private var statusItem: StatusItem?
+
+    /// Whether the Dock icon can go and come back cleanly: ruling P1 of the scene-outside pass (2026-12-17), whose
+    /// probe switched an app between `.regular` and `.accessory` and found its menu bar, windows and status item kept
+    /// each way. Were it false, cozydev would keep its icon always (`AppLife.dockIcon`).
+    static let dockSwitchIsClean = true
+
     /// Whether the work day and the garden count every session (`SceneCompose.countsEverySession`).
     var countsEverySession: Bool {
         SceneCompose.countsEverySession(
@@ -319,6 +329,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
             return self.frontTerminalWindow?.windowNumber ?? 0
         }
+        developer?.closeTerminal = { [weak self] in
+            guard let window = self?.frontTerminalWindow else { return "error: close: there is no terminal window" }
+            // As the close button: a window whose program would be ended asks first.
+            window.performClose(nil)
+            return "ok close"
+        }
         developer?.lookAtDisks = {
             let look = DiskAsker.look()
             return "ok disk \(look.images.count) images, \(look.ours.count) ours, "
@@ -443,7 +459,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
         startUpdates()
         NSApp.mainMenu = MainMenu.make(
-            developer: developer != nil, updates: updates != nil, themes: catalog.entries, themesDelegate: self)
+            developer: developer != nil, updates: updates != nil, themes: catalog.entries, themesDelegate: self,
+            sceneDelegate: surfacesOffered && scene != nil ? self : nil)
         // The items show the keys the config binds, at launch and after every config the terminal is given.
         MainMenu.apply(keys: terminal.menuKey(for:))
         terminal.onConfigChange = { [weak self] in
@@ -462,13 +479,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 environment: environment, home: FileManager.default.homeDirectoryForCurrentUser),
             saves: policy.saves)
         session.snapshot = { [unowned self] in self.sessionState() }
-        if policy.restores, let saved = session.load() {
-            for window in saved.windows where !window.tabs.isEmpty {
-                restoreWindow(window)
-            }
-        }
-        if controllers.isEmpty { openWindow(inheritingFrom: nil) }
+        // The place outside the terminal comes first: a launch that ended with one and no terminal window starts so.
         makeSurfaceHost(policy: policy, environment: environment)
+        let saved = policy.restores ? session.load() : nil
+        let start = AppLife.start(
+            offered: host != nil, choice: host?.choice ?? SurfaceChoice(),
+            savedWindows: saved?.windows.filter { !$0.tabs.isEmpty }.count ?? 0,
+            glyphs: scene?.engine.contentIsGlyphs == true)
+        for window in saved?.windows ?? [] where !window.tabs.isEmpty {
+            restoreWindow(window)
+        }
+        if controllers.isEmpty, start.opensTerminal { openWindow(inheritingFrom: nil) }
+        if start.statusItem, host != nil {
+            statusItem = StatusItem { [weak self] menu in self?.fillStatusMenu(menu) }
+            // Said in every launch, so a run can tell from its log whether the icon was made.
+            Self.log("cozydev: the menu bar's icon is made")
+        }
+        followDockIcon()
+        launchDone = true
         sayUnsaid()
         sayConfigTrouble()
         // A file that launched the app came before this; the adder can be made now that the catalogue is read.
@@ -496,8 +524,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         agents.stopReading()
     }
 
+    /// Ghostty's setting, unless a place outside the terminal is chosen: then the app lives on in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        terminal.quitAfterLastWindowClosed
+        AppLife.quitsAfterLastWindow(setting: terminal.quitAfterLastWindowClosed, placeChosen: placeChosen)
     }
 
     // A click on the Dock icon with no window open opens one, as on any Mac.
@@ -746,6 +775,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private func startFeed() {
         guard !feedStarted else { return }
         feedStarted = true
+        // The world is fetched while any scene is seen, a terminal window's or one outside the terminal; the app's
+        // own occlusion is still heard by the feed and asks the same.
+        if let engine = scene?.engine, let feed {
+            feed.isSeen = { [weak engine] in engine?.anySceneSeen ?? false }
+            engine.onSeenChange = { [weak self, weak engine, weak feed] in
+                guard let engine else { return }
+                if self?.developer != nil {
+                    Self.log("cozydev: a scene is \(engine.anySceneSeen ? "seen" : "hidden"): the world feed follows")
+                }
+                feed?.seenMayHaveChanged()
+            }
+        }
         feed?.start()
     }
 
@@ -794,6 +835,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             return source.fileWins
         }
         model.openConfigFile = { [weak self] in self?.openConfigFile() }
+        model.surfacesOffered = host != nil
+        // A run with its own state is never the person's own app, so it never registers itself at login.
+        model.loginCanChange = !SettingsStore.runOnly(environment: ProcessInfo.processInfo.environment)
         // Only a started updater offers its setting: under `.move` it is never started, and a write would set
         // its schedule going.
         if updates?.started == true {
@@ -834,6 +878,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         }
         lookModel = look
         let made = SettingsWindowController(model: model, look: look)
+        made.onOpenChange = { [weak self] in self?.followDockIcon() }
         settingsWindow = made
         return made
     }
@@ -974,8 +1019,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             ?? controllers.last(where: { !$0.isClosed })?.window
     }
 
+    /// What waits to be said, on the terminal window in front. With none open it waits for one, as in 1.0, unless the
+    /// app offers the places outside the terminal, which may be all that shows: then, once the launch is done, it is
+    /// said in alerts of their own.
     private func sayUnsaid() {
-        guard !unsaid.isEmpty, let window = frontTerminalWindow else { return }
+        guard !unsaid.isEmpty, frontTerminalWindow != nil || (launchDone && host != nil) else { return }
         let notices = unsaid
         unsaid = []
         // A window with a sheet already up queues the next one behind it.
@@ -984,7 +1032,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             alert.alertStyle = .informational
             alert.messageText = notice.message
             if let detail = notice.detail { alert.informativeText = detail }
-            alert.beginSheetModal(for: window)
+            present(alert)
+        }
+    }
+
+    /// An alert as a sheet on the terminal window in front, or as an alert of its own when none is open, on the next
+    /// turn of the run loop so a launch or a menu is never held inside it.
+    func present(_ alert: NSAlert, then: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        if let window = frontTerminalWindow {
+            alert.beginSheetModal(for: window, completionHandler: then)
+            return
+        }
+        DispatchQueue.main.async {
+            let response = alert.runModal()
+            then?(response)
         }
     }
 
@@ -1263,33 +1324,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             // Whether every session counts may have changed with the place: the day and every window follow.
             self.workMayHaveChanged()
             for controller in self.controllers { controller.everySessionMayHaveChanged() }
+            self.followDockIcon()
         }
         self.host = host
-        developer?.chooseSurface = { [weak host] word in
-            guard let host else { return "error: surface: the app shows no scene outside the terminal" }
-            var choice = host.choice
-            switch word {
-            case .off:
-                choice.place = .off
-            case .window(let spot):
-                // A ready place picked anew leaves the frame the window was left in by hand.
-                choice.place = .window
-                choice.spot = spot
-                choice.windowFrame = nil
+        developer?.chooseSurface = { [weak self] word in
+            guard let self, let host = self.host else {
+                return "error: surface: the app shows no scene outside the terminal"
             }
-            host.choose(choice)
+            self.choose(word, in: host)
             let said: String
             switch word {
             case .off: said = "surface off"
             case .window(let spot): said = "surface window \(spot.rawValue)"
             }
-            if choice.place != .off, host.surfaces.isEmpty {
+            if host.choice.place != .off, host.surfaces.isEmpty {
                 return "ok \(said) (kept: the theme is not a glyph theme, so nothing shows)"
             }
             return "ok \(said)"
         }
         // Every session counts from now if a place was kept from the last run.
         if host.choice.place != .off { host.onChange?() }
+    }
+
+    /// The menu's and the remote's one way to choose a place.
+    private func choose(_ word: SurfaceWord, in host: SurfaceHost) {
+        var choice = host.choice
+        switch word {
+        case .off:
+            choice.place = .off
+        case .window(let spot):
+            // A ready place picked anew leaves the frame the window was left in by hand.
+            choice.place = .window
+            choice.spot = spot
+            choice.windowFrame = nil
+        }
+        host.choose(choice)
+    }
+
+    /// The Dock icon follows the ordinary windows open (terminal windows, the settings window and a surface that is
+    /// one), once the app offers the places outside the terminal; a launch without them keeps its icon as in 1.0.
+    /// Coming back asks macOS to make the app active, which it does only after a person's own action.
+    private func followDockIcon() {
+        // Only beside the menu bar's icon, which stays to bring the app back; from the launch's end.
+        guard let host, statusItem != nil else { return }
+        let ordinary = controllers.filter { !$0.isClosed }.count + (settingsWindow?.isOpen == true ? 1 : 0)
+            + host.surfaces.filter(\.isOrdinary).count
+        let shows = AppLife.dockIcon(ordinaryWindows: ordinary, switchIsClean: Self.dockSwitchIsClean)
+        let policy: NSApplication.ActivationPolicy = shows ? .regular : .accessory
+        guard NSApp.activationPolicy() != policy else { return }
+        NSApp.setActivationPolicy(policy)
+        if shows { NSApp.activate() }
+    }
+
+    /// The menu bar icon's menu, made anew as it opens: the scene's places, the theme, a new terminal window, the
+    /// settings and quit.
+    private func fillStatusMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard let host else { return }
+        let scene = NSMenu(title: String(localized: "Scene"))
+        SurfaceMenu.fill(scene, host: host, target: self)
+        let sceneItem = NSMenuItem(title: String(localized: "Scene"), action: nil, keyEquivalent: "")
+        sceneItem.submenu = scene
+        menu.addItem(sceneItem)
+        // The same list as cozydev › Themes, filled by the same delegate as it opens.
+        let themes = NSMenu(title: String(localized: "Theme"))
+        themes.identifier = MainMenu.themesMenuIdentifier
+        themes.delegate = self
+        let themeItem = NSMenuItem(title: String(localized: "Theme"), action: nil, keyEquivalent: "")
+        themeItem.submenu = themes
+        menu.addItem(themeItem)
+        menu.addItem(.separator())
+        let newWindow = NSMenuItem(
+            title: String(localized: "New Terminal Window"), action: #selector(newWindow(_:)), keyEquivalent: "")
+        newWindow.target = self
+        menu.addItem(newWindow)
+        let settings = NSMenuItem(
+            title: String(localized: "Settings…"), action: #selector(showSettings(_:)), keyEquivalent: "")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(
+            title: String(localized: "Quit cozydev"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        quit.target = NSApp
+        menu.addItem(quit)
     }
 
     // MARK: Garden
@@ -1355,6 +1472,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             window.center()
         }
         controllers.append(controller)
+        // The Dock icon is back before the window shows.
+        followDockIcon()
         controller.showWindow(nil)
         // A launch with no scene has no first frame to wait for: its first window starts the questions.
         if scene == nil { startQuestions() }
@@ -1375,6 +1494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // With the last window gone and the app still running, this saves
         // an empty session, so the next launch opens one fresh window.
         sessionDidChange()
+        followDockIcon()
     }
 
     // MARK: Session
@@ -1528,8 +1648,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// What cozydev could not use of the config, in a sheet on the front window (a plain launch only), once.
     private func sayConfigTrouble() {
-        guard let lines = configTrouble.toSay(configSource.trouble, sheets: saysInSheets),
-              let window = frontTerminalWindow else { return }
+        guard frontTerminalWindow != nil || (launchDone && host != nil),
+              let lines = configTrouble.toSay(configSource.trouble, sheets: saysInSheets) else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = String(localized: "cozydev could not use some of its config")
@@ -1545,7 +1665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         alert.accessoryView = scroll
         alert.addButton(withTitle: String(localized: "OK"))
         alert.addButton(withTitle: String(localized: "Open Config File"))
-        alert.beginSheetModal(for: window) { [weak self] response in
+        present(alert) { [weak self] response in
             if response == .alertSecondButtonReturn { self?.openConfigFile() }
         }
     }
@@ -1557,6 +1677,10 @@ extension AppDelegate: NSMenuDelegate {
     /// The Themes menu shows what the app knows as it opens and never waits: the folder is read again behind it,
     /// and a change shows at the next opening.
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu.identifier == SurfaceMenu.menuIdentifier, let host {
+            SurfaceMenu.fill(menu, host: host, target: self)
+            return
+        }
         guard menu.identifier == MainMenu.themesMenuIdentifier else { return }
         MainMenu.fillThemes(menu, bundled: catalog.entries, own: catalog.own, previewing: previewing)
         ownThemesAsked = true
@@ -1570,5 +1694,27 @@ extension AppDelegate: NSMenuDelegate {
         action: UnsafeMutablePointer<Selector?>
     ) -> Bool {
         false
+    }
+}
+
+// MARK: The scene's menu
+
+extension AppDelegate: SurfaceMenuActions {
+    @objc func chooseSceneOff(_ sender: Any?) {
+        guard let host else { return }
+        choose(.off, in: host)
+    }
+
+    @objc func chooseSceneWindow(_ sender: Any?) {
+        guard let host, let raw = (sender as? NSMenuItem)?.representedObject as? String,
+              let spot = SurfaceChoice.Spot(rawValue: raw) else { return }
+        choose(.window(spot), in: host)
+    }
+
+    @objc func toggleSceneOnTop(_ sender: Any?) {
+        guard let host else { return }
+        var choice = host.choice
+        choice.onTop = !choice.keepsOnTop
+        host.choose(choice)
     }
 }
