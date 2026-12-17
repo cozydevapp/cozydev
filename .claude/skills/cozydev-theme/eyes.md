@@ -122,8 +122,8 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   after two alignment faults in the tool were found and fixed: noon 4 of 4, tea-break 4 of 4, 48 consecutive frames
   48 of 48 and tea-then-asking with a word in the middle 5 of 5 within tolerance. So a difference in a shot is a
   difference in what is drawn, not in the tool's way of drawing; the run is the app's.
-- `remote frames <n>` (1 to 720; 720 are about 30 s and 152 MB at 960 × 600) keeps the next frames the app shows in
-  a folder under its state folder, a row of numbers and a picture of each, and `frames <folder> --out <dir>` makes
+- `remote frames <n> [<view>]` (1 to 720; 720 are about 30 s and 152 MB at 960 × 600) keeps the next frames the app
+  shows (its lowest-numbered view, or the one named by its number or kind) in a folder under its state folder, a row of numbers and a picture of each, and `frames <folder> --out <dir>` makes
   them whole frames: a ride or a hand-over seen tick by tick in the app, where `clip` is the tool's. It costs about
   0.04 ms of scene GPU a frame and the app's CPU from 12 % to 35 % while it runs.
 - For a glyph theme the tool has its own film: `shot <theme folder> --film --from <s> --to <s> [--every <ticks>] --out <folder>`
@@ -170,6 +170,23 @@ then the whole report only for what they point at. A relative `scene` or `out` i
 was started in. A page's moving clip is a moving PNG up to 30 s and an
 mp4 up to 300 s, at most 256 MB; one it could not make, the page says so at its cell. A ride is still seen best whole
 in the app (`stage`).
+
+## A scene outside the terminal
+
+A theme is shown with no text, too: in a window of its own (in a corner, on half the screen or the whole of it), as a
+panel beside another app's window, or as the desktop background. A tall narrow shape shows what a wide window hides
+(a motif cut at the top, a strip with nothing in it, a density that turns coarse), so a theme is looked at in
+`--size panel --text-right none` and `--size corner --text-right none` before it is called done, as in the terminal's
+own sizes. The shapes are names `--size` takes beside `full`: `corner` (420 × 280), `half` (half of `full`'s width by its
+height) and `panel` (320 × 876); `--text-right none` is a window with no text, where a shot without the flag gets the
+terminal's edge for its size. A shape does not take the text away by itself: say both.
+
+```bash
+cozydev-theme shot Themes/<name> --size panel --text-right none --out panel.png
+cozydev-theme shot Themes/<name> --size corner --text-right none --out corner.png
+```
+
+A moment says the same with `"textRight": "none"`.
 
 ## The rules of a picture
 

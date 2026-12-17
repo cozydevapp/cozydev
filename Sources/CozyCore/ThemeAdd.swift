@@ -51,7 +51,8 @@ extension ThemeFolder {
     /// Off the main thread. Reads and judges `file`; writes nothing.
     /// `gate` judges a file that is new or replaces a theme, and answers a sentence of its own when it refuses it;
     /// it is not asked for a file the reader refuses, nor for one that already lies in the folder.
-    public func judge(_ file: URL, bundled: Set<String>, environment: [String: String],
+    /// `pinned`: the stored preview pins the theme in this run, so, as under COZYDEV_THEME, nothing is added.
+    public func judge(_ file: URL, bundled: Set<String>, environment: [String: String], pinned: Bool = false,
                       gate: (SceneDoc) -> String? = { _ in nil })
         -> Result<ThemeAddition, ThemeRefusal>
     {
@@ -63,6 +64,7 @@ extension ThemeFolder {
         if let named = environment["COZYDEV_THEME"], !named.isEmpty {
             return refuse("COZYDEV_THEME names the theme in this run, so no theme is added")
         }
+        if pinned { return refuse("the stored preview shows the theme in this run, so no theme is added") }
 
         // The user chose this file, so a link to a plain file is theirs to choose and is followed; but not one that
         // lies in the themes folder, whose files are never read through a link anywhere else.
@@ -227,6 +229,7 @@ public final class ThemeAdder {
     private let folder: ThemeFolder
     private let bundled: Set<String>
     private let environment: [String: String]
+    private let pinned: Bool
     private let queue: DispatchQueue
     private let gate: @Sendable (SceneDoc) -> String?
     private var waiting: [URL] = []
@@ -241,7 +244,8 @@ public final class ThemeAdder {
     /// From a file's judging until the last file waiting is done with.
     public private(set) var isBusy = false
 
-    public init(folder: ThemeFolder, bundled: Set<String>, environment: [String: String],
+    /// `pinned`: the stored preview pins the theme for the whole run, so every file is refused.
+    public init(folder: ThemeFolder, bundled: Set<String>, environment: [String: String], pinned: Bool = false,
                 queue: DispatchQueue = .global(qos: .userInitiated),
                 gate: @escaping @Sendable (SceneDoc) -> String? = { _ in nil })
     {
@@ -249,6 +253,7 @@ public final class ThemeAdder {
         self.folder = folder
         self.bundled = bundled
         self.environment = environment
+        self.pinned = pinned
         self.queue = queue
     }
 
@@ -260,7 +265,7 @@ public final class ThemeAdder {
 
     /// The remote's way: judged and written on the caller's thread with no question; `onAdded` is called.
     public func addNow(_ file: URL) -> Result<ThemeEntry, ThemeRefusal> {
-        switch folder.judge(file, bundled: bundled, environment: environment, gate: gate) {
+        switch folder.judge(file, bundled: bundled, environment: environment, pinned: pinned, gate: gate) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let addition):
             switch Self.write(addition, to: folder, file: file) {
@@ -276,9 +281,9 @@ public final class ThemeAdder {
         guard !waiting.isEmpty else { isBusy = false; return }
         isBusy = true
         let file = waiting.removeFirst()
-        let (folder, bundled, environment, gate) = (self.folder, self.bundled, self.environment, self.gate)
+        let (folder, bundled, environment, pinned, gate) = (self.folder, self.bundled, self.environment, self.pinned, self.gate)
         queue.async { [weak self] in
-            let result = folder.judge(file, bundled: bundled, environment: environment, gate: gate)
+            let result = folder.judge(file, bundled: bundled, environment: environment, pinned: pinned, gate: gate)
             Self.onMain { self?.judged(result, file: file) }
         }
     }

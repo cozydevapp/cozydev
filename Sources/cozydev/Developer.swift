@@ -93,6 +93,11 @@ final class DeveloperTools {
     /// The app's one way of looking at the mounted disk images as its first start from Applications would, asking
     /// nothing and writing nothing: the remote's line. Set by the app delegate.
     var lookAtDisks: (() -> String)?
+    /// The app's one way of choosing the scene's place outside the terminal, as its menu does: it answers the
+    /// remote's line. Set by the app delegate when the app offers the places; without it the word is refused.
+    var chooseSurface: ((SurfaceWord) -> String)?
+    /// The remote's `close`: the terminal window in front closed as its close button closes it, and the reply.
+    var closeTerminal: (() -> String)?
     /// A reload or a restart has put a scene in, perhaps in place of the ink a launch waited in: the app starts the
     /// world feed if no scene has asked for it yet.
     var onSceneShown: (() -> Void)?
@@ -423,12 +428,21 @@ final class DeveloperTools {
             guard let configure else { return "error: config: the app takes no config" }
             return configure(key, value)
         }
+        // Answered here: the place is the app's, not the scene's.
+        if case .surface(let word) = command {
+            guard let chooseSurface else { return "error: surface: the app shows no scene outside the terminal" }
+            return chooseSurface(word)
+        }
+        // Answered here: it closes a terminal window, which is the app's, not the scene's.
+        if command == .close {
+            return closeTerminal?() ?? "error: close: there is no terminal window"
+        }
         // Answered here, as `state` is: they act on a window, not on the scene.
         if command == .front { return front() }
         if case .size(let width, let height, let window) = command { return size(width: width, height: height, window: window) }
         // Answered before the overrides, as `state` is: the general path's refresh would redraw every layer.
-        if case .frames(let count) = command {
-            return engine?.capture(frames: count) ?? "error: no scene: the windows show plain ink"
+        if case .frames(let count, let view) = command {
+            return engine?.capture(frames: count, view: view) ?? "error: no scene: the windows show plain ink"
         }
         if command == .reset { engine?.endCapture("reset") }
         let moment = RemoteMoment(real: Date(), live: liveDate(Date()), engine: engine?.now() ?? 0)
@@ -502,9 +516,11 @@ final class DeveloperTools {
     /// A locked screen, or a window that is still not shown, is an error, never an `ok` for nothing. `size` needs no
     /// such refusal: the frame is set and read back whether the screen is locked or not.
     private func front() -> String {
-        guard let (number, view) = engine?.view(numbered: nil), let window = view.window else {
+        // Without a number, the lowest-numbered terminal window: a surface restored before it does not stand in.
+        guard let (number, view) = engine?.view(numbered: nil, kind: .terminal), let window = view.window else {
             return "error: front: there is no window"
         }
+        if let refusal = Self.notOrdinary(view, number: number, word: "front") { return refusal }
         // Read when the word arrives: a locked screen shows no app in front.
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         if let refusal = WindowRefusal.front(session: session) { return refusal }
@@ -520,9 +536,12 @@ final class DeveloperTools {
     /// `size`: the window made so that its scene is `width` × `height` points, its top left corner kept. A window in
     /// full screen keeps its size and says so.
     private func size(width: Int, height: Int, window number: Int?) -> String {
-        guard let (number, view) = engine?.view(numbered: number), let window = view.window else {
+        guard let (number, view) = engine?.view(numbered: number, kind: number == nil ? .terminal : nil),
+              let window = view.window
+        else {
             return "error: size: there is no window\(number.map { " \($0)" } ?? "")"
         }
+        if let refusal = Self.notOrdinary(view, number: number, word: "size") { return refusal }
         if window.styleMask.contains(.fullScreen) { return "error: size: the window is full screen" }
         // The scene fills the window's content, the title bar included; the frame grows by what the scene lacks.
         let scene = view.bounds.size
@@ -532,11 +551,22 @@ final class DeveloperTools {
         frame.size.height += taller
         frame.origin.y -= taller
         window.setFrame(frame, display: true)
+        // A scene window sized by the remote was not left there by hand: its frame is not kept for the next start.
+        (window.delegate as? SceneWindowSurface)?.frameLaidByTheApp()
         let now = view.bounds.size
         guard now == CGSize(width: width, height: height) else {
             return "error: size: the window's scene is \(Int(now.width))x\(Int(now.height)) points, not \(width)x\(height)"
         }
         return "ok size \(width)x\(height) (window \(number))"
+    }
+
+    /// The refusal of a word that acts on an ordinary window, for a view whose surface is none: a panel or a
+    /// background lays itself out where its place says.
+    private static func notOrdinary(_ view: SceneView, number: Int, word: String) -> String? {
+        switch view.kind {
+        case .terminal, .window: return nil
+        case .panel, .background: return "error: \(word): view \(number) is a \(view.kind.rawValue): its size is its own"
+        }
     }
 
     // MARK: The menu

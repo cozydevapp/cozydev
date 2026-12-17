@@ -34,9 +34,11 @@ protocol TerminalWindowOwner: AnyObject {
     var agents: AgentStore { get }
     /// The day's garden, the same for every window.
     var garden: GardenStore { get }
-    /// Today's commits made outside any tab, which grow a glyph theme's garden while its scene follows every agent;
-    /// the man's garden never sees them.
+    /// Today's commits made outside any tab, which grow a glyph theme's garden while every session counts; the man's
+    /// garden never sees them.
     var outsideCommits: Int { get }
+    /// Whether the work day and the garden count every session on the Mac, not only the tabs' (`SceneCompose`).
+    var countsEverySession: Bool { get }
     /// The work day, the same for every window.
     var workDay: WorkDayStore { get }
     /// Where the settings window's choices live, which an open window follows.
@@ -94,11 +96,10 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
     /// opens, closes or moves. A new tenth from before it is not passed on (`SceneSignals.tenthSeen`).
     private var selectedTab: Tab.ID?
     private var selectedSince: Date?
-    /// While the scene follows every agent: the front's key, and since when it has been the front. A new tenth or an
-    /// event from before it is not passed on.
-    private var frontKey: String?
-    private var frontSince: Date?
-    /// When the newest commit outside any tab came, for a glyph scene that follows every agent.
+    /// While the scene follows every agent: since when the front has been the front. A new tenth or an event from
+    /// before it is not passed on.
+    private var front = FrontTrack()
+    /// When the newest commit outside any tab came, for a glyph scene where every session counts.
     private var outsideCommitAt: Date?
     private var activeObservers: [NSObjectProtocol] = []
     /// Which wait gets the fireflies' event and what light each tab shows, and
@@ -287,8 +288,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
             guard let self else { return }
             self.layoutText()
             // A new front is chosen from now: a tenth or an event from before the theme came is no new one.
-            self.frontKey = nil
-            self.frontSince = nil
+            self.front = FrontTrack()
             self.updateSceneSignals()
             self.windowOwner?.sceneContentChanged()
         }
@@ -661,8 +661,7 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
     /// What the scene follows was changed in the settings: it is asked again at once, from a front not yet chosen.
     private func sourceChanged() {
         guard !isClosed, let sceneView else { return }
-        frontKey = nil
-        frontSince = nil
+        front = FrontTrack()
         // The man's themes follow the window's tabs whatever the choice, so their signals did not change.
         if !updateSceneSignals(), sceneView.contentIsGlyphs { sceneView.signalsChanged() }
     }
@@ -684,6 +683,13 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
 
     /// The work day began or stopped counting, or turned: the window's signals carry the app's.
     func workDayChanged() {
+        guard !isClosed else { return }
+        updateSceneSignals()
+    }
+
+    /// Whether the day and the garden count every session may have changed (`TerminalWindowOwner.countsEverySession`):
+    /// the garden is laid in afresh, and the scene is asked again if it differs.
+    func everySessionMayHaveChanged() {
         guard !isClosed else { return }
         updateSceneSignals()
     }
@@ -738,38 +744,30 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
         guard let sceneView, !isClosed, Debug.sceneSignals == nil, let owner = windowOwner else { return false }
         let agents = owner.agents
         let now = Date()
-        let everyAgent = followsEveryAgent
         var next: SceneSignals
-        if everyAgent {
+        if followsEveryAgent {
             let views = agents.views(at: now)
-            let front = AgentSum.front(of: views)
-            if front?.key != frontKey {
-                frontKey = front?.key
-                frontSince = now
-            }
-            next = AgentSum.signals(views, frontSince: frontSince, at: now)
+            next = AgentSum.signals(views, frontSince: front.since(AgentSum.front(of: views), at: now), at: now)
         } else {
             next = tabSignals(in: sceneView, agents: agents, at: now)
         }
-        // The garden's, which a glyph scene that follows every agent sees grow by commits outside any tab too.
-        let outside = everyAgent ? owner.outsideCommits : 0
-        next.commits = min(owner.garden.commits + outside, GardenState.full)
+        // The app's part: the garden, which a glyph scene sees grow by commits outside any tab where every session
+        // counts, the moments and the day. The welcome is this window's.
+        let app = AppSignals(
+            gardenCommits: owner.garden.commits, outsideCommits: owner.outsideCommits,
+            commitAt: commitAt, outsideCommitAt: outsideCommitAt,
+            typedAt: agents.typedAt, welcomeAt: welcomeAt, workDay: owner.workDay.state)
+        SceneCompose.finish(&next, everySession: owner.countsEverySession && sceneView.contentIsGlyphs, app: app)
         // An empty garden has no newest commit: yesterday's moment goes with yesterday's garden.
         if next.commits == 0 {
             commitAt = nil
             outsideCommitAt = nil
         }
-        next.commitAt = everyAgent && outside > 0 ? [commitAt, outsideCommitAt].compactMap { $0 }.max() : commitAt
-        next.typedAt = agents.typedAt
-        next.welcomeAt = welcomeAt
-        owner.workDay.state.signals(into: &next)
-        guard next != sceneSignals else { return false }
         // The stamps a glyph theme's numbers are worked out from move on every hook event: a scene that reads no
-        // number is not asked again for them alone, so a still window is not looked at for nothing.
-        let asks = sceneView.contentReadsNumbers || !next.differsOnlyInNumbers(from: sceneSignals)
+        // number is not asked again for them alone (`SceneView.offer`).
+        let previous = sceneSignals
         sceneSignals = next
-        if asks { sceneView.signalsChanged() }
-        return asks
+        return sceneView.offer(next, after: previous)
     }
 
     /// The window's own tabs' signals, as before the sum: the selected tab's, or the beckon of the background tab the

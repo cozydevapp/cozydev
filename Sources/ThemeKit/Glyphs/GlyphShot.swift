@@ -97,11 +97,11 @@ public enum GlyphShot {
     }
 
     /// The window as the app draws it: the options with the text's edge the app gives a window of their size
-    /// (`StudioRun.textRight`) when they give none, and the scale that window asks for (`GlyphFit.desired`), at which
+    /// (`StudioRun.textRight`) when they give none and do not say there is no text, and the scale that window asks for (`GlyphFit.desired`), at which
     /// a bake runs the density the window shows.
     public static func window(_ options: ShotOptions) -> (options: ShotOptions, wanted: Double) {
         var options = options
-        if options.textRight == nil {
+        if options.textRight == nil, !options.noText {
             options.textRight = StudioRun.textRight(
                 width: options.width, height: options.height, given: nil, glyphs: true)
         }

@@ -64,6 +64,18 @@ public final class SceneView: NSView {
         didSet { if isWindowInFront != oldValue { update() } }
     }
 
+    /// The view is a surface outside the terminal, and moves as the saving mode `full` lets it whatever mode
+    /// is chosen. Set by the surface's owner; a terminal window's view leaves it false.
+    public var isOutside = false {
+        didSet { if isOutside != oldValue { update() } }
+    }
+
+    /// What carries this view: a terminal window's unless a surface outside the terminal says otherwise. The
+    /// remote's `state` tells it.
+    public var kind: SurfaceKind = .terminal
+    /// The other app's window a panel's view stands beside, by its system number, for the remote's `state`.
+    public var follows: Int?
+
     /// Called on the main thread with the motion this view applies (the
     /// policy's wish, then the guard's) whenever it differs from the last one
     /// reported, and once when the closure is assigned. Things drawn outside
@@ -142,6 +154,18 @@ public final class SceneView: NSView {
         // Unless every layer moves anyway: in the alarm too, which the change may end.
         if !motion.movesEveryLayer { schedule.invalidateAll() }
         update()
+    }
+
+    /// New signals for this view after the ones it was given last: unless they are the same, the scene is asked
+    /// again (`signalsChanged()`), except when they differ only in the stamps the numbers are worked out from and the
+    /// content reads no number, so a still scene is not looked at for nothing. The owner keeps `next` as what
+    /// `signals` gives before it offers it. True when the scene was asked.
+    @discardableResult
+    public func offer(_ next: SceneSignals, after previous: SceneSignals) -> Bool {
+        guard next != previous else { return false }
+        let asks = contentReadsNumbers || !next.differsOnlyInNumbers(from: previous)
+        if asks { signalsChanged() }
+        return asks
     }
 
     /// The Mac woke from sleep. A run loop timer can fire as late as the
@@ -248,6 +272,8 @@ public final class SceneView: NSView {
 
     /// What the policy wants before the guard, which the engine's guard reads.
     private(set) var wantsMotion = false
+    /// Whether the view was in a window macOS says is visible when it last decided its motion.
+    private(set) var isSeen = false
     private var motion = SceneMotion.hidden
     /// The `still` and `light` the layers were last drawn with. A change of
     /// either redraws every layer: a still image has its own man and sea,
@@ -326,18 +352,7 @@ public final class SceneView: NSView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
-            if link == nil {
-                let link = displayLink(target: self, selector: #selector(step(_:)))
-                link.isPaused = true
-                link.add(to: .main, forMode: .common)
-                self.link = link
-            }
-            if flyLink == nil {
-                let link = displayLink(target: self, selector: #selector(flyStep(_:)))
-                link.isPaused = true
-                link.add(to: .main, forMode: .common)
-                flyLink = link
-            }
+            makeLinks()
             metalLayer.contentsScale = window?.backingScaleFactor ?? 2
             syncDrawableSize()
         } else {
@@ -348,6 +363,34 @@ public final class SceneView: NSView {
             flyLink = nil
         }
         update()
+    }
+
+    /// The display links made afresh, paused until `update` sets them going. A link made by a view can stop ticking
+    /// for good after its screen slept and woke under the same display number, bound to a display that is gone, so
+    /// a surface that stands for days asks for new ones whenever it is seen again.
+    public func remakeLink() {
+        guard window != nil else { return }
+        link?.invalidate()
+        link = nil
+        flyLink?.invalidate()
+        flyLink = nil
+        makeLinks()
+        update()
+    }
+
+    private func makeLinks() {
+        if link == nil {
+            let link = displayLink(target: self, selector: #selector(step(_:)))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        if flyLink == nil {
+            let link = displayLink(target: self, selector: #selector(flyStep(_:)))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            flyLink = link
+        }
     }
 
     /// The grids from the bounds, the layer on the base grid at the top left.
@@ -462,7 +505,12 @@ public final class SceneView: NSView {
         }
         var inputs = engine.system.inputs
         inputs.windowVisible = isWindowVisible && window != nil
+        if inputs.windowVisible != isSeen {
+            isSeen = inputs.windowVisible
+            engine.seenMayHaveChanged()
+        }
         inputs.windowInFront = isWindowInFront
+        inputs.outside = isOutside
         var could = inputs
         could.windowVisible = true
         could.alarmMoving = true
@@ -1271,9 +1319,18 @@ public final class SceneView: NSView {
     /// What the caption says, nil while there is none.
     var captionText: String? { caption?.text }
 
+    /// The scale a glyph theme is drawn at in a view `height` points high and wide enough not to bind, on this
+    /// view's screen; nil for a scene that is no glyph theme.
+    public func glyphScale(forHeight height: Double) -> Double? {
+        let content = engine.content
+        guard let glyphs = ((content as? LoadedScene)?.content ?? content) as? GlyphScene else { return nil }
+        let screen = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return glyphs.scale(forHeight: height, pixelsPerPoint: min(glyphs.pixelsPerPoint, Double(screen)))
+    }
+
     // MARK: State
 
-    /// The window as the app's `state` tells it: its number, its base grid, its text's right edge, its motion, and
+    /// The window as the app's `state` tells it: what carries it and its window's number, its number, its base grid, its text's right edge, its motion, and
     /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`), or a glyph scene's
     /// state when it is one.
     func windowState() -> AppState.WindowState {
@@ -1281,7 +1338,8 @@ public final class SceneView: NSView {
         let inner = (content as? LoadedScene)?.content ?? content
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
-            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number))
+            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number),
+            kind: kind.rawValue, window: window?.windowNumber, follows: follows)
     }
 
     // MARK: Stats

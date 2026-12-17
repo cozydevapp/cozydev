@@ -394,7 +394,7 @@ public enum GlyphStudio {
     /// `GlyphMomentRun`, and sets the two side by side as a scene's shot is (`Studio.compared`): `app-<s>.png`,
     /// `tool-<s>.png`, `outline-<s>.png` and the largest regions' `pair-<s>-<n>.png` go into `out`, or a fresh folder.
     public static func stage(
-        folder: URL, moment name: String, socket: String, app: String?, window: Int?, end: Bool, anyway: Bool,
+        folder: URL, moment name: String, socket: String, app: String?, window: ViewPick?, end: Bool, anyway: Bool,
         shots: [Double] = [], out: URL? = nil, idle: @escaping () -> Double = { Quiet.idleSeconds() }
     ) throws -> StudioOutput {
         if !shots.isEmpty, app == nil {
@@ -451,29 +451,62 @@ public enum GlyphStudio {
         lines += Studio.agentLines(record, moment: moment)
         lines += record.unsent.map { "step \($0) was not sent: the play ended first" }
         lines += record.expectations.map { "expect[\($0.index)] \($0.verdict): \($0.detail)" }
+        var into: URL?
+        if !shots.isEmpty {
+            into = out ?? GlyphStudio.freshFolder("stage")
+            try FileManager.default.createDirectory(at: into!, withIntermediateDirectories: true)
+        }
+        let state = URL(fileURLWithPath: socket).deletingLastPathComponent()
+        let size = "\(record.size[0])x\(record.size[1])"
+        return try staged(record: record, moment: moment, lines: lines, notes: notes, shots: shots, end: end) { shot in
+            try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into!) { aligned, tick in
+                let baked = try GlyphBake.theme(
+                    folder: folder, loopTicks: tick...tick,
+                    wanted: try GlyphMoments.wanted(aligned, size: size, textRight: aligned.textRight))
+                let run = try GlyphMomentRun(moment: aligned, theme: baked, size: size, textRight: aligned.textRight)
+                return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
+            }
+        }
+    }
+
+    /// A glyph staging's answer once the play is over: `lines` so far (the play and its expectations), then each shot
+    /// the play kept, taken by `take`, the shots asked that the play ended before, and whether the remote was reset.
+    /// The exit is 1 when an expectation failed, a step gave up or was not sent, an agent's step did not run, or a
+    /// shot could not be taken.
+    static func staged(
+        record: StageRecord, moment: Moment, lines start: [String], notes: [String], shots: [Double], end: Bool,
+        take: (StageShot) throws -> (Studio.ShotVerdict, [Picture])
+    ) throws -> StudioOutput {
+        var lines = start
         var verdicts: [Studio.ShotVerdict] = []
         var pictures: [Picture] = []
+        var shotFailed = false
         if !shots.isEmpty {
-            let into = out ?? GlyphStudio.freshFolder("stage")
-            try FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
-            let state = URL(fileURLWithPath: socket).deletingLastPathComponent()
-            let size = "\(record.size[0])x\(record.size[1])"
             // An agent's moment is not run in the tool, so `Studio.shot` never asks the tool for its picture.
             if moment.isAgents { lines.append("shots: \(Studio.agentShots)") }
             for shot in record.shots {
-                let (verdict, made) = try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into) {
-                    aligned, tick in
-                    let baked = try GlyphBake.theme(
-                        folder: folder, loopTicks: tick...tick,
-                        wanted: try GlyphMoments.wanted(aligned, size: size, textRight: aligned.textRight))
-                    let run = try GlyphMomentRun(moment: aligned, theme: baked, size: size, textRight: aligned.textRight)
-                    return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
+                // A shot that cannot be taken or compared is its own line and fails the play; the expectations judged
+                // above and the other shots stay.
+                do {
+                    let (verdict, made) = try take(shot)
+                    // A shot asked for and never compared (the capture had not ended, no frame, pictures of two sizes)
+                    // judged nothing: it fails the play as a thrown one does. An agent's moment has no tool picture.
+                    if verdict.meanDeltaE == nil, !moment.isAgents { shotFailed = true }
+                    verdicts.append(verdict)
+                    pictures += made
+                    lines.append(verdict.line)
+                } catch {
+                    shotFailed = true
+                    let line = "shot \(Moments.plain(shot.asked)) s: could not be compared: \(error) (was the app started "
+                        + "with app start --surface for the surface it shows? it holds only the densities that start baked)"
+                    verdicts.append(Studio.ShotVerdict(
+                        asked: shot.asked, folder: shot.folder, index: nil, tick: nil, motion: nil, nothingNew: false,
+                        within: nil, meanDeltaE: nil, worstTileDeltaE: nil, regions: nil, line: line))
+                    lines.append(line)
                 }
-                verdicts.append(verdict)
-                pictures += made
-                lines.append(verdict.line)
             }
             for asked in shots.sorted() where !record.shots.contains(where: { $0.asked == asked }) {
+                shotFailed = true
                 lines.append("shot \(Moments.plain(asked)) s: not asked: the play ended first")
             }
             lines += pictures.map { "\($0.path)  \($0.line)" }
@@ -487,7 +520,7 @@ public enum GlyphStudio {
             var record: StageRecord, ended: Bool, notes: [String], shots: [Studio.ShotVerdict], pictures: [Picture]
         }
         let failed = record.expectations.contains { $0.judged && !$0.holds } || !record.gaveUp.isEmpty || !record.unsent.isEmpty
-            || record.agentSent.contains { $0 == nil }
+            || record.agentSent.contains { $0 == nil } || shotFailed
         return StudioOutput(
             text: lines.joined(separator: "\n"),
             json: try Studio.json(Output(record: record, ended: end, notes: notes, shots: verdicts, pictures: pictures)),

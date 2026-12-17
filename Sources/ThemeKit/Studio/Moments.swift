@@ -250,6 +250,7 @@ public enum Moments {
             (options.text, "--text"), (options.everyday, "--everyday"),
         ] where on { flags.append(flag) }
         if let right = options.textRight { flags += ["--text-right", plain(right)] }
+        if options.noText { flags += ["--text-right", "none"] }
         return flags.joined(separator: " ")
     }
 

@@ -408,10 +408,17 @@ extension AppState {
         /// hold, the wind, and `shows:` and `playing:` for its layers. Nil for any other scene, before the first frame,
         /// and from a build that does not say.
         public var glyphs: [String]?
+        /// What carries the view, "terminal", "window", "panel" or "background" (`SurfaceKind`), and the system's
+        /// number of its window; both nil from a build that does not say, and the number for a view in no window.
+        public var kind: String?
+        public var window: Int?
+        /// The system's number of the other app's window a panel follows; nil for any other view, while the panel
+        /// follows none, and from a build that does not say.
+        public var follows: Int?
 
         public init(
             number: Int, width: Int, height: Int, textRight: Double?, motion: String, scene: SceneState?,
-            mark: String? = nil, glyphs: [String]? = nil
+            mark: String? = nil, glyphs: [String]? = nil, kind: String? = nil, window: Int? = nil, follows: Int? = nil
         ) {
             self.number = number
             self.width = width
@@ -421,6 +428,9 @@ extension AppState {
             self.scene = scene
             self.mark = mark
             self.glyphs = glyphs
+            self.kind = kind
+            self.window = window
+            self.follows = follows
         }
     }
 }

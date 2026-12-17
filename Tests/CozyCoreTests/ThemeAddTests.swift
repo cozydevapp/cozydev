@@ -225,6 +225,14 @@ private extension Result {
         #expect(refusal.reason.contains("COZYDEV_THEME"))
     }
 
+    @Test func nothingIsAddedWhileTheStoredPreviewPinsTheTheme() throws {
+        // As with COZYDEV_THEME: a file opened from Finder does not join the folder behind a pinned theme.
+        let root = try Root()
+        let file = try root.file("skogen.cozytheme", Root.theme(named: "skogen"))
+        let refusal = try #require(root.folder.judge(file, bundled: [], environment: [:], pinned: true).failure)
+        #expect(refusal.reason.contains("preview"))
+    }
+
     @Test func aThemeOpenedFromTheFolderItselfIsAlreadyThere() throws {
         let root = try Root()
         try root.lay("skogen", Root.theme(named: "other", titled: "Skogen"))
@@ -296,9 +304,10 @@ extension ThemeAddTests {
             var question: ((Bool) -> Void)?
             var refusal: (() -> Void)?
 
-            init(asks: Bool = true, gate: @escaping @Sendable (SceneDoc) -> String? = { _ in nil }) throws {
+            init(asks: Bool = true, pinned: Bool = false, gate: @escaping @Sendable (SceneDoc) -> String? = { _ in nil }) throws {
                 root = try Root()
-                adder = ThemeAdder(folder: root.folder, bundled: [], environment: [:], queue: queue, gate: gate)
+                adder = ThemeAdder(
+                    folder: root.folder, bundled: [], environment: [:], pinned: pinned, queue: queue, gate: gate)
                 if asks {
                     adder.ask = { [unowned self] addition, answer in
                         asked.append(addition)
@@ -338,6 +347,14 @@ extension ThemeAddTests {
             func good(_ id: String, file: String? = nil) throws -> URL {
                 try root.file(file ?? "\(id).cozytheme", Root.theme(named: id))
             }
+        }
+
+        @Test func aFileOpenedFromFinderUnderAPinnedPreviewIsRefusedNotAsked() throws {
+            let rig = try Rig(pinned: true)
+            rig.adder.add([try rig.good("a")])
+            rig.drain()
+            #expect(rig.asked.isEmpty)
+            #expect(rig.told.first?.reason.contains("preview") == true)
         }
 
         @Test func eachFileIsAskedAboutInTurn() throws {

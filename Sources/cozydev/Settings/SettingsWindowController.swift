@@ -92,6 +92,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         let opening = activation == nil
         if opening {
             model.start()
+            // Counted as open from here, so the Dock icon is back before the window shows.
+            defer { onOpenChange?() }
             activation = NotificationCenter.default.addObserver(
                 forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
             ) { [weak self] _ in
@@ -160,7 +162,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         activation = nil
         look.hide()
         model.stop()
+        onOpenChange?()
     }
+
+    /// Whether the window is open, from `show` until it closes: an ordinary window, which keeps the Dock icon.
+    var isOpen: Bool { activation != nil }
+    /// The window opened or closed.
+    var onOpenChange: (() -> Void)?
 }
 
 /// Tells its window which pane was chosen in the toolbar.

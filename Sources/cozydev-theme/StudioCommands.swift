@@ -595,12 +595,12 @@ func runJobs(_ arguments: [String]) -> Never {
     }
 }
 
-/// `cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway] [--json]`.
+/// `cozydev-theme stage <theme folder or scene file> <moment> [--window <n>|terminal|window|panel|background] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway] [--json]`.
 func runStage(_ arguments: [String]) -> Never {
     var rest = arguments
     guard rest.count >= 2, !rest[0].hasPrefix("--"), !rest[1].hasPrefix("--") else { failMissing() }
     let theme = rest.removeFirst(), moment = rest.removeFirst()
-    var window: Int?, compare = false, end = false, json = false, anyway = false, app: String?, out: String?
+    var window: ViewPick?, compare = false, end = false, json = false, anyway = false, app: String?, out: String?
     var values: [String: String] = [:]
     var shots: [Double] = []
     while !rest.isEmpty {
@@ -611,9 +611,14 @@ func runStage(_ arguments: [String]) -> Never {
             rest.removeFirst()
             addValue(value, to: &values, flag, "stage")
         case "--window":
-            guard let value = rest.first, !value.hasPrefix("--") else { fail("stage: --window takes a number", code: 2) }
+            guard let value = rest.first, !value.hasPrefix("--") else {
+                fail("stage: --window takes a window's number or a kind (terminal, window, panel, background)", code: 2)
+            }
             rest.removeFirst()
-            window = number(value, flag, "stage")
+            guard let pick = ViewPick.parse(value) else {
+                fail("stage: --window \(value) is not a window's number or a kind (terminal, window, panel, background)", code: 2)
+            }
+            window = pick
         case "--app":
             guard let value = rest.first, !value.hasPrefix("--") else { fail("stage: --app takes a name", code: 2) }
             rest.removeFirst()
@@ -962,20 +967,84 @@ func runPixels(_ arguments: [String]) -> Never {
     }
 }
 
+/// `cozydev-theme app preview <baked glyph file>|off [--state <folder>] [--json]`: the stored preview of the user's
+/// state folder, or of the one `--state` names, kept or taken away.
+func runAppPreview(_ arguments: [String]) -> Never {
+    var rest = arguments
+    guard let what = rest.first, !what.hasPrefix("--") else { failMissing() }
+    rest.removeFirst()
+    var state: URL?, json = false
+    while !rest.isEmpty {
+        let flag = rest.removeFirst()
+        switch flag {
+        case "--json": json = true
+        case "--state":
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("app preview: --state takes a folder", code: 2) }
+            rest.removeFirst()
+            state = URL(fileURLWithPath: value, isDirectory: true)
+        default: fail("app preview: takes --state and --json, not \(flag)", code: 2)
+        }
+    }
+    do {
+        finish(try AppCommands.preview(what == "off" ? nil : URL(fileURLWithPath: what), state: state), json: json)
+    } catch {
+        fail("app preview: \(error)", code: 1)
+    }
+}
+
+/// `app windows` and `app shot`: where the app's views stand among the windows, and one view's window captured alone.
+func runAppLooks(_ verb: String, _ arguments: [String]) -> Never {
+    var rest = arguments
+    var name = AppFolder.defaultName, json = false, window: ViewPick?, out: String?
+    while !rest.isEmpty {
+        let flag = rest.removeFirst()
+        func argument() -> String {
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("app \(verb): \(flag) takes a value", code: 2) }
+            rest.removeFirst()
+            return value
+        }
+        switch (flag, verb) {
+        case ("--app", _): name = argument()
+        case ("--json", _): json = true
+        case ("--window", "shot"):
+            let value = argument()
+            guard let pick = ViewPick.parse(value) else {
+                fail("app shot: --window \(value) is not a window's number or a kind (terminal, window, panel, background)", code: 2)
+            }
+            window = pick
+        case ("--out", "shot"): out = argument()
+        default:
+            fail("app \(verb): takes \(verb == "shot" ? "--app, --window, --out and --json" : "--app and --json"), not \(flag)", code: 2)
+        }
+    }
+    do {
+        if verb == "windows" { finish(try AppCommands.windows(name: name), json: json) }
+        guard let out else { fail("app shot: --out <png> is missing", code: 2) }
+        guard out.hasSuffix(".png") else { fail("app shot: --out names a .png file", code: 2) }
+        finish(try AppCommands.shot(name: name, window: window, out: URL(fileURLWithPath: out)), json: json)
+    } catch {
+        fail("app \(verb): \(error)", code: 1)
+    }
+}
+
 /// `cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size WxH] [--saving full|saver]
-/// [--densities <list>|all] [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
-/// app on the bundle's own themes with its theme menu on, and `app stop [--app <name>] [--json]`.
+/// [--densities <list>|all] [--surface "<the remote's words after surface>"] [--json]`, `app windows [--app <name>] [--json]`,
+/// `app shot [--app <name>] [--window <n>|<kind>] --out <png> [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
+/// app on the bundle's own themes with its theme menu on, `app stop [--app <name>] [--json]`, and
+/// `app preview <baked glyph file>|off [--state <folder>] [--json]`.
 func runApp(_ arguments: [String]) -> Never {
     var rest = arguments
-    guard let verb = rest.first, ["start", "stop"].contains(verb) else { failMissing() }
+    guard let verb = rest.first, ["start", "stop", "preview", "windows", "shot"].contains(verb) else { failMissing() }
     rest.removeFirst()
+    if verb == "preview" { runAppPreview(rest) }
+    if verb == "windows" || verb == "shot" { runAppLooks(verb, rest) }
     var theme: String?
     if verb == "start", let first = rest.first, !first.hasPrefix("--") {
         theme = first
         rest.removeFirst()
     }
     var name = AppFolder.defaultName, values: [String: String] = [:], size = (960, 600), saving = "full", json = false
-    var bundled = false, cut = false, densities: [Double]? = [], allDensities = false
+    var bundled = false, cut = false, densities: [Double]? = [], allDensities = false, surface: String?
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func argument() -> String {
@@ -996,6 +1065,7 @@ func runApp(_ arguments: [String]) -> Never {
                 fail("app start: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
             }
         case ("--value", "start"): addValue(argument(), to: &values, flag, "app start")
+        case ("--surface", "start"): surface = argument()
         case ("--saving", "start"):
             saving = argument()
             guard ["full", "saver"].contains(saving) else { fail("app start: --saving is full or saver", code: 2) }
@@ -1007,7 +1077,7 @@ func runApp(_ arguments: [String]) -> Never {
             size = (parts[0], parts[1])
         default:
             fail(
-                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities and --json" : "--app and --json"), not \(flag)",
+                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities, --surface and --json" : "--app and --json"), not \(flag)",
                 code: 2)
         }
     }
@@ -1026,7 +1096,7 @@ func runApp(_ arguments: [String]) -> Never {
             finish(
                 try AppCommands.start(
                     theme: theme.map { URL(fileURLWithPath: $0) }, name: name, values: values, size: size, saving: saving,
-                    home: ToolHome.current, cut: cut, densities: densities),
+                    home: ToolHome.current, cut: cut, densities: densities, surface: surface),
                 json: json)
         }
         finish(try AppCommands.stop(name: name), json: json)

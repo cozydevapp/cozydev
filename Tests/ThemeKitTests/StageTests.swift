@@ -9,6 +9,8 @@ final class FakeApp: StageTransport {
     var seconds = 0.0
     var sent: [String] = []
     var windows = 1
+    /// What carries each window, by its place in `windows`; nil says nothing, as an older build does.
+    var kinds: [String]? = nil
     var motion = "moving"
     /// The windows' size in points.
     var width = 960, height = 600
@@ -46,7 +48,9 @@ final class FakeApp: StageTransport {
             seconds: seconds, day: shown.date, level: "1pt", guards: "1pt", caption: nil, doc: "bundled", reloads: reloads,
             windows: (0..<windows).map {
                 AppState.WindowState(
-                    number: $0 + 1, width: width, height: height, textRight: 720, motion: motion, scene: drawn ? shown : nil)
+                    number: $0 + 1, width: width, height: height,
+                    textRight: (kinds?[$0] ?? "terminal") == "terminal" ? 720 : nil, motion: motion,
+                    scene: drawn ? shown : nil, kind: kinds?[$0])
             }, digest: digest, saving: saving)
     }
 
@@ -268,7 +272,64 @@ extension StageOptions {
         }
         #expect(try refusal { o, _ in o.shots = [4, 4] }?.contains("twice") == true)
         #expect(try refusal { o, _ in o.shots = (1...(CapturedFrame.kept + 1)).map(Double.init) }?.contains("keeps") == true)
-        #expect(try refusal { o, app in o.shots = [4]; o.window = 2; app.windows = 2 }?.contains("first window") == true)
+    }
+
+    /// A play judged on a surface (a scene outside the terminal) keeps its shots of that surface, by its number, and
+    /// neither raises nor sizes it: `front` and `size` act on the terminal's windows, and the surface keeps its shape.
+    @Test func aPlayOnASurfaceKeepsThatSurfacesFramesAndLeavesItsSize() throws {
+        var options = StageOptions.touched
+        options.window = .kind(.panel)
+        options.shots = [4]
+        let app = FakeApp(scene: Self.sitsThenRuns)
+        (app.windows, app.kinds, app.width, app.height) = (2, ["terminal", "panel"], 320, 876)
+        app.reply = { $0.hasPrefix("frames") ? "ok frames 3 into /s/frames/1" : nil }
+        let record = try Stage.play(try Self.tea(), transport: app, options: options, spots: Self.spots)
+        #expect(app.sent.contains("frames \(Stage.shotFrames) 2"))
+        #expect(!app.sent.contains { $0.hasPrefix("size") || $0 == "front" })
+        #expect(record.isSurface && record.window.contains("panel"))
+        let missing = #expect(throws: StageError.self) {
+            var none = options
+            none.window = .kind(.background)
+            _ = try Stage.play(try Self.tea(), transport: FakeApp(scene: Self.sitsThenRuns), options: none, spots: Self.spots)
+        }
+        #expect(missing?.message.contains("no background") == true)
+    }
+
+    /// A shot that cannot be compared (seen on the desktop background, whose tool picture the app was not baked for and
+    /// whose differing region was too large to pair) is that shot's line saying what failed, and the play fails; the
+    /// expectations already judged stay in the answer.
+    @Test func aShotThatCannotBeComparedDoesNotDropTheExpectationsAlreadyJudged() throws {
+        let record = StageRecord(
+            sent: ["reset"], applied: [2], gaveUp: [], unsent: [],
+            expectations: [ExpectationResult(index: 0, holds: true, seconds: 2.5, detail: "\"asking\" within 1 s")],
+            window: "window 2 (background)", size: [1512, 982], notes: [], route: [], doc: "bundled", held: [],
+            textRight: nil, afterTicks: [48], shots: [StageShot(asked: 2, folder: "/s/frames/1")])
+        let output = try GlyphStudio.staged(
+            record: record, moment: try Self.tea(), lines: ["expect[0] holds: \"asking\" within 1 s"], notes: [],
+            shots: [2], end: true
+        ) { _ in throw StudioError("two 1351 × 1964 regions fit 2000 px neither side by side nor one above the other") }
+        #expect(output.text.contains("expect[0] holds"))
+        let shotLine = output.text.split(separator: "\n").first { $0.hasPrefix("shot 2 s:") }.map(String.init) ?? ""
+        #expect(shotLine.contains("could not be compared") && shotLine.contains("neither side by side"))
+        #expect(output.exit == 1)
+    }
+
+    @Test func aShotThatWasNeverComparedFailsThePlayItsExpectationsHeld() throws {
+        // The app's picture and the tool's came out at two sizes: nothing was judged, so the play cannot pass.
+        let record = StageRecord(
+            sent: ["reset"], applied: [2], gaveUp: [], unsent: [],
+            expectations: [ExpectationResult(index: 0, holds: true, seconds: 2.5, detail: "\"asking\" within 1 s")],
+            window: "window 2 (panel)", size: [320, 876], notes: [], route: [], doc: "bundled", held: [],
+            textRight: nil, afterTicks: [48], shots: [StageShot(asked: 2, folder: "/s/frames/1")])
+        let output = try GlyphStudio.staged(
+            record: record, moment: try Self.tea(), lines: ["expect[0] holds: \"asking\" within 1 s"], notes: [],
+            shots: [2], end: true
+        ) { shot in
+            let line = "shot 2 s: the app's picture is 640 × 1752 px and the tool's 480 × 1314: not compared"
+            return (Studio.ShotVerdict(asked: shot.asked, folder: shot.folder, nothingNew: false, line: line), [])
+        }
+        #expect(output.text.contains("not compared"))
+        #expect(output.exit == 1)
     }
 
     /// In a window drawn seldom (the alarm, a still window) three frames can take longer than the gap to the next
@@ -379,7 +440,7 @@ extension StageOptions {
     @Test func aHiddenWindowFrontCannotRaiseIsRefusedWithThatSaid() throws {
         let app = FakeApp(scene: Self.sitsThenRuns)
         (app.windows, app.motion) = (2, "hidden")
-        var options = StageOptions.touched; options.window = 2
+        var options = StageOptions.touched; options.window = .number(2)
         let error = #expect(throws: StageError.self) { try Stage.play(try Self.tea(), transport: app, options: options, spots: Self.spots) }
         #expect(error?.message.contains("raises only the lowest-numbered window") == true && app.sent == ["front"])
     }
@@ -389,7 +450,7 @@ extension StageOptions {
     @Test func frontIsNotSentForAStillSaverWindowItCannotMakeKey() throws {
         let app = FakeApp(scene: Self.sitsThenRuns)
         (app.windows, app.saving, app.motion) = (2, "saver", "still")
-        var options = StageOptions.touched; options.window = 2
+        var options = StageOptions.touched; options.window = .number(2)
         _ = try Stage.play(try Self.tea(), transport: app, options: options, spots: Self.spots)
         #expect(!app.sent.contains("front"))
     }

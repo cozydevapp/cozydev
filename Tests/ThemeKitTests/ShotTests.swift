@@ -144,6 +144,26 @@ private struct Decoded {
         refused(["--size", "0x600"], naming: "--size")
     }
 
+    /// A theme is tried in the shapes of the scenes outside the terminal, said by name, and with no text at all, as
+    /// those scenes have it; a shape does not take the text away by itself.
+    @Test func aThemeIsTriedInTheShapesOfTheSurfacesWithNoText() throws {
+        // Each shape named by its word gives that shape's size and keeps the text.
+        for shape in ShotOptions.shapes {
+            let named = try ShotOptions.parse(["--size", shape.name])
+            #expect((named.width, named.height) == (shape.width, shape.height), "\(shape.name)")
+            #expect(!named.noText, "\(shape.name)")
+        }
+        #expect(Set(ShotOptions.shapes.map(\.name)).isSuperset(of: ["corner", "half", "panel"]))
+        let corner = try ShotOptions.parse(["--size", "corner", "--text-right", "none"])
+        #expect(corner.noText)
+        let full = try ShotOptions.parse(["--size", "full"]), half = try ShotOptions.parse(["--size", "half"])
+        #expect((half.width, half.height) == (full.width / 2, full.height))
+        #expect { try ShotOptions.parse(["--size", "attic"]) } throws: { "\($0)".contains("corner, half, panel") }
+        // With no text the window is drawn as a surface's view is, with no edge; an edge at 0 is still an edge.
+        #expect(GlyphShot.window(corner).options.textRight == nil)
+        #expect(try ShotOptions.parse(["--size", "corner", "--text-right", "0"]).textRight == 0)
+    }
+
     /// --text-right is the text's right edge in points, carried into every frame the run makes.
     @Test func textRightIsParsed() throws {
         let options = try ShotOptions.parse(["--text-right", "720"])

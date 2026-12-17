@@ -67,15 +67,23 @@ enum MainMenu {
 
     /// The menu bar; with `developer`, View also holds Developer View, and with `updates` the app menu holds Check
     /// for Updates…. The app menu's Themes starts with the bundled `themes`, and `themesDelegate` fills it anew as it
-    /// opens.
+    /// opens. With `sceneDelegate`, made only when the app offers the scene's places outside the terminal, a Scene
+    /// menu stands between View and Window, and the delegate fills it as it opens (`SurfaceMenu.fill`).
     static func make(
-        developer: Bool = false, updates: Bool = false, themes: [ThemeEntry] = [], themesDelegate: NSMenuDelegate? = nil
+        developer: Bool = false, updates: Bool = false, themes: [ThemeEntry] = [], themesDelegate: NSMenuDelegate? = nil,
+        sceneDelegate: NSMenuDelegate? = nil
     ) -> NSMenu {
         let bar = NSMenu()
         bar.addItem(submenu(appMenu(updates: updates, themes: themes, delegate: themesDelegate)))
         bar.addItem(submenu(fileMenu()))
         bar.addItem(submenu(editMenu()))
         bar.addItem(submenu(viewMenu(developer: developer)))
+        if let sceneDelegate {
+            let scene = NSMenu(title: String(localized: "Scene"))
+            scene.identifier = SurfaceMenu.menuIdentifier
+            scene.delegate = sceneDelegate
+            bar.addItem(submenu(scene))
+        }
         let window = windowMenu()
         bar.addItem(submenu(window))
         NSApp.windowsMenu = window
@@ -124,9 +132,17 @@ enum MainMenu {
     /// The Themes menu's items anew: the rows of `ThemeCatalog.menuRows` (the five; Community with the shared
     /// themes; My Themes with the own ones), then a separator, Make Your Own Theme…, Share Your Theme…, Add Theme from File… and Show
     /// Themes Folder. One item a theme, by its title (an own theme's already short and on one line), a shared one's
-    /// with its author, and no key: the tick and the greying are the app delegate's.
-    static func fillThemes(_ menu: NSMenu, bundled: [ThemeEntry], own: [ThemeEntry]) {
+    /// with its author, and no key: the tick and the greying are the app delegate's. While `previewing`, one disabled
+    /// line above the picks says why they are greyed.
+    static func fillThemes(_ menu: NSMenu, bundled: [ThemeEntry], own: [ThemeEntry], previewing: Bool = false) {
         menu.removeAllItems()
+        if previewing {
+            let why = NSMenuItem(
+                title: String(localized: "Previewing a glyph theme: change it with cozydev-theme app preview"),
+                action: nil, keyEquivalent: "")
+            why.isEnabled = false
+            menu.addItem(why)
+        }
         for row in ThemeCatalog.menuRows(bundled: bundled, own: own) {
             switch row {
             case .theme(let entry):

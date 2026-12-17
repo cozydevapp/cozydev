@@ -26,6 +26,109 @@ private final class WorldCounter: SceneContent {
         return try SceneEngine(renderer: renderer, content: content, system: SystemMotionState())
     }
 
+    /// A view in a window of its own, on an engine whose motion state reads fresh defaults (the saver) and nobody
+    /// away, so what a test sees does not depend on the Mac's own settings or how long it has been left alone. The
+    /// window is made at once and never ordered in.
+    @MainActor final class WindowedView {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cozydev-windowstate-\(UUID().uuidString)")
+        let engine: SceneEngine
+        let view: SceneView
+        let window: NSWindow
+
+        init(_ engine: (SystemMotionState) async throws -> SceneEngine) async throws {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let defaults = try #require(UserDefaults(suiteName: directory.appendingPathComponent("settings").path))
+            self.engine = try await engine(SystemMotionState(defaults: defaults, idleSeconds: { 0 }))
+            view = self.engine.makeView()
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+        }
+
+        /// The view leaves its window while the engine is still there: in a window its display link holds it, and
+        /// a view left with a freed engine would stop the process at its next frame.
+        deinit {
+            MainActor.assumeIsolated { window.contentView = nil }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    nonisolated private func makeEngine(system: SystemMotionState) async throws -> SceneEngine {
+        let renderer = try SceneRenderer.make()
+        let content = try DocScene.load(LighthouseLoadsTests.lighthouse, world: { WorldInputs() })
+        return try SceneEngine(renderer: renderer, content: content, system: system)
+    }
+
+    /// Seen and behind another app under the saver, a terminal's scene stands still where a surface's moves as
+    /// `full` lets it (lighter on battery).
+    @Test func aSurfacesViewMovesBehindAnotherAppWhereATerminalsStandsStill() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let view = rig.view
+        view.isWindowVisible = true
+        view.isWindowInFront = false
+        var inputs = rig.engine.system.inputs
+        inputs.windowVisible = true
+        inputs.windowInFront = false
+        #expect(view.windowState().motion == SceneView.name(MotionPolicy.decide(inputs)))
+        view.isOutside = true
+        inputs.outside = true
+        #expect(view.windowState().motion == SceneView.name(MotionPolicy.decide(inputs)))
+    }
+
+    /// The remote's `state` says what carries each view and its window's number, so a picture of a surface's window
+    /// alone can be taken by it.
+    @Test func aViewSaysItsKindAndItsWindowsNumber() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let view = rig.view
+        view.kind = .window
+        let state = view.windowState()
+        #expect(state.kind == "window")
+        #expect(state.window == rig.window.windowNumber)
+        let loose = rig.engine.makeView()
+        #expect(loose.windowState().kind == "terminal")
+        #expect(loose.windowState().window == nil)
+    }
+
+    /// The remote's `frames <n> <view>` and a staging's `--window <kind>` find a view by its kind as well as its
+    /// number, and say so when the app has no view of that kind rather than keeping another's frames.
+    @Test func theEngineGivesTheViewOfAKindAndSaysWhenThereIsNone() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let engine = rig.engine, first = rig.view
+        let second = engine.makeView()
+        second.kind = .panel
+        rig.engine.allowCapture(stateFolder: rig.directory)
+        #expect(engine.view(.kind(.panel))?.number == second.number)
+        #expect(engine.view(.number(first.number))?.number == first.number)
+        #expect(engine.view(nil)?.number == first.number)
+        #expect(engine.view(.kind(.background)) == nil)
+        #expect(engine.capture(frames: 4, view: .kind(.background)).hasPrefix("error: there is no background"))
+    }
+
+    /// The world feed fetches while any scene can be seen: the engine says when the first view is seen and when the
+    /// last is hidden.
+    @Test func theEngineSaysWhenItsLastSeenSceneIsHiddenAndWhenOneIsSeenAgain() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let engine = rig.engine, view = rig.view
+        var told = 0
+        engine.onSeenChange = { told += 1 }
+        view.isWindowVisible = true
+        #expect(engine.anySceneSeen)
+        #expect(told == 1)
+        view.isWindowVisible = false
+        #expect(!engine.anySceneSeen)
+        #expect(told == 2)
+    }
+
+    /// A state written by a build from before the surfaces still reads, with no kind and no window number.
+    @Test func aStateFromABuildThatSaysNoKindStillReads() throws {
+        let old = #"{"number":1,"width":960,"height":600,"motion":"still"}"#
+        let state = try JSONDecoder().decode(AppState.WindowState.self, from: Data(old.utf8))
+        #expect(state.kind == nil)
+        #expect(state.window == nil)
+    }
+
     @Test func aWindowThatIsNotOnScreenSaysSo() async throws {
         let engine = try await makeEngine()
         let view = engine.makeView()

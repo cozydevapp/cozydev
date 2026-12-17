@@ -33,7 +33,10 @@ struct ScenePane: View {
                 }
                 SettingsRow(
                     title: String(localized: "Keep moving"),
-                    lines: [String(localized: "Either way the scene stops when you are away, when the Mac runs warm and in Low Power Mode.")],
+                    lines: [String(localized: "Either way the scene stops when you are away, when the Mac runs warm and in Low Power Mode.")]
+                        + (model.surfacesOffered
+                            ? [String(localized: "Applies to terminal windows. A scene outside the terminal moves whenever it can be seen.")]
+                            : []),
                     lock: model.lock(for: "saving")
                 ) {
                     Picker(String(localized: "Keep moving"), selection: $model.saving) {
@@ -42,6 +45,26 @@ struct ScenePane: View {
                     }
                     .labelsHidden()
                     .fixedSize()
+                }
+                if model.surfacesOffered {
+                    SettingsRow(
+                        title: String(localized: "Start cozydev at login"),
+                        lines: model.loginRefusal.map { [$0] } ?? [],
+                        lock: model.loginCanChange ? nil : String(localized: "Not in a run with its own state")
+                    ) {
+                        Toggle(String(localized: "Start cozydev at login"), isOn: $model.startsAtLogin)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
+                    SettingsRow(
+                        title: String(localized: "Rest when covered"),
+                        lines: [String(localized: "Turn off if a see-through window lies over the scene: it is then drawn all the time.")],
+                        lock: model.lock(for: BackgroundSurface.restsKey)
+                    ) {
+                        Toggle(String(localized: "Rest when covered"), isOn: $model.backgroundRests)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
                 }
                 SettingsRow(
                     title: String(localized: "The scene follows"),

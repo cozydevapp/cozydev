@@ -104,6 +104,7 @@ private func parse(_ line: String) throws -> RemoteCommand {
     for word in [
         "at ", "now", "speed", "pause", "play", "step", "signal", "fish", "commits", "work", "typed", "welcome", "yawn", "conjure", "compact", "tool", "weather", "event", "motion", "guard",
         "hud", "reset", "status", "agents", "restart", "place", "caption", "state", "frames", "front", "size", "once", "update", "swarm <x>", "swarm off",
+        "surface", "close",
     ] {
         #expect(RemoteCommand.usage.contains(word), "\(word)")
     }
@@ -242,14 +243,23 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(RemoteCommand.usage.contains("mark <name>"))
 }
 
-/// `frames` asks the app to keep its next frames: it takes a count and nothing else, so no word says where the
-/// pictures go, and no recipe can hold it.
+/// `frames` asks the app to keep its next frames: it takes a count and at most which view, so no word says where
+/// the pictures go, and no recipe can hold it.
 @Test func aCaptureIsAskedForByItsCountAlone() throws {
-    #expect(try RemoteCommand.parse("frames 24") == .frames(24))
+    #expect(try RemoteCommand.parse("frames 24") == .frames(24, view: nil))
     for bad in ["frames", "frames 0", "frames -3", "frames 1e3", "frames 24 /tmp/x", "frames \(CapturedFrame.most + 1)"] {
         #expect(throws: RemoteCommandError.self, "\(bad)") { try RemoteCommand.parse(bad) }
     }
-    #expect(!RemoteCommand.frames(1).isForRecipes)
+    #expect(!RemoteCommand.frames(1, view: nil).isForRecipes)
+}
+
+/// `frames` keeps the frames of the view it names, by its kind or its number, so a staging on a surface takes that
+/// surface's pictures and not the terminal's.
+@Test func framesAreKeptOfTheViewThatIsNamed() throws {
+    #expect(try RemoteCommand.parse("frames 48") == .frames(48, view: nil))
+    #expect(try RemoteCommand.parse("frames 48 panel") == .frames(48, view: .kind(.panel)))
+    #expect(try RemoteCommand.parse("frames 48 3") == .frames(48, view: .number(3)))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("frames 48 attic") }
 }
 
 /// A word's reply says the scene second the app took it at, so a staging aligns the tool's run to the app's own
@@ -512,4 +522,61 @@ private func parse(_ line: String) throws -> RemoteCommand {
             Issue.record("\(line): \(error)")
         }
     }
+}
+
+/// `surface` chooses the scene's place outside the terminal as the menu does; it is the app's word, not a recipe's.
+@Test func theRemoteChoosesAPlaceForTheScene() throws {
+    #expect(try RemoteCommand.parse("surface off") == .surface(.off))
+    #expect(try RemoteCommand.parse("surface window corner") == .surface(.window(.corner)))
+    #expect(try RemoteCommand.parse("surface window full") == .surface(.window(.full)))
+    #expect(try !RemoteCommand.parse("surface off").isForRecipes)
+}
+
+@Test func theRemotePutsTheSceneBesideAnAppsWindow() throws {
+    #expect(try RemoteCommand.parse("surface panel com.apple.Terminal") == .surface(.panel(.app("com.apple.Terminal"))))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel") }
+}
+
+/// Every cozydev shares one bundle id, so another one is named by its process.
+@Test func theRemoteNamesAnotherCozydevByItsProcess() throws {
+    #expect(try RemoteCommand.parse("surface panel pid:4242") == .surface(.panel(.process(4242))))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel pid:0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel pid:x") }
+}
+
+/// Side by side moves another app's window, so the remote names it as the panel's app is named, and puts it back.
+@Test func theRemotePutsAnAppAndTheSceneSideBySideAndBack() throws {
+    #expect(try RemoteCommand.parse("surface side com.apple.Terminal") == .surface(.sideBySide(.app("com.apple.Terminal"))))
+    #expect(try RemoteCommand.parse("surface side pid:4242") == .surface(.sideBySide(.process(4242))))
+    #expect(try RemoteCommand.parse("surface back") == .surface(.putBack))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface side") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface side pid:0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface back now") }
+}
+
+/// Side by side's own switch is stored, and a run with its own state turns it on through the remote.
+@Test func theRemoteTurnsSideBySideOnForARun() throws {
+    #expect(try RemoteCommand.parse("setting sideBySide true") == .setting(key: "sideBySide", value: "true"))
+    #expect(RemoteCommand.settingValue(key: "sideBySide", "true") as? Bool == true)
+}
+
+/// The background is laid on every screen or on one, counted from 1 as macOS lists the screens.
+@Test func theRemoteLaysTheSceneOnTheDesktop() throws {
+    #expect(try RemoteCommand.parse("surface background all") == .surface(.background(screen: nil)))
+    #expect(try RemoteCommand.parse("surface background 2") == .surface(.background(screen: 2)))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface background 0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface background wide") }
+}
+
+@Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
+    #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }
+}
+
+/// `close` closes the terminal window in front as its close button does: how a staging reaches the app's life with no
+/// terminal window. It takes nothing after it and is the app's word, not a recipe's.
+@Test func theRemoteClosesTheTerminalWindowInFront() throws {
+    #expect(try RemoteCommand.parse("close") == .close)
+    #expect(try !RemoteCommand.parse("close").isForRecipes)
+    #expect(throws: RemoteCommandError.self) { try RemoteCommand.parse("close 2") }
 }

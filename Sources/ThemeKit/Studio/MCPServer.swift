@@ -251,7 +251,10 @@ public final class MCPServer {
             description: "The moment played in a cozydev started with COZYDEV_DEV=1, through the remote: each word sent, each step's second, the expectations as the app held them, and his route. With compare the moment is run in the tool too and where the routes differ is said; with end the remote is reset after the play, whether it held or failed; with shots (a glyph theme too, with an app) the app keeps its frames at those seconds and its picture is set beside the tool's at the same tick, with the mean and worst ΔE and the regions that differ outlined (the picture returned). The text is the record as JSON. Without shots it draws no picture.",
             properties: [
                 "theme": scene, "moment": momentName,
-                "window": integer("The app's window to judge; by default the one with the lowest number"),
+                "window": [
+                    "type": ["integer", "string"],
+                    "description": "The app's window to judge and shoot: its number, or a kind (terminal, window, panel, background) for a scene outside the terminal; by default the one with the lowest number",
+                ] as [String: Any],
                 "compare": flag("Run the moment in the tool too and say where his routes differ"),
                 "end": flag("Send reset after the play, whether it held or failed"),
                 "anyway": flag("Play on a Mac nobody has touched for longer than the app's limit, whose scene stands still; the record is marked guiding"),

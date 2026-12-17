@@ -52,6 +52,9 @@ public struct MotionInputs: Equatable, Sendable {
     /// has played and what he let go is gone. The man may move then while the
     /// rest of the scene stands still.
     public var alarmMoving = false
+    /// The view is a surface outside the terminal: it follows `SavingMode.full`
+    /// whatever `saving` holds.
+    public var outside = false
 
     public init() {}
 }
@@ -123,7 +126,8 @@ public enum MotionPolicy {
         // Where the saving mode holds the scene still, a moving alarm still
         // moves the man.
         let saved: SceneMotion = inputs.alarmMoving ? .alarm : .still
-        switch inputs.saving {
+        // A surface outside the terminal moves as `full` lets it, whatever mode is chosen.
+        switch inputs.outside ? .full : inputs.saving {
         case .full:
             // Moves with the window behind and on battery, but not for
             // someone who has been away for 20 minutes.

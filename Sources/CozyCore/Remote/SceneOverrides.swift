@@ -244,10 +244,11 @@ public struct SceneOverrides: Equatable, Sendable {
             self.hud = hud
             self.forcings = forcings
             return "reset"
-        case .status, .state, .front, .size, .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook:
+        case .status, .state, .front, .size, .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
+             .surface, .close:
             // The app answers these itself; nothing here changes.
             return ""
-        case .frames(let count):
+        case .frames(let count, _):
             // The app keeps the frames itself; nothing here changes.
             return "frames \(count)"
         case .restart:

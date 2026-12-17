@@ -6,7 +6,7 @@ import CozyCore
 /// launch starts with the last of them. A failed fetch keeps what is there.
 /// The place is a `city` geocoded once and then stored in `latitude`/`longitude`/`place`, or the located place
 /// (`placeSource` "location"), or the city of the Mac's time zone, or Stockholm (`PlaceChoice`). Nothing is fetched while
-/// every window is hidden. `inputs` may be read from any thread.
+/// no scene can be seen. `inputs` may be read from any thread.
 final class WorldFeed: @unchecked Sendable {
     /// Called on the main thread when something new has come in.
     var onChange: (() -> Void)?
@@ -71,15 +71,22 @@ final class WorldFeed: @unchecked Sendable {
         NotificationCenter.default.addObserver(
             self, selector: #selector(occlusionChanged), name: NSApplication.didChangeOcclusionStateNotification,
             object: nil)
-        if isVisible { resume() }
+        if isSeen() { resume() }
     }
 
-    private var isVisible: Bool {
-        NSApp.occlusionState.contains(.visible)
+    /// Whether a scene can be seen, which the fetches follow: the app delegate sets it to the engine's
+    /// `anySceneSeen`, so a scene outside the terminal keeps the world coming with no terminal window. Until then,
+    /// whether any of the app's windows is visible.
+    var isSeen: () -> Bool = { NSApp.occlusionState.contains(.visible) }
+
+    /// A scene was seen or hidden: the fetches resume or pause to match.
+    func seenMayHaveChanged() {
+        guard isStarted else { return }
+        isSeen() ? resume() : pause()
     }
 
     @objc private func occlusionChanged() {
-        isVisible ? resume() : pause()
+        seenMayHaveChanged()
     }
 
     private func pause() {
@@ -221,7 +228,7 @@ final class WorldFeed: @unchecked Sendable {
     /// weather is for.
     private func placeChanged() {
         onChange?()
-        if isStarted, isVisible {
+        if isStarted, isSeen() {
             fetchWeatherAndKp()
         } else {
             lock.withLock { placeChangedWhileHidden = true }

@@ -22,7 +22,7 @@ import Observation
 
     static let keys = ["motion", "saving", TabLook.key, TabRowStyle.glassKey, "latitude", "longitude", "place", "placeSource", "city",
                        AgentNotificationSetting.key, "fontFamily", "fontSize", "fontThicken", TextWidth.columnsKey,
-                       TextWidth.gapKey, SceneSourceSetting.key]
+                       TextWidth.gapKey, SceneSourceSetting.key, BackgroundSurface.restsKey]
 
     /// What the person's config file and launch arguments decide of Text's rows, worked out by the app when the
     /// window opens and after a reload the person asked for. Set by the app delegate.
@@ -108,6 +108,30 @@ import Observation
     var saving: SavingMode {
         get { _ = revision; return MotionPolicy.saving(stored: defaults.string(forKey: "saving")) }
         set { write(newValue.rawValue, "saving") }
+    }
+
+    /// Whether the app offers the scene's places outside the terminal: the start at login and the saving mode's line
+    /// about them show only then. Set by the app delegate.
+    @ObservationIgnored var surfacesOffered = false
+    /// Whether the start at login can be changed: never in a run with its own state, which is not the person's app.
+    @ObservationIgnored var loginCanChange = true
+    /// What the system said when the start at login could not be changed, until the next change.
+    private(set) var loginRefusal: String?
+
+    /// Whether the system starts cozydev at login, as it says now.
+    var startsAtLogin: Bool {
+        get { _ = revision; return LoginItem.isOn }
+        set {
+            guard loginCanChange else { return }
+            loginRefusal = LoginItem.set(newValue)
+            revision += 1
+        }
+    }
+
+    /// Whether the desktop background rests while windows cover its screen: on unless stored off.
+    var backgroundRests: Bool {
+        get { _ = revision; return defaults.object(forKey: BackgroundSurface.restsKey) as? Bool ?? true }
+        set { write(newValue, BackgroundSurface.restsKey) }
     }
 
     /// The updater's own setting, read and written by the app delegate's closures; nil for a package without an

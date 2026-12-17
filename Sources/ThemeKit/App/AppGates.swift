@@ -30,11 +30,41 @@ public struct GateCase: Codable, Equatable {
     /// More of the app's environment, set last, so it wins over what the other fields set: COZYDEV_DEV for a case
     /// that sends no remote word, COZYDEV_MENU to go full screen.
     public var env: [String: String]?
+    /// Another app's window the scene stands beside as a panel: a second cozydev of the same checkout, on a state
+    /// folder of its own, whose window the first follows; nil for a case with no panel.
+    public var beside: Beside?
+
+    /// The window beside the panel, and how often a second it is resized back and forth through the measured seconds
+    /// (nil or 0: it stands still), so the panel's following is measured as a drag would make it.
+    public struct Beside: Codable, Equatable, Sendable {
+        public var resizes: Double?
+        public init(resizes: Double? = nil) { self.resizes = resizes }
+    }
+
+    /// One `size` word sent to the window beside, at its second after launch.
+    public struct Resize: Equatable, Sendable {
+        public var at: Double
+        public var word: String
+    }
+
+    /// The `size` words the window beside is sent through the measured seconds from `from`: `perSecond` of them a
+    /// second, the widths taking turns.
+    public static func resizes(from: Double, seconds: Double, perSecond: Double) -> [Resize] {
+        guard perSecond > 0, seconds > 0, perSecond.isFinite, seconds.isFinite else { return [] }
+        let count = Int((seconds * perSecond).rounded(.down))
+        return (0..<count).map { k in
+            let (width, height) = k % 2 == 0 ? besideWidths.narrow : besideWidths.wide
+            return Resize(at: from + Double(k) / perSecond, word: "size \(width)x\(height)")
+        }
+    }
+
+    /// The two sizes the window beside takes turns at, in points: a drag of its right edge by 200 pt.
+    static let besideWidths = (narrow: (760, 600), wide: (960, 600))
 
     public init(
         name: String, about: String, date: String, weather: String? = nil, remote: [String]? = nil,
         agent: [Moment.AgentStep]? = nil, from: Double, seconds: Double, end: Double, thisOnly: Bool? = nil,
-        theme: String? = nil, saving: String? = nil, env: [String: String]? = nil
+        theme: String? = nil, saving: String? = nil, env: [String: String]? = nil, beside: Beside? = nil
     ) {
         self.name = name
         self.about = about
@@ -49,6 +79,7 @@ public struct GateCase: Codable, Equatable {
         self.theme = theme
         self.saving = saving
         self.env = env
+        self.beside = beside
     }
 
     /// (a) and (d0), as the follow-up pass's gates.sh and tab.py ran them.
@@ -181,6 +212,9 @@ public enum AppGates {
                 lines.append("\(name): saving \(Printable.quoted(saving)) is not full or saver")
             }
             for line in Moments.agentProblems(gate.agent ?? []) { lines.append("\(name): agent \(line)") }
+            if let resizes = gate.beside?.resizes, !(resizes.isFinite && resizes >= 0 && resizes <= 60) {
+                lines.append("\(name): beside's resizes \(Moments.plain(resizes)) is not 0 to 60 a second")
+            }
         }
         return lines
     }
@@ -384,7 +418,7 @@ public enum AppGates {
     // MARK: - One run on the Mac
 
     /// What the case sets in the app's environment besides its state folder and stats files, and the saving mode it is
-    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, COZYDEV_THEME when it names a
+    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words or stands beside a window, COZYDEV_THEME when it names a
     /// theme (an absolute path, or from the checkout's root), and last its env, which wins over all of these. The per-pass timer
     /// stays off, so a cost run is measured as the runs before it were; a case that wants each pass's time asks for it
     /// in its env with COZYDEV_PASS_STATS=1. A saving that is neither "full" nor "saver" is refused.
@@ -401,7 +435,7 @@ public enum AppGates {
         if (gate.remote ?? []).contains(where: { item in
             let parts = item.split(separator: ":", maxSplits: 1)
             return parts.count == 2 && Double(parts[0]) != nil
-        }) { set["COZYDEV_DEV"] = "1" }
+        }) || gate.beside != nil { set["COZYDEV_DEV"] = "1" }
         for (key, value) in gate.env ?? [:] { set[key] = value }
         return (set, saving)
     }
@@ -429,6 +463,26 @@ public enum AppGates {
             return (at, parts[1])
         }.sorted { $0.at < $1.at }
         let environment = AppLaunch.environment(base: ProcessInfo.processInfo.environment, set: set)
+
+        // The window beside a panel: a second app of the same checkout on a state folder of its own, started first so
+        // that its own start is over before the measured app's, and stopped at the case's end.
+        var beside: (pid: Int32, folder: AppFolder)?
+        if gate.beside != nil {
+            let folder = try AppFolder(name: "gate-" + String(UUID().uuidString.lowercased().prefix(8)))
+            let environment = AppCommands.environment(state: folder.url.path, scene: nil, cut: false)
+            let pid = try AppLaunch.launch(
+                binary: binary, state: folder.url, environment: environment,
+                tabProgram: [tool.path, "player", folder.url.path], saving: "full", size: besideSize,
+                extraArguments: ["--quit-after-last-window-closed=true"])
+            beside = (pid, folder)
+            do {
+                try AppLaunch.waitForSocket(folder.socket, seconds: 20)
+            } catch {
+                stopBeside(pid, folder: folder)
+                throw StudioError("the window beside did not start: \(error)")
+            }
+        }
+        defer { if let beside { stopBeside(beside.pid, folder: beside.folder) } }
 
         // The play is written before the launch, from the launch's instant, so the player takes it as it starts.
         let launched = Date()
@@ -484,6 +538,36 @@ public enum AppGates {
             }
         }
 
+        // The panel is put beside the second app's window as soon as the measured app answers, and that window is
+        // resized through the measured seconds from a thread of its own.
+        if let beside = beside {
+            sent.enter()
+            let resizes = GateCase.resizes(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.resizes ?? 0)
+            Thread.detachNewThread {
+                defer { sent.leave() }
+                let word = "surface panel pid:\(beside.pid)"
+                let reply: String
+                do {
+                    try AppLaunch.waitForSocket(state.socket, seconds: 20)
+                    reply = try RemoteClient.send(word, to: state.socket)
+                } catch { reply = "error \(error)" }
+                replies.add(String(format: "%.2f", -launched.timeIntervalSinceNow) + " " + word + " -> " + reply)
+                if !reply.hasPrefix("ok") {
+                    replies.refuse("the remote's word \(Printable.quoted(word)) was answered \(Printable.quoted(reply))")
+                    return
+                }
+                for resize in resizes {
+                    let wait = launched.addingTimeInterval(resize.at).timeIntervalSinceNow
+                    if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+                    let reply = (try? RemoteClient.send(resize.word, to: beside.folder.socket, timeout: 1)) ?? "no reply"
+                    if !reply.hasPrefix("ok") {
+                        replies.refuse("the window beside answered \(Printable.quoted(resize.word)) with \(Printable.quoted(reply))")
+                        return
+                    }
+                }
+            }
+        }
+
         until(gate.from)
         guard !exited() else { throw StudioError("the app quit before its window (its stderr is in \(folder.path)/app.log)") }
         let windowServer = Quiet.pids(named: "WindowServer").first
@@ -525,6 +609,23 @@ public enum AppGates {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(result).write(to: folder.appendingPathComponent("run.json"))
         return result
+    }
+
+    /// The window beside's size at its start, in points.
+    static let besideSize = (960, 600)
+
+    /// The window beside stopped as `AppCommands.terminate` stops an app (SIGTERM, then SIGKILL after 5 s), reaped,
+    /// and its state folder removed.
+    static func stopBeside(_ pid: Int32, folder: AppFolder) {
+        kill(pid, SIGTERM)
+        let end = Date().addingTimeInterval(5)
+        var status: Int32 = 0
+        while Date() < end, waitpid(pid, &status, WNOHANG) == 0 { Thread.sleep(forTimeInterval: 0.1) }
+        if waitpid(pid, &status, WNOHANG) == 0 {
+            kill(pid, SIGKILL)
+            waitpid(pid, &status, 0)
+        }
+        try? FileManager.default.removeItem(at: folder.url)
     }
 
     /// The remote's replies, gathered from the thread that sends the words.

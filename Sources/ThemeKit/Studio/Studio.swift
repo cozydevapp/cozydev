@@ -549,7 +549,7 @@ public enum Studio {
     /// each region where they differ boxed) and a `pair-<s>-<n>.png` for the largest regions go into `out`, or a fresh
     /// folder of the system's temporary directory.
     public static func stage(
-        theme url: URL, moment name: String, socket: String, window: Int?, compare: Bool, end: Bool,
+        theme url: URL, moment name: String, socket: String, window: ViewPick?, compare: Bool, end: Bool,
         values: [String: String] = [:], app: String? = nil, shots: [Double] = [], out: URL? = nil, anyway: Bool = false,
         idle: @escaping () -> Double = { Quiet.idleSeconds() }
     ) throws -> StudioOutput {
@@ -801,7 +801,8 @@ public enum Studio {
                 app: frame.picture, tool: nil, label: label, moment: moment, tick: tick, head: head, verdict: verdict, out: out)
         }
         var aligned = Stage.aligned(moment, applied: record.applied, afterTicks: record.afterTicks)
-        aligned.textRight = record.textRight.map(Moment.TextRight.at)
+        // A surface's view has no text: its tool picture is drawn with none, not with the edge of a window its size.
+        aligned.textRight = record.textRight.map(Moment.TextRight.at) ?? (record.isSurface ? Moment.TextRight.none : nil)
         let drawn = try tool(aligned, tick)
         return try compared(
             app: frame.picture, tool: drawn, label: label, moment: moment, tick: tick, head: head, verdict: verdict, out: out)

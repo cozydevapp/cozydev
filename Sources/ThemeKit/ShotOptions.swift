@@ -39,7 +39,8 @@ public struct ShotOptions: Equatable {
     /// tick from the clock's start, so it is at most `longest`.
     public var seconds: Double = 20
     /// --size 960x600, in points, which are scene pixels on the 1-pt grid; --size full is 1512x982, the built-in
-    /// display's full screen [mitt].
+    /// display's full screen [mitt], and corner, half and panel are the shapes of the scenes outside the terminal
+    /// (`shapes`).
     public var width = 960, height = 600
     public var still = false, coarse = false, light = false
     /// --text: the prose test over the frame.
@@ -47,6 +48,9 @@ public struct ShotOptions: Equatable {
     /// --text-right 720: the text's right edge in points from the window's left edge, which the run's frames carry;
     /// nil without the flag, when nobody said where the text ends.
     public var textRight: Double?
+    /// --text-right none: the window has no text at all, as a scene outside the terminal has it, and the run's frames
+    /// carry no text edge (where a shot without the flag is given the app's edge for its size).
+    public var noText = false
     /// --everyday: the run's frames are in everyday motion, as the app's are while the scene moves with Reduce
     /// Motion off, so the man's moments, his own scripts and the cap's effects show. A --still shot has none.
     public var everyday = false
@@ -60,6 +64,15 @@ public struct ShotOptions: Equatable {
     public static let longest: Double = 3600
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
     public static let fullSize = (width: 1512, height: 982)
+    /// The sizes a shot takes by name: the full screen, and the shapes a scene outside the terminal stands in, a
+    /// window in a corner, a window on half the screen and a panel beside another app's window. A shape says no
+    /// more than the size: no text is said with --text-right none.
+    public static let shapes: [(name: String, width: Int, height: Int)] = [
+        ("full", fullSize.width, fullSize.height),
+        ("corner", 420, 280),
+        ("half", fullSize.width / 2, fullSize.height),
+        ("panel", 320, 876),
+    ]
     /// The largest window a shot takes, a 6K display's points.
     public static let largest = (width: 3072, height: 1728)
 
@@ -193,21 +206,29 @@ public struct ShotOptions: Equatable {
             options.seconds = seconds
         }
         if let text = given["--size"] {
-            if text == "full" {
-                (options.width, options.height) = fullSize
+            if let shape = shapes.first(where: { $0.name == text }) {
+                (options.width, options.height) = (shape.width, shape.height)
             } else {
                 let parts = text.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }
                 guard parts.count == 2, let width = parts[0], let height = parts[1],
                     (1...largest.width).contains(width), (1...largest.height).contains(height)
-                else { throw ShotOptionsError("--size: \(text) is not full or points like 960x600, at most 3072x1728") }
+                else {
+                    throw ShotOptionsError(
+                        "--size: \(text) is not \(shapes.map(\.name).joined(separator: ", ")) or points like 960x600, "
+                            + "at most 3072x1728")
+                }
                 (options.width, options.height) = (width, height)
             }
         }
         if let text = given["--text-right"] {
-            guard let points = Double(text), points.isFinite, points >= 0 else {
-                throw ShotOptionsError("--text-right: \(text) is not points from 0 up")
+            if text == "none" {
+                options.noText = true
+            } else {
+                guard let points = Double(text), points.isFinite, points >= 0 else {
+                    throw ShotOptionsError("--text-right: \(text) is not points from 0 up, or none")
+                }
+                options.textRight = points
             }
-            options.textRight = points
         }
         if let text = given["--pixels"] {
             guard let pixels = Int(text), pixels == 1 || pixels == 2 else {

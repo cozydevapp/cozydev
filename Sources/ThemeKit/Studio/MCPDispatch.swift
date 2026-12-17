@@ -96,7 +96,9 @@ extension MCPServer {
             try values("valuesA", "value-a"); try values("valuesB", "value-b")
         case "stage":
             line.append(try arguments.required("moment"))
-            try integer("window"); try value("app"); try flag("compare"); try flag("end"); try flag("anyway")
+            // A window by its number or its kind: an integer or a word.
+            if let kind = try? arguments.string("window") { line += ["--window", kind] } else { try integer("window") }
+            try value("app"); try flag("compare"); try flag("end"); try flag("anyway")
             try values("values", "value")
             let shots = try arguments.numbers("shots")
             if !shots.isEmpty { line += ["--shots", shots.map(Self.written).joined(separator: ",")] }
