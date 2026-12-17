@@ -139,8 +139,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// The sessions at work when the work day last heard them, each with the moment its turn's work began: one new
     /// to it, or one whose work began again, is a start. A tab's id, or with every agent followed a session's key.
     private var workingTabs: [String: Date?] = [:]
-    /// Today's commits made outside any tab while every session counts, in a file of their own beside the
-    /// garden: a glyph scene's garden grows by them, the man's never does.
+    /// Today's commits made outside any tab while the scenes follow every agent or a place outside the terminal is
+    /// chosen, under any theme, in a file of their own beside the garden: a glyph scene's garden grows by them, the
+    /// man's never does.
     let outsideGarden: OutsideCommitsStore = {
         let environment = ProcessInfo.processInfo.environment
         return OutsideCommitsStore(
@@ -152,12 +153,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     var outsideCommits: Int { outsideGarden.commits }
 
-    /// Whether the work day and the garden count every session (`SceneCompose.countsEverySession`). No place outside
-    /// the terminal can be chosen yet.
+    /// Whether a place outside the terminal is chosen. None can be chosen yet.
+    private var placeChosen: Bool { false }
+
+    /// Whether the work day and the garden count every session (`SceneCompose.countsEverySession`).
     var countsEverySession: Bool {
         SceneCompose.countsEverySession(
-            source: SceneSourceSetting.source(store.defaults), placeChosen: false,
+            source: SceneSourceSetting.source(store.defaults), placeChosen: placeChosen,
             glyphs: scene?.engine.contentIsGlyphs == true)
+    }
+
+    /// Whether a commit outside any tab is stored: the scenes follow every agent or a place is chosen, whatever the
+    /// theme, so a garden that turns to glyphs later the same day has them.
+    private var storesOutsideCommits: Bool {
+        SceneSourceSetting.source(store.defaults) == .all || placeChosen
     }
 
     /// The app's scene became another theme: the work day may follow other sessions now.
@@ -1089,10 +1098,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         for controller in controllers { controller.outsideChanged() }
     }
 
-    /// An agent outside any tab made a commit: where every session counts it grows the garden of a glyph scene, never
-    /// the man's, and is otherwise not counted.
+    /// An agent outside any tab made a commit: while the scenes follow every agent or a place is chosen it is stored
+    /// under any theme and grows the garden of a glyph scene, never the man's; otherwise it is not counted.
     private func outsideCommitted() {
-        guard countsEverySession, garden.commits + outsideGarden.commits < GardenState.full, outsideGarden.commit()
+        guard storesOutsideCommits, garden.commits + outsideGarden.commits < GardenState.full, outsideGarden.commit()
         else { return }
         // Past a full garden nothing shows, so a flood of commits moves no scene.
         let now = Date()
