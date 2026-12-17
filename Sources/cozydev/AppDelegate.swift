@@ -1776,15 +1776,16 @@ extension AppDelegate: SurfaceMenuActions {
         choose(.panel(.app(id)), in: host)
     }
 
-    /// Beside a Window's apps, from the window list's latest answer: those with an ordinary window on screen.
+    /// Beside a Window's apps, from the window list's latest answer: ordinary apps with an ordinary window on screen.
     fileprivate func fillPanelApps(_ menu: NSMenu) {
         guard let host, let windowList else { return }
         let latest = windowList.latest
         var seen = Set<String>()
         var running: [(id: String, name: String)] = []
-        for pid in latest.windows.filter({ $0.layer == 0 }).map(\.pid) {
-            guard let app = NSRunningApplication(processIdentifier: pid), let id = app.bundleIdentifier,
-                  seen.insert(id).inserted
+        for pid in PanelApps.processes(withWindows: latest.windows) {
+            // Only apps with a Dock icon of their own: agents and the system's helpers are no window to stand beside.
+            guard let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
+                  let id = app.bundleIdentifier, seen.insert(id).inserted
             else { continue }
             running.append((id, app.localizedName ?? id))
         }

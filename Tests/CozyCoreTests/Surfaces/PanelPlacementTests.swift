@@ -43,8 +43,9 @@ private func window(_ number: Int, pid: Int32 = 7, layer: Int = 0) -> ListedWind
     @Test func thePanelIsAsWideAsTheThemesCoreAtItsHeightWithinItsLimits() {
         #expect(PanelPlacement.width(scale: 4.0 / 3, sideBySide: nil) == 320)   // the pond at 876 pt
         #expect(PanelPlacement.width(scale: 1, sideBySide: nil) == 240)         // the crystal, which does not grow
-        #expect(PanelPlacement.width(scale: 0.5, sideBySide: nil) == 200)
-        #expect(PanelPlacement.width(scale: 2, sideBySide: nil) == 400)
+        // Far too small or too large a scale stands at the limits.
+        #expect(PanelPlacement.width(scale: 0.1, sideBySide: nil) == PanelPlacement.narrowest)
+        #expect(PanelPlacement.width(scale: 4, sideBySide: nil) == PanelPlacement.widest)
         // Side by side gave the rest of the screen, wider than the limit.
         #expect(PanelPlacement.width(scale: 4.0 / 3, sideBySide: 756) == 756)
     }
@@ -110,8 +111,9 @@ private func window(_ number: Int, pid: Int32 = 7, layer: Int = 0) -> ListedWind
         // A button held in another app is not a drag of this window.
         #expect(!pace.everyFrame(buttonDown: true, appInFront: false, at: t0.addingTimeInterval(1)))
         // Moved by the keyboard or a window manager: the frame changed, with no button down.
-        pace.saw(CGRect(x: 40, y: 0, width: 800, height: 600), at: t0.addingTimeInterval(2))
-        #expect(pace.everyFrame(buttonDown: false, appInFront: false, at: t0.addingTimeInterval(2.5)))
-        #expect(!pace.everyFrame(buttonDown: false, appInFront: false, at: t0.addingTimeInterval(2.7)))
+        let moved = t0.addingTimeInterval(2)
+        pace.saw(CGRect(x: 40, y: 0, width: 800, height: 600), at: moved)
+        #expect(pace.everyFrame(buttonDown: false, appInFront: false, at: moved.addingTimeInterval(FollowPace.lately / 2)))
+        #expect(!pace.everyFrame(buttonDown: false, appInFront: false, at: moved.addingTimeInterval(FollowPace.lately * 1.5)))
     }
 }

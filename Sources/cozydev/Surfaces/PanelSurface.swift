@@ -31,6 +31,8 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
     private var app: NSRunningApplication?
     /// The window followed, by its system number; nil takes the app's frontmost.
     private var held: Int?
+    /// Counts the holds made, so an answer read before a hold is not judged against it.
+    private var holds = 0
     private var side: PanelSide?
     private var pace = FollowPace()
     private var link: CADisplayLink?
@@ -90,6 +92,7 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
     /// Follows that window of the app from now on, or with nil the app's frontmost.
     func hold(_ number: Int?) {
         held = number
+        holds += 1
         read()
     }
 
@@ -187,12 +190,17 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
 
     private func read() {
         guard !closed, app != nil else { return }
-        reader.read(held: held) { [weak self] onScreen, open, gaveFrames in
-            self?.answer(onScreen, open: open, gaveFrames: gaveFrames)
+        let asked = held, holdsThen = holds
+        reader.read(held: asked) { [weak self] onScreen, open, gaveFrames in
+            guard let self else { return }
+            // A hold made while the list was read is judged by the next read, which it asks for itself.
+            guard self.holds == holdsThen else { return self.read() }
+            self.answer(onScreen, asked: asked, open: open, gaveFrames: gaveFrames)
         }
     }
 
-    private func answer(_ onScreen: [ListedWindow], open: Set<Int>?, gaveFrames: Bool) {
+    /// One answer of the list, read for the window `asked` held then.
+    private func answer(_ onScreen: [ListedWindow], asked: Int?, open: Set<Int>?, gaveFrames: Bool) {
         guard !closed, let app else { return }
         // A frame that changed sets the link going at once, not at the timer's next beat.
         defer { pacing() }
@@ -200,7 +208,10 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         let screens = NSScreen.screens
         if PanelTarget.missionControlIsOpen(onScreen, screens: screens.map(\.frame)) { return hide() }
         let target = PanelTarget.choose(
-            onScreen: onScreen, isOpen: { open?.contains($0) ?? false }, pid: app.processIdentifier, held: held)
+            onScreen: onScreen, isOpen: { open?.contains($0) ?? false }, pid: app.processIdentifier, held: asked)
+        // A held window that is in no list at all is closed: let go of it, so an app left with no window does not
+        // cost a read of every window at each beat.
+        if let asked, let open, !open.contains(asked) { held = nil }
         guard case .window(let followed) = target else { return hide() }
         held = followed.number
         pace.saw(followed.frame, at: Date())

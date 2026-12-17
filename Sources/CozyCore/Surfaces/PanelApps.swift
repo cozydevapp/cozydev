@@ -10,6 +10,13 @@ public enum PanelApps {
         "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "com.github.wez.wezterm", "org.alacritty",
     ]
 
+    /// The processes with a window a panel can stand beside, front to back, each once: an ordinary window (layer 0)
+    /// of an app, never one of macOS's own window manager, whose Stage Manager overlays stand at layer 0 too.
+    public static func processes(withWindows windows: [ListedWindow]) -> [Int32] {
+        var seen = Set<Int32>()
+        return windows.filter { $0.layer == 0 && $0.owner != PanelTarget.windowManager }.map(\.pid).filter { seen.insert($0).inserted }
+    }
+
     /// The apps a panel can stand beside: known terminals first, each group by name, cozydev itself left out.
     public static func ordered(_ running: [(id: String, name: String)], own: String) -> [(id: String, name: String)] {
         let others = running.filter { $0.id != own }
