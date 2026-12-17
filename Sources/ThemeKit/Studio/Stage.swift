@@ -59,6 +59,12 @@ public struct StageRecord: Codable, Equatable {
     /// For an agent's moment, the scene's second the player ran each of its steps at, from played.jsonl (wall seconds
     /// after the restart, which are the scene's at speed 1); nil for a step it had not run when the play ended.
     public var agentSent: [Double?] = []
+    /// What carries the judged view, as its state says it ("terminal", "window", "panel", "background"); nil from a
+    /// build that does not say.
+    public var kind: String? = nil
+
+    /// The judged view is a scene outside the terminal, which has no text: a shot's tool picture is drawn without one.
+    public var isSurface: Bool { kind.map { $0 != SurfaceKind.terminal.rawValue } ?? false }
 }
 
 /// A capture asked for in a play: the scene's second it was asked at or after, and the folder the app named in its
@@ -84,7 +90,8 @@ public struct Held: Codable, Equatable {
 
 /// How a play is run.
 public struct StageOptions {
-    public var window: Int? = nil
+    /// The view the play judges and its shots keep: by number or by kind; the lowest-numbered when nil.
+    public var window: ViewPick? = nil
     public var poll: Double = 0.1
     /// The sha-256 of the scene file the tool baked; nil skips the check (only tests pass nil).
     public var digest: String? = nil
@@ -207,15 +214,12 @@ public enum Stage {
         // and on the wall clock, which may not be in its hours.
         let agent = moment.isAgents
         try checkAgent(moment, options: options)
-        // Shots the app can keep and the tool can name: each its own second, no more than the capture folders the
-        // app keeps (an older one is removed before the play ends), and of the window the app captures, its first.
+        // Shots the app can keep and the tool can name: each its own second, and no more than the capture folders the
+        // app keeps (an older one is removed before the play ends); they are kept of the judged view.
         try checkShots(options.shots)
         // What the app is, before anything is sent.
         let first = try state(transport)
-        let judged = try judgedWindow(first, options.window).number
-        if !options.shots.isEmpty, judged != first.windows.map(\.number).min() {
-            throw StageError("--shots takes the app's first window, and the play judges window \(judged)")
-        }
+        let judged = try judgedView(first, options.window).number
         if let digest = options.digest, first.digest != digest {
             throw StageError(
                 first.digest == nil
@@ -228,7 +232,8 @@ public enum Stage {
         }
         let (said, guiding) = try untouched(moment, first: first, options: options)
         notes += said
-        let arranged = try arrange(moment, transport: transport, judged: judged, first: first, poll: options.poll)
+        let arranged = try arrangeSurface(moment, judged: judged, first: first)
+            ?? arrange(moment, transport: transport, judged: judged, first: first, poll: options.poll)
         sent += arranged.words
         // The tool bakes the theme just before it stages, and an app that watches the baked file reloads it a moment
         // later: a reload after this state would put a fresh scene in under the steps, so the play stops on one.
@@ -386,7 +391,7 @@ public enum Stage {
                 // Each shot on the first poll at or past its second. A window drawn seldom may still be taking the
                 // last shot's frames, which the app refuses to overlap: the shot is asked again on the next poll.
                 while asked.count < shots.count, app.seconds >= shots[asked.count] {
-                    let word = "frames \(shotFrames)"
+                    let word = framesWord(judged: judged, in: first)
                     let reply = try transport.send(word)
                     sent.append(word)
                     if reply.hasPrefix("error: a capture is running") { break }
@@ -418,7 +423,8 @@ public enum Stage {
             expectations: Expectations.judge(moment, samples: samples, applied: applied, slack: poll),
             window: arranged.line, guiding: guiding, size: size, notes: notes,
             route: MotionMeasures.route(samples, spots: spots(size[0], size[1])), doc: first.doc, held: held,
-            textRight: textRight, afterTicks: afterTicks, shots: asked, agentSent: agentSent)
+            textRight: textRight, afterTicks: afterTicks, shots: asked, agentSent: agentSent,
+            kind: first.windows.first { $0.number == judged }?.kind)
     }
 
     // MARK: An agent's play
@@ -577,6 +583,26 @@ public enum Stage {
         return (words, line)
     }
 
+    /// A surface's view (a scene outside the terminal) made ready: it is neither brought front nor sized, since the
+    /// remote's `front` and `size` act on the terminal's windows and the surface keeps the shape its place gives it.
+    /// One that draws nothing (covered, resting, or the screen locked) is refused. Nil for a terminal's view.
+    static func arrangeSurface(_ moment: Moment, judged: Int, first: AppState) throws -> (words: [String], line: String)? {
+        let shown = try window(judged, in: first)
+        guard let kind = shown.kind, kind != SurfaceKind.terminal.rawValue else { return nil }
+        if shown.motion == "hidden" {
+            throw StageError(
+                "window \(judged) (\(kind)) draws nothing (covered, resting, or the screen is locked): show it and stage again")
+        }
+        let wanted = moment.sizes?.first ?? "960x600"
+        return ([], "window \(judged) (\(kind)): \(shown.width) × \(shown.height) pt, the surface's own size, not the moment's \(wanted)")
+    }
+
+    /// The word that keeps a shot's frames of the judged view: the plain `frames` for the lowest-numbered, which
+    /// every build takes, else with the view's number.
+    static func framesWord(judged: Int, in first: AppState) -> String {
+        judged == first.windows.map(\.number).min() ? "frames \(shotFrames)" : "frames \(shotFrames) \(judged)"
+    }
+
     /// Whether the recipe asks for a still window, as its motion or as a step.
     static func asksStill(_ moment: Moment) -> Bool {
         moment.motion == "still" || (moment.steps ?? []).contains { $0.do == "motion still" }
@@ -660,15 +686,29 @@ public enum Stage {
 
     /// The window named, or the one with the lowest number.
     static func judgedWindow(_ state: AppState, _ window: Int?) throws -> AppState.WindowState {
+        try judgedView(state, window.map(ViewPick.number))
+    }
+
+    /// The view picked by its number or its kind (the lowest-numbered of that kind), or the one with the lowest
+    /// number when nil.
+    static func judgedView(_ state: AppState, _ pick: ViewPick?) throws -> AppState.WindowState {
         guard !state.windows.isEmpty else { throw StageError("cozydev has no window") }
-        if let window {
-            guard let named = state.windows.first(where: { $0.number == window }) else {
-                let numbers = state.windows.map(\.number).sorted().map(String.init).joined(separator: ", ")
+        let sorted = state.windows.sorted { $0.number < $1.number }
+        switch pick {
+        case nil: return sorted[0]
+        case .number(let window):
+            guard let named = sorted.first(where: { $0.number == window }) else {
+                let numbers = sorted.map(\.number).map(String.init).joined(separator: ", ")
                 throw StageError("cozydev has no window \(window); its windows are \(numbers)")
             }
             return named
+        case .kind(let kind):
+            guard let named = sorted.first(where: { $0.kind == kind.rawValue }) else {
+                let said = sorted.map { "\($0.number) \($0.kind ?? "(kind not said)")" }.joined(separator: ", ")
+                throw StageError("cozydev has no \(kind.rawValue); its windows are \(said)")
+            }
+            return named
         }
-        return state.windows.min { $0.number < $1.number }!
     }
 
     /// The instant with Stockholm's offset: 2026-10-26T13:00:00+01:00.

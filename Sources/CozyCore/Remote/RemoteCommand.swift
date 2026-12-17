@@ -20,6 +20,28 @@ public enum SurfaceWord: Equatable, Sendable {
     case background(screen: Int?)
 }
 
+/// Which of the app's views a word is for: the one numbered so (as `state` numbers its windows), or the one that
+/// stands as that kind of surface (`SurfaceKind`'s words: terminal, window, panel, background).
+public enum ViewPick: Equatable, Sendable {
+    case number(Int)
+    case kind(SurfaceKind)
+
+    /// `3` or `panel`; nil for any other word.
+    public static func parse(_ word: String) -> ViewPick? {
+        if let kind = SurfaceKind(rawValue: word) { return .kind(kind) }
+        if let number = Int(word), number > 0 { return .number(number) }
+        return nil
+    }
+
+    /// The word `parse` reads back.
+    public var word: String {
+        switch self {
+        case .number(let number): return String(number)
+        case .kind(let kind): return kind.rawValue
+        }
+    }
+}
+
 /// The app a panel stands beside: by its bundle id, or, through the remote alone, another running cozydev by its
 /// process, since every cozydev shares one bundle id.
 public enum PanelAim: Equatable, Sendable {
@@ -103,9 +125,9 @@ public enum RemoteCommand: Equatable, Sendable {
     case caption(String?)
     /// The scene's state, as the app answers it.
     case state
-    /// The app keeps the next frames its first window shows, 1...`CapturedFrame.most`, with a row of data each, in
-    /// a folder of its state folder.
-    case frames(Int)
+    /// The app keeps the next frames a view shows, 1...`CapturedFrame.most`, with a row of data each, in a folder of
+    /// its state folder: the view `view` picks, or the one with the lowest number when nil.
+    case frames(Int, view: ViewPick?)
     /// The app comes to the front with its window.
     case front
     /// The window's scene made `width` × `height` points, from the window's own minimum to `largestSide` a side: the
@@ -245,7 +267,7 @@ public enum RemoteCommand: Equatable, Sendable {
         place <latitude>,<longitude>|off      the place the sun and sky are seen from, or the feed's own
         caption <text>|off                    a line of text over the scene (200 characters), or none
         state                                 the scene's state as the app answers it
-        frames <1-\(CapturedFrame.most)>                        the next n frames the first window shows, kept with a row each in the app's state folder
+        frames <1-\(CapturedFrame.most)> [<view>]               the next n frames the lowest-numbered view shows, or the view named by its number or kind (terminal, window, panel, background), kept with a row each in the app's state folder
         front                                 the app comes to the front with its window
         size <w>x<h> [<window>]               the window's scene that many points (\(smallestSize.width)x\(smallestSize.height) to \(largestSide) a side); the lowest-numbered window unless named
         theme <id>                            every window shows the bundled theme with that id (lighthouse, deepwood, ...), as the menu's Themes does
@@ -522,11 +544,16 @@ public enum RemoteCommand: Equatable, Sendable {
         case "restart": try none(); return .restart
         case "state": try none(); return .state
         case "frames":
-            let text = try one("a number from 1 to \(CapturedFrame.most)")
-            guard let n = Int(text), (1...CapturedFrame.most).contains(n) else {
-                throw RemoteCommandError("frames: \(text) is not a number from 1 to \(CapturedFrame.most)")
+            let what = "a number from 1 to \(CapturedFrame.most), and a view's number or kind (terminal, window, panel, background)"
+            guard (1...2).contains(rest.count) else { throw RemoteCommandError("frames takes \(what)") }
+            guard let n = Int(rest[0]), (1...CapturedFrame.most).contains(n) else {
+                throw RemoteCommandError("frames: \(rest[0]) is not a number from 1 to \(CapturedFrame.most)")
             }
-            return .frames(n)
+            guard rest.count == 2 else { return .frames(n, view: nil) }
+            guard let view = ViewPick.parse(rest[1]) else {
+                throw RemoteCommandError("frames: \(Printable.name(rest[1])) is not a view's number or kind (terminal, window, panel, background)")
+            }
+            return .frames(n, view: view)
         case "place":
             let what = "<latitude>,<longitude> like 59.33,18.07, or off"
             let text = try one(what)

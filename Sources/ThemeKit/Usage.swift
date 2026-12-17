@@ -48,15 +48,24 @@ public enum Usage {
             """),
         (name: "app", lines: """
                    cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size 960x600] [--saving full|saver]
-                          [--densities <list>|all] [--json]
+                          [--densities <list>|all] [--surface "<the remote's words after surface>"] [--json]
                                         the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
                                         run again, it reloads the scene in the running app; a glyph theme is baked in
-                                        density 1 and the one --size shows, and in those --densities names too
+                                        density 1 and the one --size shows, and in those --densities names too; with
+                                        --surface ("window corner", "panel pid:<n>", "background all") the app is sent
+                                        those words once it answers, and the bake is for the density that surface draws
                    cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
                                         the app on the bundle's own themes, its theme menu on and no doc named; --cut
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind
                                         is stopped and started anew
                    cozydev-theme app stop [--app <name>] [--json]
+                   cozydev-theme app windows [--app <name>] [--json]
+                                        each of the app's views: its kind, window number, frame, layer and place in one
+                                        read of the window list, the windows in front of and behind it by number, and
+                                        for a panel the window it follows; no window's title is read
+                   cozydev-theme app shot [--app <name>] [--window <n>|terminal|window|panel|background] --out <png> [--json]
+                                        that view's window captured alone by its number (screencapture -l), never the
+                                        screen; refused, with nothing asked, where the terminal may not record the screen
                    cozydev-theme app preview <baked glyph file>|off [--state <folder>] [--json]
                                         keeps a copy of the baked glyph theme as the stored preview of the user's state
                                         folder, or of --state's: cozydev shows it at every start, without the developer's
@@ -66,11 +75,12 @@ public enum Usage {
         (name: "shot", lines: """
                    cozydev-theme shot <scene file or folder> --out <file.png> [--at 2026-10-26T13:00] [--tz Europe/Stockholm]
                           [--place 59.33,18.07] [--weather code,°C,wind,cover] [--kp 7] [--signals asking,fish=6]
-                          [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full]
-                          [--still] [--coarse] [--light] [--text] [--text-right 720] [--everyday]
+                          [--event kite[,plane]] [--event-age 0.5] [--rained 20] [--iss] [--time 20] [--size 960x600|full|corner|half|panel]
+                          [--still] [--coarse] [--light] [--text] [--text-right 720|none] [--everyday]
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
-                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); it takes
+                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); corner, half and
+                          panel are the shapes of a scene outside the terminal, and --text-right none a window with no text; it takes
                           --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
                           tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
             """),
@@ -177,11 +187,12 @@ public enum Usage {
                           [--against <theme folder or scene file>] [--size 960x600|full] [--value <name>=<value>]… --out <folder> [--json]
             """),
         (name: "stage", lines: """
-                   cozydev-theme stage <theme folder or scene file> <moment> [--window <n>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway]
+                   cozydev-theme stage <theme folder or scene file> <moment> [--window <n>|<kind>] [--app <name>] [--value <name>=<value>] [--compare] [--end] [--anyway]
                           [--shots <s>,<s>…] [--out <folder>] [--json]      with shots, the app's picture beside the tool's at each
-                   cozydev-theme stage <glyph theme folder> <moment> [--window <n>] [--app <name>] [--end] [--anyway]
+                   cozydev-theme stage <glyph theme folder> <moment> [--window <n>|<kind>] [--app <name>] [--end] [--anyway]
                           [--shots <s>,<s>…] [--out <folder>] [--json]      judged on the glyph state the app's state gives; with shots (needs --app),
-                          the app's picture beside the tool's drawn at the same tick
+                          the app's picture beside the tool's drawn at the same tick; --window takes a number or a kind
+                          (terminal, window, panel, background): a surface is judged and shot as it stands, neither raised nor sized
             """),
         (name: "frames", lines: """
                    cozydev-theme frames <folder> [--app <name>] --out <folder> [--json]      a capture of the app's (remote frames) as pictures

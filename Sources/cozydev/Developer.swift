@@ -441,8 +441,8 @@ final class DeveloperTools {
         if command == .front { return front() }
         if case .size(let width, let height, let window) = command { return size(width: width, height: height, window: window) }
         // Answered before the overrides, as `state` is: the general path's refresh would redraw every layer.
-        if case .frames(let count) = command {
-            return engine?.capture(frames: count) ?? "error: no scene: the windows show plain ink"
+        if case .frames(let count, let view) = command {
+            return engine?.capture(frames: count, view: view) ?? "error: no scene: the windows show plain ink"
         }
         if command == .reset { engine?.endCapture("reset") }
         let moment = RemoteMoment(real: Date(), live: liveDate(Date()), engine: engine?.now() ?? 0)

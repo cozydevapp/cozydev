@@ -220,6 +220,20 @@ public final class SceneEngine {
         return (view.number, view)
     }
 
+    /// The open view `pick` names, by its number or its kind, or the one with the lowest number when nil, with its
+    /// number; nil when there is none. It changes nothing.
+    public func view(_ pick: ViewPick?) -> (number: Int, view: SceneView)? {
+        switch pick {
+        case nil: return view(numbered: nil)
+        case .number(let number): return view(numbered: number)
+        case .kind(let kind):
+            views.removeAll { $0.view == nil }
+            guard let view = views.compactMap(\.view).filter({ $0.kind == kind }).min(by: { $0.number < $1.number })
+            else { return nil }
+            return (view.number, view)
+        }
+    }
+
     /// A view went away: the content lets go of what it kept for it.
     func viewClosed(_ number: Int) {
         content.viewClosed(number)
@@ -239,18 +253,24 @@ public final class SceneEngine {
         if frameCapture == nil { frameCapture = FrameCapture(stateFolder: stateFolder) }
     }
 
-    /// The remote's `frames <n>`: the next n frames the first window shows, the first drawn at once, kept with a row
-    /// each. The reply names the folder they go into, or says why they cannot be taken.
     /// The director tick of the last frame the first window made, for the remote's reply to a word.
     public var madeTick: Int? {
         views.removeAll { $0.view == nil }
         return views.first?.view?.madeTick
     }
 
-    public func capture(frames count: Int) -> String {
+    /// The remote's `frames <n> [<view>]`: the next n frames the view `pick` names shows (the lowest-numbered when
+    /// nil), the first drawn at once, kept with a row each. The reply names the folder they go into, or says why they
+    /// cannot be taken.
+    public func capture(frames count: Int, view pick: ViewPick? = nil) -> String {
         guard let frameCapture else { return "error: frames needs the developer switch" }
-        views.removeAll { $0.view == nil }
-        guard let view = views.first?.view else { return "error: there is no window to keep frames of" }
+        guard let view = view(pick)?.view else {
+            switch pick {
+            case nil: return "error: there is no window to keep frames of"
+            case .number(let number): return "error: there is no view \(number) to keep frames of"
+            case .kind(let kind): return "error: there is no \(kind.rawValue) to keep frames of"
+            }
+        }
         switch frameCapture.begin(count: count, motion: view.motionName, at: Date()) {
         case .failure(let refusal):
             return "error: \(refusal.message)"

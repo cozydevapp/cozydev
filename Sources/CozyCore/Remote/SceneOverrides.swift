@@ -248,7 +248,7 @@ public struct SceneOverrides: Equatable, Sendable {
              .surface, .close:
             // The app answers these itself; nothing here changes.
             return ""
-        case .frames(let count):
+        case .frames(let count, _):
             // The app keeps the frames itself; nothing here changes.
             return "frames \(count)"
         case .restart:

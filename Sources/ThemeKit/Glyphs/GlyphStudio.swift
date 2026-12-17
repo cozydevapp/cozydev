@@ -394,7 +394,7 @@ public enum GlyphStudio {
     /// `GlyphMomentRun`, and sets the two side by side as a scene's shot is (`Studio.compared`): `app-<s>.png`,
     /// `tool-<s>.png`, `outline-<s>.png` and the largest regions' `pair-<s>-<n>.png` go into `out`, or a fresh folder.
     public static func stage(
-        folder: URL, moment name: String, socket: String, app: String?, window: Int?, end: Bool, anyway: Bool,
+        folder: URL, moment name: String, socket: String, app: String?, window: ViewPick?, end: Bool, anyway: Bool,
         shots: [Double] = [], out: URL? = nil, idle: @escaping () -> Double = { Quiet.idleSeconds() }
     ) throws -> StudioOutput {
         if !shots.isEmpty, app == nil {

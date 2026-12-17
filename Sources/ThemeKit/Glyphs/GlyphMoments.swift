@@ -665,10 +665,7 @@ extension GlyphMoments {
         try Stage.checkAgent(moment, options: options)
         try Stage.checkShots(options.shots)
         let first = try Stage.state(transport)
-        let judged = try Stage.judgedWindow(first, options.window).number
-        if !options.shots.isEmpty, judged != first.windows.map(\.number).min() {
-            throw StageError("--shots takes the app's first window, and the play judges window \(judged)")
-        }
+        let judged = try Stage.judgedView(first, options.window).number
         if let digest = options.digest, first.digest != digest {
             throw StageError(
                 first.digest == nil
@@ -681,7 +678,8 @@ extension GlyphMoments {
         }
         let (said, guiding) = try Stage.untouched(moment, first: first, options: options)
         notes += said
-        let arranged = try Stage.arrange(moment, transport: transport, judged: judged, first: first, poll: poll)
+        let arranged = try Stage.arrangeSurface(moment, judged: judged, first: first)
+            ?? Stage.arrange(moment, transport: transport, judged: judged, first: first, poll: poll)
         sent += arranged.words
         let reloads = first.reloads
 
@@ -772,7 +770,7 @@ extension GlyphMoments {
                 }
                 // Each shot on the first poll at or past its second, asked again when the last shot's capture still runs.
                 while asked.count < shots.count, app.seconds >= shots[asked.count] {
-                    let word = "frames \(Stage.shotFrames)"
+                    let word = Stage.framesWord(judged: judged, in: first)
                     let reply = try transport.send(word)
                     sent.append(word)
                     if reply.hasPrefix("error: a capture is running") { break }
@@ -805,6 +803,7 @@ extension GlyphMoments {
             sent: sent, applied: applied, gaveUp: gaveUp, unsent: Array(next..<steps.count),
             expectations: judge(moment, samples: samples, applied: applied, slack: poll), window: arranged.line,
             guiding: guiding, size: size, notes: notes, route: [], doc: first.doc, held: [], textRight: textRight,
-            afterTicks: afterTicks, shots: asked, agentSent: agentSent)
+            afterTicks: afterTicks, shots: asked, agentSent: agentSent,
+            kind: first.windows.first { $0.number == judged }?.kind)
     }
 }

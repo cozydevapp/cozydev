@@ -91,6 +91,21 @@ private final class WorldCounter: SceneContent {
         #expect(loose.windowState().window == nil)
     }
 
+    /// The remote's `frames <n> <view>` and a staging's `--window <kind>` find a view by its kind as well as its
+    /// number, and say so when the app has no view of that kind rather than keeping another's frames.
+    @Test func theEngineGivesTheViewOfAKindAndSaysWhenThereIsNone() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let engine = rig.engine, first = rig.view
+        let second = engine.makeView()
+        second.kind = .panel
+        rig.engine.allowCapture(stateFolder: rig.directory)
+        #expect(engine.view(.kind(.panel))?.number == second.number)
+        #expect(engine.view(.number(first.number))?.number == first.number)
+        #expect(engine.view(nil)?.number == first.number)
+        #expect(engine.view(.kind(.background)) == nil)
+        #expect(engine.capture(frames: 4, view: .kind(.background)).hasPrefix("error: there is no background"))
+    }
+
     /// The world feed fetches while any scene can be seen: the engine says when the first view is seen and when the
     /// last is hidden.
     @Test func theEngineSaysWhenItsLastSeenSceneIsHiddenAndWhenOneIsSeenAgain() async throws {

@@ -243,14 +243,23 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(RemoteCommand.usage.contains("mark <name>"))
 }
 
-/// `frames` asks the app to keep its next frames: it takes a count and nothing else, so no word says where the
-/// pictures go, and no recipe can hold it.
+/// `frames` asks the app to keep its next frames: it takes a count and at most which view, so no word says where
+/// the pictures go, and no recipe can hold it.
 @Test func aCaptureIsAskedForByItsCountAlone() throws {
-    #expect(try RemoteCommand.parse("frames 24") == .frames(24))
+    #expect(try RemoteCommand.parse("frames 24") == .frames(24, view: nil))
     for bad in ["frames", "frames 0", "frames -3", "frames 1e3", "frames 24 /tmp/x", "frames \(CapturedFrame.most + 1)"] {
         #expect(throws: RemoteCommandError.self, "\(bad)") { try RemoteCommand.parse(bad) }
     }
-    #expect(!RemoteCommand.frames(1).isForRecipes)
+    #expect(!RemoteCommand.frames(1, view: nil).isForRecipes)
+}
+
+/// `frames` keeps the frames of the view it names, by its kind or its number, so a staging on a surface takes that
+/// surface's pictures and not the terminal's.
+@Test func framesAreKeptOfTheViewThatIsNamed() throws {
+    #expect(try RemoteCommand.parse("frames 48") == .frames(48, view: nil))
+    #expect(try RemoteCommand.parse("frames 48 panel") == .frames(48, view: .kind(.panel)))
+    #expect(try RemoteCommand.parse("frames 48 3") == .frames(48, view: .number(3)))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("frames 48 attic") }
 }
 
 /// A word's reply says the scene second the app took it at, so a staging aligns the tool's run to the app's own

@@ -276,4 +276,26 @@ import Testing
 
         #expect(AppGates.summarize(stats: "", from: 3, seconds: 8).why == ["no scene stats"])
     }
+
+    /// A case file written before the panel's cases had a window beside reads as it did, and one that asks for it
+    /// reads with it.
+    @Test func aCaseFileWithoutAWindowBesideStillReads() throws {
+        let old = #"[{"name":"w","about":"a window","date":"2026-11-07T13:00:00+01:00","from":3,"seconds":8,"end":14}]"#
+        let cases = try JSONDecoder().decode([GateCase].self, from: Data(old.utf8))
+        #expect(cases.first?.beside == nil)
+        let beside = #"[{"name":"p","about":"a panel","date":"2026-11-07T13:00:00+01:00","from":3,"seconds":8,"end":14,"beside":{"resizes":30}}]"#
+        #expect(try JSONDecoder().decode([GateCase].self, from: Data(beside.utf8)).first?.beside?.resizes == 30)
+    }
+
+    /// The panel's drag case resizes the window beside it back and forth through the measured seconds only, so the
+    /// panel's following is what the window measures.
+    @Test func theWindowBesideIsResizedBackAndForthThroughTheMeasuredSeconds() throws {
+        let moments = GateCase.resizes(from: 3, seconds: 2, perSecond: 30)
+        #expect(moments.count == 60)
+        #expect(moments.first?.at == 3)
+        #expect(moments.allSatisfy { $0.at >= 3 && $0.at < 5 })
+        #expect(zip(moments, moments.dropFirst()).allSatisfy { $0.word != $1.word && $0.at < $1.at })
+        #expect(Set(moments.map(\.word)).count == 2)
+        for moment in moments { #expect(throws: Never.self) { try RemoteCommand.parse(moment.word) } }
+    }
 }
