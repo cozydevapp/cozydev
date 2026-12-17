@@ -19,6 +19,9 @@ final class SurfaceHost {
     var onChange: (() -> Void)?
     /// How a place the build cannot show yet is made: Tasks 7 and 9 set them.
     var makePanel: ((SurfaceChoice) -> [Surface])?
+    /// Another cozydev the panel follows by its process, named through the remote alone: held here, never saved, so
+    /// a restart comes up with the panel chosen and no app to stand beside.
+    var panelProcess: Int32?
     var makeBackgrounds: ((SurfaceChoice) -> [Surface])?
 
     /// The signals every surface was given last, and since when the session in front has been in front.
@@ -38,6 +41,9 @@ final class SurfaceHost {
     }
 
     var choice: SurfaceChoice { store.choice }
+
+    /// The signals every surface was given last, for a surface made by `makePanel` or `makeBackgrounds` to read.
+    var currentSignals: SceneSignals { Debug.sceneSignals ?? signals }
 
     /// Whether the scene is a glyph theme, the only kind a place outside the terminal shows.
     var showsGlyphs: Bool { engine.contentIsGlyphs }

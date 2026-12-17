@@ -164,6 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// The scene's places outside the terminal, made when the app offers them and there is a scene engine.
     private(set) var host: SurfaceHost?
+    /// The app's one reader of the window list, made with the host.
+    private var windowList: WindowListReader?
 
     /// Whether a place outside the terminal is chosen, shown or kept under a theme that is no glyph theme.
     private var placeChosen: Bool { host.map { $0.choice.place != .off } ?? false }
@@ -1327,15 +1329,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             self.followDockIcon()
         }
         self.host = host
+        let windowList = WindowListReader()
+        self.windowList = windowList
+        host.makePanel = { [weak self, weak host] choice in
+            guard let self, let host else { return [] }
+            // A process named through the remote stands over the app saved; with neither there is nothing to follow.
+            let aim = host.panelProcess.map(PanelAim.process) ?? choice.app.map(PanelAim.app)
+            guard let aim, let engine = self.scene?.engine else { return [] }
+            let panel = PanelSurface(
+                engine: engine, signals: { [weak host] in host?.currentSignals ?? SceneSignals() },
+                reader: windowList, aim: aim, sideWidth: choice.sideWidth)
+            return [panel]
+        }
         developer?.chooseSurface = { [weak self] word in
             guard let self, let host = self.host else {
                 return "error: surface: the app shows no scene outside the terminal"
             }
+            if case .panel(let aim) = word, let refused = Self.refusal(of: aim) { return refused }
             self.choose(word, in: host)
             let said: String
             switch word {
             case .off: said = "surface off"
             case .window(let spot): said = "surface window \(spot.rawValue)"
+            case .panel(.app(let id)): said = "surface panel \(id)"
+            case .panel(.process(let pid)): said = "surface panel pid:\(pid)"
             }
             if host.choice.place != .off, host.surfaces.isEmpty {
                 return "ok \(said) (kept: the theme is not a glyph theme, so nothing shows)"
@@ -1349,6 +1366,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// The menu's and the remote's one way to choose a place.
     private func choose(_ word: SurfaceWord, in host: SurfaceHost) {
         var choice = host.choice
+        // A process named through the remote holds only while the panel it was named for is chosen.
+        host.panelProcess = nil
         switch word {
         case .off:
             choice.place = .off
@@ -1357,8 +1376,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             choice.place = .window
             choice.spot = spot
             choice.windowFrame = nil
+        case .panel(let aim):
+            // Chosen again, the panel is made anew and holds the app's frontmost window.
+            choice.place = .panel
+            choice.sideWidth = nil
+            switch aim {
+            case .app(let id):
+                choice.app = id
+            case .process(let pid):
+                // Never saved: the store keeps no app for it.
+                choice.app = nil
+                host.panelProcess = pid
+            }
         }
         host.choose(choice)
+    }
+
+    /// Why the remote cannot put the panel beside that app: cozydev itself, an app that is not running, or a
+    /// process that is no other cozydev of this build. Nil when it can.
+    private static func refusal(of aim: PanelAim) -> String? {
+        let own = Bundle.main.bundleIdentifier ?? ""
+        switch aim {
+        case .app(let id):
+            if id == own { return "error: surface panel: \(id) is cozydev itself: name another cozydev by pid:<n>" }
+            if NSRunningApplication.runningApplications(withBundleIdentifier: id).allSatisfy(\.isTerminated) {
+                return "error: surface panel: \(id) is not running"
+            }
+        case .process(let pid):
+            let ours = Bundle.main.bundleURL.standardizedFileURL
+            guard pid != ProcessInfo.processInfo.processIdentifier,
+                  let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated,
+                  app.bundleURL?.standardizedFileURL == ours
+            else { return "error: surface panel: pid:\(pid) is no other cozydev of this build" }
+        }
+        return nil
     }
 
     /// The Dock icon follows the ordinary windows open (terminal windows, the settings window and a surface that is
@@ -1681,6 +1732,15 @@ extension AppDelegate: NSMenuDelegate {
             SurfaceMenu.fill(menu, host: host, target: self)
             return
         }
+        if menu.identifier == SurfaceMenu.panelMenuIdentifier {
+            fillPanelApps(menu)
+            // The list is asked for afresh, and the menu filled again when its answer lands.
+            windowList?.read(held: nil) { [weak self, weak menu] _, _, _ in
+                guard let self, let menu else { return }
+                self.fillPanelApps(menu)
+            }
+            return
+        }
         guard menu.identifier == MainMenu.themesMenuIdentifier else { return }
         MainMenu.fillThemes(menu, bundled: catalog.entries, own: catalog.own, previewing: previewing)
         ownThemesAsked = true
@@ -1709,6 +1769,28 @@ extension AppDelegate: SurfaceMenuActions {
         guard let host, let raw = (sender as? NSMenuItem)?.representedObject as? String,
               let spot = SurfaceChoice.Spot(rawValue: raw) else { return }
         choose(.window(spot), in: host)
+    }
+
+    @objc func chooseScenePanel(_ sender: Any?) {
+        guard let host, let id = (sender as? NSMenuItem)?.representedObject as? String else { return }
+        choose(.panel(.app(id)), in: host)
+    }
+
+    /// Beside a Window's apps, from the window list's latest answer: those with an ordinary window on screen.
+    fileprivate func fillPanelApps(_ menu: NSMenu) {
+        guard let host, let windowList else { return }
+        let latest = windowList.latest
+        var seen = Set<String>()
+        var running: [(id: String, name: String)] = []
+        for pid in latest.windows.filter({ $0.layer == 0 }).map(\.pid) {
+            guard let app = NSRunningApplication(processIdentifier: pid), let id = app.bundleIdentifier,
+                  seen.insert(id).inserted
+            else { continue }
+            running.append((id, app.localizedName ?? id))
+        }
+        SurfaceMenu.fillApps(
+            menu, apps: PanelApps.ordered(running, own: Bundle.main.bundleIdentifier ?? ""),
+            gaveFrames: latest.gaveFrames, choice: host.choice, enabled: host.showsGlyphs, target: self)
     }
 
     @objc func toggleSceneOnTop(_ sender: Any?) {

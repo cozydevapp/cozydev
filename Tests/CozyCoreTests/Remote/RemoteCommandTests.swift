@@ -523,6 +523,18 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try !RemoteCommand.parse("surface off").isForRecipes)
 }
 
+@Test func theRemotePutsTheSceneBesideAnAppsWindow() throws {
+    #expect(try RemoteCommand.parse("surface panel com.apple.Terminal") == .surface(.panel(.app("com.apple.Terminal"))))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel") }
+}
+
+/// Every cozydev shares one bundle id, so another one is named by its process.
+@Test func theRemoteNamesAnotherCozydevByItsProcess() throws {
+    #expect(try RemoteCommand.parse("surface panel pid:4242") == .surface(.panel(.process(4242))))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel pid:0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface panel pid:x") }
+}
+
 @Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
     #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
     #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }

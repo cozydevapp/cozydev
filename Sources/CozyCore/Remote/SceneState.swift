@@ -412,10 +412,13 @@ extension AppState {
         /// number of its window; both nil from a build that does not say, and the number for a view in no window.
         public var kind: String?
         public var window: Int?
+        /// The system's number of the other app's window a panel follows; nil for any other view, while the panel
+        /// follows none, and from a build that does not say.
+        public var follows: Int?
 
         public init(
             number: Int, width: Int, height: Int, textRight: Double?, motion: String, scene: SceneState?,
-            mark: String? = nil, glyphs: [String]? = nil, kind: String? = nil, window: Int? = nil
+            mark: String? = nil, glyphs: [String]? = nil, kind: String? = nil, window: Int? = nil, follows: Int? = nil
         ) {
             self.number = number
             self.width = width
@@ -427,6 +430,7 @@ extension AppState {
             self.glyphs = glyphs
             self.kind = kind
             self.window = window
+            self.follows = follows
         }
     }
 }

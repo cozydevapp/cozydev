@@ -7,10 +7,19 @@ public struct RemoteCommandError: Error, Equatable, CustomStringConvertible {
     public var description: String { message }
 }
 
-/// What the remote's `surface` chooses: no place outside the terminal, or a window in one of its ready places.
+/// What the remote's `surface` chooses: no place outside the terminal, a window in one of its ready places, or a
+/// panel beside another app's window.
 public enum SurfaceWord: Equatable, Sendable {
     case off
     case window(SurfaceChoice.Spot)
+    case panel(PanelAim)
+}
+
+/// The app a panel stands beside: by its bundle id, or, through the remote alone, another running cozydev by its
+/// process, since every cozydev shares one bundle id.
+public enum PanelAim: Equatable, Sendable {
+    case app(String)
+    case process(Int32)
 }
 
 /// When `at` puts the scene's clock.
@@ -241,10 +250,19 @@ public enum RemoteCommand: Equatable, Sendable {
         update off|move|available <v>|ready <v>   the tab row's update mark: none, move to Applications, a version waits, or it installs at quit
         dialog <name>                         one of the app's alerts over the front window, and nothing else (\(dialogs.joined(separator: ", ")))
         disk look                             the mounted disk images judged as a first start from Applications would judge them, with nothing asked: how many, how many are cozydev's, and the time
-        surface off|window <corner|left|right|full>   the scene's place outside the terminal: none, or a window of its own in a corner, a half or the full screen
+        surface off|window <corner|left|right|full>|panel <bundle id>|panel pid:<n>   the scene's place outside the terminal: none, a window of its own in a corner, a half or the full screen, or a panel beside an app's window (another cozydev of this build by its process)
         close                                 the terminal window in front closed, as its close button closes it
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
+
+    /// A panel's app: `pid:<n>` names a process, a whole number over 0; any other word is a bundle id.
+    static func panelAim(_ word: String) throws -> PanelAim {
+        guard word.hasPrefix("pid:") else { return .app(word) }
+        guard let pid = Int32(word.dropFirst(4)), pid > 0 else {
+            throw RemoteCommandError("surface: panel \(Printable.name(word)) is no process: pid: takes a whole number over 0")
+        }
+        return .process(pid)
+    }
 
     /// The command in `line`, its words split by spaces. `calendar` reads the local dates and times.
     public static func parse(_ line: String, calendar: Calendar = .current) throws -> RemoteCommand {
@@ -604,9 +622,11 @@ public enum RemoteCommand: Equatable, Sendable {
             }
         case "surface":
             let spots = "corner, left, right or full"
-            let what = "off, or window and its place (\(spots))"
+            let what = "off, window and its place (\(spots)), or panel and an app's bundle id or pid:<process>"
             switch rest.first {
             case "off" where rest.count == 1: return .surface(.off)
+            case "panel" where rest.count == 2:
+                return .surface(.panel(try panelAim(rest[1])))
             case "window" where rest.count == 2:
                 guard let spot = SurfaceChoice.Spot(rawValue: rest[1]) else {
                     throw RemoteCommandError("surface: window \(Printable.name(rest[1])) is not a place it knows: \(spots)")

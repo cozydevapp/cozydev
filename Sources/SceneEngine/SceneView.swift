@@ -73,6 +73,8 @@ public final class SceneView: NSView {
     /// What carries this view: a terminal window's unless a surface outside the terminal says otherwise. The
     /// remote's `state` tells it.
     public var kind: SurfaceKind = .terminal
+    /// The other app's window a panel's view stands beside, by its system number, for the remote's `state`.
+    public var follows: Int?
 
     /// Called on the main thread with the motion this view applies (the
     /// policy's wish, then the guard's) whenever it differs from the last one
@@ -1300,6 +1302,15 @@ public final class SceneView: NSView {
     /// What the caption says, nil while there is none.
     var captionText: String? { caption?.text }
 
+    /// The scale a glyph theme is drawn at in a view `height` points high and wide enough not to bind, on this
+    /// view's screen; nil for a scene that is no glyph theme.
+    public func glyphScale(forHeight height: Double) -> Double? {
+        let content = engine.content
+        guard let glyphs = ((content as? LoadedScene)?.content ?? content) as? GlyphScene else { return nil }
+        let screen = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        return glyphs.scale(forHeight: height, pixelsPerPoint: min(glyphs.pixelsPerPoint, Double(screen)))
+    }
+
     // MARK: State
 
     /// The window as the app's `state` tells it: what carries it and its window's number, its number, its base grid, its text's right edge, its motion, and
@@ -1311,7 +1322,7 @@ public final class SceneView: NSView {
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
             scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number),
-            kind: kind.rawValue, window: window?.windowNumber)
+            kind: kind.rawValue, window: window?.windowNumber, follows: follows)
     }
 
     // MARK: Stats

@@ -9,13 +9,17 @@ import CozyCore
     func chooseSceneWindow(_ sender: Any?)
     /// The window kept above other apps' windows, or not.
     func toggleSceneOnTop(_ sender: Any?)
+    /// The panel beside an app's window; the sender's `representedObject` is the app's bundle id.
+    func chooseScenePanel(_ sender: Any?)
 }
 
 /// The scene's places outside the terminal as menu items: the menu bar icon's Scene and the main menu's Scene menu
-/// are filled by the same items, anew each time they open. Tasks 7 to 9 add the panel and the background here.
+/// are filled by the same items, anew each time they open. Task 9 adds the background here.
 enum SurfaceMenu {
     /// The main menu's Scene menu, which the app delegate fills as it opens.
     static let menuIdentifier = NSUserInterfaceItemIdentifier("cozydev.scene")
+    /// Beside a Window's own menu, filled by the app delegate as it opens from the window list's latest answer.
+    static let panelMenuIdentifier = NSUserInterfaceItemIdentifier("cozydev.scene.panel")
 
     /// The spots of the window, in the order the menu shows them.
     private static let spots: [(SurfaceChoice.Spot, String)] = [
@@ -69,5 +73,46 @@ enum SurfaceMenu {
         spotsMenu.addItem(onTop)
         window.submenu = spotsMenu
         menu.addItem(window)
+
+        let panel = NSMenuItem(title: String(localized: "Beside a Window"), action: nil, keyEquivalent: "")
+        panel.state = choice.place == .panel ? .on : .off
+        panel.isEnabled = glyphs
+        let appsMenu = NSMenu(title: String(localized: "Beside a Window"))
+        appsMenu.identifier = panelMenuIdentifier
+        appsMenu.delegate = target as? NSMenuDelegate
+        panel.submenu = appsMenu
+        menu.addItem(panel)
+    }
+
+    /// Fills Beside a Window's menu: the apps with a window on screen, known terminals first, the chosen one ticked;
+    /// one disabled line when the window list gives no frames, and one when it shows no app yet.
+    static func fillApps(
+        _ menu: NSMenu, apps: [(id: String, name: String)], gaveFrames: Bool, choice: SurfaceChoice, enabled: Bool,
+        target: AnyObject
+    ) {
+        menu.removeAllItems()
+        menu.autoenablesItems = false
+        guard gaveFrames else {
+            let why = NSMenuItem(
+                title: String(localized: "macOS gives no window positions: the scene cannot follow a window"),
+                action: nil, keyEquivalent: "")
+            why.isEnabled = false
+            menu.addItem(why)
+            return
+        }
+        if apps.isEmpty {
+            let none = NSMenuItem(title: String(localized: "No App Has a Window Open"), action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        for app in apps {
+            let item = NSMenuItem(
+                title: app.name, action: #selector(SurfaceMenuActions.chooseScenePanel(_:)), keyEquivalent: "")
+            item.target = target
+            item.representedObject = app.id
+            item.state = choice.place == .panel && choice.app == app.id ? .on : .off
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
     }
 }

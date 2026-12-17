@@ -902,6 +902,17 @@ public final class GlyphScene: SceneSelfDrawing {
     /// A glyph scene grows with its window, so the text leaves it room by the window's height.
     public var scalesWithWindow: Bool { true }
 
+    /// The scale `GlyphFit` picks for a view `height` points high with no text, wide enough that its width does not
+    /// bind, on a screen of `pixelsPerPoint`: what a panel as high as another app's window is drawn at.
+    public func scale(forHeight height: Double, pixelsPerPoint: Double) -> Double {
+        // At the ceiling the core is this wide; one more point leaves the height alone to bind.
+        let wide = Int((GlyphGrid.core.width * GlyphFit.ceiling).rounded(.up)) + 1
+        let high = height.isFinite ? Int(max(0, height).rounded()) : 0
+        return GlyphGrid(
+            width: wide, height: high, textRight: nil, canvas: theme.canvas, pixelsPerPoint: pixelsPerPoint
+        ).fit.scale
+    }
+
     /// Whether the theme reads a number the agent layer's stamps move: it follows one in the new form, or one of its
     /// conditions asks one (`in:<number>:<from>:<to>`, or `stalled`, which turns by `quiet`; negated or not).
     public var readsNumbers: Bool {
