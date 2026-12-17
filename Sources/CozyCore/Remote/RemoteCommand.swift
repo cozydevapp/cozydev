@@ -8,13 +8,16 @@ public struct RemoteCommandError: Error, Equatable, CustomStringConvertible {
 }
 
 /// What the remote's `surface` chooses: no place outside the terminal, a window in one of its ready places, a
-/// panel beside another app's window, or that app's window and the scene side by side and the window put back.
+/// panel beside another app's window, that app's window and the scene side by side and the window put back, or the
+/// desktop background.
 public enum SurfaceWord: Equatable, Sendable {
     case off
     case window(SurfaceChoice.Spot)
     case panel(PanelAim)
     case sideBySide(PanelAim)
     case putBack
+    /// The desktop background on every screen (nil), or on one counted from 1 as `NSScreen.screens` lists them.
+    case background(screen: Int?)
 }
 
 /// The app a panel stands beside: by its bundle id, or, through the remote alone, another running cozydev by its
@@ -164,11 +167,12 @@ public enum RemoteCommand: Equatable, Sendable {
         "disk-home",      // the eject question after a move to the Applications folder in the home folder
     ]
 
-    /// The keys `setting` takes: the settings window's own, which keep their names, and side by side's switch.
+    /// The keys `setting` takes: the settings window's own, which keep their names, side by side's switch and the
+    /// background's rest when covered.
     public static let settingKeys = [
         "motion", "saving", "tabLook", "tabRowGlass", "textColumns", "sceneGap", "agentNotifications",
         "latitude", "longitude", "place", "city", "claudeHooksOffer", "contextMeterOffer", SceneSourceSetting.key,
-        "sideBySide",
+        "sideBySide", "backgroundRests",
     ] + LookValues.colorKeys + LookValues.tuneKeys + [LookValues.partKey]
 
     /// The value as the key's control stores it: text for the keys that hold text, a number for those that hold
@@ -255,6 +259,7 @@ public enum RemoteCommand: Equatable, Sendable {
         disk look                             the mounted disk images judged as a first start from Applications would judge them, with nothing asked: how many, how many are cozydev's, and the time
         surface off|window <corner|left|right|full>|panel <bundle id>|panel pid:<n>   the scene's place outside the terminal: none, a window of its own in a corner, a half or the full screen, or a panel beside an app's window (another cozydev of this build by its process)
         surface side <bundle id>|side pid:<n>|back   that app's window laid on the left half of its screen through the Accessibility API and the panel beside it, or the window put back; with the switch on (setting sideBySide true) and the permission already given, which the remote never asks for
+        surface background all|<n>            the scene as the desktop background on every screen, or on one counted from 1 as macOS lists them; it rests while windows cover its screen unless setting backgroundRests is false
         close                                 the terminal window in front closed, as its close button closes it
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
@@ -627,7 +632,7 @@ public enum RemoteCommand: Equatable, Sendable {
             }
         case "surface":
             let spots = "corner, left, right or full"
-            let what = "off, window and its place (\(spots)), panel or side and an app's bundle id or pid:<process>, or back"
+            let what = "off, window and its place (\(spots)), panel or side and an app's bundle id or pid:<process>, back, or background and all or a screen's number"
             switch rest.first {
             case "off" where rest.count == 1: return .surface(.off)
             case "panel" where rest.count == 2:
@@ -635,6 +640,12 @@ public enum RemoteCommand: Equatable, Sendable {
             case "side" where rest.count == 2:
                 return .surface(.sideBySide(try panelAim(rest[1], after: "side")))
             case "back" where rest.count == 1: return .surface(.putBack)
+            case "background" where rest.count == 2:
+                if rest[1] == "all" { return .surface(.background(screen: nil)) }
+                guard let screen = Int(rest[1]), screen > 0 else {
+                    throw RemoteCommandError("surface: background \(Printable.name(rest[1])) is not all or a screen's number from 1")
+                }
+                return .surface(.background(screen: screen))
             case "window" where rest.count == 2:
                 guard let spot = SurfaceChoice.Spot(rawValue: rest[1]) else {
                     throw RemoteCommandError("surface: window \(Printable.name(rest[1])) is not a place it knows: \(spots)")

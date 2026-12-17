@@ -1343,6 +1343,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 reader: windowList, aim: aim, sideWidth: choice.sideWidth)
             return [panel]
         }
+        host.makeBackgrounds = { [weak self, weak host] choice in
+            guard let self, let host, let engine = self.scene?.engine else { return [] }
+            let displays = BackgroundSurface.displays()
+            let shown = Coverage.screens(chosen: choice.screens, connected: displays.map(\.id))
+            let cover = BackgroundCover(
+                reader: windowList,
+                rests: { [weak self] in self?.store.defaults.object(forKey: BackgroundSurface.restsKey) as? Bool ?? true },
+                own: { [weak host] in Set(host?.surfaces.map(\.window.windowNumber) ?? []) })
+            return displays.filter { shown.contains($0.id) }.map { display in
+                BackgroundSurface(
+                    engine: engine, signals: { [weak host] in host?.currentSignals ?? SceneSignals() },
+                    display: display.id, screen: display.screen, cover: cover)
+            }
+        }
         let sideBySide = SideBySideCommand(settings: self.store, developer: developer != nil, windowList: windowList)
         sideBySide.choosePanel = { [weak self, weak host] aim, width in
             guard let self, let host else { return nil }
@@ -1362,6 +1376,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 return "error: surface: the app shows no scene outside the terminal"
             }
             if case .panel(let aim) = word, let refused = Self.refusal(of: aim, by: "surface panel") { return refused }
+            if case .background(let screen?) = word, case let count = BackgroundSurface.displays().count, screen > count {
+                return "error: surface background: there is no screen \(screen): \(count == 1 ? "one is" : "\(count) are") connected"
+            }
             if case .sideBySide(let aim) = word, sideBySide.offered {
                 if let refused = Self.refusal(of: aim, by: "surface side") { return refused }
                 if !host.showsGlyphs { return "error: surface side: the theme is not a glyph theme, so no scene would stand beside the window" }
@@ -1377,6 +1394,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             case .window(let spot): said = "surface window \(spot.rawValue)"
             case .panel(.app(let id)): said = "surface panel \(id)"
             case .panel(.process(let pid)): said = "surface panel pid:\(pid)"
+            case .background(let screen): said = "surface background \(screen.map(String.init) ?? "all")"
             case .sideBySide, .putBack: return "error: surface: side by side answers its own words"   // answered above
             }
             if host.choice.place != .off, host.surfaces.isEmpty {
@@ -1414,6 +1432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
                 choice.app = nil
                 host.panelProcess = pid
             }
+        case .background(let screen):
+            // A screen by its number is kept by its display, so it is found again when it comes back. The remote
+            // has refused a number past the screens.
+            let displays = BackgroundSurface.displays()
+            choice.place = .background
+            choice.screens = screen.flatMap { displays.indices.contains($0 - 1) ? [displays[$0 - 1].id] : nil }
         case .sideBySide, .putBack:
             // Side by side's command answers them and chooses the panel itself.
             return
@@ -1462,7 +1486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         menu.removeAllItems()
         guard let host else { return }
         let scene = NSMenu(title: String(localized: "Scene"))
-        SurfaceMenu.fill(scene, host: host, sideBySide: sideBySideItems(), target: self)
+        SurfaceMenu.fill(scene, host: host, screens: Self.screenNames(), sideBySide: sideBySideItems(), target: self)
         let sceneItem = NSMenuItem(title: String(localized: "Scene"), action: nil, keyEquivalent: "")
         sceneItem.submenu = scene
         menu.addItem(sceneItem)
@@ -1758,7 +1782,7 @@ extension AppDelegate: NSMenuDelegate {
     /// and a change shows at the next opening.
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu.identifier == SurfaceMenu.menuIdentifier, let host {
-            SurfaceMenu.fill(menu, host: host, sideBySide: sideBySideItems(), target: self)
+            SurfaceMenu.fill(menu, host: host, screens: Self.screenNames(), sideBySide: sideBySideItems(), target: self)
             return
         }
         if menu.identifier == SurfaceMenu.panelMenuIdentifier {
@@ -1856,6 +1880,21 @@ extension AppDelegate: SurfaceMenuActions {
             ?? PanelApps.terminals.lazy.compactMap { running($0) }.first
         let offer = app.flatMap { app in app.bundleIdentifier.map { (id: $0, name: app.localizedName ?? $0) } }
         return SurfaceMenu.SideBySideItems(app: offer, back: sideBySide.keptName)
+    }
+
+    @objc func chooseSceneBackground(_ sender: Any?) {
+        guard let host else { return }
+        guard let id = (sender as? NSMenuItem)?.representedObject as? String else {
+            return choose(.background(screen: nil), in: host)
+        }
+        // A screen that left while the menu was open is not chosen.
+        guard let index = BackgroundSurface.displays().firstIndex(where: { $0.id == id }) else { return }
+        choose(.background(screen: index + 1), in: host)
+    }
+
+    /// The connected screens for Desktop Background, by display UUID and the name macOS gives them.
+    fileprivate static func screenNames() -> [(id: String, name: String)] {
+        BackgroundSurface.displays().map { ($0.id, $0.screen.localizedName) }
     }
 
     @objc func toggleSceneOnTop(_ sender: Any?) {

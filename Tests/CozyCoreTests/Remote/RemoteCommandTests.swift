@@ -551,6 +551,14 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(RemoteCommand.settingValue(key: "sideBySide", "true") as? Bool == true)
 }
 
+/// The background is laid on every screen or on one, counted from 1 as macOS lists the screens.
+@Test func theRemoteLaysTheSceneOnTheDesktop() throws {
+    #expect(try RemoteCommand.parse("surface background all") == .surface(.background(screen: nil)))
+    #expect(try RemoteCommand.parse("surface background 2") == .surface(.background(screen: 2)))
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface background 0") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface background wide") }
+}
+
 @Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
     #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
     #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }

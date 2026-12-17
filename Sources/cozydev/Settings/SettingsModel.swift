@@ -22,7 +22,7 @@ import Observation
 
     static let keys = ["motion", "saving", TabLook.key, TabRowStyle.glassKey, "latitude", "longitude", "place", "placeSource", "city",
                        AgentNotificationSetting.key, "fontFamily", "fontSize", "fontThicken", TextWidth.columnsKey,
-                       TextWidth.gapKey, SceneSourceSetting.key]
+                       TextWidth.gapKey, SceneSourceSetting.key, BackgroundSurface.restsKey]
 
     /// What the person's config file and launch arguments decide of Text's rows, worked out by the app when the
     /// window opens and after a reload the person asked for. Set by the app delegate.
@@ -126,6 +126,12 @@ import Observation
             loginRefusal = LoginItem.set(newValue)
             revision += 1
         }
+    }
+
+    /// Whether the desktop background rests while windows cover its screen: on unless stored off.
+    var backgroundRests: Bool {
+        get { _ = revision; return defaults.object(forKey: BackgroundSurface.restsKey) as? Bool ?? true }
+        set { write(newValue, BackgroundSurface.restsKey) }
     }
 
     /// The updater's own setting, read and written by the app delegate's closures; nil for a package without an

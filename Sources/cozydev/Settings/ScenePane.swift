@@ -56,6 +56,15 @@ struct ScenePane: View {
                             .toggleStyle(.switch)
                             .labelsHidden()
                     }
+                    SettingsRow(
+                        title: String(localized: "Rest when covered"),
+                        lines: [String(localized: "Turn off if a see-through window lies over the scene: it is then drawn all the time.")],
+                        lock: model.lock(for: BackgroundSurface.restsKey)
+                    ) {
+                        Toggle(String(localized: "Rest when covered"), isOn: $model.backgroundRests)
+                            .toggleStyle(.switch)
+                            .labelsHidden()
+                    }
                 }
                 SettingsRow(
                     title: String(localized: "The scene follows"),

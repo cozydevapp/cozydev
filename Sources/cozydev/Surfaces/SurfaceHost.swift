@@ -17,7 +17,7 @@ final class SurfaceHost {
     private(set) var surfaces: [Surface] = []
     /// The choice or the surfaces changed: the menus, the Dock icon and the work day follow.
     var onChange: (() -> Void)?
-    /// How a place the build cannot show yet is made: Tasks 7 and 9 set them.
+    /// How the panel and the backgrounds are made: the app delegate sets them, with the window list's reader.
     var makePanel: ((SurfaceChoice) -> [Surface])?
     /// Another cozydev the panel follows by its process, named through the remote alone: held here, never saved, so
     /// a restart comes up with the panel chosen and no app to stand beside.
@@ -37,7 +37,33 @@ final class SurfaceHost {
         self.store = store
         inputs = signals
         engine.onContentChange = { [weak self] in self?.sceneContentChanged() }
+        screenLayout = Self.layout()
+        screensObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: NSApp, queue: .main
+        ) { [weak self] _ in self?.screensChanged() }
         show()
+    }
+
+    deinit {
+        if let screensObserver { NotificationCenter.default.removeObserver(screensObserver) }
+    }
+
+    /// The screens as they stood at the last look: each display with its frame.
+    private var screenLayout: [String] = []
+    private var screensObserver: NSObjectProtocol?
+
+    private static func layout() -> [String] {
+        BackgroundSurface.displays().map { "\($0.id) \(NSStringFromRect($0.screen.frame))" }
+    }
+
+    /// A screen came, went or changed: the backgrounds are made again for the screens there are now.
+    private func screensChanged() {
+        let layout = Self.layout()
+        guard layout != screenLayout else { return }
+        screenLayout = layout
+        guard store.choice.shown(glyphs: engine.contentIsGlyphs) == .background else { return }
+        show()
+        onChange?()
     }
 
     var choice: SurfaceChoice { store.choice }

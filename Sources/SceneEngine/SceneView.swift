@@ -352,18 +352,7 @@ public final class SceneView: NSView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
-            if link == nil {
-                let link = displayLink(target: self, selector: #selector(step(_:)))
-                link.isPaused = true
-                link.add(to: .main, forMode: .common)
-                self.link = link
-            }
-            if flyLink == nil {
-                let link = displayLink(target: self, selector: #selector(flyStep(_:)))
-                link.isPaused = true
-                link.add(to: .main, forMode: .common)
-                flyLink = link
-            }
+            makeLinks()
             metalLayer.contentsScale = window?.backingScaleFactor ?? 2
             syncDrawableSize()
         } else {
@@ -374,6 +363,34 @@ public final class SceneView: NSView {
             flyLink = nil
         }
         update()
+    }
+
+    /// The display links made afresh, paused until `update` sets them going. A link made by a view can stop ticking
+    /// for good after its screen slept and woke under the same display number, bound to a display that is gone, so
+    /// a surface that stands for days asks for new ones whenever it is seen again.
+    public func remakeLink() {
+        guard window != nil else { return }
+        link?.invalidate()
+        link = nil
+        flyLink?.invalidate()
+        flyLink = nil
+        makeLinks()
+        update()
+    }
+
+    private func makeLinks() {
+        if link == nil {
+            let link = displayLink(target: self, selector: #selector(step(_:)))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        if flyLink == nil {
+            let link = displayLink(target: self, selector: #selector(flyStep(_:)))
+            link.isPaused = true
+            link.add(to: .main, forMode: .common)
+            flyLink = link
+        }
     }
 
     /// The grids from the bounds, the layer on the base grid at the top left.

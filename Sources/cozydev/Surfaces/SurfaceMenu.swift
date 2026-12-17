@@ -15,10 +15,13 @@ import CozyCore
     func putSceneSideBySide(_ sender: Any?)
     /// The window side by side moved, put back where it stood.
     func putSideBySideBack(_ sender: Any?)
+    /// The scene as the desktop background; the sender's `representedObject` is a screen's display UUID, or nil for
+    /// every screen.
+    func chooseSceneBackground(_ sender: Any?)
 }
 
 /// The scene's places outside the terminal as menu items: the menu bar icon's Scene and the main menu's Scene menu
-/// are filled by the same items, anew each time they open. Task 9 adds the background here.
+/// are filled by the same items, anew each time they open.
 enum SurfaceMenu {
     /// The main menu's Scene menu, which the app delegate fills as it opens.
     static let menuIdentifier = NSUserInterfaceItemIdentifier("cozydev.scene")
@@ -41,7 +44,12 @@ enum SurfaceMenu {
     /// Fills `menu` with the places as the host's choice stands: the chosen one ticked, and under a theme that is no
     /// glyph theme every place greyed below one line that says why. Off can always be chosen, so a kept place can be
     /// let go of under any theme.
-    static func fill(_ menu: NSMenu, host: SurfaceHost, sideBySide: SideBySideItems? = nil, target: AnyObject) {
+    ///
+    /// `screens` are the connected screens by display UUID and name, which Desktop Background lists.
+    static func fill(
+        _ menu: NSMenu, host: SurfaceHost, screens: [(id: String, name: String)], sideBySide: SideBySideItems? = nil,
+        target: AnyObject
+    ) {
         menu.removeAllItems()
         menu.autoenablesItems = false
         let choice = host.choice
@@ -93,6 +101,30 @@ enum SurfaceMenu {
         appsMenu.delegate = target as? NSMenuDelegate
         panel.submenu = appsMenu
         menu.addItem(panel)
+
+        let background = NSMenuItem(title: String(localized: "Desktop Background"), action: nil, keyEquivalent: "")
+        background.state = choice.place == .background ? .on : .off
+        background.isEnabled = glyphs
+        let screensMenu = NSMenu(title: String(localized: "Desktop Background"))
+        screensMenu.autoenablesItems = false
+        let all = NSMenuItem(
+            title: String(localized: "All Screens"), action: #selector(SurfaceMenuActions.chooseSceneBackground(_:)),
+            keyEquivalent: "")
+        all.target = target
+        all.state = choice.place == .background && choice.screens == nil ? .on : .off
+        all.isEnabled = glyphs
+        screensMenu.addItem(all)
+        for screen in screens {
+            let item = NSMenuItem(
+                title: screen.name, action: #selector(SurfaceMenuActions.chooseSceneBackground(_:)), keyEquivalent: "")
+            item.target = target
+            item.representedObject = screen.id
+            item.state = choice.place == .background && choice.screens?.contains(screen.id) == true ? .on : .off
+            item.isEnabled = glyphs
+            screensMenu.addItem(item)
+        }
+        background.submenu = screensMenu
+        menu.addItem(background)
 
         guard let sideBySide, sideBySide.app != nil || sideBySide.back != nil else { return }
         menu.addItem(.separator())
