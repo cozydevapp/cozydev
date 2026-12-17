@@ -798,7 +798,7 @@ import CozyCore
         defer { bench.cleanUp() }
         let launch = SceneFile.launch(
             environment: ["COZYDEV_THEME": bench.file.path, "COZYDEV_DEV": "1"], resources: nil,
-            catalog: ThemeCatalog(folder: nil), chosen: nil, own: nil, waitsForDoc: false,
+            catalog: ThemeCatalog(folder: nil), chosen: nil, own: nil, preview: nil, waitsForDoc: false,
             make: { DocScene(doc: $0, world: { WorldInputs() }) },
             makeGlyphs: { GlyphScene(theme: $0, world: { WorldInputs() }, denser: $1) }, log: { _ in })
         let scene = try #require(launch.content as? GlyphScene)

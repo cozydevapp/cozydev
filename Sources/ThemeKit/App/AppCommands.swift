@@ -226,6 +226,37 @@ public enum AppCommands {
         guard process.terminationStatus == 0 else { throw StudioError("\(command): scripts/bundle.sh failed in \(Printable.name(checkout.path)) (exit \(process.terminationStatus))") }
     }
 
+    /// `app preview`: keeps a copy of the baked glyph file `baked` as the stored preview of the state folder `state`
+    /// (the user's own, `SessionPolicy.directory`, when nil), which every later start of cozydev on that folder shows
+    /// without the developer's switch; a nil `baked` takes the preview away.
+    public static func preview(_ baked: URL?, state: URL? = nil) throws -> StudioOutput {
+        struct Out: Encodable { var status: String, state: String, file: String?, from: String? }
+        let folder = (state ?? SessionPolicy.directory(
+            environment: ProcessInfo.processInfo.environment, home: FileManager.default.homeDirectoryForCurrentUser))
+            .standardizedFileURL
+        let out: Out, text: String
+        do {
+            if let baked {
+                let from = baked.standardizedFileURL
+                try PreviewMode.keep(from, directory: folder)
+                let kept = folder.appendingPathComponent(PreviewMode.fileName).path
+                out = Out(status: "kept", state: folder.path, file: kept, from: from.path)
+                text = "app preview: \(kept) is a copy of \(from.path); cozydev shows it at every start on "
+                    + "\(folder.path), without the developer's switch, until app preview off (an app that runs sees it "
+                    + "at its next start, a new bake once it is kept again)"
+            } else {
+                try PreviewMode.clear(directory: folder)
+                out = Out(status: "off", state: folder.path, file: nil, from: nil)
+                text = "app preview: no preview in \(folder.path); cozydev starts as it did, at its next start"
+            }
+        } catch let refusal as PreviewMode.Refusal {
+            throw StudioError(refusal.description)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return StudioOutput(text: text, json: String(decoding: try encoder.encode(out), as: UTF8.self))
+    }
+
     public static func stop(name: String, root: URL = AppFolder.root) throws -> StudioOutput {
         let folder = try AppFolder(name: name, root: root)
         let gone = Output(name: name, status: "", pid: nil, socket: folder.socket, folder: folder.url.path, digest: nil)

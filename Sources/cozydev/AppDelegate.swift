@@ -101,6 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     var openedBeforeLaunch: [URL]? = []
     /// The remote, the reload and the developer view, with COZYDEV_DEV=1 only.
     private(set) var developer: DeveloperTools?
+    /// The theme was named at launch, by `COZYDEV_THEME` or by the stored preview (`PreviewMode`): no pick from the
+    /// Themes menu or the remote is taken, and nothing is added to the themes folder.
+    private(set) var themePinned = false
+    /// The stored preview named the theme at launch (no `COZYDEV_THEME` stood over it), whether or not it read.
+    private(set) var previewing = false
+    /// The stored preview shown at launch, read once there; nil without one, or when it did not read.
+    private(set) var previewShown: URL?
+    /// Whether the app offers the surfaces outside the terminal: with the developer tools on, or a preview shown.
+    var surfacesOffered: Bool { developer != nil || previewShown != nil }
     private var rim = RimFollower()
     /// The Look pane's model, made with the settings window.
     private var lookModel: LookModel?
@@ -584,17 +593,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         themeChoice = choice
         let make = Self.sceneMaker(feed: feed, developer: developer)
         developer?.makeScene = make
+        let preview = PreviewMode.file(directory: SessionPolicy.directory(
+            environment: environment, home: FileManager.default.homeDirectoryForCurrentUser))
         let launch = SceneFile.launch(
             environment: environment, resources: resources, catalog: catalog, chosen: choice.chosen,
-            own: ownFolder, waitsForDoc: developer?.watchesDoc == true, make: make,
+            own: ownFolder, preview: preview, waitsForDoc: developer?.watchesDoc == true, make: make,
             makeGlyphs: Self.glyphSceneMaker(feed: feed, developer: developer), log: Self.log)
+        themePinned = launch.pinned
+        // The environment's theme stands over the preview, so the preview counts only when the launch took it.
+        previewing = preview != nil && (environment["COZYDEV_THEME"] ?? "").isEmpty
+        if previewing, let preview, launch.file == preview { previewShown = preview }
         // A choice that names no theme there any more (an own file taken out of the folder) is forgotten.
         if launch.forget { choice.clear() }
         // The own theme shown is on the catalogue from the start, so the menu ticks it and a fall back to Lighthouse
         // below finds its entry.
         if let own = launch.own { catalog.own = [own] }
         // The rest of the folder is read later, off the main thread, and keeps the catalogue's list from then on.
-        if (environment["COZYDEV_THEME"] ?? "").isEmpty, choice.remembers {
+        if !launch.pinned, choice.remembers {
             let own = OwnThemes(folder: ownFolder, bundled: Set(catalog.entries.map(\.id)), log: Self.log)
             own.onChange = { [weak self, unowned own] in self?.catalog.own = own.entries }
             if developer != nil {
@@ -732,6 +747,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// The menu's and the remote's one way to change theme. Nil when the pick was taken; otherwise why not, on one
     /// line: `ThemeCatalog.pick`'s refusal, or that there is no scene engine.
     func pickTheme(_ id: String) -> String? {
+        if previewing {
+            return "the stored preview names the theme in this run, so a pick is not taken"
+        }
         switch catalog.pick(id, environment: ProcessInfo.processInfo.environment) {
         case .refuse(let why):
             return why
@@ -910,6 +928,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private func added(_ entry: ThemeEntry, kind: ThemeAddition.Kind) {
         ownThemes?.took(entry)
         catalog.own = (catalog.own.filter { $0.id != entry.id } + [entry]).sorted { $0.id < $1.id }
+        // A file opened from Finder while the preview pins the theme joins the folder and leaves the preview shown.
+        guard !themePinned else { return }
         switcher?.show(entry, again: true)
     }
 
@@ -1048,20 +1068,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         if menuItem.action == #selector(chooseTheme(_:)) {
             let id = menuItem.representedObject as? String
             menuItem.state = id != nil && id == switcher?.shown ? .on : .off
-            // Greyed, all of them, when a pick would be refused (COZYDEV_THEME names the doc) or there is no engine.
-            guard let id, switcher != nil,
+            // Greyed, all of them, when a pick would be refused (the theme is pinned) or there is no engine.
+            guard let id, switcher != nil, !themePinned,
                   case .take = catalog.pick(id, environment: ProcessInfo.processInfo.environment)
             else { return false }
             return true
         }
-        // Nothing is added while COZYDEV_THEME names the doc, as no pick is taken; the folder can always be shown.
+        // Nothing is added while the theme is pinned, as no pick is taken; the folder can always be shown.
         if menuItem.action == #selector(addThemeFromFile(_:)) {
-            return (ProcessInfo.processInfo.environment["COZYDEV_THEME"] ?? "").isEmpty
+            return !themePinned
         }
         if menuItem.action == #selector(showThemesFolder(_:)) { return true }
-        // Greyed while COZYDEV_THEME names the doc, as the theme menu's picks are, and when there is no studio to write.
+        // Greyed while the theme is pinned, as the theme menu's picks are, and when there is no studio to write.
         if menuItem.action == #selector(makeYourOwnTheme(_:)) || menuItem.action == #selector(shareYourTheme(_:)) {
-            return (ProcessInfo.processInfo.environment["COZYDEV_THEME"] ?? "").isEmpty && studioSource != nil
+            return !themePinned && studioSource != nil
         }
         if menuItem.action == #selector(toggleDeveloperView(_:)) {
             menuItem.state = developer?.isHUDShown == true ? .on : .off
@@ -1474,7 +1494,7 @@ extension AppDelegate: NSMenuDelegate {
     /// and a change shows at the next opening.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu.identifier == MainMenu.themesMenuIdentifier else { return }
-        MainMenu.fillThemes(menu, bundled: catalog.entries, own: catalog.own)
+        MainMenu.fillThemes(menu, bundled: catalog.entries, own: catalog.own, previewing: previewing)
         ownThemesAsked = true
         ownThemes?.refresh()
     }

@@ -48,7 +48,7 @@ import CozyCore
         let result = SceneFile.launch(
             environment: environment, resources: bench.resources, catalog: ThemeCatalog(folder: bench.themes),
             chosen: chosen,
-            own: own ? bench.own : nil, waitsForDoc: waitsForDoc, make: { DocScene(doc: $0, world: { WorldInputs() }) },
+            own: own ? bench.own : nil, preview: nil, waitsForDoc: waitsForDoc, make: { DocScene(doc: $0, world: { WorldInputs() }) },
             makeGlyphs: { theme, denser in GlyphScene(theme: theme, world: { WorldInputs() }, denser: denser) },
             log: { logged.append($0) })
         lines = logged

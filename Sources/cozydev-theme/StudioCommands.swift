@@ -962,13 +962,40 @@ func runPixels(_ arguments: [String]) -> Never {
     }
 }
 
+/// `cozydev-theme app preview <baked glyph file>|off [--state <folder>] [--json]`: the stored preview of the user's
+/// state folder, or of the one `--state` names, kept or taken away.
+func runAppPreview(_ arguments: [String]) -> Never {
+    var rest = arguments
+    guard let what = rest.first, !what.hasPrefix("--") else { failMissing() }
+    rest.removeFirst()
+    var state: URL?, json = false
+    while !rest.isEmpty {
+        let flag = rest.removeFirst()
+        switch flag {
+        case "--json": json = true
+        case "--state":
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("app preview: --state takes a folder", code: 2) }
+            rest.removeFirst()
+            state = URL(fileURLWithPath: value, isDirectory: true)
+        default: fail("app preview: takes --state and --json, not \(flag)", code: 2)
+        }
+    }
+    do {
+        finish(try AppCommands.preview(what == "off" ? nil : URL(fileURLWithPath: what), state: state), json: json)
+    } catch {
+        fail("app preview: \(error)", code: 1)
+    }
+}
+
 /// `cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size WxH] [--saving full|saver]
 /// [--densities <list>|all] [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
-/// app on the bundle's own themes with its theme menu on, and `app stop [--app <name>] [--json]`.
+/// app on the bundle's own themes with its theme menu on, `app stop [--app <name>] [--json]`, and
+/// `app preview <baked glyph file>|off [--state <folder>] [--json]`.
 func runApp(_ arguments: [String]) -> Never {
     var rest = arguments
-    guard let verb = rest.first, ["start", "stop"].contains(verb) else { failMissing() }
+    guard let verb = rest.first, ["start", "stop", "preview"].contains(verb) else { failMissing() }
     rest.removeFirst()
+    if verb == "preview" { runAppPreview(rest) }
     var theme: String?
     if verb == "start", let first = rest.first, !first.hasPrefix("--") {
         theme = first

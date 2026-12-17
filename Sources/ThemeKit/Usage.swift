@@ -57,6 +57,11 @@ public enum Usage {
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind
                                         is stopped and started anew
                    cozydev-theme app stop [--app <name>] [--json]
+                   cozydev-theme app preview <baked glyph file>|off [--state <folder>] [--json]
+                                        keeps a copy of the baked glyph theme as the stored preview of the user's state
+                                        folder, or of --state's: cozydev shows it at every start, without the developer's
+                                        switch, its theme menu greyed, until off takes it away; a new bake is seen once
+                                        it is kept again
             """),
         (name: "shot", lines: """
                    cozydev-theme shot <scene file or folder> --out <file.png> [--at 2026-10-26T13:00] [--tz Europe/Stockholm]

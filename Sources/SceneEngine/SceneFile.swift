@@ -94,7 +94,7 @@ public enum SceneFile {
     public struct Launch {
         /// A `DocScene`, or `InkContent` when nothing loads.
         public let content: SceneContent
-        /// The catalogue id shown; nil for `COZYDEV_THEME`'s doc and for ink.
+        /// The catalogue id shown; nil for `COZYDEV_THEME`'s doc, the stored preview and ink.
         public let shown: String?
         /// The file shown, and its bytes as read; nil for ink. A glyph theme's bytes are nil too, so nothing reloads it.
         public let file: URL?
@@ -105,6 +105,8 @@ public enum SceneFile {
         public let own: ThemeEntry?
         /// The stored choice names no theme that is there: the caller clears it.
         public let forget: Bool
+        /// The environment or the stored preview named the theme, so no pick from the menu is taken.
+        public let pinned: Bool
     }
 
     /// The cap a glyph file is read under: that of the densities its head lists, told from its first bytes; for a head
@@ -124,18 +126,21 @@ public enum SceneFile {
 
     /// Decides the scene a launch shows: `COZYDEV_THEME`'s doc when it is set (and only it: a doc that does not
     /// load gives ink; a glyph theme, told by its first bytes, is read under its own cap and shown by `makeGlyphs`
-    /// only with `COZYDEV_DEV=1`, and refused as needing a newer cozydev without it), else the bundled entry `chosen`
-    /// names, else the user's own theme of that id whose file is there, else lighthouse. `make` turns a decoded doc into a scene, so this
+    /// only with `COZYDEV_DEV=1`, and refused as needing a newer cozydev without it), else the stored preview
+    /// (`PreviewMode.file`), a glyph theme shown as `COZYDEV_THEME`'s is with the switch on, else the bundled entry
+    /// `chosen` names, else the user's own theme of that id whose file is there, else lighthouse. The environment's
+    /// doc and the preview pin the theme (`Launch.pinned`), ink included. `make` turns a decoded doc into a scene, so this
     /// builds nothing itself. With `waitsForDoc`, the developer tools' `watchesDoc`, a bad environment doc also
     /// logs the line `loadOrWait` does.
     public static func launch(
         environment: [String: String], resources: URL?, catalog: ThemeCatalog, chosen: String?,
-        own: ThemeFolder?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent,
+        own: ThemeFolder?, preview: URL?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent,
         makeGlyphs: (GlyphTheme, GlyphScene.Denser?) -> SceneContent, log: (String) -> Void
     ) -> Launch {
         let inkLine = "cozydev: no scene, the windows show plain ink: "
-        func ink(missed: ThemeEntry? = nil, forget: Bool = false) -> Launch {
-            Launch(content: InkContent(), shown: nil, file: nil, bytes: nil, missed: missed, own: nil, forget: forget)
+        func ink(missed: ThemeEntry? = nil, forget: Bool = false, pinned: Bool = false) -> Launch {
+            Launch(content: InkContent(), shown: nil, file: nil, bytes: nil, missed: missed, own: nil, forget: forget,
+                   pinned: pinned)
         }
         var failure = ""
         /// The file read and decoded, or nil with the one-line reason in `failure`.
@@ -151,48 +156,63 @@ public enum SceneFile {
             return nil
         }
 
+        /// A glyph theme's file read under its own cap and made by `makeGlyphs`, or nil with the reason in `failure`.
+        func glyphs(_ file: URL) -> Launch? {
+            do {
+                let limit = glyphLimit(of: file)
+                let bytes = try PlainFile.read(file, limit: limit, followsLinks: true)
+                let theme = try GlyphFile.read(bytes, density: 1)
+                // The file's other densities are read from its bytes as they were at launch, off the thread that
+                // draws; a file of one density keeps none.
+                var denser: GlyphScene.Denser?
+                if theme.canvas.densities.count > 1 {
+                    denser = { @Sendable density in try GlyphFile.read(bytes, density: density) }
+                }
+                // No bytes: the developer's reload is format 1's, so a rebaked glyph theme is seen by starting the
+                // app again.
+                return Launch(content: makeGlyphs(theme, denser), shown: nil, file: file, bytes: nil, missed: nil,
+                              own: nil, forget: false, pinned: true)
+            } catch PlainFile.Refusal.tooLarge {
+                failure = "\(file.path): the file is over \(glyphLimit(of: file)) bytes"
+            } catch let error as GlyphFileError {
+                failure = "\(file.path): \(oneLine(error.description))"
+            } catch {
+                failure = "\(file.path): cannot be read: \(oneLine("\(error)"))"
+            }
+            return nil
+        }
+
         if let named = environment["COZYDEV_THEME"], !named.isEmpty {
             let file = URL(fileURLWithPath: (named as NSString).expandingTildeInPath)
             // A glyph theme is told by its first bytes, before format 1's cap, which it may well be over.
             if let head = PlainFile.head(file, count: GlyphFile.magic.count, followsLinks: true),
                GlyphFile.isGlyphFile(head) {
                 if environment["COZYDEV_DEV"] == "1" {
-                    do {
-                        let limit = glyphLimit(of: file)
-                        let bytes = try PlainFile.read(file, limit: limit, followsLinks: true)
-                        let theme = try GlyphFile.read(bytes, density: 1)
-                        // The file's other densities are read from its bytes as they were at launch, off the thread
-                        // that draws; a file of one density keeps none.
-                        var denser: GlyphScene.Denser?
-                        if theme.canvas.densities.count > 1 {
-                            denser = { @Sendable density in try GlyphFile.read(bytes, density: density) }
-                        }
-                        // No bytes: the developer's reload is format 1's, so a rebaked glyph theme is seen by
-                        // starting the app again.
-                        return Launch(content: makeGlyphs(theme, denser), shown: nil, file: file, bytes: nil,
-                                      missed: nil, own: nil, forget: false)
-                    } catch PlainFile.Refusal.tooLarge {
-                        failure = "\(file.path): the file is over \(glyphLimit(of: file)) bytes"
-                    } catch let error as GlyphFileError {
-                        failure = "\(file.path): \(oneLine(error.description))"
-                    } catch {
-                        failure = "\(file.path): cannot be read: \(oneLine("\(error)"))"
-                    }
+                    if let shown = glyphs(file) { return shown }
                 } else {
                     failure = "\(file.path): needs a newer cozydev"
                 }
                 log(inkLine + failure)
                 // The developer's reload reads format 1 only, so a glyph file mended is seen at the app's next start.
                 if waitsForDoc { log("cozydev: a glyph theme is read when the app starts: start it again once \(file.path) is baked") }
-                return ink()
+                return ink(pinned: true)
             }
             if let read = attempt(file) {
                 return Launch(content: make(read.doc), shown: nil, file: file, bytes: read.bytes, missed: nil,
-                              own: nil, forget: false)
+                              own: nil, forget: false, pinned: true)
             }
             log(inkLine + failure)
             if waitsForDoc { log("cozydev: the scene waits for a good doc at \(file.path): plain ink until then") }
-            return ink()
+            return ink(pinned: true)
+        }
+
+        // The stored preview is a glyph theme kept by `cozydev-theme app preview`, shown without the developer's
+        // switch; one that does not read gives ink and pins the theme as the environment's would, until it is
+        // kept again or taken away.
+        if let preview {
+            if let shown = glyphs(preview) { return shown }
+            log(inkLine + failure)
+            return ink(pinned: true)
         }
 
         var order: [ThemeEntry] = []
@@ -207,7 +227,7 @@ public enum SceneFile {
                     let doc = try DocScene.decode(bytes, from: file)
                     if let entry = own.entry(chosen, title: doc.title) {
                         return Launch(content: make(doc), shown: chosen, file: file, bytes: bytes, missed: nil,
-                                      own: entry, forget: false)
+                                      own: entry, forget: false, pinned: false)
                     }
                 } catch let error as DocSceneError {
                     failure = oneLine(error.description)
@@ -237,7 +257,7 @@ public enum SceneFile {
         for (index, candidate) in candidates.enumerated() {
             if let read = attempt(candidate.file) {
                 return Launch(content: make(read.doc), shown: candidate.id, file: candidate.file, bytes: read.bytes,
-                              missed: missed, own: nil, forget: forget)
+                              missed: missed, own: nil, forget: forget, pinned: false)
             }
             if index == 0, let chosen, candidate.id == chosen {
                 missed = order.first

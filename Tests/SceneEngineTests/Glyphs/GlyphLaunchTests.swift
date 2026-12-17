@@ -25,13 +25,21 @@ import CozyCore
 
     /// The launch of `bench`'s file, with what it logged and how many times a glyph scene was made.
     func launch(_ bench: Bench, developer: Bool) -> (launch: SceneFile.Launch, lines: [String], madeGlyphs: Int) {
-        var lines: [String] = []
-        var made = 0
         var environment = ["COZYDEV_THEME": bench.file.path]
         if developer { environment["COZYDEV_DEV"] = "1" }
+        return launch(environment: environment, preview: nil)
+    }
+
+    /// A launch with `environment` and the stored preview `preview`, with what it logged and how many times a glyph
+    /// scene was made.
+    func launch(
+        environment: [String: String], preview: URL?
+    ) -> (launch: SceneFile.Launch, lines: [String], madeGlyphs: Int) {
+        var lines: [String] = []
+        var made = 0
         let launch = SceneFile.launch(
             environment: environment, resources: nil, catalog: ThemeCatalog(folder: nil), chosen: nil, own: nil,
-            waitsForDoc: false, make: { DocScene(doc: $0, world: { WorldInputs() }) },
+            preview: preview, waitsForDoc: false, make: { DocScene(doc: $0, world: { WorldInputs() }) },
             makeGlyphs: { theme, denser in
                 made += 1
                 return GlyphScene(theme: theme, world: { WorldInputs() }, denser: denser)
@@ -84,6 +92,39 @@ import CozyCore
         #expect(refused.madeGlyphs == 0)
         #expect(refused.launch.content is InkContent)
         #expect(refused.lines.contains { $0.contains("needs a newer cozydev") })
+    }
+
+    @Test func aStoredPreviewShowsItsGlyphThemeWithNothingInTheEnvironment() throws {
+        let bench = try Bench(try GlyphFile.write(GlyphSceneTests.flat()))
+        defer { bench.cleanUp() }
+
+        let shown = launch(environment: [:], preview: bench.file)
+        #expect(shown.launch.file == bench.file)
+        #expect(shown.madeGlyphs == 1)
+        #expect(shown.launch.content is GlyphScene)
+        #expect(shown.launch.pinned)
+    }
+
+    @Test func theEnvironmentsThemeStandsOverThePreview() throws {
+        let bench = try Bench(try GlyphFile.write(GlyphSceneTests.flat()))
+        defer { bench.cleanUp() }
+
+        let shown = launch(
+            environment: ["COZYDEV_THEME": LighthouseLoadsTests.lighthouse.path], preview: bench.file)
+        #expect(shown.launch.file == LighthouseLoadsTests.lighthouse)
+        #expect(shown.madeGlyphs == 0)
+        #expect(shown.launch.content is DocScene)
+    }
+
+    @Test func aPreviewThatCannotBeReadGivesInkAndALine() throws {
+        // A glyph file's first bytes and nothing after them.
+        let bench = try Bench(Data(GlyphFile.magic))
+        defer { bench.cleanUp() }
+
+        let broken = launch(environment: [:], preview: bench.file)
+        #expect(broken.madeGlyphs == 0)
+        #expect(broken.launch.content is InkContent)
+        #expect(broken.lines.contains { $0.contains(bench.file.path) })
     }
 
     @Test func aGlyphFileLargerThanFormatOnesCapIsStillRead() throws {

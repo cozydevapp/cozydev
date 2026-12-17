@@ -124,9 +124,17 @@ enum MainMenu {
     /// The Themes menu's items anew: the rows of `ThemeCatalog.menuRows` (the five; Community with the shared
     /// themes; My Themes with the own ones), then a separator, Make Your Own Theme…, Share Your Theme…, Add Theme from File… and Show
     /// Themes Folder. One item a theme, by its title (an own theme's already short and on one line), a shared one's
-    /// with its author, and no key: the tick and the greying are the app delegate's.
-    static func fillThemes(_ menu: NSMenu, bundled: [ThemeEntry], own: [ThemeEntry]) {
+    /// with its author, and no key: the tick and the greying are the app delegate's. While `previewing`, one disabled
+    /// line above the picks says why they are greyed.
+    static func fillThemes(_ menu: NSMenu, bundled: [ThemeEntry], own: [ThemeEntry], previewing: Bool = false) {
         menu.removeAllItems()
+        if previewing {
+            let why = NSMenuItem(
+                title: String(localized: "Previewing a glyph theme: change it with cozydev-theme app preview"),
+                action: nil, keyEquivalent: "")
+            why.isEnabled = false
+            menu.addItem(why)
+        }
         for row in ThemeCatalog.menuRows(bundled: bundled, own: own) {
             switch row {
             case .theme(let entry):
