@@ -635,7 +635,7 @@ public enum AppGates {
         let cpu = cpuBefore.flatMap { b in cpuAfter.map { ($0 - b) / span * 100 } } ?? 0
         let scene = summarize(stats: (try? String(contentsOf: stats, encoding: .utf8)) ?? "", from: gate.from, seconds: gate.seconds, saving: saving)
         // The window a panel follows is where its user works: that app in front is the case as meant, not a disturbance.
-        let besidePid = beside?.pid
+        let besidePid = gate.beside?.panel != false ? beside?.pid : nil
         let ours = { (front: (name: String, pid: Int32?)) in
             front.pid.map { $0 == pid || $0 == besidePid } ?? (front.name == "cozydev")
         }

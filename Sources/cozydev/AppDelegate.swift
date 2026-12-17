@@ -345,7 +345,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             return "ok close"
         }
         developer?.closeTerminalNow = { [weak self] in
-            guard let window = self?.frontTerminalWindow else { return "error: close now: there is no terminal window" }
+            guard let self, let window = self.frontTerminalWindow else {
+                return "error: close now: there is no terminal window"
+            }
+            // The last terminal window with no place chosen would end the app with it: refused, not quit.
+            if self.controllers.count <= 1,
+               AppLife.quitsAfterLastWindow(setting: self.terminal.quitAfterLastWindowClosed, placeChosen: self.placeChosen) {
+                return "error: close now: the last terminal window with no place chosen would quit the app"
+            }
             // Past the question the close button asks: the window's programs are ended with it.
             window.close()
             return "ok close now"
