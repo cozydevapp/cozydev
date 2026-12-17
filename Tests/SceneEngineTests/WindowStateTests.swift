@@ -26,6 +26,57 @@ private final class WorldCounter: SceneContent {
         return try SceneEngine(renderer: renderer, content: content, system: SystemMotionState())
     }
 
+    /// A view in a window of its own, on an engine whose motion state reads fresh defaults (the saver) and nobody
+    /// away, so what a test sees does not depend on the Mac's own settings or how long it has been left alone. The
+    /// window is made at once and never ordered in.
+    @MainActor final class WindowedView {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cozydev-windowstate-\(UUID().uuidString)")
+        let engine: SceneEngine
+        let view: SceneView
+        let window: NSWindow
+
+        init(_ engine: (SystemMotionState) async throws -> SceneEngine) async throws {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let defaults = try #require(UserDefaults(suiteName: directory.appendingPathComponent("settings").path))
+            self.engine = try await engine(SystemMotionState(defaults: defaults, idleSeconds: { 0 }))
+            view = self.engine.makeView()
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 960, height: 600), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+        }
+
+        /// The view leaves its window while the engine is still there: in a window its display link holds it, and
+        /// a view left with a freed engine would stop the process at its next frame.
+        deinit {
+            MainActor.assumeIsolated { window.contentView = nil }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    nonisolated private func makeEngine(system: SystemMotionState) async throws -> SceneEngine {
+        let renderer = try SceneRenderer.make()
+        let content = try DocScene.load(LighthouseLoadsTests.lighthouse, world: { WorldInputs() })
+        return try SceneEngine(renderer: renderer, content: content, system: system)
+    }
+
+    /// Seen and behind another app under the saver, a terminal's scene stands still where a surface's moves as
+    /// `full` lets it (lighter on battery).
+    @Test func aSurfacesViewMovesBehindAnotherAppWhereATerminalsStandsStill() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let view = rig.view
+        view.isWindowVisible = true
+        view.isWindowInFront = false
+        var inputs = rig.engine.system.inputs
+        inputs.windowVisible = true
+        inputs.windowInFront = false
+        #expect(view.windowState().motion == SceneView.name(MotionPolicy.decide(inputs)))
+        view.isOutside = true
+        inputs.outside = true
+        #expect(view.windowState().motion == SceneView.name(MotionPolicy.decide(inputs)))
+    }
+
     @Test func aWindowThatIsNotOnScreenSaysSo() async throws {
         let engine = try await makeEngine()
         let view = engine.makeView()

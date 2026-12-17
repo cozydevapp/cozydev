@@ -34,7 +34,7 @@ public final class SystemMotionState {
     public private(set) var inputs: MotionInputs
     /// Called on the main thread whenever `inputs` changes in a way the
     /// policy can see: any field but the idle time, or the idle time
-    /// crossing the saving mode's threshold. The idle time alone changes at
+    /// crossing the saving mode's threshold or `MotionPolicy.awayInFull`. The idle time alone changes at
     /// every poll, and telling then would wake every view each 10 s. The app's
     /// `SceneEngine` owns it: it assigns it when it is made, and nothing else
     /// may assign it. Read `inputs` or `paused` when you need them.
@@ -128,9 +128,15 @@ public final class SystemMotionState {
         var before = inputs, after = next
         before.idleSeconds = 0
         after.idleSeconds = 0
-        let tell = before != after || Self.isAway(inputs) != Self.isAway(next)
+        let tell = before != after || Self.awaySteps(inputs) != Self.awaySteps(next)
         inputs = next
         if tell { onChange?() }
+    }
+
+    /// How far away the user is, in the steps a scene can stop at: past the saving mode's threshold, and past
+    /// `MotionPolicy.awayInFull`, where a surface outside the terminal stops whatever the saving mode.
+    private static func awaySteps(_ inputs: MotionInputs) -> Int {
+        (isAway(inputs) ? 1 : 0) + (inputs.idleSeconds >= MotionPolicy.awayInFull ? 1 : 0)
     }
 
     /// The user has been away long enough for the saving mode to stop the scene.

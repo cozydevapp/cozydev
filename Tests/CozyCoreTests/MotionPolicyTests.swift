@@ -155,4 +155,40 @@ import Testing
         #expect(canReturn(forced: .moving(light: true)) { $0.onBattery = true })
         #expect(canReturn(level: .coarse) { $0.windowInFront = false })
     }
+
+    /// A surface outside the terminal follows `full` whatever the saving mode says: the saver a fresh install has
+    /// does not hold it still behind another app or on battery.
+    @Test func aSurfaceOutsideTheTerminalMovesOnBatteryAndBehindAnotherApp() {
+        var inputs = MotionInputs()          // the saver, as a fresh install has it
+        inputs.outside = true
+        inputs.windowInFront = false
+        #expect(MotionPolicy.decide(inputs) == .moving(light: false))
+        inputs.onBattery = true
+        #expect(MotionPolicy.decide(inputs) == .moving(light: true))
+    }
+
+    /// What holds `full` still holds a surface still: twenty minutes away, Low Power Mode and the user's own
+    /// still; a moving alarm still moves past the twenty minutes.
+    @Test func aSurfaceStandsStillAfterTwentyMinutesAwayInLowPowerModeAndWithMotionStill() {
+        var inputs = MotionInputs()
+        inputs.outside = true
+        inputs.idleSeconds = 20 * 60 - 1
+        #expect(MotionPolicy.decide(inputs) == .moving(light: false))
+        inputs.idleSeconds = 20 * 60
+        #expect(MotionPolicy.decide(inputs) == .still)
+        inputs.alarmMoving = true
+        #expect(MotionPolicy.decide(inputs) == .alarm)
+        var low = MotionInputs(); low.outside = true; low.lowPowerMode = true
+        #expect(MotionPolicy.decide(low) == .still)
+        var still = MotionInputs(); still.outside = true; still.motion = .still
+        #expect(MotionPolicy.decide(still) == .still)
+    }
+
+    /// A surface nobody can see draws nothing, as a hidden terminal window does.
+    @Test func aSurfaceNobodyCanSeeDrawsNothing() {
+        var inputs = MotionInputs()
+        inputs.outside = true
+        inputs.windowVisible = false
+        #expect(MotionPolicy.decide(inputs) == .hidden)
+    }
 }

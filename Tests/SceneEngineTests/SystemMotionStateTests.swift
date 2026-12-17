@@ -123,6 +123,16 @@ import CozyCore
         #expect(rig.changes == 2)
     }
 
+    /// Under the saver the user is already away at five minutes; the scenes are told again when twenty pass, since
+    /// a surface outside the terminal stops only then.
+    @Test func theScenesAreToldWhenTwentyMinutesPassWhileTheSaverIsChosen() throws {
+        let rig = try Rig()
+        rig.poll(idle: 19 * 60)
+        let before = rig.changes
+        rig.poll(idle: 20 * 60 + 1)
+        #expect(rig.changes == before + 1)
+    }
+
     /// The idle poll feeds `ReturnWatch`: an input twenty minutes after the last one says the user is back, once,
     /// and only after `onChange` has told the scenes they may move again.
     @Test func theIdlePollSaysWhenYouAreBack() throws {

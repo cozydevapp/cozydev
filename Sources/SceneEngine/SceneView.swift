@@ -64,6 +64,12 @@ public final class SceneView: NSView {
         didSet { if isWindowInFront != oldValue { update() } }
     }
 
+    /// The view is a surface outside the terminal, and moves as the saving mode `full` lets it whatever mode
+    /// is chosen. Set by the surface's owner; a terminal window's view leaves it false.
+    public var isOutside = false {
+        didSet { if isOutside != oldValue { update() } }
+    }
+
     /// Called on the main thread with the motion this view applies (the
     /// policy's wish, then the guard's) whenever it differs from the last one
     /// reported, and once when the closure is assigned. Things drawn outside
@@ -463,6 +469,7 @@ public final class SceneView: NSView {
         var inputs = engine.system.inputs
         inputs.windowVisible = isWindowVisible && window != nil
         inputs.windowInFront = isWindowInFront
+        inputs.outside = isOutside
         var could = inputs
         could.windowVisible = true
         could.alarmMoving = true
