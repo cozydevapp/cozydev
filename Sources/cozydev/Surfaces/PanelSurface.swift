@@ -8,6 +8,36 @@ private final class FollowingPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 
+/// A still picture of the panel's shadow, stretched along its middle band; it takes the picture for its side and for
+/// the light it is shown in again whenever either changes.
+private final class ShadowArtView: NSView {
+    let part: PanelShadowArt.Part
+    var left = false { didSet { if left != oldValue { load() } } }
+
+    init(_ part: PanelShadowArt.Part) {
+        self.part = part
+        super.init(frame: .zero)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .never
+        layer?.contentsGravity = .resize
+        layer?.contentsScale = PanelShadowArt.scale
+        layer?.contentsCenter = PanelShadowArt.center
+        load()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        load()
+    }
+
+    private func load() {
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        layer?.contents = PanelShadowArt.image(part, dark: dark, left: left)
+    }
+}
+
 /// Calls the panel from the display link without the link holding the panel.
 private final class LinkTarget: NSObject {
     weak var panel: PanelSurface?
@@ -28,6 +58,12 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
     private let aim: PanelAim
     private let sideWidth: Double?
     private let content = NSView()
+    /// The panel's own shadow, drawn as macOS draws it: `shade` is a still window behind the panel holding the part
+    /// outside it, and `rim` the part inside its edge, over the scene. macOS's own shadow of the panel cost about
+    /// 60 ms/s of WindowServer's time beside the moving scene (prov 10); these never change once laid.
+    private let shade: NSWindow
+    private let shadow = ShadowArtView(.shadow)
+    private let rim = ShadowArtView(.rim)
     private var app: NSRunningApplication?
     /// The followed app's process and the frontmost app's, kept from the notifications that change them: each
     /// `NSRunningApplication.processIdentifier` and `frontmostApplication` asks LaunchServices, and asked with every
@@ -71,17 +107,40 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         panel.ignoresMouseEvents = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         window = panel
+        let shade = FollowingPanel(
+            contentRect: panel.frame.insetBy(dx: -PanelShadowArt.margin, dy: -PanelShadowArt.margin),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        shade.isReleasedWhenClosed = false
+        shade.hidesOnDeactivate = false
+        shade.collectionBehavior = panel.collectionBehavior
+        shade.ignoresMouseEvents = true
+        shade.isOpaque = false
+        shade.backgroundColor = .clear
+        shade.hasShadow = false
+        shade.contentView = shadow
+        self.shade = shade
         super.init()
-        // The scene inside a view whose layer rounds the panel's outer corners; the shadow follows that shape.
+        // The scene inside a view whose layer rounds the panel's outer corners, the rim over it unclipped, reaching
+        // past the panel as the shadow does so the two pictures lie on the same grid.
+        let frame = NSView()
         content.wantsLayer = true
         content.layer?.cornerRadius = Self.cornerRadius
         content.layer?.masksToBounds = true
+        content.frame = frame.bounds
+        content.autoresizingMask = [.width, .height]
         sceneView.frame = content.bounds
         sceneView.autoresizingMask = [.width, .height]
         content.addSubview(sceneView)
-        panel.contentView = content
+        frame.addSubview(content)
+        let m = PanelShadowArt.margin
+        rim.frame = frame.bounds.insetBy(dx: -m, dy: -m)
+        rim.autoresizingMask = [.width, .height]
+        frame.addSubview(rim)
+        panel.contentView = frame
+        // A child below the panel moves with it in the same frame and is ordered and hidden with it.
+        panel.addChildWindow(shade, ordered: .below)
         panel.delegate = self
 
         let workspace = NSWorkspace.shared.notificationCenter
@@ -116,6 +175,9 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         sceneView.isWindowVisible = false
         sceneView.follows = nil
         window.delegate = nil
+        window.removeChildWindow(shade)
+        shade.orderOut(nil)
+        shade.close()
         window.orderOut(nil)
         window.close()
         // The view leaves the panel, as a terminal window's does when it closes, so it is freed with the surface.
@@ -241,11 +303,14 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
             content.layer?.maskedCorners = placed.side == .right
                 ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
                 : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+            rim.left = placed.side == .left
+            shadow.left = placed.side == .left
         }
         // A window dragged moves the panel with every frame: its origin alone, so the scene's grid and drawable are
         // laid out again only when its size changes.
         if window.frame.size != placed.frame.size {
             window.setFrame(placed.frame, display: true)
+            shade.setFrame(placed.frame.insetBy(dx: -PanelShadowArt.margin, dy: -PanelShadowArt.margin), display: true)
         } else if window.frame.origin != placed.frame.origin {
             window.setFrameOrigin(placed.frame.origin)
         }
