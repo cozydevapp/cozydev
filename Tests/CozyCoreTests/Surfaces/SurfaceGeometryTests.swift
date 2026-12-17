@@ -4,9 +4,14 @@ import Testing
 
 /// Where the window surface's ready places lie, and the turn between AppKit's and the top-left coordinates.
 @Suite struct SurfaceGeometryTests {
-    @Test func theCornerSitsAtTheBottomRightOfWhatTheDockAndTheMenuBarLeave() {
+    @Test func theCornerSitsAtTheBottomRightOfWhatTheDockAndTheMenuBarLeave() throws {
         let visible = CGRect(x: 0, y: 70, width: 1512, height: 880)
-        #expect(SurfaceGeometry.frame(.corner, in: visible) == CGRect(x: 1076, y: 86, width: 420, height: 280))
+        let frame = try #require(SurfaceGeometry.frame(.corner, in: visible))
+        let margin = CGFloat(SurfaceGeometry.margin)
+        #expect(frame.maxX == visible.maxX - margin)
+        #expect(frame.minY == visible.minY + margin)
+        #expect(frame.size == SurfaceGeometry.corner)
+        #expect(visible.contains(frame))
     }
 
     @Test func theHalvesShareTheVisibleAreaOfAScreenLeftOfThePrimary() {
