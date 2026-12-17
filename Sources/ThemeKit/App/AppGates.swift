@@ -615,6 +615,8 @@ public enum AppGates {
         until(gate.from + gate.seconds)
         let cpuAfter = Quiet.cpuSeconds(pid: pid)
         let gpuAfter = gpu(ioreg: ioreg())
+        // A cover that ended before the window did, or never came, would leave the run measured in the open.
+        let coverHeld = cover.map(\.isRunning)
         let span = -start.timeIntervalSinceNow
         let frontAfter = front()
 
@@ -638,6 +640,7 @@ public enum AppGates {
             if !why.contains(line) { why.append(line) }
         }
         why += scene.why + replies.notOk
+        if coverHeld == false { why.append(Self.coverGone) }
         if appGPU == nil { why.append("\(noRegistryNumber) (pid \(pid))") }
         let result = GateRun(
             appGPU: appGPU ?? 0, appCPU: cpu, windowServerGPU: windowServerGPU, sceneGPU: scene.gpu, fps: scene.fps,
@@ -647,6 +650,9 @@ public enum AppGates {
         try encoder.encode(result).write(to: folder.appendingPathComponent("run.json"))
         return result
     }
+
+    /// Why a covered run is disturbed when its cover was not over the screen to the window's end.
+    static let coverGone = "the cover was not over the screen to the end of the measured window"
 
     /// The window beside's size at its start, in points.
     static let besideSize = (960, 600)
