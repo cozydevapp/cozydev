@@ -42,6 +42,22 @@ import Testing
         #expect(try Data(contentsOf: try #require(PreviewMode.file(directory: bench.state))) == before)
     }
 
+    @Test func aBakeWithOneBrokenDensityIsRefusedAndTheOldPreviewKept() throws {
+        // Its density 1 reads; its 1.5, which a Retina screen draws, does not.
+        let bench = try Bench()
+        defer { bench.cleanUp() }
+        try PreviewMode.keep(bench.baked, directory: bench.state)
+        let before = try Data(contentsOf: try #require(PreviewMode.file(directory: bench.state)))
+        var parts = GlyphDensityFileTests.Parts(try GlyphDensityFileTests.write(GlyphDensityFileTests.pair()))
+        for i in [1, 3, 5] {
+            parts.blocks[i].packed = Data((0..<parts.blocks[i].packed.count).map { UInt8(truncatingIfNeeded: $0 &* 151 &+ 7) })
+        }
+        let broken = bench.root.appendingPathComponent("broken.scene.bin")
+        try parts.file.write(to: broken)
+        #expect(throws: (any Error).self) { try PreviewMode.keep(broken, directory: bench.state) }
+        #expect(try Data(contentsOf: try #require(PreviewMode.file(directory: bench.state))) == before)
+    }
+
     @Test func whatLiesAtThePreviewsNameAndIsNoGlyphThemeIsNoPreview() throws {
         let bench = try Bench()
         defer { bench.cleanUp() }

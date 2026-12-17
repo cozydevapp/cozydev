@@ -284,7 +284,7 @@ extension StageOptions {
         (app.windows, app.kinds, app.width, app.height) = (2, ["terminal", "panel"], 320, 876)
         app.reply = { $0.hasPrefix("frames") ? "ok frames 3 into /s/frames/1" : nil }
         let record = try Stage.play(try Self.tea(), transport: app, options: options, spots: Self.spots)
-        #expect(app.sent.contains("frames 3 2"))
+        #expect(app.sent.contains("frames \(Stage.shotFrames) 2"))
         #expect(!app.sent.contains { $0.hasPrefix("size") || $0 == "front" })
         #expect(record.isSurface && record.window.contains("panel"))
         let missing = #expect(throws: StageError.self) {
@@ -311,6 +311,24 @@ extension StageOptions {
         #expect(output.text.contains("expect[0] holds"))
         let shotLine = output.text.split(separator: "\n").first { $0.hasPrefix("shot 2 s:") }.map(String.init) ?? ""
         #expect(shotLine.contains("could not be compared") && shotLine.contains("neither side by side"))
+        #expect(output.exit == 1)
+    }
+
+    @Test func aShotThatWasNeverComparedFailsThePlayItsExpectationsHeld() throws {
+        // The app's picture and the tool's came out at two sizes: nothing was judged, so the play cannot pass.
+        let record = StageRecord(
+            sent: ["reset"], applied: [2], gaveUp: [], unsent: [],
+            expectations: [ExpectationResult(index: 0, holds: true, seconds: 2.5, detail: "\"asking\" within 1 s")],
+            window: "window 2 (panel)", size: [320, 876], notes: [], route: [], doc: "bundled", held: [],
+            textRight: nil, afterTicks: [48], shots: [StageShot(asked: 2, folder: "/s/frames/1")])
+        let output = try GlyphStudio.staged(
+            record: record, moment: try Self.tea(), lines: ["expect[0] holds: \"asking\" within 1 s"], notes: [],
+            shots: [2], end: true
+        ) { shot in
+            let line = "shot 2 s: the app's picture is 640 × 1752 px and the tool's 480 × 1314: not compared"
+            return (Studio.ShotVerdict(asked: shot.asked, folder: shot.folder, nothingNew: false, line: line), [])
+        }
+        #expect(output.text.contains("not compared"))
         #expect(output.exit == 1)
     }
 

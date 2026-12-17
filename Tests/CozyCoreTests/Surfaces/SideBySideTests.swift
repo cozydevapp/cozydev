@@ -112,6 +112,15 @@ private final class FakeWindow: MovableWindow {
         #expect(window.frame == before)
     }
 
+    @Test func aWindowThatTookTheWritesButStandsElsewhereIsNotPutBack() {
+        // Its old place no longer fits: the screen is narrower now, so the window keeps a smaller width.
+        let before = CGRect(x: 222, y: 100, width: 1067, height: 817)
+        let window = FakeWindow(frame: CGRect(x: 0, y: 53, width: 756, height: 895), screenWidth: 1000)
+        guard case .failed = SideBySide.putBack(window, to: before) else {
+            Issue.record("a window that stands elsewhere was told it is back"); return
+        }
+    }
+
     @Test func withoutThePermissionTheCommandAsksOnceThenExplainsAndNeverRuns() {
         #expect(SideBySide.step(trusted: false, askedBefore: false) == .ask)
         #expect(SideBySide.step(trusted: false, askedBefore: true) == .explain)

@@ -489,6 +489,9 @@ public enum GlyphStudio {
                 // above and the other shots stay.
                 do {
                     let (verdict, made) = try take(shot)
+                    // A shot asked for and never compared (the capture had not ended, no frame, pictures of two sizes)
+                    // judged nothing: it fails the play as a thrown one does. An agent's moment has no tool picture.
+                    if verdict.meanDeltaE == nil, !moment.isAgents { shotFailed = true }
                     verdicts.append(verdict)
                     pictures += made
                     lines.append(verdict.line)
@@ -503,6 +506,7 @@ public enum GlyphStudio {
                 }
             }
             for asked in shots.sorted() where !record.shots.contains(where: { $0.asked == asked }) {
+                shotFailed = true
                 lines.append("shot \(Moments.plain(asked)) s: not asked: the play ended first")
             }
             lines += pictures.map { "\($0.path)  \($0.line)" }

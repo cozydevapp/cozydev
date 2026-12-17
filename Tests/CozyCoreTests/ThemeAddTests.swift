@@ -225,6 +225,14 @@ private extension Result {
         #expect(refusal.reason.contains("COZYDEV_THEME"))
     }
 
+    @Test func nothingIsAddedWhileTheStoredPreviewPinsTheTheme() throws {
+        // As with COZYDEV_THEME: a file opened from Finder does not join the folder behind a pinned theme.
+        let root = try Root()
+        let file = try root.file("skogen.cozytheme", Root.theme(named: "skogen"))
+        let refusal = try #require(root.folder.judge(file, bundled: [], environment: [:], pinned: true).failure)
+        #expect(refusal.reason.contains("preview"))
+    }
+
     @Test func aThemeOpenedFromTheFolderItselfIsAlreadyThere() throws {
         let root = try Root()
         try root.lay("skogen", Root.theme(named: "other", titled: "Skogen"))

@@ -34,7 +34,8 @@ public enum PreviewMode {
         let bytes: Data
         do {
             bytes = try PlainFile.read(baked, limit: limit(of: baked), followsLinks: true)
-            _ = try GlyphFile.read(bytes, density: 1)
+            // Every density it holds, since the screen it shows on picks one: a broken 1.5 is a broken preview.
+            for density in try GlyphFile.densities(of: bytes) { _ = try GlyphFile.read(bytes, density: density) }
         } catch PlainFile.Refusal.tooLarge {
             throw Refusal(description: "\(baked.path) is over the \(limit(of: baked)) bytes a glyph theme may take")
         } catch let error as GlyphFileError {

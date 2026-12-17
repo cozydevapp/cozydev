@@ -51,7 +51,16 @@ final class AccessibilityWindow: MovableWindow {
 
     var canMove: Bool { settable(kAXPositionAttribute) }
     var canResize: Bool { settable(kAXSizeAttribute) }
-    var isFullScreen: Bool { (Self.copy(element, Self.fullScreenAttribute) as? Bool) ?? false }
+    /// A window that does not have the attribute is not in a full screen; one that does not answer for it is taken
+    /// to be, so side by side writes nothing to a window it cannot be sure of.
+    var isFullScreen: Bool {
+        var value: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(element, Self.fullScreenAttribute as CFString, &value) {
+        case .success: return (value as? Bool) ?? true
+        case .attributeUnsupported, .noValue: return false
+        default: return true
+        }
+    }
 
     func set(size: CGSize) -> Bool {
         var extent = size

@@ -63,7 +63,9 @@ final class WindowListReader {
             var open: Set<Int>?
             if let held, !read.windows.contains(where: { $0.number == held }) {
                 // Only numbers are needed: a closed window is told from a hidden one by being in no list at all.
-                open = Set(Self.copy([.optionAll]).compactMap { ($0["kCGWindowNumber"] as? NSNumber)?.intValue })
+                // A read that gave nothing is not "every window closed": it leaves `open` unknown.
+                let all = Self.copy([.optionAll])
+                open = all.isEmpty ? nil : Set(all.compactMap { ($0["kCGWindowNumber"] as? NSNumber)?.intValue })
             }
             DispatchQueue.main.async {
                 guard let self else { return }

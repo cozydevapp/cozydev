@@ -22,8 +22,13 @@ public enum SurfaceGeometry {
     /// How much of a frame's top edge a screen must still show for the frame to be taken back.
     static let heldEdge = 40.0
 
-    /// A frame left by hand, when some screen still shows at least 40 pt of its top edge; nil otherwise.
+    /// A frame left by hand, when some screen still shows at least 40 pt of its top edge and it is no larger than
+    /// the screens together; nil otherwise. A frame from a damaged file (endless, negative, huge) is never taken.
     public static func held(_ frame: CGRect, on screens: [CGRect]) -> CGRect? {
+        let all = screens.reduce(CGRect.null) { $0.union($1) }
+        guard !all.isNull, [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
+              frame.width > 0, frame.height > 0, frame.width <= all.width, frame.height <= all.height
+        else { return nil }
         // The top edge is where the title bar is: a window whose title bar shows can be dragged back by hand.
         let top = CGRect(x: frame.minX, y: frame.maxY - 1, width: frame.width, height: 1)
         let shows = screens.contains { screen in

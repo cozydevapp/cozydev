@@ -212,9 +212,9 @@ public final class SceneEngine {
 
     /// The open view numbered `number`, or the one with the lowest number when nil, with its number: the window the
     /// developer remote's `front` and `size` act on. It changes nothing.
-    public func view(numbered number: Int?) -> (number: Int, view: SceneView)? {
+    public func view(numbered number: Int?, kind: SurfaceKind? = nil) -> (number: Int, view: SceneView)? {
         views.removeAll { $0.view == nil }
-        let open = views.compactMap(\.view)
+        let open = views.compactMap(\.view).filter { number != nil || kind == nil || $0.kind == kind }
         guard let view = number.map({ n in open.first { $0.number == n } }) ?? open.min(by: { $0.number < $1.number })
         else { return nil }
         return (view.number, view)
@@ -253,10 +253,12 @@ public final class SceneEngine {
         if frameCapture == nil { frameCapture = FrameCapture(stateFolder: stateFolder) }
     }
 
-    /// The director tick of the last frame the first window made, for the remote's reply to a word.
+    /// The director tick of the newest frame any view made, for the remote's reply to a word. The views share one
+    /// scene clock, so the newest is the one a staged view moving now made, not a still or hidden first window's old
+    /// frame.
     public var madeTick: Int? {
         views.removeAll { $0.view == nil }
-        return views.first?.view?.madeTick
+        return views.compactMap { $0.view?.madeTick }.max()
     }
 
     /// The remote's `frames <n> [<view>]`: the next n frames the view `pick` names shows (the lowest-numbered when

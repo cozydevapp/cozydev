@@ -66,7 +66,9 @@ public enum SideBySide {
         guard let now = window.frame else { return .refused("The window gives no position.") }
         if window.isFullScreen { return .refused("The window is in a full screen of its own: leave it first.") }
         guard window.canMove, window.canResize else { return .refused("The window cannot be moved and resized.") }
-        guard writes(window, before), let actual = window.frame else {
+        // A window that took the writes but stands elsewhere (its screen gone, a size it keeps) is not back: it stays
+        // kept, so it can be tried again.
+        guard writes(window, before), let actual = window.frame, within(1, actual, before) else {
             return .failed(restored: false, "The window did not go back to where it stood.")
         }
         return .placed(actual: actual, before: now)

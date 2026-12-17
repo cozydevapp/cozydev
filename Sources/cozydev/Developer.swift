@@ -516,7 +516,8 @@ final class DeveloperTools {
     /// A locked screen, or a window that is still not shown, is an error, never an `ok` for nothing. `size` needs no
     /// such refusal: the frame is set and read back whether the screen is locked or not.
     private func front() -> String {
-        guard let (number, view) = engine?.view(numbered: nil), let window = view.window else {
+        // Without a number, the lowest-numbered terminal window: a surface restored before it does not stand in.
+        guard let (number, view) = engine?.view(numbered: nil, kind: .terminal), let window = view.window else {
             return "error: front: there is no window"
         }
         if let refusal = Self.notOrdinary(view, number: number, word: "front") { return refusal }
@@ -535,7 +536,9 @@ final class DeveloperTools {
     /// `size`: the window made so that its scene is `width` × `height` points, its top left corner kept. A window in
     /// full screen keeps its size and says so.
     private func size(width: Int, height: Int, window number: Int?) -> String {
-        guard let (number, view) = engine?.view(numbered: number), let window = view.window else {
+        guard let (number, view) = engine?.view(numbered: number, kind: number == nil ? .terminal : nil),
+              let window = view.window
+        else {
             return "error: size: there is no window\(number.map { " \($0)" } ?? "")"
         }
         if let refusal = Self.notOrdinary(view, number: number, word: "size") { return refusal }
@@ -548,6 +551,8 @@ final class DeveloperTools {
         frame.size.height += taller
         frame.origin.y -= taller
         window.setFrame(frame, display: true)
+        // A scene window sized by the remote was not left there by hand: its frame is not kept for the next start.
+        (window.delegate as? SceneWindowSurface)?.frameLaidByTheApp()
         let now = view.bounds.size
         guard now == CGSize(width: width, height: height) else {
             return "error: size: the window's scene is \(Int(now.width))x\(Int(now.height)) points, not \(width)x\(height)"

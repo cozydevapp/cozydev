@@ -130,6 +130,14 @@ final class SceneWindowSurface: NSObject, Surface, NSWindowDelegate {
         frameMayHaveBeenLeft()
     }
 
+    /// The app itself laid the window where it stands now (the remote's `size`): that frame is not one left by
+    /// hand, and a move it set off writes nothing.
+    func frameLaidByTheApp() {
+        moveTimer?.invalidate()
+        moveTimer = nil
+        lastFrame = window.frame
+    }
+
     private func frameMayHaveBeenLeft() {
         moveTimer = nil
         let frame = window.frame

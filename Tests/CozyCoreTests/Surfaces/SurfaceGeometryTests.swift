@@ -28,6 +28,14 @@ import Testing
         #expect(SurfaceGeometry.held(frame, on: [laptop, CGRect(x: 1512, y: 0, width: 1920, height: 1080)]) == frame)
     }
 
+    @Test func aFrameFromADamagedFileIsNeverTakenBack() {
+        // Its top edge shows on the screen, but it is wider than every screen together, or not a number at all.
+        let laptop = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        #expect(SurfaceGeometry.held(CGRect(x: 100, y: 100, width: 1e20, height: 300), on: [laptop]) == nil)
+        #expect(SurfaceGeometry.held(CGRect(x: 100, y: 100, width: CGFloat.infinity, height: 300), on: [laptop]) == nil)
+        #expect(SurfaceGeometry.held(CGRect(x: 100, y: 100, width: 420, height: 280), on: [laptop]) != nil)
+    }
+
     @Test func aWindowOnAScreenAboveOrLeftOfThePrimaryIsTurnedToTheRightPlace() {
         // The primary screen is 982 pt high. A window 600 pt high whose top is 1000 pt above the primary's top:
         #expect(ScreenFlip.appKit(fromTopLeft: CGRect(x: 100, y: -1000, width: 800, height: 600), primaryHeight: 982)

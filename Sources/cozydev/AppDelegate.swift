@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private(set) lazy var adder: ThemeAdder = {
         let adder = ThemeAdder(
             folder: ownFolder, bundled: Set(catalog.entries.map(\.id)), environment: ProcessInfo.processInfo.environment,
-            gate: { FlashGate.refusal(for: $0) })
+            pinned: themePinned, gate: { FlashGate.refusal(for: $0) })
         adder.onAdded = { [weak self] entry, kind in self?.added(entry, kind: kind) }
         // A person's adds ask in a sheet; the remote's `addNow` never asks.
         adder.ask = { [weak self] addition, answer in
@@ -171,6 +171,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// Whether a place outside the terminal is chosen, shown or kept under a theme that is no glyph theme.
     private var placeChosen: Bool { host.map { $0.choice.place != .off } ?? false }
+    /// Whether the last window that closed was a terminal window: AppKit asks whether to quit after any last window,
+    /// and only a terminal window's close may quit (a surface let go of by Off leaves the app in the menu bar).
+    private var lastClosedWasTerminal = true
 
     /// The launch has opened what it opens: from here what is said has its own alert when no terminal window is open.
     private var launchDone = false
@@ -530,7 +533,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     /// Ghostty's setting, unless a place outside the terminal is chosen: then the app lives on in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        AppLife.quitsAfterLastWindow(setting: terminal.quitAfterLastWindowClosed, placeChosen: placeChosen)
+        lastClosedWasTerminal
+            && AppLife.quitsAfterLastWindow(setting: terminal.quitAfterLastWindowClosed, placeChosen: placeChosen)
     }
 
     // A click on the Dock icon with no window open opens one, as on any Mac.
@@ -984,7 +988,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private func added(_ entry: ThemeEntry, kind: ThemeAddition.Kind) {
         ownThemes?.took(entry)
         catalog.own = (catalog.own.filter { $0.id != entry.id } + [entry]).sorted { $0.id < $1.id }
-        // A file opened from Finder while the preview pins the theme joins the folder and leaves the preview shown.
+        // The adder refuses every file while the preview pins the theme; this is only its second guard.
         guard !themePinned else { return }
         switcher?.show(entry, again: true)
     }
@@ -1048,6 +1052,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             return
         }
         DispatchQueue.main.async {
+            // With no terminal window the app may stand behind others (a menu bar app): the alert comes to the front,
+            // as a person's own choice in the menu lets it.
+            NSApp.activate()
             let response = alert.runModal()
             then?(response)
         }
@@ -1330,6 +1337,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             for controller in self.controllers { controller.everySessionMayHaveChanged() }
             self.followDockIcon()
         }
+        // A window the surfaces let go of is not a terminal window's close.
+        host.willShow = { [weak self] in self?.lastClosedWasTerminal = false }
         self.host = host
         let windowList = WindowListReader()
         self.windowList = windowList
@@ -1370,6 +1379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             host.choose(choice)
         }
         sideBySide.present = { [weak self] alert, then in self?.present(alert, then: then) }
+        sideBySide.showsGlyphs = { [weak host] in host?.showsGlyphs ?? false }
         self.sideBySide = sideBySide
         developer?.chooseSurface = { [weak self] word in
             guard let self, let host = self.host else {
@@ -1402,6 +1412,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
             return "ok \(said)"
         }
+        host.start()
         // Every session counts from now if a place was kept from the last run.
         if host.choice.place != .off { host.onChange?() }
     }
@@ -1413,6 +1424,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // A process named through the remote holds only while the panel it was named for is chosen.
         host.panelProcess = nil
         choice.sideWidth = sideWidth
+        // A place chosen by anything but side by side lets go of a side by side still on its way.
+        if sideWidth == nil { sideBySide?.otherPlaceChosen() }
         switch word {
         case .off:
             choice.place = .off
@@ -1436,8 +1449,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             // A screen by its number is kept by its display, so it is found again when it comes back. The remote
             // has refused a number past the screens.
             let displays = BackgroundSurface.displays()
+            // A screen that is not there (it left meanwhile) chooses nothing: never every screen in its stead.
+            if let screen, !displays.indices.contains(screen - 1) { return }
             choice.place = .background
-            choice.screens = screen.flatMap { displays.indices.contains($0 - 1) ? [displays[$0 - 1].id] : nil }
+            choice.screens = screen.map { [displays[$0 - 1].id] }
         case .sideBySide, .putBack:
             // Side by side's command answers them and chooses the panel itself.
             return
@@ -1595,6 +1610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     func windowControllerDidClose(_ controller: TerminalWindowController) {
         controllers.removeAll { $0 === controller }
+        lastClosedWasTerminal = true
         // With the last window gone and the app still running, this saves
         // an empty session, so the next launch opens one fresh window.
         sessionDidChange()

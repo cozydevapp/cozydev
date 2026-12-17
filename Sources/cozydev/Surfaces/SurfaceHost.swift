@@ -17,6 +17,8 @@ final class SurfaceHost {
     private(set) var surfaces: [Surface] = []
     /// The choice or the surfaces changed: the menus, the Dock icon and the work day follow.
     var onChange: (() -> Void)?
+    /// Told before the surfaces are let go of and made again, so a window they close is known as theirs.
+    var willShow: (() -> Void)?
     /// How the panel and the backgrounds are made: the app delegate sets them, with the window list's reader.
     var makePanel: ((SurfaceChoice) -> [Surface])?
     /// Another cozydev the panel follows by its process, named through the remote alone: held here, never saved, so
@@ -41,6 +43,11 @@ final class SurfaceHost {
         screensObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: NSApp, queue: .main
         ) { [weak self] _ in self?.screensChanged() }
+    }
+
+    /// Shows the place kept from the last run, once whoever made the host has given it its ways to make a panel and
+    /// a background: made before them, a kept panel or background would show nothing.
+    func start() {
         show()
     }
 
@@ -169,6 +176,7 @@ final class SurfaceHost {
 
     /// Removes every surface and makes those the choice shows now.
     private func show() {
+        willShow?()
         for surface in surfaces { surface.close() }
         surfaces = []
         let choice = store.choice

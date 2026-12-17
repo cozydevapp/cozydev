@@ -23,10 +23,15 @@ final class SideBySideCommand {
     var clearSideWidth: (() -> Void)?
     /// An alert shown as the app shows its others.
     var present: ((NSAlert, ((NSApplication.ModalResponse) -> Void)?) -> Void)?
+    /// Whether a scene would stand beside the window: the theme is a glyph theme.
+    var showsGlyphs: (() -> Bool)?
 
     /// The one window that was put side by side, where it stood before, and its app's name.
     private var kept: (window: AccessibilityWindow, before: CGRect, name: String)?
     private var waiting: Timer?
+    /// Counts the places chosen by anything but side by side itself. A wait for the permission and a read of the
+    /// window list carry the count they began at, and come to nothing once another place has been chosen since.
+    private var choices = 0
 
     init(settings: SettingsStore, developer: Bool, windowList: WindowListReader) {
         self.settings = settings
@@ -39,6 +44,13 @@ final class SideBySideCommand {
 
     /// The name of the app whose window can be put back, while one is kept.
     var keptName: String? { kept?.name }
+
+    /// Another place was chosen: a run still waiting for the permission, or for the window list, is let go of.
+    func otherPlaceChosen() {
+        choices += 1
+        waiting?.invalidate()
+        waiting = nil
+    }
 
     // MARK: The menu
 
@@ -102,10 +114,15 @@ final class SideBySideCommand {
 
     /// The app's main window laid on the left half of its screen; on the way, the panel is chosen beside it with
     /// the width left, holding that window once the window list has found it.
-    private func run(_ aim: PanelAim, name: String) -> Result<CGRect, Words> {
-        guard let pid = Self.pid(of: aim) else { return .failure(Words(text: "\(name) is not running.")) }
+    private func run(_ target: PanelAim, name: String, aim: PanelAim? = nil) -> Result<CGRect, Words> {
+        let aim = aim ?? target
+        guard let pid = Self.pid(of: target) else { return .failure(Words(text: "\(name) is not running.")) }
         guard let window = AccessibilityWindow(pid: pid) else {
             return .failure(Words(text: "\(name) has no window that cozydev can move."))
+        }
+        // One window at a time: the one kept would lose where it stood.
+        if let kept, !kept.window.isSame(window) {
+            return .failure(Words(text: "\(kept.name)'s window is side by side now: put it back first."))
         }
         let screens = NSScreen.screens.map { (frame: $0.frame, visible: $0.visibleFrame) }
         guard let frame = window.frame, let visible = PanelPlacement.screen(of: frame, among: screens) else {
@@ -116,7 +133,8 @@ final class SideBySideCommand {
             // Placed again, the same window keeps where it stood first.
             let first = kept.flatMap { $0.window.isSame(window) ? $0.before : nil } ?? before
             kept = (window, first, name)
-            hold(actual, pid: pid, aim: aim, width: SideBySide.rest(of: visible, beside: actual), tries: Self.readTries)
+            hold(actual, pid: pid, aim: aim, width: SideBySide.rest(of: visible, beside: actual), tries: Self.readTries,
+                 since: choices)
             return .success(actual)
         case .refused(let words):
             return .failure(Words(text: words))
@@ -128,9 +146,10 @@ final class SideBySideCommand {
 
     /// The panel chosen beside the app with the width left, holding the window the list shows with the frame read
     /// back. The list is read off the main thread; while another read runs it is asked again.
-    private func hold(_ actual: CGRect, pid: Int32, aim: PanelAim, width: Double, tries: Int) {
+    private func hold(_ actual: CGRect, pid: Int32, aim: PanelAim, width: Double, tries: Int, since: Int) {
+        guard since == choices else { return }
         let asked = windowList.read(held: nil) { [weak self] onScreen, _, _ in
-            guard let self else { return }
+            guard let self, since == self.choices else { return }
             let found = SideBySide.find(actual, pid: pid, in: onScreen)
             self.choosePanel?(aim, width)?.hold(found?.number)
         }
@@ -141,7 +160,7 @@ final class SideBySideCommand {
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.readAgainAfter) { [weak self] in
-            self?.hold(actual, pid: pid, aim: aim, width: width, tries: tries - 1)
+            self?.hold(actual, pid: pid, aim: aim, width: width, tries: tries - 1, since: since)
         }
     }
 
@@ -149,6 +168,12 @@ final class SideBySideCommand {
     /// kept, so it can be tried again.
     private func putBack() -> Result<Void, Words> {
         guard let kept else { return .failure(Words(text: "No window was put side by side.")) }
+        // A window that is gone (closed, or its app quit) cannot be put back, and is let go of.
+        guard kept.window.frame != nil else {
+            self.kept = nil
+            clearSideWidth?()
+            return .failure(Words(text: "\(kept.name)'s window is gone."))
+        }
         switch SideBySide.putBack(kept.window, to: kept.before) {
         case .placed:
             self.kept = nil
@@ -162,15 +187,20 @@ final class SideBySideCommand {
     // MARK: The permission
 
     /// Looks once a second, for up to two minutes, for the permission the system's question asked for, then runs.
+    /// It runs only if nothing has changed meanwhile: still offered, a glyph theme, no other place chosen, and the
+    /// same process of the app as when it was chosen.
     private func waitForPermission(_ aim: PanelAim, name: String) {
         waiting?.invalidate()
-        let since = Date()
+        let since = Date(), choice = choices, process = Self.pid(of: aim)
         let timer = Timer(timeInterval: Self.lookEvery, repeats: true) { [weak self] timer in
             guard let self else { return timer.invalidate() }
             if AccessibilityWindow.trusted {
                 timer.invalidate()
                 self.waiting = nil
-                self.tell(self.run(aim, name: name), name: name)
+                guard self.offered, choice == self.choices, self.showsGlyphs?() ?? true, let process,
+                      Self.pid(of: aim) == process
+                else { return }
+                self.tell(self.run(.process(process), name: name, aim: aim), name: name)
             } else if Date().timeIntervalSince(since) >= Self.lookFor {
                 timer.invalidate()
                 self.waiting = nil
