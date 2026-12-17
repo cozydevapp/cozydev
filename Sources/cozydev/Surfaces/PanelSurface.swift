@@ -29,6 +29,11 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
     private let sideWidth: Double?
     private let content = NSView()
     private var app: NSRunningApplication?
+    /// The followed app's process and the frontmost app's, kept from the notifications that change them: each
+    /// `NSRunningApplication.processIdentifier` and `frontmostApplication` asks LaunchServices, and asked with every
+    /// frame of a drag they made the dragged window and the panel stutter.
+    private var pid: pid_t?
+    private var frontPID: pid_t?
     /// The window followed, by its system number; nil takes the app's frontmost.
     private var held: Int?
     /// Counts the holds made, so an answer read before a hold is not judged against it.
@@ -83,7 +88,11 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         listen(workspace, NSWorkspace.didLaunchApplicationNotification) { panel, _ in panel.findApp() }
         listen(workspace, NSWorkspace.didTerminateApplicationNotification) { panel, note in
             let gone = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if gone?.processIdentifier == panel.app?.processIdentifier { panel.findApp() }
+            if let gone, gone.processIdentifier == panel.pid { panel.findApp() }
+        }
+        listen(workspace, NSWorkspace.didActivateApplicationNotification) { panel, note in
+            panel.frontPID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            panel.pacing()
         }
         listen(NotificationCenter.default, WindowListReader.quietChanged) { panel, _ in panel.pacing() }
         findApp()
@@ -135,8 +144,11 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         case .process(let pid):
             found = NSRunningApplication(processIdentifier: pid).flatMap { $0.isTerminated ? nil : $0 }
         }
-        if found?.processIdentifier != app?.processIdentifier { pace = FollowPace() }
+        let foundPID = found?.processIdentifier
+        if foundPID != pid { pace = FollowPace() }
         app = found
+        pid = foundPID
+        frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if app == nil { hide() }
         pacing()
         read()
@@ -145,7 +157,7 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
     /// The display link runs only while the window moves; at rest one timer reads every `FollowPace.rest`; nothing
     /// runs while the reader is quiet or the app is not running.
     private func pacing() {
-        guard !closed, let app, !reader.isQuiet else {
+        guard !closed, app != nil, !reader.isQuiet else {
             stopLink()
             restTimer?.invalidate()
             restTimer = nil
@@ -153,7 +165,7 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         }
         let moving = pace.everyFrame(
             buttonDown: NSEvent.pressedMouseButtons != 0,
-            appInFront: NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier,
+            appInFront: frontPID != nil && frontPID == pid,
             at: Date())
         if moving {
             restTimer?.invalidate()
@@ -208,7 +220,7 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
         let screens = NSScreen.screens
         if PanelTarget.missionControlIsOpen(onScreen, screens: screens.map(\.frame)) { return hide() }
         let target = PanelTarget.choose(
-            onScreen: onScreen, isOpen: { open?.contains($0) ?? true }, pid: app.processIdentifier, held: asked)
+            onScreen: onScreen, isOpen: { open?.contains($0) ?? true }, pid: pid ?? app.processIdentifier, held: asked)
         // A held window that is in no list at all is closed: let go of it, so an app left with no window does not
         // cost a read of every window at each beat.
         if let asked, let open, !open.contains(asked) { held = nil }
@@ -230,7 +242,13 @@ final class PanelSurface: NSObject, Surface, NSWindowDelegate {
                 ? [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
                 : [.layerMinXMinYCorner, .layerMinXMaxYCorner]
         }
-        if window.frame != placed.frame { window.setFrame(placed.frame, display: true) }
+        // A window dragged moves the panel with every frame: its origin alone, so the scene's grid and drawable are
+        // laid out again only when its size changes.
+        if window.frame.size != placed.frame.size {
+            window.setFrame(placed.frame, display: true)
+        } else if window.frame.origin != placed.frame.origin {
+            window.setFrameOrigin(placed.frame.origin)
+        }
         sceneView.follows = followed.number
         keepBehind(followed, in: onScreen)
         syncVisibility()
