@@ -651,3 +651,14 @@ private let emptyDoc: SceneDoc = {
     try apply(["reset"], to: &overrides)
     #expect(overrides.signals(over: limitedFeed) == limitedFeed)
 }
+
+/// A rate is held until `rate auto` or `reset` gives the scene back its cadences.
+@Test func aRateIsHeldUntilAutoOrReset() throws {
+    var overrides = SceneOverrides()
+    try apply(["rate 6"], to: &overrides)
+    #expect(overrides.rate == 6)
+    try apply(["rate auto"], to: &overrides)
+    #expect(overrides.rate == nil)
+    try apply(["rate 12", "reset"], to: &overrides)
+    #expect(overrides.rate == nil)
+}

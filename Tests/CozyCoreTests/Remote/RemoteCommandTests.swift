@@ -60,6 +60,8 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try parse("guard 1pt") == .guardLevel(.full))
     #expect(try parse("guard 2pt") == .guardLevel(.coarse))
     #expect(try parse("guard auto") == .guardLevel(nil))
+    #expect(try parse("rate 12") == .rate(12))
+    #expect(try parse("rate auto") == .rate(nil))
     #expect(try parse("hud on") == .hud(true))
     #expect(try parse("hud off") == .hud(false))
     #expect(try parse("reset") == .reset)
@@ -579,4 +581,11 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try RemoteCommand.parse("close") == .close)
     #expect(try !RemoteCommand.parse("close").isForRecipes)
     #expect(throws: RemoteCommandError.self) { try RemoteCommand.parse("close 2") }
+}
+
+/// The scene's rate is held between one frame a second and the cadences' own 24: none, more or a word is refused.
+@Test func aRateOutsideOneToTwentyFourIsRefused() {
+    for word in ["rate 0", "rate 25", "rate fast", "rate", "rate 12 6"] {
+        #expect(throws: RemoteCommandError.self) { try parse(word) }
+    }
 }

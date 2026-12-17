@@ -564,7 +564,7 @@ public final class SceneView: NSView {
             cancelStillTimer()
             prepareLook(still: true, light: false)
             if let rate = schedule.linkRate(only: alarmLayers), let link {
-                let fps = Float(rate)
+                let fps = Float(min(rate, engine.rateCap ?? rate))
                 let range = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
                 if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
                 link.isPaused = false
@@ -577,7 +577,7 @@ public final class SceneView: NSView {
             cancelStillTimer()
             prepareLook(still: false, light: light)
             if let rate = schedule.linkRate(), let link {
-                let fps = Float(rate)
+                let fps = Float(min(rate, engine.rateCap ?? rate))
                 let range = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
                 if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
                 link.isPaused = false

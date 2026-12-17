@@ -121,6 +121,8 @@ public struct SceneOverrides: Equatable, Sendable {
     public var motion: SceneMotion?
     /// The guard's level, held; nil leaves the guard its judgement.
     public var guardLevel: GPUGuard.Level?
+    /// The most frames a second the scene asks for; nil leaves its layers' cadences.
+    public var rate: Int?
     /// The place the sky is seen from, in place of the feed's.
     public var place: Place?
     /// A line of text over the scene.
@@ -235,6 +237,9 @@ public struct SceneOverrides: Equatable, Sendable {
         case .guardLevel(let level):
             guardLevel = level
             return "guard \(level.map(Self.name) ?? "auto")"
+        case .rate(let rate):
+            self.rate = rate
+            return "rate \(rate.map(String.init) ?? "auto")"
         case .hud(let on):
             hud = on
             return "hud \(on ? "on" : "off")"
@@ -473,6 +478,7 @@ public struct SceneOverrides: Equatable, Sendable {
         }
         words.append("motion=\(motion.map(Self.name) ?? "-")")
         words.append("guard=\(guardLevel.map(Self.name) ?? "auto")")
+        if let rate { words.append("rate=\(rate)") }
         words.append("hud=\(hud ? "on" : "off")")
         words.append("place=\(place.map { "\(Self.number($0.latitude)),\(Self.number($0.longitude))" } ?? "-")")
         return words.joined(separator: " ")

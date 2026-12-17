@@ -467,6 +467,7 @@ final class DeveloperTools {
         guard let engine else { return }
         engine.forcedMotion = overrides.motion
         engine.forcedLevel = overrides.guardLevel
+        engine.rateCap = overrides.rate
         engine.daySpeed = overrides.clock.isPaused ? 1 : overrides.clock.speed
         engine.hud = overrides.hud && hudAllowed
         engine.caption = overrides.caption

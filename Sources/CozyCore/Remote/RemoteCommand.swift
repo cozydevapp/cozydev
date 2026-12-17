@@ -114,6 +114,8 @@ public enum RemoteCommand: Equatable, Sendable {
     case motion(SceneMotion)
     /// A level to hold the guard at, or nil for `auto`: the guard's own judgement.
     case guardLevel(GPUGuard.Level?)
+    /// The most frames a second the scene's link asks for, 1...24, or nil for `rate auto`: its layers' own cadences.
+    case rate(Int?)
     case hud(Bool)
     case reset
     case status
@@ -217,7 +219,7 @@ public enum RemoteCommand: Equatable, Sendable {
     /// Whether a recipe may hold the word: not those that only make sense by hand or ask the app a question.
     public var isForRecipes: Bool {
         switch self {
-        case .pause, .play, .step, .hud, .guardLevel, .reset, .status, .state, .restart, .caption, .frames, .front, .size,
+        case .pause, .play, .step, .hud, .guardLevel, .rate, .reset, .status, .state, .restart, .caption, .frames, .front, .size,
              .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
              .surface, .close:
             return false
@@ -260,6 +262,7 @@ public enum RemoteCommand: Equatable, Sendable {
         mark <name>                           nothing changes: a named step a recipe's after can count from (letters, digits, - and _, at most 32)
         motion full|light|still               the motion every window applies, in place of the policy's
         guard 1pt|2pt|auto                    hold the guard at a grid, or give it back its judgement
+        rate <1-24>|auto                      the most frames a second the scene asks for, or its layers' own cadences
         hud on|off                            the developer view over every window's scene
         reset                                 every override off: the world, the clock and the signals as they come
         status                                the overrides, the guard's level and the scene, on one line
@@ -651,6 +654,13 @@ public enum RemoteCommand: Equatable, Sendable {
             case "auto": return .guardLevel(nil)
             case let other: throw RemoteCommandError("guard: \(other) is not 1pt, 2pt or auto")
             }
+        case "rate":
+            let given = try one("1 to 24 or auto")
+            if given == "auto" { return .rate(nil) }
+            guard let n = Int(given), (1...24).contains(n) else {
+                throw RemoteCommandError("rate: \(Printable.name(given)) is not 1 to 24 or auto")
+            }
+            return .rate(n)
         case "hud":
             switch try one("on or off") {
             case "on": return .hud(true)

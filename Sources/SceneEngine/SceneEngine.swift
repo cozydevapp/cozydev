@@ -122,6 +122,12 @@ public final class SceneEngine {
         didSet { if forcedLevel != oldValue { updateViews() } }
     }
 
+    /// The most frames a second a window's link asks for, below what its layers' cadences would have it ask, so what
+    /// a scene costs at a lower rate can be measured (the remote's `rate`); nil leaves the cadences' own.
+    public var rateCap: Int? {
+        didSet { if rateCap != oldValue { updateViews() } }
+    }
+
     /// The developer view over every window's scene.
     public var hud = false {
         didSet {
