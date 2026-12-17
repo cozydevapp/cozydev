@@ -1,0 +1,30 @@
+#!/bin/bash
+# Captures macOS's shadow of the panel on this screen, solves it into the panel's pictures in
+# Sources/CozyCore/Resources/PanelShadow, and checks the app's way of showing them against the system's, capture by
+# capture. Run it on a Retina screen in each macOS that changes window shadows, with nothing moving in the middle of
+# the screen; the terminal running it needs screen recording. Takes about a minute; windows flash meanwhile.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+art="$root/Sources/CozyCore/Resources/PanelShadow"
+work=$(mktemp -d)
+cd "$work"
+swiftc -O "$root/scripts/panel-shadow/capture.swift" -o capture
+python3 -m venv venv >/dev/null && venv/bin/pip -q install numpy pillow
+for c in "dark2 dark right" "light light right" "maskR dark right none"; do
+  set -- $c; mkdir -p "$1"; ./capture "$work/$1" "$2" 240x400 "$3" ${4:-}
+done
+venv/bin/python -I "$root/scripts/panel-shadow/solve.py" "$art"
+for c in "sysL dark left" "sysLl light left" "ownR dark right" "ownL dark left" "ownRl light right" "ownLl light left"; do
+  set -- $c; mkdir -p "$1"
+  if [ "${1:0:3}" = own ]; then ./capture "$work/$1" "$2" 240x400 "$3" "$art"; else ./capture "$work/$1" "$2" 240x400 "$3"; fi
+done
+venv/bin/python -I - <<'PY'
+import numpy as np
+from PIL import Image
+def k(d): return [np.asarray(Image.open(f'{d}/{n}.png').convert('RGB')).astype(int) for n in ['bk_fk','bw_fk','bk_fw','bw_fw']]
+worst = 0
+for own, system in [('ownR','dark2'),('ownL','sysL'),('ownRl','light'),('ownLl','sysLl')]:
+    d = max(np.abs(a-b).max() for a, b in zip(k(own), k(system)))
+    worst = max(worst, d); print(f'{own} against {system}: at most {d} of 255 apart')
+print('remake: ok' if worst <= 1 else 'remake: the pictures differ from the system by more than rounding')
+PY

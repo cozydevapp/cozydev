@@ -8,6 +8,7 @@ import ImageIO
 /// WindowServer redraws its own shadow of such a window beside a surface that changes, which cost the panel about
 /// 60 ms/s of WindowServer's time (prov 10); a picture that never changes costs nothing.
 ///
+/// `scripts/panel-shadow/remake` makes them again, for a macOS whose shadow differs, and checks them against it.
 /// Each picture comes for a panel standing right of its window, rounded on the right, and mirrored for one left of it.
 /// Their middle band is the one part stretched, the same along every edge, so one picture fits every size.
 public enum PanelShadowArt {
