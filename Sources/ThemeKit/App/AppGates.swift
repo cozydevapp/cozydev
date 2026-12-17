@@ -33,13 +33,25 @@ public struct GateCase: Codable, Equatable {
     /// Another app's window the scene stands beside as a panel: a second cozydev of the same checkout, on a state
     /// folder of its own, whose window the first follows; nil for a case with no panel.
     public var beside: Beside?
+    /// A window over the whole screen from `coverFrom` seconds before the measured window to its end, as another app's
+    /// window lies over the scene: "blur" (a behind-window visual effect); nil for none (`GateCover`).
+    public var cover: String?
 
     /// The window beside the panel, and how often a second it is resized back and forth through the measured seconds
-    /// (nil or 0: it stands still), so the panel's following is measured as a drag would make it.
+    /// (nil or 0: it stands still), so the panel's following is measured as a drag would make it. With `panel` false
+    /// the window stands there and the measured app is never made its panel: the control a panel is measured against,
+    /// two apps running in both.
     public struct Beside: Codable, Equatable, Sendable {
         public var resizes: Double?
-        public init(resizes: Double? = nil) { self.resizes = resizes }
+        public var panel: Bool?
+        public init(resizes: Double? = nil, panel: Bool? = nil) {
+            self.resizes = resizes
+            self.panel = panel
+        }
     }
+
+    /// How many seconds before the measured window the cover comes, so WindowServer has settled under it.
+    public static let coverFrom = 4.0
 
     /// One `size` word sent to the window beside, at its second after launch.
     public struct Resize: Equatable, Sendable {
@@ -64,7 +76,8 @@ public struct GateCase: Codable, Equatable {
     public init(
         name: String, about: String, date: String, weather: String? = nil, remote: [String]? = nil,
         agent: [Moment.AgentStep]? = nil, from: Double, seconds: Double, end: Double, thisOnly: Bool? = nil,
-        theme: String? = nil, saving: String? = nil, env: [String: String]? = nil, beside: Beside? = nil
+        theme: String? = nil, saving: String? = nil, env: [String: String]? = nil, beside: Beside? = nil,
+        cover: String? = nil
     ) {
         self.name = name
         self.about = about
@@ -80,6 +93,7 @@ public struct GateCase: Codable, Equatable {
         self.saving = saving
         self.env = env
         self.beside = beside
+        self.cover = cover
     }
 
     /// (a) and (d0), as the follow-up pass's gates.sh and tab.py ran them.
@@ -214,6 +228,16 @@ public enum AppGates {
             for line in Moments.agentProblems(gate.agent ?? []) { lines.append("\(name): agent \(line)") }
             if let resizes = gate.beside?.resizes, !(resizes.isFinite && resizes >= 0 && resizes <= 60) {
                 lines.append("\(name): beside's resizes \(Moments.plain(resizes)) is not 0 to 60 a second")
+            }
+            if gate.beside?.panel == false, (gate.beside?.resizes ?? 0) > 0 {
+                lines.append("\(name): beside resizes a window the scene is no panel of")
+            }
+            if let cover = gate.cover {
+                if !GateCover.modes.contains(cover) {
+                    lines.append("\(name): cover \(Printable.quoted(cover)) is not blur")
+                } else if gate.from < GateCase.coverFrom {
+                    lines.append("\(name): a cover needs \(Moments.plain(GateCase.coverFrom)) s before the measured window")
+                }
             }
         }
         return lines
@@ -540,7 +564,7 @@ public enum AppGates {
 
         // The panel is put beside the second app's window as soon as the measured app answers, and that window is
         // resized through the measured seconds from a thread of its own.
-        if let beside = beside {
+        if let beside = beside, gate.beside?.panel != false {
             sent.enter()
             let resizes = GateCase.resizes(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.resizes ?? 0)
             Thread.detachNewThread {
@@ -567,6 +591,19 @@ public enum AppGates {
                 }
             }
         }
+
+        // The cover lies over the screen from a few seconds before the measured window to its end, in a process of its
+        // own, which ends by itself and is stopped with the case.
+        var cover: Process?
+        if let mode = gate.cover {
+            until(gate.from - GateCase.coverFrom)
+            let process = Process()
+            process.executableURL = tool
+            process.arguments = ["cover", mode, Moments.plain(GateCase.coverFrom + gate.seconds + 0.5)]
+            try process.run()
+            cover = process
+        }
+        defer { if let cover, cover.isRunning { cover.terminate() } }
 
         until(gate.from)
         guard !exited() else { throw StudioError("the app quit before its window (its stderr is in \(folder.path)/app.log)") }

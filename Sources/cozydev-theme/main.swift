@@ -953,6 +953,12 @@ case "player":
         // The tab stays open with the reason in it.
         while true { Thread.sleep(forTimeInterval: 3600) }
     }
+case "cover":
+    // A window over the screen for a gate's measured seconds (`GateCover`), started by `gates` for a case's cover.
+    guard arguments.count == 3, GateCover.modes.contains(arguments[1]), let seconds = Double(arguments[2]),
+          seconds.isFinite, seconds > 0, seconds <= 600
+    else { fail("cover: takes blur and its seconds, up to 600", code: 2) }
+    GateCover.run(mode: arguments[1], seconds: seconds)
 default:
     // The whole usage follows, as `Usage.of` gives it for a name it has not.
     fail("cozydev-theme: no command called \(Printable.name(command))", code: 2)

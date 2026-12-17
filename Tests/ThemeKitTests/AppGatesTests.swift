@@ -298,4 +298,41 @@ import Testing
         #expect(Set(moments.map(\.word)).count == 2)
         for moment in moments { #expect(throws: Never.self) { try RemoteCommand.parse(moment.word) } }
     }
+
+    @Test func theSurfacesCasesAreAllRunnable() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Samples/gates-surfaces.json")
+        #expect(AppGates.problems(try AppGates.known(file: file)) == [])
+    }
+
+    /// A cover is a blurred window, and it needs its seconds to settle before the measured window: any
+    /// other is refused before a run, as an unknown word is.
+    @Test func aCoverThatIsNeitherOrComesTooLateToSettleIsRefused() {
+        var glass = caseA
+        glass.cover = "glass"
+        glass.from = 5
+        glass.name = "glass"
+        var early = caseA
+        early.cover = "blur"
+        early.from = 2
+        early.name = "early"
+        var good = caseA
+        good.cover = "blur"
+        good.from = 5
+        let lines = AppGates.problems([glass, early, good])
+        #expect(lines.count == 2, "\(lines)")
+        #expect(lines.contains { $0.hasPrefix("glass:") && $0.contains("is not blur") })
+        #expect(lines.contains { $0.hasPrefix("early:") && $0.contains("before the measured window") })
+    }
+
+    /// The panel's control keeps the window beside standing and never makes the scene its panel, so a drag of that
+    /// window would measure nothing the panel does: refused.
+    @Test func aPanelsControlThatResizesTheWindowBesideIsRefused() {
+        var control = caseA
+        control.beside = .init(resizes: 0, panel: false)
+        var dragged = control
+        dragged.beside = .init(resizes: 30, panel: false)
+        #expect(AppGates.problems([control]) == [])
+        #expect(AppGates.problems([dragged]).first?.contains("no panel") == true)
+    }
 }

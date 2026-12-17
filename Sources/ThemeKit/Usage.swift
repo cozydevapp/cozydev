@@ -213,6 +213,9 @@ public enum Usage {
         (name: "player", lines: """
                    cozydev-theme player <the app's folder>   (the program in the tab of an app started by app start)
             """),
+        (name: "cover", lines: """
+                   cozydev-theme cover blur <seconds>   (a window over the screen for a gates case's cover)
+            """),
         (name: "compare", lines: CompareOptions.usage.split(separator: "\n").map { "       " + $0 }.joined(separator: "\n")),
     ]
 
