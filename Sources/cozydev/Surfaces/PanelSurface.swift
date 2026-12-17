@@ -27,6 +27,13 @@ private final class ShadowArtView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    /// The pictures are drawn two pixels a point on every screen; AppKit may set a view's layer to its window's
+    /// scale when the window moves to another screen, which would draw them twice their size on a 1x one.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        layer?.contentsScale = PanelShadowArt.scale
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         load()
