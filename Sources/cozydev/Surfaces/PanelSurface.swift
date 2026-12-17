@@ -10,7 +10,7 @@ private final class FollowingPanel: NSPanel {
 
 /// A still picture of the panel's shadow, stretched along its middle band; it takes the picture for its side and for
 /// the light it is shown in again whenever either changes.
-private final class ShadowArtView: NSView {
+private final class ShadowArtView: NSView, NSViewLayerContentScaleDelegate {
     let part: PanelShadowArt.Part
     var left = false { didSet { if left != oldValue { load() } } }
 
@@ -32,6 +32,10 @@ private final class ShadowArtView: NSView {
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         layer?.contentsScale = PanelShadowArt.scale
+    }
+
+    func layer(_ layer: CALayer, shouldInheritContentsScale newScale: CGFloat, from window: NSWindow) -> Bool {
+        false
     }
 
     override func viewDidChangeEffectiveAppearance() {
