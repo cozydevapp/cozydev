@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// The sessions at work when the work day last heard them, each with the moment its turn's work began: one new
     /// to it, or one whose work began again, is a start. A tab's id, or with every agent followed a session's key.
     private var workingTabs: [String: Date?] = [:]
-    /// Today's commits made outside any tab while the scenes follow every agent, in a file of their own beside the
+    /// Today's commits made outside any tab while every session counts, in a file of their own beside the
     /// garden: a glyph scene's garden grows by them, the man's never does.
     let outsideGarden: OutsideCommitsStore = {
         let environment = ProcessInfo.processInfo.environment
@@ -152,12 +152,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     var outsideCommits: Int { outsideGarden.commits }
 
-    /// Whether the scenes follow every agent on the Mac, not only their windows' tabs.
-    private var followsEveryAgent: Bool { SceneSourceSetting.source(store.defaults) == .all }
-
-    /// Whether the work day counts every session: the scenes follow every agent and the app's scene is a glyph theme.
-    /// The man's themes follow the window's tabs, and so does the day's work under them.
-    private var workDayFollowsEveryAgent: Bool { followsEveryAgent && scene?.engine.contentIsGlyphs == true }
+    /// Whether the work day and the garden count every session (`SceneCompose.countsEverySession`). No place outside
+    /// the terminal can be chosen yet.
+    var countsEverySession: Bool {
+        SceneCompose.countsEverySession(
+            source: SceneSourceSetting.source(store.defaults), placeChosen: false,
+            glyphs: scene?.engine.contentIsGlyphs == true)
+    }
 
     /// The app's scene became another theme: the work day may follow other sessions now.
     func sceneContentChanged() { workMayHaveChanged() }
@@ -1079,19 +1080,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         writeAgentStats()
     }
 
-    /// A session outside any tab changed: the stats are written, and with every agent followed the work day and the
+    /// A session outside any tab changed: the stats are written, and where every session counts the work day and the
     /// windows hear it.
     private func outsideChanged() {
         writeAgentStats()
-        guard followsEveryAgent else { return }
-        if workDayFollowsEveryAgent { workMayHaveChanged() }
+        guard countsEverySession else { return }
+        workMayHaveChanged()
         for controller in controllers { controller.outsideChanged() }
     }
 
-    /// An agent outside any tab made a commit: with every agent followed it grows the garden of a glyph scene, never
+    /// An agent outside any tab made a commit: where every session counts it grows the garden of a glyph scene, never
     /// the man's, and is otherwise not counted.
     private func outsideCommitted() {
-        guard followsEveryAgent, garden.commits + outsideGarden.commits < GardenState.full, outsideGarden.commit()
+        guard countsEverySession, garden.commits + outsideGarden.commits < GardenState.full, outsideGarden.commit()
         else { return }
         // Past a full garden nothing shows, so a flood of commits moves no scene.
         let now = Date()
@@ -1168,7 +1169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private func workMayHaveChanged() {
         let now = Date()
         var working: [String: Date?] = [:]
-        if !asleep, workDayFollowsEveryAgent {
+        if !asleep, countsEverySession {
             // Every session, in a tab or outside any.
             for view in agents.views(at: now) where view.works { working[view.key] = view.workingSince }
         } else if !asleep {
