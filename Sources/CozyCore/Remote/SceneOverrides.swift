@@ -250,7 +250,7 @@ public struct SceneOverrides: Equatable, Sendable {
             self.forcings = forcings
             return "reset"
         case .status, .state, .front, .size, .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
-             .surface, .close:
+             .surface, .close, .closeNow:
             // The app answers these itself; nothing here changes.
             return ""
         case .frames(let count, _):

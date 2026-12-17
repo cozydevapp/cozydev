@@ -176,6 +176,9 @@ public enum RemoteCommand: Equatable, Sendable {
     case surface(SurfaceWord)
     /// The terminal window in front closed as its close button closes it; with the developer switch only.
     case close
+    /// The terminal window in front closed without asking, its programs ended: a measured case's app with no terminal
+    /// window, whose tab still runs the player (`close` would leave the window under its question).
+    case closeNow
 
     /// The alerts `dialog` can put up.
     public static let dialogs = [
@@ -221,7 +224,7 @@ public enum RemoteCommand: Equatable, Sendable {
         switch self {
         case .pause, .play, .step, .hud, .guardLevel, .rate, .reset, .status, .state, .restart, .caption, .frames, .front, .size,
              .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
-             .surface, .close:
+             .surface, .close, .closeNow:
             return false
         default: return true
         }
@@ -286,6 +289,7 @@ public enum RemoteCommand: Equatable, Sendable {
         surface side <bundle id>|side pid:<n>|back   that app's window laid on the left half of its screen through the Accessibility API and the panel beside it, or the window put back; with the switch on (setting sideBySide true) and the permission already given, which the remote never asks for
         surface background all|<n>            the scene as the desktop background on every screen, or on one counted from 1 as macOS lists them; it rests while windows cover its screen unless setting backgroundRests is false
         close                                 the terminal window in front closed, as its close button closes it
+        close now                             the terminal window in front closed without asking, its programs ended
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
 
@@ -690,7 +694,10 @@ public enum RemoteCommand: Equatable, Sendable {
                 return .surface(.window(spot))
             default: throw RemoteCommandError("surface takes \(what)")
             }
-        case "close": try none(); return .close
+        case "close":
+            if rest == ["now"] { return .closeNow }
+            try none()
+            return .close
         case "reset": try none(); return .reset
         case "status": try none(); return .status
         default:

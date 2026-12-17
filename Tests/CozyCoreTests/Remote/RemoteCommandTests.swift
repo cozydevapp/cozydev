@@ -106,7 +106,7 @@ private func parse(_ line: String) throws -> RemoteCommand {
     for word in [
         "at ", "now", "speed", "pause", "play", "step", "signal", "fish", "commits", "work", "typed", "welcome", "yawn", "conjure", "compact", "tool", "weather", "event", "motion", "guard",
         "hud", "reset", "status", "agents", "restart", "place", "caption", "state", "frames", "front", "size", "once", "update", "swarm <x>", "swarm off",
-        "surface", "close",
+        "surface", "close", "close now", "rate",
     ] {
         #expect(RemoteCommand.usage.contains(word), "\(word)")
     }
@@ -581,6 +581,14 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try RemoteCommand.parse("close") == .close)
     #expect(try !RemoteCommand.parse("close").isForRecipes)
     #expect(throws: RemoteCommandError.self) { try RemoteCommand.parse("close 2") }
+}
+
+/// `close now` closes it without the close button's question, so a measured case keeps no terminal window whose tab
+/// still runs a program; it too is the app's word, and nothing else may follow `close`.
+@Test func theRemoteClosesTheTerminalWindowWithoutAsking() throws {
+    #expect(try RemoteCommand.parse("close now") == .closeNow)
+    #expect(try !RemoteCommand.parse("close now").isForRecipes)
+    #expect(throws: RemoteCommandError.self) { try RemoteCommand.parse("close later") }
 }
 
 /// The scene's rate is held between one frame a second and the cadences' own 24: none, more or a word is refused.

@@ -344,6 +344,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             window.performClose(nil)
             return "ok close"
         }
+        developer?.closeTerminalNow = { [weak self] in
+            guard let window = self?.frontTerminalWindow else { return "error: close now: there is no terminal window" }
+            // Past the question the close button asks: the window's programs are ended with it.
+            window.close()
+            return "ok close now"
+        }
         developer?.lookAtDisks = {
             let look = DiskAsker.look()
             return "ok disk \(look.images.count) images, \(look.ours.count) ours, "

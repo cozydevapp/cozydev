@@ -98,6 +98,7 @@ final class DeveloperTools {
     var chooseSurface: ((SurfaceWord) -> String)?
     /// The remote's `close`: the terminal window in front closed as its close button closes it, and the reply.
     var closeTerminal: (() -> String)?
+    var closeTerminalNow: (() -> String)?
     /// A reload or a restart has put a scene in, perhaps in place of the ink a launch waited in: the app starts the
     /// world feed if no scene has asked for it yet.
     var onSceneShown: (() -> Void)?
@@ -436,6 +437,9 @@ final class DeveloperTools {
         // Answered here: it closes a terminal window, which is the app's, not the scene's.
         if command == .close {
             return closeTerminal?() ?? "error: close: there is no terminal window"
+        }
+        if command == .closeNow {
+            return closeTerminalNow?() ?? "error: close now: there is no terminal window"
         }
         // Answered here, as `state` is: they act on a window, not on the scene.
         if command == .front { return front() }

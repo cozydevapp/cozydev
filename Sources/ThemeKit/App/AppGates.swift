@@ -634,7 +634,11 @@ public enum AppGates {
         let windowServerGPU = gpuPerSecond(pid: windowServer, before: gpuBefore, after: gpuAfter, span: span) ?? 0
         let cpu = cpuBefore.flatMap { b in cpuAfter.map { ($0 - b) / span * 100 } } ?? 0
         let scene = summarize(stats: (try? String(contentsOf: stats, encoding: .utf8)) ?? "", from: gate.from, seconds: gate.seconds, saving: saving)
-        let ours = { (front: (name: String, pid: Int32?)) in front.pid.map { $0 == pid } ?? (front.name == "cozydev") }
+        // The window a panel follows is where its user works: that app in front is the case as meant, not a disturbance.
+        let besidePid = beside?.pid
+        let ours = { (front: (name: String, pid: Int32?)) in
+            front.pid.map { $0 == pid || $0 == besidePid } ?? (front.name == "cozydev")
+        }
         var why: [String] = []
         for front in [frontBefore, frontAfter] where !ours(front) {
             let line = "another app was in front: \(Printable.name(front.name))"
