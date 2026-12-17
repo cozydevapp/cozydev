@@ -77,6 +77,28 @@ private final class WorldCounter: SceneContent {
         #expect(view.windowState().motion == SceneView.name(MotionPolicy.decide(inputs)))
     }
 
+    /// The remote's `state` says what carries each view and its window's number, so a picture of a surface's window
+    /// alone can be taken by it.
+    @Test func aViewSaysItsKindAndItsWindowsNumber() async throws {
+        let rig = try await WindowedView { try await makeEngine(system: $0) }
+        let view = rig.view
+        view.kind = .window
+        let state = view.windowState()
+        #expect(state.kind == "window")
+        #expect(state.window == rig.window.windowNumber)
+        let loose = rig.engine.makeView()
+        #expect(loose.windowState().kind == "terminal")
+        #expect(loose.windowState().window == nil)
+    }
+
+    /// A state written by a build from before the surfaces still reads, with no kind and no window number.
+    @Test func aStateFromABuildThatSaysNoKindStillReads() throws {
+        let old = #"{"number":1,"width":960,"height":600,"motion":"still"}"#
+        let state = try JSONDecoder().decode(AppState.WindowState.self, from: Data(old.utf8))
+        #expect(state.kind == nil)
+        #expect(state.window == nil)
+    }
+
     @Test func aWindowThatIsNotOnScreenSaysSo() async throws {
         let engine = try await makeEngine()
         let view = engine.makeView()

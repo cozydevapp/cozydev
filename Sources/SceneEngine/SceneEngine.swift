@@ -293,7 +293,12 @@ public final class SceneEngine {
         views.removeAll { $0.view == nil }
         for box in views { box.view?.contentChanged() }
         deliverTextRim()
+        onContentChange?()
     }
+
+    /// Called on the main thread once every view has the content `replace` put in: whoever makes views by the
+    /// content (the surfaces outside the terminal, which show only a glyph theme) hears it with no view of its own.
+    public var onContentChange: (() -> Void)?
 
     /// A content that draws itself has every window draw again when it says it changed (`whenChanged`), so a still
     /// window shows it at once; a content shown no longer redraws nothing.

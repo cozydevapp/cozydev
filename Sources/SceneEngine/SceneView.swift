@@ -70,6 +70,10 @@ public final class SceneView: NSView {
         didSet { if isOutside != oldValue { update() } }
     }
 
+    /// What carries this view: a terminal window's unless a surface outside the terminal says otherwise. The
+    /// remote's `state` tells it.
+    public var kind: SurfaceKind = .terminal
+
     /// Called on the main thread with the motion this view applies (the
     /// policy's wish, then the guard's) whenever it differs from the last one
     /// reported, and once when the closure is assigned. Things drawn outside
@@ -148,6 +152,18 @@ public final class SceneView: NSView {
         // Unless every layer moves anyway: in the alarm too, which the change may end.
         if !motion.movesEveryLayer { schedule.invalidateAll() }
         update()
+    }
+
+    /// New signals for this view after the ones it was given last: unless they are the same, the scene is asked
+    /// again (`signalsChanged()`), except when they differ only in the stamps the numbers are worked out from and the
+    /// content reads no number, so a still scene is not looked at for nothing. The owner keeps `next` as what
+    /// `signals` gives before it offers it. True when the scene was asked.
+    @discardableResult
+    public func offer(_ next: SceneSignals, after previous: SceneSignals) -> Bool {
+        guard next != previous else { return false }
+        let asks = contentReadsNumbers || !next.differsOnlyInNumbers(from: previous)
+        if asks { signalsChanged() }
+        return asks
     }
 
     /// The Mac woke from sleep. A run loop timer can fire as late as the
@@ -1280,7 +1296,7 @@ public final class SceneView: NSView {
 
     // MARK: State
 
-    /// The window as the app's `state` tells it: its number, its base grid, its text's right edge, its motion, and
+    /// The window as the app's `state` tells it: what carries it and its window's number, its number, its base grid, its text's right edge, its motion, and
     /// its scene as of its last frame when the content is a doc's (or one under `LoadedScene`), or a glyph scene's
     /// state when it is one.
     func windowState() -> AppState.WindowState {
@@ -1288,7 +1304,8 @@ public final class SceneView: NSView {
         let inner = (content as? LoadedScene)?.content ?? content
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
-            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number))
+            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number),
+            kind: kind.rawValue, window: window?.windowNumber)
     }
 
     // MARK: Stats

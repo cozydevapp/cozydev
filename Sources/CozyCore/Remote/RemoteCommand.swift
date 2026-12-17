@@ -7,6 +7,12 @@ public struct RemoteCommandError: Error, Equatable, CustomStringConvertible {
     public var description: String { message }
 }
 
+/// What the remote's `surface` chooses: no place outside the terminal, or a window in one of its ready places.
+public enum SurfaceWord: Equatable, Sendable {
+    case off
+    case window(SurfaceChoice.Spot)
+}
+
 /// When `at` puts the scene's clock.
 public enum RemoteTime: Equatable, Sendable {
     /// A whole date: `2026-12-13T07:30`, with seconds, or ISO 8601 with its zone (`2026-12-13T07:30:00+01:00`).
@@ -128,6 +134,8 @@ public enum RemoteCommand: Equatable, Sendable {
     /// and nothing written: how the search is seen and timed from a build that does not stand there; with the
     /// developer switch only.
     case diskLook
+    /// The scene's place outside the terminal chosen as the menu chooses it, or none; with the developer switch only.
+    case surface(SurfaceWord)
 
     /// The alerts `dialog` can put up.
     public static let dialogs = [
@@ -170,7 +178,8 @@ public enum RemoteCommand: Equatable, Sendable {
     public var isForRecipes: Bool {
         switch self {
         case .pause, .play, .step, .hud, .guardLevel, .reset, .status, .state, .restart, .caption, .frames, .front, .size,
-             .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook:
+             .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
+             .surface:
             return false
         default: return true
         }
@@ -230,6 +239,7 @@ public enum RemoteCommand: Equatable, Sendable {
         update off|move|available <v>|ready <v>   the tab row's update mark: none, move to Applications, a version waits, or it installs at quit
         dialog <name>                         one of the app's alerts over the front window, and nothing else (\(dialogs.joined(separator: ", ")))
         disk look                             the mounted disk images judged as a first start from Applications would judge them, with nothing asked: how many, how many are cozydev's, and the time
+        surface off|window <corner|left|right|full>   the scene's place outside the terminal: none, or a window of its own in a corner, a half or the full screen
         config <key>=<value>                  the terminal's config again with that line after its defaults, given to every open tab (font-size=16, palette=1=#ff00ff)
         """
 
@@ -588,6 +598,18 @@ public enum RemoteCommand: Equatable, Sendable {
             case "on": return .hud(true)
             case "off": return .hud(false)
             case let other: throw RemoteCommandError("hud: \(other) is not on or off")
+            }
+        case "surface":
+            let spots = "corner, left, right or full"
+            let what = "off, or window and its place (\(spots))"
+            switch rest.first {
+            case "off" where rest.count == 1: return .surface(.off)
+            case "window" where rest.count == 2:
+                guard let spot = SurfaceChoice.Spot(rawValue: rest[1]) else {
+                    throw RemoteCommandError("surface: window \(Printable.name(rest[1])) is not a place it knows: \(spots)")
+                }
+                return .surface(.window(spot))
+            default: throw RemoteCommandError("surface takes \(what)")
             }
         case "reset": try none(); return .reset
         case "status": try none(); return .status

@@ -162,8 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
 
     var outsideCommits: Int { outsideGarden.commits }
 
-    /// Whether a place outside the terminal is chosen. None can be chosen yet.
-    private var placeChosen: Bool { false }
+    /// The scene's places outside the terminal, made when the app offers them and there is a scene engine.
+    private(set) var host: SurfaceHost?
+
+    /// Whether a place outside the terminal is chosen, shown or kept under a theme that is no glyph theme.
+    private var placeChosen: Bool { host.map { $0.choice.place != .off } ?? false }
 
     /// Whether the work day and the garden count every session (`SceneCompose.countsEverySession`).
     var countsEverySession: Bool {
@@ -336,6 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         agents.onClock = { [weak self] in
             guard let self else { return }
             for controller in self.controllers { controller.clockTurned() }
+            self.host?.signalsMayHaveChanged(numbersOnly: true)
         }
         // The windows follow the setting themselves; the work day counts afresh at once.
         sourceWatch = store.observe([SceneSourceSetting.key]) { [weak self] _ in
@@ -354,6 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             guard let self else { return }
             let now = Date()
             for controller in self.controllers { controller.welcome(at: now) }
+            self.host?.welcome(at: now)
         }
         scheduleGardenTurn()
         // The timer is set for a moment on the wall clock as it was: when the clock or the time zone is changed,
@@ -419,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             self.workMayHaveChanged()
             self.gardenMayHaveTurned()
             for controller in self.controllers { controller.systemDidWake() }
+            self.host?.systemDidWake()
         }
         // The Mac's sleep ends the work day's count, whatever the tabs say; the wake begins it again.
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -462,6 +468,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             }
         }
         if controllers.isEmpty { openWindow(inheritingFrom: nil) }
+        makeSurfaceHost(policy: policy, environment: environment)
         sayUnsaid()
         sayConfigTrouble()
         // A file that launched the app came before this; the adder can be made now that the catalogue is read.
@@ -1105,6 +1112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     private func agentsChanged(_ tabs: Set<Tab.ID>) {
         workMayHaveChanged()
         for controller in controllers { controller.agentsChanged(tabs) }
+        host?.signalsMayHaveChanged(numbersOnly: false)
         notifyWaits(of: tabs)
         writeAgentStats()
     }
@@ -1116,6 +1124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         guard countsEverySession else { return }
         workMayHaveChanged()
         for controller in controllers { controller.outsideChanged() }
+        host?.signalsMayHaveChanged(numbersOnly: false)
     }
 
     /// An agent outside any tab made a commit: while the scenes follow every agent or a place is chosen it is stored
@@ -1126,6 +1135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         // Past a full garden nothing shows, so a flood of commits moves no scene.
         let now = Date()
         for controller in controllers { controller.outsideCommitted(at: now) }
+        host?.outsideCommitted(at: now)
     }
 
     /// What was last posted for each tab: the wait, its since and when.
@@ -1228,6 +1238,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         }
         guard turned || wasWorking != isWorking else { return }
         for controller in controllers { controller.workDayChanged() }
+        host?.signalsMayHaveChanged(numbersOnly: false)
+    }
+
+    // MARK: Surfaces
+
+    /// The host of the scene's places outside the terminal, with its choice kept in the state folder by the launches
+    /// that save the session, when the app offers them and has a scene engine. The remote's `surface` reaches it.
+    private func makeSurfaceHost(policy: SessionPolicy, environment: [String: String]) {
+        guard surfacesOffered, let engine = scene?.engine else { return }
+        let store = SurfaceStore(
+            directory: SessionPolicy.directory(environment: environment, home: FileManager.default.homeDirectoryForCurrentUser),
+            saves: policy.saves)
+        // The delegate lives as long as the app, and the host with it.
+        let host = SurfaceHost(engine: engine, store: store) { [unowned self] now in
+            // The host lays in its own moments: the newest commits and its welcome.
+            let app = AppSignals(
+                gardenCommits: self.garden.commits, outsideCommits: self.outsideCommits, commitAt: nil,
+                outsideCommitAt: nil, typedAt: self.agents.typedAt, welcomeAt: nil, workDay: self.workDay.state)
+            return (self.agents.views(at: now), app)
+        }
+        host.onChange = { [weak self] in
+            guard let self else { return }
+            // Whether every session counts may have changed with the place: the day and every window follow.
+            self.workMayHaveChanged()
+            for controller in self.controllers { controller.everySessionMayHaveChanged() }
+        }
+        self.host = host
+        developer?.chooseSurface = { [weak host] word in
+            guard let host else { return "error: surface: the app shows no scene outside the terminal" }
+            var choice = host.choice
+            switch word {
+            case .off:
+                choice.place = .off
+            case .window(let spot):
+                // A ready place picked anew leaves the frame the window was left in by hand.
+                choice.place = .window
+                choice.spot = spot
+                choice.windowFrame = nil
+            }
+            host.choose(choice)
+            let said: String
+            switch word {
+            case .off: said = "surface off"
+            case .window(let spot): said = "surface window \(spot.rawValue)"
+            }
+            if choice.place != .off, host.surfaces.isEmpty {
+                return "ok \(said) (kept: the theme is not a glyph theme, so nothing shows)"
+            }
+            return "ok \(said)"
+        }
+        // Every session counts from now if a place was kept from the last run.
+        if host.choice.place != .off { host.onChange?() }
     }
 
     // MARK: Garden
@@ -1238,12 +1300,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
         guard garden.commit() else { return }
         let now = Date()
         for controller in controllers { controller.gardenChanged(at: now) }
+        host?.gardenChanged(at: now)
     }
 
     /// The windows read the garden again, and the timer is set for the next 06:00 from now: at 06:00, and
     /// whenever the timer's moment may be wrong (the Mac slept, the clock or the time zone was changed).
     private func gardenMayHaveTurned() {
         for controller in controllers { controller.gardenChanged(at: nil) }
+        host?.gardenChanged(at: nil)
         scheduleGardenTurn()
     }
 

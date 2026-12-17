@@ -104,6 +104,7 @@ private func parse(_ line: String) throws -> RemoteCommand {
     for word in [
         "at ", "now", "speed", "pause", "play", "step", "signal", "fish", "commits", "work", "typed", "welcome", "yawn", "conjure", "compact", "tool", "weather", "event", "motion", "guard",
         "hud", "reset", "status", "agents", "restart", "place", "caption", "state", "frames", "front", "size", "once", "update", "swarm <x>", "swarm off",
+        "surface",
     ] {
         #expect(RemoteCommand.usage.contains(word), "\(word)")
     }
@@ -512,4 +513,17 @@ private func parse(_ line: String) throws -> RemoteCommand {
             Issue.record("\(line): \(error)")
         }
     }
+}
+
+/// `surface` chooses the scene's place outside the terminal as the menu does; it is the app's word, not a recipe's.
+@Test func theRemoteChoosesAPlaceForTheScene() throws {
+    #expect(try RemoteCommand.parse("surface off") == .surface(.off))
+    #expect(try RemoteCommand.parse("surface window corner") == .surface(.window(.corner)))
+    #expect(try RemoteCommand.parse("surface window full") == .surface(.window(.full)))
+    #expect(try !RemoteCommand.parse("surface off").isForRecipes)
+}
+
+@Test func aPlaceTheRemoteDoesNotKnowIsRefusedWithThePlacesItKnows() {
+    #expect { try RemoteCommand.parse("surface window attic") } throws: { "\($0)".contains("corner, left, right or full") }
+    #expect(throws: (any Error).self) { try RemoteCommand.parse("surface") }
 }

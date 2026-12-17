@@ -763,13 +763,11 @@ final class TerminalWindowController: NSWindowController, NSWindowDelegate, TabB
             commitAt = nil
             outsideCommitAt = nil
         }
-        guard next != sceneSignals else { return false }
         // The stamps a glyph theme's numbers are worked out from move on every hook event: a scene that reads no
-        // number is not asked again for them alone, so a still window is not looked at for nothing.
-        let asks = sceneView.contentReadsNumbers || !next.differsOnlyInNumbers(from: sceneSignals)
+        // number is not asked again for them alone (`SceneView.offer`).
+        let previous = sceneSignals
         sceneSignals = next
-        if asks { sceneView.signalsChanged() }
-        return asks
+        return sceneView.offer(next, after: previous)
     }
 
     /// The window's own tabs' signals, as before the sum: the selected tab's, or the beckon of the background tab the
