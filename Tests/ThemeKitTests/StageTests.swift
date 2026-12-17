@@ -295,6 +295,25 @@ extension StageOptions {
         #expect(missing?.message.contains("no background") == true)
     }
 
+    /// A shot that cannot be compared (seen on the desktop background, whose tool picture the app was not baked for and
+    /// whose differing region was too large to pair) is that shot's line saying what failed, and the play fails; the
+    /// expectations already judged stay in the answer.
+    @Test func aShotThatCannotBeComparedDoesNotDropTheExpectationsAlreadyJudged() throws {
+        let record = StageRecord(
+            sent: ["reset"], applied: [2], gaveUp: [], unsent: [],
+            expectations: [ExpectationResult(index: 0, holds: true, seconds: 2.5, detail: "\"asking\" within 1 s")],
+            window: "window 2 (background)", size: [1512, 982], notes: [], route: [], doc: "bundled", held: [],
+            textRight: nil, afterTicks: [48], shots: [StageShot(asked: 2, folder: "/s/frames/1")])
+        let output = try GlyphStudio.staged(
+            record: record, moment: try Self.tea(), lines: ["expect[0] holds: \"asking\" within 1 s"], notes: [],
+            shots: [2], end: true
+        ) { _ in throw StudioError("two 1351 × 1964 regions fit 2000 px neither side by side nor one above the other") }
+        #expect(output.text.contains("expect[0] holds"))
+        let shotLine = output.text.split(separator: "\n").first { $0.hasPrefix("shot 2 s:") }.map(String.init) ?? ""
+        #expect(shotLine.contains("could not be compared") && shotLine.contains("neither side by side"))
+        #expect(output.exit == 1)
+    }
+
     /// In a window drawn seldom (the alarm, a still window) three frames can take longer than the gap to the next
     /// shot: the app refuses a capture while one runs, and the shot is asked again on the next poll. Seen in Lighthouse's
     /// alarm, where the play stopped at its second shot.

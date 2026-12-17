@@ -53,7 +53,9 @@ public enum Usage {
                                         run again, it reloads the scene in the running app; a glyph theme is baked in
                                         density 1 and the one --size shows, and in those --densities names too; with
                                         --surface ("window corner", "panel pid:<n>", "background all") the app is sent
-                                        those words once it answers, and the bake is for the density that surface draws
+                                        those words once it answers, and the bake is for the density that surface draws;
+                                        stage on the surface the app was started for: after remote surface …, run app
+                                        start --surface again
                    cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
                                         the app on the bundle's own themes, its theme menu on and no doc named; --cut
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind

@@ -147,12 +147,15 @@ private struct Decoded {
     /// A theme is tried in the shapes of the scenes outside the terminal, said by name, and with no text at all, as
     /// those scenes have it; a shape does not take the text away by itself.
     @Test func aThemeIsTriedInTheShapesOfTheSurfacesWithNoText() throws {
+        // Each shape named by its word gives that shape's size and keeps the text.
+        for shape in ShotOptions.shapes {
+            let named = try ShotOptions.parse(["--size", shape.name])
+            #expect((named.width, named.height) == (shape.width, shape.height), "\(shape.name)")
+            #expect(!named.noText, "\(shape.name)")
+        }
+        #expect(Set(ShotOptions.shapes.map(\.name)).isSuperset(of: ["corner", "half", "panel"]))
         let corner = try ShotOptions.parse(["--size", "corner", "--text-right", "none"])
-        #expect((corner.width, corner.height) == (420, 280))
         #expect(corner.noText)
-        let panel = try ShotOptions.parse(["--size", "panel"])
-        #expect((panel.width, panel.height) == (320, 876))
-        #expect(!panel.noText)
         let full = try ShotOptions.parse(["--size", "full"]), half = try ShotOptions.parse(["--size", "half"])
         #expect((half.width, half.height) == (full.width / 2, full.height))
         #expect { try ShotOptions.parse(["--size", "attic"]) } throws: { "\($0)".contains("corner, half, panel") }
