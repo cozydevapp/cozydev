@@ -599,7 +599,7 @@ public enum AppGates {
             until(gate.from - GateCase.coverFrom)
             let process = Process()
             process.executableURL = tool
-            process.arguments = ["cover", mode, Moments.plain(GateCase.coverFrom + gate.seconds + 0.5)]
+            process.arguments = ["cover", mode, Moments.plain(GateCase.coverFrom + gate.seconds + 2)]
             try process.run()
             cover = process
         }
@@ -613,10 +613,11 @@ public enum AppGates {
         let gpuBefore = gpu(ioreg: ioreg())
         let start = Date()
         until(gate.from + gate.seconds)
+        // A cover that ended before the window did, or never came, would leave the run measured in the open. Read
+        // before the readings, which take their time, so a cover that held is never taken for one that ended.
+        let coverHeld = cover.map(\.isRunning)
         let cpuAfter = Quiet.cpuSeconds(pid: pid)
         let gpuAfter = gpu(ioreg: ioreg())
-        // A cover that ended before the window did, or never came, would leave the run measured in the open.
-        let coverHeld = cover.map(\.isRunning)
         let span = -start.timeIntervalSinceNow
         let frontAfter = front()
 
