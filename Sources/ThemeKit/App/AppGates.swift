@@ -39,8 +39,8 @@ public struct GateCase: Codable, Equatable {
 
     /// The window beside the panel, and how often a second it is resized back and forth through the measured seconds
     /// (nil or 0: it stands still), so the panel's following is measured as a drag would make it. With `panel` false
-    /// the window stands there and the measured app is never made its panel: the control a panel is measured against,
-    /// two apps running in both.
+    /// the measured app is never made its panel: the control a panel is measured against, two apps running in both,
+    /// its window resized or moved as the panel's case is, so the difference is the panel's own.
     public struct Beside: Codable, Equatable, Sendable {
         public var resizes: Double?
         public var panel: Bool?
@@ -249,12 +249,6 @@ public enum AppGates {
             }
             if let moves = gate.beside?.moves, !(moves.isFinite && moves >= 0 && moves <= 60) {
                 lines.append("\(name): beside's moves \(Moments.plain(moves)) is not 0 to 60 a second")
-            }
-            if gate.beside?.panel == false, (gate.beside?.resizes ?? 0) > 0 {
-                lines.append("\(name): beside resizes a window the scene is no panel of")
-            }
-            if gate.beside?.panel == false, (gate.beside?.moves ?? 0) > 0 {
-                lines.append("\(name): beside moves a window the scene is no panel of")
             }
             if (gate.beside?.resizes ?? 0) > 0, (gate.beside?.moves ?? 0) > 0 {
                 lines.append("\(name): beside moves and resizes its window, so neither is measured alone")
@@ -590,23 +584,26 @@ public enum AppGates {
         }
 
         // The panel is put beside the second app's window as soon as the measured app answers, and that window is
-        // resized or moved through the measured seconds from a thread of its own.
-        if let beside = beside, gate.beside?.panel != false {
+        // resized or moved through the measured seconds from a thread of its own; the control's window is resized or
+        // moved the same, with no panel to follow it.
+        let besideWords = Self.besideWords(for: gate)
+        if let beside = beside, besideWords.panel != nil || !besideWords.moments.isEmpty {
             sent.enter()
-            let resizes = GateCase.resizes(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.resizes ?? 0)
-                + GateCase.moves(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.moves ?? 0)
+            let resizes = besideWords.moments
             Thread.detachNewThread {
                 defer { sent.leave() }
-                let word = "surface panel pid:\(beside.pid)"
-                let reply: String
-                do {
-                    try AppLaunch.waitForSocket(state.socket, seconds: 20)
-                    reply = try RemoteClient.send(word, to: state.socket)
-                } catch { reply = "error \(error)" }
-                replies.add(String(format: "%.2f", -launched.timeIntervalSinceNow) + " " + word + " -> " + reply)
-                if !reply.hasPrefix("ok") {
-                    replies.refuse("the remote's word \(Printable.quoted(word)) was answered \(Printable.quoted(reply))")
-                    return
+                if let panel = besideWords.panel {
+                    let word = panel + "\(beside.pid)"
+                    let reply: String
+                    do {
+                        try AppLaunch.waitForSocket(state.socket, seconds: 20)
+                        reply = try RemoteClient.send(word, to: state.socket)
+                    } catch { reply = "error \(error)" }
+                    replies.add(String(format: "%.2f", -launched.timeIntervalSinceNow) + " " + word + " -> " + reply)
+                    if !reply.hasPrefix("ok") {
+                        replies.refuse("the remote's word \(Printable.quoted(word)) was answered \(Printable.quoted(reply))")
+                        return
+                    }
                 }
                 for resize in resizes {
                     let wait = launched.addingTimeInterval(resize.at).timeIntervalSinceNow
@@ -695,6 +692,16 @@ public enum AppGates {
 
     /// Why a covered run is disturbed when its cover was not over the screen to the window's end.
     static let coverGone = "the cover was not over the screen to the end of the measured window"
+
+    /// What a case with a window beside sends: the word that makes the measured app its panel (completed with the
+    /// window's pid), nil for the control, and the size or move words the window is sent through the measured
+    /// seconds, the same for the control as for the panel's case.
+    static func besideWords(for gate: GateCase) -> (panel: String?, moments: [GateCase.Resize]) {
+        guard let beside = gate.beside else { return (nil, []) }
+        let moments = GateCase.resizes(from: gate.from, seconds: gate.seconds, perSecond: beside.resizes ?? 0)
+            + GateCase.moves(from: gate.from, seconds: gate.seconds, perSecond: beside.moves ?? 0)
+        return (beside.panel == false ? nil : "surface panel pid:", moments)
+    }
 
     /// The window beside's size at its start, in points.
     static let besideSize = (960, 600)

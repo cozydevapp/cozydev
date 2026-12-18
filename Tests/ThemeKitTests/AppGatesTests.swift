@@ -318,21 +318,16 @@ import Testing
         #expect(dx == 0)
     }
 
-    /// A case that both resizes and moves the window beside would measure neither alone, and the control has no panel
-    /// to follow a move: both refused, as a resize of the control is.
-    @Test func aCaseThatMovesAndResizesOrMovesTheControlIsRefused() {
+    /// A case that both resizes and moves the window beside would measure neither alone: refused.
+    @Test func aCaseThatMovesAndResizesTheWindowBesideIsRefused() {
         var both = caseA
         both.name = "both"
         both.beside = .init(resizes: 30, moves: 30)
-        var control = caseA
-        control.name = "control"
-        control.beside = .init(panel: false, moves: 30)
         var moved = caseA
         moved.beside = .init(moves: 30)
         #expect(AppGates.problems([moved]) == [])
-        let lines = AppGates.problems([both, control])
+        let lines = AppGates.problems([both])
         #expect(lines.contains { $0.hasPrefix("both:") && $0.contains("moves and resizes") }, "\(lines)")
-        #expect(lines.contains { $0.hasPrefix("control:") && $0.contains("no panel") }, "\(lines)")
     }
 
     /// The background with the terminal closed leaves cozydev no window to bring to the front, so the desktop's
@@ -375,14 +370,22 @@ import Testing
         #expect(lines.contains { $0.hasPrefix("early:") && $0.contains("before the measured window") })
     }
 
-    /// The panel's control keeps the window beside standing and never makes the scene its panel, so a drag of that
-    /// window would measure nothing the panel does: refused.
-    @Test func aPanelsControlThatResizesTheWindowBesideIsRefused() {
-        var control = caseA
-        control.beside = .init(resizes: 0, panel: false)
-        var dragged = control
-        dragged.beside = .init(resizes: 30, panel: false)
-        #expect(AppGates.problems([control]) == [])
-        #expect(AppGates.problems([dragged]).first?.contains("no panel") == true)
+    /// The drag cases move or resize the window beside while the panel follows it, so their cost against a still
+    /// control mixes the panel's following with the window's own drag (Codex's instruction reading 2, 2026-12-18,
+    /// finding 1.2). The control is dragged as the panel's case is, with the same words, and is never made a panel.
+    @Test func aPanelsControlCanBeDraggedAsThePanelIs() {
+        for beside: GateCase.Beside in [.init(resizes: 30), .init(moves: 30)] {
+            var panel = caseA
+            panel.beside = beside
+            var control = caseA
+            control.beside = .init(resizes: beside.resizes, panel: false, moves: beside.moves)
+            #expect(AppGates.problems([control]) == [], "\(beside)")
+            let theirs = AppGates.besideWords(for: control), ours = AppGates.besideWords(for: panel)
+            #expect(theirs.panel == nil && ours.panel != nil)
+            #expect(theirs.moments.count == 30 * Int(caseA.seconds) && theirs.moments.map(\.word) == ours.moments.map(\.word))
+        }
+        var still = caseA
+        still.beside = .init(resizes: 0, panel: false)
+        #expect(AppGates.besideWords(for: still).moments.isEmpty && AppGates.besideWords(for: still).panel == nil)
     }
 }
