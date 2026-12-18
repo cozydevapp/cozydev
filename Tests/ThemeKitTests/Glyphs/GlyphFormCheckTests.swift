@@ -61,6 +61,21 @@ import Testing
         #expect(!fails.contains { $0.detail.contains("3440 × 1440") }, "\(fails)")
     }
 
+    @Test func anUrgencyThatSpreadsPastTheCornerFailsA4AtItsOwnWeakestTick() throws {
+        // In the screen form one ring spreads from 60 to 480 pt round the disc in a second, as bright all the way, so
+        // the whole 1512 × 982 view shows it least when it is smallest, which the corner shows too; but from three
+        // quarters of a second it has spread past the corner's 630 × 420 pt round the focus, which the whole view still
+        // shows. Only the corner's own weakest tick finds the urgency gone from it.
+        let folder = try Self.bench([
+            ("for (const lead of [0, 0.5]) {", "for (const lead of g.form === \"screen\" ? [0] : [0, 0.5]) {"),
+            ("ring(f, ask[0], ask[1], 18 + 30 * u, hot, 0.9 - 0.6 * u);",
+             "ring(f, ask[0], ask[1], g.form === \"screen\" ? 60 + 420 * u : 18 + 30 * u, hot, g.form === \"screen\" ? 0.9 : 0.9 - 0.6 * u);"),
+        ])
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A4"])
+        let fails = Self.fails(found, "A4")
+        #expect(fails.contains { $0.detail.contains("420 × 280") && $0.detail.contains("the urgency") }, "\(found)")
+    }
+
     @Test func aQuestionUnderTheIconsWarnsA5() throws {
         // The focus and the question at (0.95, 0.5): in 1512 × 982 the warm disc stands 76 pt from the right edge,
         // under the icons' column, and every crop keeps it, as each crop keeps the focus.
@@ -69,7 +84,7 @@ import Testing
         #expect(!Check.fails(found), "\(found.filter { $0.severity == .fail })")
         let warned = found.filter { $0.rule == "A5" && $0.severity == .warn }
         #expect(warned.count == 1, "\(found)")
-        #expect(warned.contains { $0.detail.hasPrefix("screen: ") && $0.detail.contains("right 120 pt: ") }, "\(warned)")
+        #expect(warned.contains { $0.detail.hasPrefix("screen: ") && $0.detail.contains("the icons' column, right ") }, "\(warned)")
     }
 
     @Test func aScreenFormWhoseUrgencyIsNoMoreThanItsQuestionFailsA2() throws {
@@ -188,7 +203,7 @@ import Testing
         #expect(lint.text.components(separatedBy: "\n") == ["terminal: the theme has no layer or field called wide"], "\(lint.text)")
         let found = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule])
         let fails = Self.fails(found, GlyphMoments.rule)
-        #expect(fails.map(\.detail) == ["terminal: the theme has no layer or field called wide"], "\(found)")
+        #expect(fails.map(\.detail) == ["strip: terminal: the theme has no layer or field called wide"], "\(found)")
     }
 
     @Test func aMomentNamingAFormTheThemeLacksFails() throws {

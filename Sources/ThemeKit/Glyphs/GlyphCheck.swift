@@ -213,8 +213,9 @@ public enum GlyphCheck {
 
     /// A screen form's drawn rules of those in `rules`, each line beginning with the view it was judged in: F1, A1 to
     /// A3 and A5 over the whole of `View.screen`, A4 in each of `View.crops`, and with `inTerminal` (a theme with no
-    /// strip, whose screen form a terminal shows) A1 to A3, R1 and R-strip in `View.terminal`. The question's and the
-    /// urgency's weakest ticks are found once over the whole screen and kept for the crops.
+    /// strip, whose screen form a terminal shows) A1 to A3, R1 and R-strip in `View.terminal`. Each view finds the
+    /// question's and the urgency's weakest ticks in itself: what moves or grows past a crop's edge is weakest there at
+    /// another tick than over the whole screen.
     static func screen(themes: [GlyphTheme], rules: Set<String>, inTerminal: Bool) throws -> [Finding] {
         try Shot.withRenderer { renderer in
             var found: [Finding] = []
@@ -223,7 +224,7 @@ public enum GlyphCheck {
             }
             let whole = View.screen, one = shown(themes, in: whole)
             if rules.contains("F1") { found += at(whole, try flashes(theme: one, view: whole, renderer: renderer)) }
-            let asks = !rules.isDisjoint(with: ["A1", "A2", "A4", "A5"])
+            let asks = !rules.isDisjoint(with: ["A1", "A2", "A5"])
             let weakest = asks
                 ? (try weakestTick("asking", theme: one, view: whole, renderer: renderer),
                     try weakestTick("urgent", theme: one, view: whole, renderer: renderer))
@@ -237,7 +238,7 @@ public enum GlyphCheck {
             if rules.contains("A4") {
                 for crop in View.crops {
                     let cropped = try stills(
-                        theme: shown(themes, in: crop), rules: ["A1"], view: crop, weakest: weakest, renderer: renderer)
+                        theme: shown(themes, in: crop), rules: ["A1"], view: crop, renderer: renderer)
                     found += at(crop, cropped.map { var f = $0; f.rule = "A4"; return f })
                 }
             }
@@ -278,8 +279,9 @@ public enum GlyphCheck {
     }
 
     /// moments: each of the folder's own moments run on density 1's theme of the form it is drawn in (`GlyphMoments.form`),
-    /// a fail for each lint line and each expectation not met; a moment naming a form the theme lacks is one fail naming
-    /// the forms it has, and a file that does not read is one fail. A theme with no moments has none. `file` is a
+    /// a fail for each lint line and each expectation not met, its line beginning with that form when the theme has a
+    /// screen form; a moment naming a form the theme lacks is one fail naming the forms it has, and a file that does not
+    /// read is one fail. A theme with no moments has none. `file` is a
     /// moments file in place of the folder's own, `momentNames` the moments of it that run.
     static func moments(
         folder: URL, themes: [GlyphForm: GlyphTheme], file: URL? = nil, momentNames: [String]? = nil
@@ -300,7 +302,10 @@ public enum GlyphCheck {
             case .failure(let refusal):
                 return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(Printable.name(moment.name)): \(refusal.line)")]
             case .success(let form):
-                return try GlyphMoments.run(moment, theme: themes[form]!)
+                guard let theme = themes[form] else { return [] }
+                // A theme with a screen form tells each line's form, as its other rules do.
+                let found = try GlyphMoments.run(moment, theme: theme)
+                return has.contains(.screen) ? found.map { named(form, $0) } : found
             }
         }
     }

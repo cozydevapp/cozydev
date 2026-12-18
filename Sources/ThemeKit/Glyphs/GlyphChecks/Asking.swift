@@ -46,23 +46,23 @@ extension GlyphCheck {
 
     /// Of the blocks the question changes in a view of `width` × `height` points (their numbers, row by row over
     /// `columns`), how many lie in each of `desktop`'s bands, and how many in none of them: a block lies in a band when
-    /// its centre does.
+    /// its centre does, and a block in a corner, where two bands meet, is counted once, in the band whose edge is nearer.
     static func underTheDesktop(_ blocks: [Int], columns: Int, width: Int, height: Int) -> (bands: [Int], clear: Int) {
         var bands = [Int](repeating: 0, count: desktop.count), clear = 0
         for block in blocks {
             let x = (Double(block % columns) + 0.5) * GlyphGrid.unit, y = (Double(block / columns) + 0.5) * GlyphGrid.unit
-            var under = false
+            var nearest: (band: Int, distance: Double)?
             for (i, band) in desktop.enumerated() {
-                let inside: Bool
+                let distance: Double
                 switch band.edge {
-                case .right: inside = x >= Double(width) - band.points
-                case .left: inside = x < band.points
-                case .bottom: inside = y >= Double(height) - band.points
-                case .top: inside = y < band.points
+                case .right: distance = Double(width) - x
+                case .left: distance = x
+                case .bottom: distance = Double(height) - y
+                case .top: distance = y
                 }
-                if inside { bands[i] += 1; under = true }
+                if distance <= band.points, distance < nearest?.distance ?? .infinity { nearest = (i, distance) }
             }
-            if !under { clear += 1 }
+            if let nearest { bands[nearest.band] += 1 } else { clear += 1 }
         }
         return (bands, clear)
     }

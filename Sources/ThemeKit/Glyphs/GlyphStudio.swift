@@ -325,7 +325,8 @@ public enum GlyphStudio {
                 switch GlyphMoments.form(moment, among: has) {
                 case .failure(let refusal): return [Problem(moment: moment.name, problem: refusal.line)]
                 case .success(let form):
-                    return GlyphMoments.problems(moment, theme: themes[form]!).map { Problem(moment: moment.name, problem: $0) }
+                    guard let theme = themes[form] else { return [] }
+                    return GlyphMoments.problems(moment, theme: theme).map { Problem(moment: moment.name, problem: $0) }
                 }
             }
             let lines = problems.isEmpty
