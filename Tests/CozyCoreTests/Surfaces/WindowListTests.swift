@@ -74,8 +74,9 @@ private let flat: NSDictionary = [
         #expect(empty.windows.isEmpty && empty.gaveFrames)
     }
 
-    /// One thing in the answer that is no dictionary and today's reader takes the whole answer for nothing: the panel
-    /// hides, and a held window is not let go, since which windows are open stays unknown. The new reader does the same.
+    /// One thing in the answer that is no dictionary and the cast to Swift dictionaries took the whole answer for
+    /// nothing: an on-screen answer so read hides the panel, and an all-windows answer so read leaves which windows are
+    /// open unknown, so a held window is not let go. The reader does the same.
     @Test func anAnswerHoldingAnythingButWindowsReadsAsNothing() {
         let window: NSDictionary = [
             "kCGWindowNumber": NSNumber(value: 14), "kCGWindowOwnerPID": NSNumber(value: 8), "kCGWindowBounds": bounds(0, 0, 1512, 982)]

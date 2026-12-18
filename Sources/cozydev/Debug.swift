@@ -13,16 +13,13 @@ enum Debug {
     /// The scene's pinned clock, read from the environment once, when the app starts.
     private static let pin = SceneClockPin(environment: environment)
 
-    /// `COZYDEV_SCENE_HOUR=<hour>` fixes the scene's clock at that hour of
-    /// the day, 0 up to 24 with the minutes as a fraction, to look at the
-    /// text by day (`13`) or at night (`23`) whatever the time is. Anything
-    /// else leaves the scene on the local clock.
-    static var sceneHour: Double? { pin.hour }
-
     /// `COZYDEV_SCENE_DATE=<ISO 8601>` (`2026-12-13T07:30:00+01:00`) fixes
     /// the scene's clock at that moment, to look at a day or a night of the
     /// year. It supersedes `COZYDEV_SCENE_HOUR`, which then means today's
     /// date at that hour. Anything invalid leaves the scene on the clock.
+    /// `COZYDEV_SCENE_HOUR=<hour>` alone fixes the clock at that hour of
+    /// the day, 0 up to 24 with the minutes as a fraction, to look at the
+    /// text by day (`13`) or at night (`23`) whatever the time is.
     /// The date is parsed once, when the app starts.
     static var pinnedDate: Date? {
         if let date = pin.date { return date }
