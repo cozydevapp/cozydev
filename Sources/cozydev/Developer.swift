@@ -185,7 +185,7 @@ final class DeveloperTools {
             // Only when the launch showed it: a glyph file that failed to read leaves the app on ink.
             if let head = PlainFile.head(docURL, count: GlyphFile.magic.count, followsLinks: true),
                GlyphFile.isGlyphFile(head) {
-                shownBytes = ((engine.content as? LoadedScene)?.content ?? engine.content) is GlyphScene
+                shownBytes = engine.contentIsGlyphs
                     ? try? PlainFile.read(docURL, limit: SceneFile.glyphLimit(of: docURL), followsLinks: true) : nil
             } else {
                 shownBytes = try? DocScene.read(docURL)
@@ -300,7 +300,7 @@ final class DeveloperTools {
         // A glyph theme is read once, when the app starts, and its file is no doc: the scene stays, and the clock's
         // restart sends its ticks back to 0, which starts each view's player and each field's flow again.
         let shown = (engine.content as? LoadedScene)?.content ?? engine.content
-        if shown is GlyphScene {
+        if shown is GlyphScene || shown is GlyphFormScenes {
             let said = overrides.apply(
                 .restart, at: RemoteMoment(real: now, live: liveDate(now), engine: engine.now()), calendar: calendar)
             push()

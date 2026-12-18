@@ -121,7 +121,8 @@ public enum SceneFile {
 
     /// Decides the scene a launch shows: `COZYDEV_THEME`'s doc when it is set (and only it: a doc that does not
     /// load gives ink; a glyph theme, told by its first bytes, is read under its own cap and shown by `makeGlyphs`
-    /// only with `COZYDEV_DEV=1`, and refused as needing a newer cozydev without it), else the stored preview
+    /// only with `COZYDEV_DEV=1`, and refused as needing a newer cozydev without it; a theme with a screen form is shown
+    /// as `GlyphFormScenes`, each form made by `makeGlyphs` from its own part), else the stored preview
     /// (`PreviewMode.file`), a glyph theme shown as `COZYDEV_THEME`'s is with the switch on, else the bundled entry
     /// `chosen` names, else the user's own theme of that id whose file is there, else lighthouse. The environment's
     /// doc and the preview pin the theme (`Launch.pinned`), ink included. `make` turns a decoded doc into a scene, so this
@@ -130,7 +131,7 @@ public enum SceneFile {
     public static func launch(
         environment: [String: String], resources: URL?, catalog: ThemeCatalog, chosen: String?,
         own: ThemeFolder?, preview: URL?, waitsForDoc: Bool, make: (SceneDoc) -> SceneContent,
-        makeGlyphs: (GlyphTheme, GlyphScene.Denser?) -> SceneContent, log: (String) -> Void
+        makeGlyphs: @escaping (GlyphTheme, GlyphScene.Denser?) -> GlyphScene, log: (String) -> Void
     ) -> Launch {
         let inkLine = "cozydev: no scene, the windows show plain ink: "
         func ink(missed: ThemeEntry? = nil, forget: Bool = false, pinned: Bool = false) -> Launch {
@@ -156,6 +157,22 @@ public enum SceneFile {
             do {
                 let limit = glyphLimit(of: file)
                 let bytes = try PlainFile.read(file, limit: limit, followsLinks: true)
+                // A theme with a screen form shows each view the form it is for, each read from its own part when a
+                // view first asks for it; a theme of the strip alone is the one scene it always was.
+                if bytes.starts(with: GlyphFile.formsMagic) {
+                    let forms = try GlyphFile.forms(of: bytes)
+                    let maker: GlyphFormScenes.Maker = { form in
+                        let part = try GlyphFile.part(bytes, form: form)
+                        let theme = try GlyphFile.read(part, density: 1)
+                        var denser: GlyphScene.Denser?
+                        if theme.canvas.densities.count > 1 {
+                            denser = { @Sendable density in try GlyphFile.read(part, density: density) }
+                        }
+                        return makeGlyphs(theme, denser)
+                    }
+                    return Launch(content: GlyphFormScenes(forms: forms, maker: maker), shown: nil, file: file,
+                                  bytes: nil, missed: nil, own: nil, forget: false, pinned: true)
+                }
                 let theme = try GlyphFile.read(bytes, density: 1)
                 // The file's other densities are read from its bytes as they were at launch, off the thread that
                 // draws; a file of one density keeps none.

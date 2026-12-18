@@ -763,7 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
     /// file's other densities, off the thread that draws.
     private static func glyphSceneMaker(
         feed: WorldFeed, developer: DeveloperTools?
-    ) -> (GlyphTheme, GlyphScene.Denser?) -> SceneContent {
+    ) -> (GlyphTheme, GlyphScene.Denser?) -> GlyphScene {
         { theme, denser in GlyphScene(theme: theme, world: developer?.world ?? { feed.inputs }, denser: denser) }
     }
 

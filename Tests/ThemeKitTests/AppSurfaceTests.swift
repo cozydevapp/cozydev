@@ -15,6 +15,30 @@ import Testing
         #expect(surface > AppCommands.desired(size: (320, 876), surface: false))
     }
 
+    /// A theme of two forms is baked for every view the app shows: the terminal window's strip from its desired scale,
+    /// and the background's screen form in the density that covers the screen, not the strip's.
+    @Test func aFileBakedForASurfaceHoldsEveryFormOfTheTheme() throws {
+        let screen = (1440, 900)
+        let out = try ThemeFolder(manifest: "{}", files: [:])
+        let report = try Bake.bake(
+            folder: GlyphFormBakeTests.bench, out: out.url.appendingPathComponent("t.scene.bin"), densities: [],
+            shown: AppCommands.shown(size: (960, 600), surface: .background(screen: nil), screen: screen))
+        let data = try Data(contentsOf: URL(fileURLWithPath: report.outputPath))
+        #expect(try GlyphFile.forms(of: data) == [.strip, .screen])
+        let strip = try GlyphFile.read(GlyphFile.part(data, form: .strip))
+        let canvas = try GlyphFile.read(GlyphFile.part(data, form: .screen)).canvas
+        // The background's: the density at which the screen's canvas covers the whole screen.
+        let covers = GlyphFit.cover(width: 1440, height: 900, canvas: GlyphCanvas(
+            columns: canvas.columns, rows: canvas.rows, anchor: canvas.anchor, cell: canvas.cell, densities: [1, 1.5],
+            form: .screen, focus: canvas.focus), pixelsPerPoint: 2).density
+        #expect(covers == 1)
+        #expect(canvas.densities == [1])
+        // The strip's, as an app started for this surface always baked it.
+        let desired = AppCommands.desired(size: screen, surface: true)
+        #expect(GlyphFit.density(desired: desired, of: [1, 1.5]) == 1.5)
+        #expect(strip.canvas.densities == [1, 1.5])
+    }
+
     /// The report gives the panel's window its frame and its place among the windows, the ones directly in front
     /// of it and behind it, and the frame of the window it follows; another app's window is said by number alone.
     @Test func theWindowsReportGivesEachSurfaceItsFrameAndItsNeighboursInTheOrder() {

@@ -6,6 +6,10 @@ import Foundation
 /// theme's sources once in the locked sandbox, calls generate({seed: 1}), whose result is what `g.doc()` returns (the
 /// head, and each layer's cells as bytes), judges it as the reader does, writes the file, and reads it back.
 public enum GlyphBake {
+    /// The density a form's views show, told from its canvas (its form, size and the densities it lists) once the
+    /// form's run at density 1 has made it.
+    public typealias Shown = (GlyphCanvas) -> Double
+
     /// Bakes <folder> to <folder>/<name>.scene.bin (format 2), or to `out`, with its source map beside it
     /// (`SourceMap`, each layer's and field's rows as "layer:<name>" and "field:<name>"). A bake with values writes
     /// only to an `out` outside the folder, as `Bake` does.
@@ -17,12 +21,12 @@ public enum GlyphBake {
     /// them; nil for every density the form lists), and each form's canvas lists the densities it holds. Runs of a
     /// form that differ in what the file holds once are refused with a line naming what differs. One file holds every
     /// form kept (`GlyphFile.write(forms:)`); a file of the strip alone is the file a theme without a screen always
-    /// had. The source map is the first run's. With `shown`, a window's desired scale, the density it shows is kept
-    /// too (`app start`, R5). A theme that asks for characters is run as R5 has it (`asking`), and its characters are
+    /// had. The source map is the first run's. With `shown`, the density each form's views show is kept too (`app
+    /// start`, R5). A theme that asks for characters is run as R5 has it (`asking`), and its characters are
     /// drawn from the tool's font.
     public static func bake(
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil,
-        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Double? = nil
+        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Shown? = nil
     ) throws -> BakeReport {
         try bake(
             folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms, shown: shown,
@@ -32,7 +36,7 @@ public enum GlyphBake {
     /// The bake with the characters' images drawn by `draw` (the set, density 1's cell), as a test makes them by hand.
     static func bake(
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil,
-        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Double? = nil,
+        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Shown? = nil,
         draw: (String, GlyphCellSize) throws -> Data
     ) throws -> BakeReport {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
@@ -150,7 +154,7 @@ public enum GlyphBake {
     /// the first form is made.
     private static func whole(
         folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], densities: [Double]?,
-        forms: [GlyphForm]?, shown: Double?, firstOnly: Bool = false, draw: (String, GlyphCellSize) throws -> Data
+        forms: [GlyphForm]?, shown: Shown?, firstOnly: Bool = false, draw: (String, GlyphCellSize) throws -> Data
     ) throws -> Whole {
         let asked = forms.map { named in GlyphForm.allCases.filter { named.contains($0) } }
         if asked?.isEmpty == true { throw BakeError.glyphs("forms: none is named; a bake keeps one form or more") }
@@ -183,7 +187,7 @@ public enum GlyphBake {
                 let list = theme.canvas.densities
                 if form == order[0] { listed = list }
                 let kept = try chosen(
-                    densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: list)] } ?? []) },
+                    densities.map { named in named + (shown.map { [$0(theme.canvas)] } ?? []) },
                     of: list)
                 theme.canvas.densities = kept
                 let area = GlyphCaps.area(of: theme.canvas)

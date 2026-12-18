@@ -802,6 +802,7 @@ public final class SceneView: NSView {
         let everyday = motion.movesEveryLayer && !still && !FireflyLayer.reduceMotion()
         let everydayCanReturn = everydayCanReturn
         let textRight = textRight
+        let inStrip = framesInStrip
         // A content that draws itself is coarse at the guard's coarse level, where it draws every second tick, and
         // in the alarm it moves in light, which keeps its pace and drops what light mode drops (a glyph scene's
         // particles).
@@ -819,7 +820,8 @@ public final class SceneView: NSView {
                               view: view, signals: signals,
                               coarse: selfCoarse || (layer < textures.count && textures.isCoarse(layer)),
                               directorStill: directorStill,
-                              everyday: everyday, textRight: textRight, everydayCanReturn: everydayCanReturn)
+                              everyday: everyday, textRight: textRight, everydayCanReturn: everydayCanReturn,
+                              inStrip: inStrip)
         }
         var marks = due.map { engine.content.revision(layer: $0, frame: frame($0)) }
         if moving != nil {
@@ -990,6 +992,18 @@ public final class SceneView: NSView {
         }
     }
 
+    /// The frame a content that draws itself is drawn again with at once, at the seconds and the day last drawn.
+    func frameDrawnAgain(seconds: TimeInterval, date: Date) -> SceneFrame {
+        SceneFrame(
+            width: base.width, height: base.height, time: seconds, date: date, still: !isMoving, light: false,
+            view: number, signals: engine.adjustSignals?(signals()) ?? signals(), textRight: textRight,
+            inStrip: framesInStrip)
+    }
+
+    /// Whether the view's frames are a strip's: a terminal window's and the panel's, by what carries the view and not
+    /// by its text, which a terminal's view lacks until its first layout.
+    var framesInStrip: Bool { kind == .terminal || kind == .panel }
+
     /// The capture's first frame, drawn at once since nothing may be due for a minute: the scene stacked again from
     /// the layers' textures with no layer drawn and the stack's cache as it is, and every figure in view drawn
     /// again, at the seconds the layers were last drawn at.
@@ -1000,10 +1014,7 @@ public final class SceneView: NSView {
         // stack again, and draws its frame again at the seconds and the day last drawn.
         var frame: (Int) -> SceneFrame = { _ in preconditionFailure("the frame drawn at once draws no layer") }
         if engine.content is SceneSelfDrawing {
-            let again = SceneFrame(
-                width: base.width, height: base.height, time: drawn.seconds, date: drawn.date, still: !isMoving,
-                light: false, view: number, signals: engine.adjustSignals?(signals()) ?? signals(),
-                textRight: textRight)
+            let again = frameDrawnAgain(seconds: drawn.seconds, date: drawn.date)
             frame = { _ in again }
         }
         let buffer = engine.renderer.encodeFrame(
@@ -1323,8 +1334,12 @@ public final class SceneView: NSView {
     /// view's screen; nil for a scene that is no glyph theme.
     public func glyphScale(forHeight height: Double) -> Double? {
         let content = engine.content
-        guard let glyphs = ((content as? LoadedScene)?.content ?? content) as? GlyphScene else { return nil }
+        let inner = (content as? LoadedScene)?.content ?? content
         let screen = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        if let forms = inner as? GlyphFormScenes {
+            return forms.scale(forHeight: height, pixelsPerPoint: min(forms.pixelsPerPoint, Double(screen)))
+        }
+        guard let glyphs = inner as? GlyphScene else { return nil }
         return glyphs.scale(forHeight: height, pixelsPerPoint: min(glyphs.pixelsPerPoint, Double(screen)))
     }
 
@@ -1338,7 +1353,8 @@ public final class SceneView: NSView {
         let inner = (content as? LoadedScene)?.content ?? content
         return AppState.WindowState(
             number: number, width: base.width, height: base.height, textRight: textRight, motion: Self.name(motion),
-            scene: (inner as? DocScene)?.state(view: number), glyphs: (inner as? GlyphScene)?.state(view: number),
+            scene: (inner as? DocScene)?.state(view: number),
+            glyphs: ((inner as? GlyphScene) ?? (inner as? GlyphFormScenes)?.scene(view: number))?.state(view: number),
             kind: kind.rawValue, window: window?.windowNumber, follows: follows)
     }
 

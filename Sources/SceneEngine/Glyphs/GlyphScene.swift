@@ -954,6 +954,14 @@ public final class GlyphScene: SceneSelfDrawing {
         momentIsStale = true
     }
 
+    /// What the person's look sets per part of the day, as the engine last handed it; kept, though nothing a glyph
+    /// scene draws reads it yet.
+    public private(set) var tune: SceneTune?
+
+    public func tuned(_ tune: SceneTune) {
+        self.tune = tune
+    }
+
     // MARK: What it shows
 
     /// What the theme's conditions read for a frame: the tick's world and the frame's signals.
