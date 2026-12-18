@@ -176,6 +176,42 @@ import Testing
         #expect(lines == Self.capsOneOnMain.components(separatedBy: "\n"))
     }
 
+    // MARK: A check of fewer forms
+
+    /// Two moments for the bench: `in-the-strip`, which names no form and is drawn in a terminal's strip, and
+    /// `on-the-screen`, which names the screen form and expects `wide`, a layer this copy has in neither form (`wide()`
+    /// adds one to the screen's), so it fails wherever it runs and is told only by a check that runs it.
+    static let oneMomentAForm = """
+        {"moments": [
+          {"name": "in-the-strip", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:asking"]}]},
+          {"name": "on-the-screen", "at": "2026-06-21T13:00", "form": "screen", "weather": "63 4 100", "watch": {"from": 0, "to": 1}, "expect": [{"at": 0.5, "holds": ["shows:wide"]}]}
+        ]}
+        """
+
+    @Test func aCheckOfOneFormJudgesThatFormAlone() throws {
+        let findings = try GlyphCheck.run(folder: Self.bench, forms: [.screen])
+        #expect(findings.contains { $0.rule == "A1" && $0.severity == .info && $0.detail.hasPrefix("screen:") })
+        #expect(!findings.contains { $0.detail.hasPrefix("strip:") })
+        // The source still declares a strip, so the screen form is not judged as a terminal would show it.
+        #expect(!findings.contains { $0.detail.contains(GlyphCheck.View.terminal.told) })
+        #expect(findings.contains { $0.rule == "schema" && $0.severity == .info && $0.detail.contains("strip") })
+    }
+
+    /// A moment of a form that was not baked is passed over, not failed and not run on the other form.
+    @Test func aCheckOfOneFormPassesOverTheOtherFormsMoments() throws {
+        let folder = try Self.bench([], moments: Self.oneMomentAForm)   // "in-the-strip", and "on-the-screen" with "form": "screen"
+        let strip = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule], forms: [.strip])
+        #expect(!Check.fails(strip), "\(strip)")
+        #expect(!strip.contains { $0.detail.contains("on-the-screen") && $0.severity != .info })
+        let screen = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule], forms: [.screen])
+        #expect(!screen.contains { $0.detail.contains("in-the-strip") && $0.severity != .info })
+    }
+
+    @Test func aCheckOfAFormTheThemeLacksFailsAndSaysWhichItHas() throws {
+        let findings = try GlyphCheck.run(folder: Self.capsOne, forms: [.screen])   // the suite's strip-only sample
+        #expect(findings.contains { $0.rule == "schema" && $0.severity == .fail && $0.detail.contains("strip") })
+    }
+
     // MARK: Moments in their form
 
     /// The bench with a still `wide` in its screen form alone, and three moments that ask whether it shows: one that

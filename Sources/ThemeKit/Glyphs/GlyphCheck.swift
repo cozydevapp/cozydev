@@ -84,23 +84,30 @@ public enum GlyphCheck {
     /// a source missing) throws, as `bake` does; a bake the theme's code or the reader refuses is a `schema` fail.
     ///
     /// `densities` names the densities judged, as `bake --densities` names them (1 always among them; nil for every one
-    /// the theme lists).
+    /// the theme lists), and `forms` the forms, as `bake --forms` names them (nil for every one the source declares). A
+    /// form the source does not declare is the bake's refusal, a `schema` fail. A check of fewer forms than the source
+    /// declares tells each line's form as a whole check would, judges a screen form in a terminal only when the source
+    /// declares no strip, passes over each moment drawn in a form it did not bake (`GlyphMoments.form` among the forms
+    /// declared), and ends with a note that names the forms passed over and how many moments with them.
     ///
     /// `values` bakes the theme with those `cozy.value` overrides, as `bake --value` does. `moments` is a moments file
     /// to run in place of the theme's own, and `momentNames` the names of the moments of the `moments` rule that run (every
     /// one when nil); a name the file does not hold is refused.
     public static func run(
-        folder: URL, only: [String]? = nil, densities: [Double]? = nil, values: [String: String] = [:],
-        moments: URL? = nil, momentNames: [String]? = nil
+        folder: URL, only: [String]? = nil, densities: [Double]? = nil, forms: [GlyphForm]? = nil,
+        values: [String: String] = [:], moments: URL? = nil, momentNames: [String]? = nil
     ) throws -> [Finding] {
-        try checked(folder: folder, only: only, densities: densities, values: values, moments: moments, momentNames: momentNames).findings
+        try checked(
+            folder: folder, only: only, densities: densities, forms: forms, values: values, moments: moments,
+            momentNames: momentNames
+        ).findings
     }
 
     /// `run`, with density 1's theme and the file that would ship when the bake gave one (nil when `schema` or the
     /// file's size failed it): `export` writes these bytes, so a theme is baked once for both.
     static func checked(
-        folder: URL, only: [String]?, densities: [Double]? = nil, values: [String: String] = [:], moments momentsFile: URL? = nil,
-        momentNames: [String]? = nil
+        folder: URL, only: [String]?, densities: [Double]? = nil, forms asked: [GlyphForm]? = nil,
+        values: [String: String] = [:], moments momentsFile: URL? = nil, momentNames: [String]? = nil
     ) throws
         -> (findings: [Finding], theme: GlyphTheme?, file: Data?)
     {
@@ -117,9 +124,9 @@ public enum GlyphCheck {
         if let momentNames, let all = try? momentsFile.map({ try Moments.load(file: $0) }) ?? GlyphMoments.load(folder: folder) {
             _ = try chosen(all, momentNames, file: momentsFile)
         }
-        let made: [GlyphForm: [GlyphTheme]]
+        let made: [GlyphForm: [GlyphTheme]], declared: [GlyphForm]
         do {
-            made = try GlyphBake.forms(folder: folder, values: values, densities: densities)
+            (made, declared) = try GlyphBake.made(folder: folder, values: values, densities: densities, forms: asked)
         } catch let error as BakeError {
             if case .manifest = error { throw error }
             let lines = Bake.messages(for: error, budget: .glyphs).map { $0.hasPrefix("bake: ") ? String($0.dropFirst(6)) : $0 }
@@ -129,8 +136,9 @@ public enum GlyphCheck {
         guard let firstForm = forms.first, let theme = made[firstForm]?.first else {
             return ([Finding(rule: "schema", severity: .fail, detail: "the bake made no form")], nil, nil)
         }
-        // A theme with a screen form tells each line's form; one of the strip alone is told as it always was.
-        let screened = forms.contains(.screen)
+        // A theme with a screen form tells each line's form, whichever forms are judged; one of the strip alone is told
+        // as it always was.
+        let screened = declared.contains(.screen)
         func told(_ form: GlyphForm, _ found: [Finding]) -> [Finding] {
             screened ? found.map { named(form, $0) } : found
         }
@@ -187,15 +195,19 @@ public enum GlyphCheck {
             }
             // The screen form's, once a view, each in the density that view shows.
             if form == .screen, !drawn.isEmpty {
-                found += try screen(themes: themes, rules: drawn, inTerminal: !forms.contains(.strip))
+                found += try screen(themes: themes, rules: drawn, inTerminal: !declared.contains(.strip))
             }
             findings += told(form, found)
         }
         // A moment's expectations are of the theme's structure, the same in every density: run once, on density 1's of
         // the form it is drawn in.
+        var passedMoments = 0
         if wanted.contains(GlyphMoments.rule) {
-            findings += try moments(
-                folder: folder, themes: made.compactMapValues(\.first), file: momentsFile, momentNames: momentNames)
+            let ran = try moments(
+                folder: folder, themes: made.compactMapValues(\.first), declared: declared, file: momentsFile,
+                momentNames: momentNames)
+            findings += ran.findings
+            passedMoments = ran.passed
         }
         if let only {
             // The screen form's own rules are passed over only in a theme that has one.
@@ -208,7 +220,19 @@ public enum GlyphCheck {
                         + "\(passed.joined(separator: ", ")) passed over"))
             }
         }
-        return (sorted(findings), theme, file)
+        var result = sorted(findings)
+        // A check of fewer forms than the source declares says so last, with the moments it passed over.
+        let passedForms = declared.filter { !forms.contains($0) }
+        if !passedForms.isEmpty {
+            let moments = wanted.contains(GlyphMoments.rule)
+                ? ", and \(passedMoments) moment\(passedMoments == 1 ? "" : "s") drawn in \(passedForms.count == 1 ? "it" : "them")"
+                : ""
+            result.append(Finding(
+                rule: "schema", severity: .info,
+                detail: "only the \(forms.map(\.rawValue).joined(separator: " and ")) form judged: the "
+                    + "\(passedForms.map(\.rawValue).joined(separator: " and ")) form passed over" + moments))
+        }
+        return (result, theme, file)
     }
 
     /// A screen form's drawn rules of those in `rules`, each line beginning with the view it was judged in: F1, A1 to
@@ -282,32 +306,40 @@ public enum GlyphCheck {
     /// a fail for each lint line and each expectation not met, its line beginning with that form when the theme has a
     /// screen form; a moment naming a form the theme lacks is one fail naming the forms it has, and a file that does not
     /// read is one fail. A theme with no moments has none. `file` is a
-    /// moments file in place of the folder's own, `momentNames` the moments of it that run.
+    /// moments file in place of the folder's own, `momentNames` the moments of it that run. A moment's form is found
+    /// among the forms the source `declared` (those of `themes` when nil), and a moment drawn in a declared form
+    /// `themes` lacks, which a check of fewer forms did not bake, is passed over and counted in `passed`.
     static func moments(
-        folder: URL, themes: [GlyphForm: GlyphTheme], file: URL? = nil, momentNames: [String]? = nil
-    ) throws -> [Finding] {
+        folder: URL, themes: [GlyphForm: GlyphTheme], declared: [GlyphForm]? = nil, file: URL? = nil,
+        momentNames: [String]? = nil
+    ) throws -> (findings: [Finding], passed: Int) {
         var own: [Moment]
         if let file, !FileManager.default.fileExists(atPath: file.path) {
-            return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(file.path): no such moments file")]
+            return ([Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(file.path): no such moments file")], 0)
         }
         do {
             own = try file.map { try Moments.load(file: $0) } ?? GlyphMoments.load(folder: folder)
         } catch let error as MomentsError {
-            return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)]
+            return ([Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)], 0)
         }
         if let momentNames { own = try chosen(own, momentNames, file: file) }
-        let has = GlyphForm.allCases.filter { themes[$0] != nil }
-        return try own.flatMap { moment -> [Finding] in
+        let has = declared ?? GlyphForm.allCases.filter { themes[$0] != nil }
+        var passed = 0
+        let findings = try own.flatMap { moment -> [Finding] in
             switch GlyphMoments.form(moment, among: has) {
             case .failure(let refusal):
                 return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(Printable.name(moment.name)): \(refusal.line)")]
             case .success(let form):
-                guard let theme = themes[form] else { return [] }
+                guard let theme = themes[form] else {
+                    passed += 1
+                    return []
+                }
                 // A theme with a screen form tells each line's form, as its other rules do.
                 let found = try GlyphMoments.run(moment, theme: theme)
                 return has.contains(.screen) ? found.map { named(form, $0) } : found
             }
         }
+        return (findings, passed)
     }
 
     /// The moments called `names`, in the file's order; a name it does not hold is refused.

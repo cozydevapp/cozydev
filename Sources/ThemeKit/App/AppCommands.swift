@@ -220,24 +220,34 @@ public enum AppCommands {
             lines.joined(separator: "\n"), origin: origin)
     }
 
-    /// The density each form of a glyph theme is baked for by an app started on a window of `size` points and the
-    /// surface `surface`: the strip's from the desired scale of the surface's view (of the window's without one), as
-    /// it always was; the screen's from the scale at which its canvas covers the surface's view (the window's without
-    /// one), two pixels a point as the app draws it.
+    /// The densities each form of a glyph theme is baked for by an app started on a window of `size` points and the
+    /// surface `surface`, so that a form holds the density of every view the app may show it in: the strip's from the
+    /// desired scale of the surface's view (of the window's without one), and from the terminal window's own; the
+    /// screen's from the scale at which its canvas covers the surface's view (the window's without one), two pixels a
+    /// point as the app draws it, and, in a theme that declares no strip, whose screen form the terminal shows, from
+    /// the terminal window's desired scale as the strip's is.
     static func shown(
         size: (Int, Int), surface: SurfaceWord?, screen: (Int, Int)? = mainScreen()
     ) -> GlyphBake.Shown {
         let shownSize = surface.flatMap { surfaceSize($0, screen: screen) }
         let scale = shownSize.map { desired(size: $0, surface: true) } ?? desired(size: size)
         let view = shownSize ?? size
-        return { canvas in
+        // The terminal window of `size` is shown by the app whatever surface it is sent, and shows the strip, or the
+        // screen form of a theme without one, at the density its desired scale picks.
+        let terminal = desired(size: size)
+        return { canvas, declared in
+            var each: [Double]
             switch canvas.form {
-            case .strip: GlyphFit.density(desired: scale, of: canvas.densities)
+            case .strip:
+                each = [GlyphFit.density(desired: scale, of: canvas.densities)]
+                each.append(GlyphFit.density(desired: terminal, of: canvas.densities))
             case .screen:
-                GlyphFit.cover(
+                each = [GlyphFit.cover(
                     width: Double(view.0), height: Double(view.1), canvas: canvas, pixelsPerPoint: Double(GlyphShot.scale)
-                ).density
+                ).density]
+                if !declared.contains(.strip) { each.append(GlyphFit.density(desired: terminal, of: canvas.densities)) }
             }
+            return each.reduce(into: []) { kept, d in if !kept.contains(where: { GlyphFile.same($0, d) }) { kept.append(d) } }
         }
     }
 

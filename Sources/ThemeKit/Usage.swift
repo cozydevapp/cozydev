@@ -98,8 +98,9 @@ public enum Usage {
                    cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]
                           --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
                           a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too;
-                          a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes only --out
-                          and --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it
+                          a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes only --out,
+                          --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it, and
+                          --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>
@@ -132,9 +133,10 @@ public enum Usage {
         (name: "events", lines: """
                    cozydev-theme events <theme folder or scene file> --at 2026-10-26T13:00 [--days <1-14>] [--value <name>=<value>]… [--json]
                           each of the theme's schedules' showings, Stockholm time, with what each needs of the sky
-                   cozydev-theme events <glyph theme folder> [--at 2026-10-26T13:00] [--hours <1-336>, 24] [--value <name>=<value>]… [--json]
-                          each of the theme's own timed events (g.event) in that span: its Stockholm time and the scene second
-                          it comes at when second 0 is --at (shot --at <that> --film --from 0)
+                   cozydev-theme events <glyph theme folder> [--at 2026-10-26T13:00] [--hours <1-336>, 24] [--form strip|screen]
+                          [--value <name>=<value>]… [--json]
+                          each of the theme's own timed events (g.event) in that span, in the form named (its first by default):
+                          its Stockholm time and the scene second it comes at when second 0 is --at (shot --at <that> --film --from 0)
             """),
         (name: "measure", lines: """
                    cozydev-theme measure <theme folder or scene file> --moment <name> [--size 960x600|full] [--pops]

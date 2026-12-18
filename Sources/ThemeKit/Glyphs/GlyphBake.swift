@@ -6,9 +6,9 @@ import Foundation
 /// theme's sources once in the locked sandbox, calls generate({seed: 1}), whose result is what `g.doc()` returns (the
 /// head, and each layer's cells as bytes), judges it as the reader does, writes the file, and reads it back.
 public enum GlyphBake {
-    /// The density a form's views show, told from its canvas (its form, size and the densities it lists) once the
-    /// form's run at density 1 has made it.
-    public typealias Shown = (GlyphCanvas) -> Double
+    /// The densities a form is baked in beside density 1, told from its canvas (its form, size and the densities it
+    /// lists) once the form's run at density 1 has made it, and from the forms the source declares.
+    public typealias Shown = (GlyphCanvas, [GlyphForm]) -> [Double]
 
     /// Bakes <folder> to <folder>/<name>.scene.bin (format 2), or to `out`, with its source map beside it
     /// (`SourceMap`, each layer's and field's rows as "layer:<name>" and "field:<name>"). A bake with values writes
@@ -110,12 +110,22 @@ public enum GlyphBake {
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], densities: [Double]? = nil,
         forms: [GlyphForm]? = nil
     ) throws -> [GlyphForm: [GlyphTheme]] {
+        try made(folder: folder, budget: budget, values: values, densities: densities, forms: forms).themes
+    }
+
+    /// `forms`, with the forms the source declares beside those kept: what `check` judges, which tells a form passed
+    /// over from one the theme does not have.
+    public static func made(
+        folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], densities: [Double]? = nil,
+        forms: [GlyphForm]? = nil
+    ) throws -> (themes: [GlyphForm: [GlyphTheme]], declared: [GlyphForm]) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
-        return try whole(
+        let made = try whole(
             folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: forms,
-            shown: nil, draw: GlyphCharDraw.images).themes
+            shown: nil, draw: GlyphCharDraw.images)
+        return (made.themes, made.declared)
     }
 
     /// The forms `--forms` names: "all" (nil, every form the source declares), "strip" or "screen".
@@ -143,6 +153,8 @@ public enum GlyphBake {
     /// more than the strip).
     private struct Whole {
         var run: Run, order: [GlyphForm], themes: [GlyphForm: [GlyphTheme]], listed: [Double], naming: Bool
+        /// The forms the source declares, whichever of them were kept.
+        var declared: [GlyphForm]
 
         /// What begins a refusal of `form`'s: "the screen form: ", or nothing for a source of the strip alone.
         func named(_ form: GlyphForm) -> String { naming ? "the \(form.rawValue) form: " : "" }
@@ -187,7 +199,7 @@ public enum GlyphBake {
                 let list = theme.canvas.densities
                 if form == order[0] { listed = list }
                 let kept = try chosen(
-                    densities.map { named in named + (shown.map { [$0(theme.canvas)] } ?? []) },
+                    densities.map { named in named + (shown.map { $0(theme.canvas, declared) } ?? []) },
                     of: list)
                 theme.canvas.densities = kept
                 let area = GlyphCaps.area(of: theme.canvas)
@@ -207,7 +219,7 @@ public enum GlyphBake {
                 throw BakeError.glyphs(name + line)
             }
         }
-        return Whole(run: run, order: order, themes: themes, listed: listed, naming: naming)
+        return Whole(run: run, order: order, themes: themes, listed: listed, naming: naming, declared: declared)
     }
 
     /// A run of the source in `form` at density `d`, its budget `base` scaled by d² times the canvas's area: `area`

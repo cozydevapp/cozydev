@@ -39,6 +39,26 @@ import Testing
         #expect(strip.canvas.densities == [1, 1.5])
     }
 
+    /// The bench's canvas of `form`, read from a run of it, listing densities 1 and 1.5.
+    static func canvas(_ form: GlyphForm) -> GlyphCanvas {
+        // The bench is a sample of the repository; a run that fails here is a broken sample.
+        try! GlyphBake.theme(folder: GlyphFormBakeTests.bench, loopTicks: 0...0, form: form).canvas
+    }
+    static let screenCanvas = canvas(.screen), stripCanvas = canvas(.strip)
+
+    /// The bug Codex found: a theme with only a screen form, started in a terminal of 1 440 × 900, was baked for the
+    /// density that covers the whole view and never held the 1.5 its strip-shaped view asks for.
+    @Test func aScreenOnlyThemeStartedInATerminalHoldsTheDensityItsWindowShows() {
+        let shown = AppCommands.shown(size: (1440, 900), surface: nil, screen: (1512, 982))
+        #expect(shown(Self.screenCanvas, [.screen]).contains(1.5))
+    }
+
+    /// A corner window beside a terminal in full screen: the strip is still baked for the terminal.
+    @Test func aStripBesideASmallSurfaceIsBakedForTheTerminal() throws {
+        let shown = AppCommands.shown(size: (1512, 982), surface: .window(.corner), screen: (1512, 982))
+        #expect(shown(Self.stripCanvas, [.strip, .screen]).contains(1.5))
+    }
+
     /// The report gives the panel's window its frame and its place among the windows, the ones directly in front
     /// of it and behind it, and the frame of the window it follows; another app's window is said by number alone.
     @Test func theWindowsReportGivesEachSurfaceItsFrameAndItsNeighboursInTheOrder() {

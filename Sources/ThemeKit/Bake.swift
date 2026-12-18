@@ -107,7 +107,7 @@ public enum Bake {
     /// a line of its own), reads that text with SceneDocReader and writes it to <folder>/<name>.scene.json. `budget` is
     /// the default one (`JSBudget()`) except in tests and cozydev-theme's own `--seconds`. A folder whose manifest's
     /// kind is "glyphs" is baked by `GlyphBake` instead, with `JSBudget.glyphs` unless a budget is given, in the
-    /// `densities` named (every one its source lists for nil) and the one `shown` gives each form's views, in the
+    /// `densities` named (every one its source lists for nil) and those `shown` gives each form's views, in the
     /// `forms` named (every one its source declares for nil); a scene takes none.
     public static func bake(
         folder: URL, budget: JSBudget? = nil, values: [String: String] = [:], out: URL? = nil,

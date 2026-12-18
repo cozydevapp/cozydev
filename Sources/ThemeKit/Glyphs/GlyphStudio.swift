@@ -380,12 +380,13 @@ public enum GlyphStudio {
     /// How many whole seconds before an event the `--at` that `events` suggests lies.
     static let leadSeconds = 2.0
 
-    /// `cozydev-theme events <glyph theme folder> [--at <time>] [--hours <n>] [--value <name>=<value>]…`: each of the
-    /// theme's own timed events (`g.event(name, {every})`) from `at` for `hours` hours, a line each with its Stockholm
-    /// clock time and the scene second at which it comes when second 0 is `at` (a film from 0 with `--at`): the
-    /// first tick the scene's date reaches it. The times are `GlyphTimedEvent.comes`, the engine's own hash.
+    /// `cozydev-theme events <glyph theme folder> [--at <time>] [--hours <n>] [--form strip|screen]
+    /// [--value <name>=<value>]…`: each of the theme's own timed events (`g.event(name, {every})`) in `form` (nil for
+    /// its first) from `at` for `hours` hours, a line each with its Stockholm clock time and the scene second at which
+    /// it comes when second 0 is `at` (a film from 0 with `--at`): the first tick the scene's date reaches it. The
+    /// times are `GlyphTimedEvent.comes`, the engine's own hash. A form the theme lacks is the bake's refusal.
     public static func events(
-        folder: URL, at: String? = nil, hours: Double = 24, values: [String: String] = [:]
+        folder: URL, at: String? = nil, hours: Double = 24, values: [String: String] = [:], form: GlyphForm? = nil
     ) throws -> StudioOutput {
         let start: Date
         if let at {
@@ -399,7 +400,7 @@ public enum GlyphStudio {
         guard hours.isFinite, hours > 0, hours <= Double(mostEventHours) else {
             throw StudioError("--hours is more than 0 and at most \(mostEventHours), not \(Moments.plain(hours))")
         }
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0)
+        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0, form: form)
         let end = start.addingTimeInterval(hours * 3600)
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")

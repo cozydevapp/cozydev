@@ -109,12 +109,12 @@ func runMoments(_ arguments: [String]) -> Never {
 }
 
 /// `cozydev-theme events <theme folder or scene file> --at <2026-10-26T13:00> [--days <n>] [--value <name>=<value>]…
-/// [--json]`.
+/// [--json]`; a glyph theme takes `--hours` for `--days` and `--form strip|screen`.
 func runEvents(_ arguments: [String]) -> Never {
     var rest = arguments
     guard let theme = rest.first, !theme.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
-    var at: String?, days = 1, hours: Double?, json = false
+    var at: String?, days = 1, hours: Double?, json = false, form: GlyphForm?
     var values: [String: String] = [:]
     let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: theme))
     while !rest.isEmpty {
@@ -129,16 +129,23 @@ func runEvents(_ arguments: [String]) -> Never {
         case "--hours" where glyphs: hours = number(value(), flag, "events")
         case "--days" where glyphs: fail("events: a glyph theme's span is --hours, not --days", code: 2)
         case "--days": days = number(value(), flag, "events")
+        case "--form" where glyphs:
+            let word = value()
+            guard let named = GlyphForm(rawValue: word) else { fail("events: --form is strip or screen, not \(word)", code: 2) }
+            form = named
+        case "--form": fail("events: --form is for a glyph theme", code: 2)
         case "--value": addValue(value(), to: &values, flag, "events")
         case "--json": json = true
-        default: fail("events: takes --at, --days (--hours for a glyph theme), --value and --json, not \(flag)", code: 2)
+        default:
+            fail("events: takes --at, --days (--hours and --form for a glyph theme), --value and --json, not \(flag)", code: 2)
         }
     }
     if glyphs {
         do {
             finish(
                 try GlyphStudio.events(
-                    folder: URL(fileURLWithPath: theme, isDirectory: true), at: at, hours: hours ?? 24, values: values),
+                    folder: URL(fileURLWithPath: theme, isDirectory: true), at: at, hours: hours ?? 24, values: values,
+                    form: form),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)

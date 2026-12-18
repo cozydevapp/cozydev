@@ -15,6 +15,25 @@ import Testing
             """)
     }
 
+    /// An edit of the bench (`GlyphFormCheckTests.bench(_:)`): the event `gust` every 600 s and a clip that plays on
+    /// it, both in the screen form alone.
+    static let aScreenEvent = (
+        "  // One small disc once round",
+        """
+          if (g.form === "screen") {
+            g.event("gust", {every: 600});
+            g.clip("gust-crosses", {seconds: 1, every: 2}, (f) => f.put(0, 0, {mark: "dot", ink: stone})).on("gust");
+          }
+          // One small disc once round
+        """)
+
+    /// An event only the screen form declares is listed when that form is named, and not as the strip's.
+    @Test func anEventOfTheScreenFormAloneIsListedWhenTheFormIsNamed() throws {
+        let folder = try GlyphFormCheckTests.bench([Self.aScreenEvent])   // g.event("gust", {every: 600}) and a clip on it, in the screen form
+        #expect(try GlyphStudio.events(folder: folder.url, hours: 1, form: .screen).text.contains("gust"))
+        #expect(try GlyphStudio.events(folder: folder.url, hours: 1).text.contains("no timed events"))
+    }
+
     /// Fixture: a theme written here with the event `owl`. The scene second `events` lists for the owl is the first tick
     /// at which a scene run from that `--at` has the owl's clip playing, a tick after it at the latest.
     @Test func aGlyphThemesTimedEventIsListedWhenTheEngineFiresIt() throws {
