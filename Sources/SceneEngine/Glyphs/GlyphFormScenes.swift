@@ -73,14 +73,15 @@ public final class GlyphFormScenes: SceneSelfDrawing {
     public func scene(view: Int) -> GlyphScene? { drawnBy[view].flatMap { held[$0] } }
 
     /// The scene a frame is drawn with, chosen at the top of the frame: the frame's form when it is held, else the one
-    /// the view drew last, else one held (made at once when none is); a form not held is asked for, and what no view
-    /// shows or wants any longer is let go.
+    /// the view drew last, else one held; a form not held is made at once when no view has drawn yet (so the first
+    /// frame of the first view is of its own form, whatever the rim made before it), else asked for on the queue; and
+    /// what no view shows or wants any longer is let go.
     private func chosen(for frame: SceneFrame) -> GlyphScene? {
         drain()
         let view = frame.view, wanted = form(for: frame)
         wantedBy[view] = wanted
         if held[wanted] == nil {
-            if held.isEmpty { makeNow(wanted) } else { read(wanted) }
+            if drawnBy.isEmpty { makeNow(wanted) } else { read(wanted) }
         }
         let last = drawnBy[view].flatMap { held[$0] != nil ? $0 : nil }
         guard let drawn = held[wanted] != nil ? wanted : last ?? firstHeld else { return nil }
@@ -92,9 +93,11 @@ public final class GlyphFormScenes: SceneSelfDrawing {
     /// The held form first in the file's order.
     private var firstHeld: GlyphForm? { forms.first { held[$0] != nil } }
 
-    /// `form` made and prepared on this thread, and failing that each other form not given up, until one is held.
+    /// `form` made and prepared on this thread, and failing that each other form not held or given up, until one is
+    /// held: `form` when it can be, else any.
     private func makeNow(_ form: GlyphForm) {
-        for each in [form] + forms.filter({ $0 != form }) where held.isEmpty && !givenUp.contains(each) {
+        for each in [form] + forms.filter({ $0 != form })
+        where held[form] == nil && (each == form || held.isEmpty) && held[each] == nil && !givenUp.contains(each) {
             do {
                 try take(try maker(each), as: each)
             } catch {
@@ -130,7 +133,7 @@ public final class GlyphFormScenes: SceneSelfDrawing {
     private func giveUp(_ form: GlyphForm, _ error: Error) {
         givenUp.insert(form)
         let said = (error as? GlyphFileError)?.description ?? "\(error)"
-        let other = forms.first { $0 != form }.map { ", and its views show the \($0.rawValue)'s" } ?? ""
+        let other = forms.first { $0 != form && held[$0] != nil }.map { ", and its views show the \($0.rawValue)'s" } ?? ""
         log("cozydev: the glyph theme's \(form.rawValue) form cannot be shown\(other): "
             + said.split(whereSeparator: \.isNewline).joined(separator: " "))
     }
@@ -206,8 +209,8 @@ public final class GlyphFormScenes: SceneSelfDrawing {
 
     public func encode(layer: Int, frame: SceneFrame, into encoder: MTLRenderCommandEncoder) {}
 
-    /// The rim of a scene held, the strip's first, since the forms share their rim; before any view has drawn, a
-    /// terminal window's form is made for it.
+    /// The rim of a scene held, the strip's first, since the forms share their rim; before anything is held, a
+    /// terminal window's form is made for it, and let go at the first frame of a view of another form.
     public func textRim(at date: Date) -> Double {
         if held.isEmpty { makeNow(form(inStrip: true)) }
         guard let scene = held[form(inStrip: true)] ?? firstHeld.flatMap({ held[$0] }) else { return InkContent.rim }

@@ -276,4 +276,38 @@ import CozyCore
         #expect(lines.all.first?.contains("screen") == true)
         #expect(maker.made == [.strip, .screen], "a form that could not be read is not read again")
     }
+
+    @Test func aBackgroundAloneIsShownItsScreenFromItsFirstFrameThoughTheRimCameFirst() throws {
+        let maker = Maker()
+        let scenes = Self.scenes(maker: maker)
+        // The engine asks the rim when its follower is set, before any view draws.
+        _ = scenes.textRim(at: GlyphSceneTests.noon)
+        Self.ask(scenes, Self.frame(view: 1, inStrip: false))
+        #expect(scenes.scene(view: 1)?.theme.canvas.form == .screen, "the background's first frame is its own form")
+        #expect(maker.onMain(.screen) == true, "made at once, on the thread that draws")
+        // The rim then reads the screen's scene, the strip's made for it let go.
+        #expect(scenes.textRim(at: GlyphSceneTests.noon).isFinite)
+        #expect(maker.made == [.strip, .screen])
+    }
+
+    @Test func aFormThatLandsAsksTheWindowsToDrawAgain() async throws {
+        let scenes = Self.scenes(maker: Maker())
+        var redraws = 0
+        scenes.whenChanged { redraws += 1 }
+        Self.ask(scenes, Self.frame(view: 1, inStrip: true))
+        Self.ask(scenes, Self.frame(view: 2, inStrip: false))
+        scenes.settle()
+        // No frame is asked: the landing alone asks for one.
+        for _ in 0..<200 where redraws == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(redraws == 1)
+        #expect(scenes.scene(view: 2)?.theme.canvas.form == .strip, "the view still showed the strip until its next frame")
+    }
+
+    @Test func theLineForAFormGivenUpNamesTheOtherOnlyWhenItIsShown() throws {
+        let lines = Lines()
+        let scenes = Self.scenes(maker: Maker(fails: [.strip, .screen]), lines: lines)
+        Self.ask(scenes, Self.frame(view: 1, inStrip: true))
+        #expect(lines.all.count == 2)
+        #expect(!lines.all.contains { $0.contains("views show") }, "neither form is shown, so neither line says one is")
+    }
 }
