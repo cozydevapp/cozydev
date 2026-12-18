@@ -9,11 +9,11 @@ import Testing
     static let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let pond = repo.appendingPathComponent("Themes/pond")
-    /// Baked once for the suite: the whole pond takes a while.
-    static let baked = try! GlyphBake.theme(folder: pond)
+    /// Baked once for the suite, in its strip form: the whole pond takes a while.
+    static let baked = try! GlyphBake.theme(folder: pond, form: .strip)
     /// The pond's density 1.5, baked only for the ticks its pictures here show (R12): the first 120, which hold a whole
     /// round of the dragonfly at rest and of the urgency's rings, where A1 and A2 look for the signals' weakest tick.
-    static let dense = Result { try GlyphBake.theme(folder: pond, loopTicks: 0...119, wanted: 1.5) }
+    static let dense = Result { try GlyphBake.theme(folder: pond, loopTicks: 0...119, wanted: 1.5, form: .strip) }
 
     /// The 1.5, which the pond must list for these tests to mean anything.
     static func denser() throws -> GlyphTheme {
