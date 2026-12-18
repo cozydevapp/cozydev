@@ -465,7 +465,7 @@ public enum AppGates {
     // MARK: - One run on the Mac
 
     /// What the case sets in the app's environment besides its state folder and stats files, and the saving mode it is
-    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words or stands beside a window, COZYDEV_THEME when it names a
+    /// launched in: the date, the weather, COZYDEV_DEV when it sends remote words, stands beside a window or names a glyph file, COZYDEV_THEME when it names a
     /// theme (an absolute path, or from the checkout's root), and last its env, which wins over all of these. The per-pass timer
     /// stays off, so a cost run is measured as the runs before it were; a case that wants each pass's time asks for it
     /// in its env with COZYDEV_PASS_STATS=1. A saving that is neither "full" nor "saver" is refused.
@@ -477,7 +477,12 @@ public enum AppGates {
         var set = ["COZYDEV_WORLD": "offline", "COZYDEV_SCENE_DATE": gate.date]
         if let weather = gate.weather { set["COZYDEV_WEATHER"] = weather }
         if let theme = gate.theme {
-            set["COZYDEV_THEME"] = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL.path
+            let file = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL
+            set["COZYDEV_THEME"] = file.path
+            // The app shows a glyph file only with the developer's switch (SceneFile), told by its first bytes.
+            if let head = PlainFile.head(file, count: GlyphFile.magic.count, followsLinks: true), GlyphFile.isGlyphFile(head) {
+                set["COZYDEV_DEV"] = "1"
+            }
         }
         if (gate.remote ?? []).contains(where: { item in
             let parts = item.split(separator: ":", maxSplits: 1)

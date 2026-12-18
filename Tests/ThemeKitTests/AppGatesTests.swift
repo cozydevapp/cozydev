@@ -408,4 +408,23 @@ import Testing
         still.beside = .init(resizes: 0, panel: false)
         #expect(AppGates.besideWords(for: still).moments.isEmpty && AppGates.besideWords(for: still).panel == nil)
     }
+
+    /// The app shows a glyph file only with the developer's switch, and gates set it only for remote words and a
+    /// window beside: a glyph case with neither measured a refused start (Codex's instruction reading 2, 2026-12-18,
+    /// finding 2.2). A case whose theme file is a glyph file launches with the switch; a format 1 file does not.
+    @Test func aCaseNamingAGlyphFileLaunchesWithTheDevelopersSwitch() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gates-glyph-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let glyph = folder.appendingPathComponent("own.scene.bin"), doc = folder.appendingPathComponent("own.scene.json")
+        try Data(GlyphFile.magic + [0, 1, 2, 3]).write(to: glyph)
+        try Data("{}".utf8).write(to: doc)
+        var glyphCase = caseD0
+        glyphCase.remote = nil
+        glyphCase.theme = glyph.path
+        var docCase = glyphCase
+        docCase.theme = doc.path
+        #expect(try AppGates.launchSettings(for: glyphCase, checkout: this).set["COZYDEV_DEV"] == "1")
+        #expect(try AppGates.launchSettings(for: docCase, checkout: this).set["COZYDEV_DEV"] == nil)
+    }
 }
