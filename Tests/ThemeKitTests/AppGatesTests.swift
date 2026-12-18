@@ -481,6 +481,26 @@ import Testing
         #expect(AppGates.side([run(0, 0)]).windowServerMedian == nil)
     }
 
+    /// gates ended 0 when every undisturbed run lacked a WindowServer reading, though the panel's cost is read there
+    /// (Codex's instruction reading 3, finding 1.1): such a case is named, so the command fails after its report; and
+    /// a median read in fewer runs than were undisturbed says how many it rests on.
+    @Test func aSittingWithoutAWindowServerOrCPUReadingSaysSo() {
+        func run(_ cpu: Double, _ ws: Double) -> GateRun {
+            GateRun(appGPU: 20, appCPU: cpu, windowServerGPU: ws, sceneGPU: 7, fps: 24, front: ["cozydev"], disturbed: false)
+        }
+        let report = GatesReport(flags: [], machine: "m", power: "mains", beside: [], guiding: false, cases: [
+            .init(name: "read", this: AppGates.side([run(12, 60), run(13, 61)]), against: nil),
+            .init(name: "no-windowserver", this: AppGates.side([run(12, 0), run(13, 0)]), against: nil),
+            .init(name: "no-cpu", this: AppGates.side([run(12, 60)]), against: AppGates.side([run(0, 60)])),
+            .init(name: "one-of-three", this: AppGates.side([run(12, 60), run(13, 0), run(14, 0)]), against: nil),
+        ])
+        #expect(AppGates.unread(report) == ["no-windowserver", "no-cpu"])
+        let text = AppGates.table(report)
+        #expect(text.contains("WindowServer GPU 60.0 ms/s; WindowServer read in 1 of 3 undisturbed runs"), "\(text)")
+        let whole = GatesReport(flags: [], machine: "m", power: "mains", beside: [], guiding: false, cases: [report.cases[0]])
+        #expect(!AppGates.table(whole).contains("read in"), "\(AppGates.table(whole))")
+    }
+
     /// A scene writes no stats line while its window is hidden (SceneView stops the timer), so a window hidden for
     /// part of the measured seconds leaves a gap and no hidden line to tell by: a window missing more than one
     /// second's line is disturbed. Each window counts on its own, so a panel that hid while the terminal drew is seen.

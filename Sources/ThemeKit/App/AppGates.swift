@@ -416,6 +416,17 @@ public enum AppGates {
             .map(\.name)
     }
 
+    /// The cases with a side that has an app GPU median but no CPU or WindowServer reading in any undisturbed run:
+    /// the drag's cost is read in WindowServer and the swarm's in the app's CPU, so such a sitting did not measure
+    /// what the pass asks of it, and the command fails after its report as it does for a case without a median.
+    public static func unread(_ report: GatesReport) -> [String] {
+        report.cases.filter { each in
+            ([each.this] + (each.against.map { [$0] } ?? [])).contains {
+                $0.median != nil && ($0.cpuMedian == nil || $0.windowServerMedian == nil)
+            }
+        }.map(\.name)
+    }
+
     /// The median of the undisturbed runs' app GPU; nil when every run was disturbed.
     static func median(_ runs: [GateRun]) -> Double? {
         let values = runs.filter { !$0.disturbed }.map(\.appGPU)
@@ -441,8 +452,13 @@ public enum AppGates {
                         + scene + ", front \(front)" + (run.disturbed ? " (disturbed, out of the median: "
                             + (run.why.isEmpty ? "another app was in front" : run.why.joined(separator: "; ")) + ")" : ""))
                 }
+                // A median read in fewer runs than were undisturbed says how many it rests on.
+                let kept = side.runs.filter { !$0.disturbed }
+                let fewer = [("CPU", kept.filter { $0.appCPU > 0 }.count), ("WindowServer", kept.filter { $0.windowServerGPU > 0 }.count)]
+                    .filter { $0.1 < kept.count }.map { "\($0.0) read in \($0.1) of \(kept.count) undisturbed runs" }
                 lines.append("  \(label.padding(toLength: 8, withPad: " ", startingAt: 0)) median app GPU \(number(side.median)) ms/s, "
-                    + "CPU \(number(side.cpuMedian)) %, WindowServer GPU \(number(side.windowServerMedian)) ms/s")
+                    + "CPU \(number(side.cpuMedian)) %, WindowServer GPU \(number(side.windowServerMedian)) ms/s"
+                    + fewer.map { "; " + $0 }.joined())
             }
         }
         return lines.joined(separator: "\n") + "\n"
