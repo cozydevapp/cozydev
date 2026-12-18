@@ -361,6 +361,8 @@ public enum AppGates {
     /// What a run says when its scene stopped redrawing. `summarize` writes it and `untouched` reads it, from here,
     /// so a rewording cannot part the two.
     static let wentStill = "the scene went still"
+    /// Why a window in which the moving scene drew no frame at all measures nothing.
+    static let drewNothing = "the scene drew nothing"
 
     /// What a run says when the registry had no GPU time for the app's own process, before or after the window. The
     /// run writes it (with the pid after it) and the sitting's stop reads it by this start, so a rewording cannot
@@ -732,24 +734,32 @@ public enum AppGates {
     }
 
     /// The scene stats' lines with from < t <= from + seconds, as run.py's summarize took them: the median of gpu_ms
-    /// and of frames, and why the window cannot count: no stats line in it, or a second that was still or drew nothing
-    /// (an idle Mac stills the scene, and its low cost is no measure of the case).
+    /// and of frames, and why the window cannot count: no stats line in it, a second the scene was held still or
+    /// hidden (an idle Mac stills the scene, and its low cost is no measure of the case), or no frame in any second.
     static func summarize(stats text: String, from: Double, seconds: Double, saving: String = "full") -> (gpu: Double?, fps: Double?, why: [String]) {
         var gpu: [Double] = [], frames: [Double] = []
         var still = false
+        // Every second's motion was the scene's own movement: a window of them without a frame drew nothing. The
+        // saver's alarm may go a window without a frame as it is meant to.
+        var moving = true
         for line in text.split(separator: "\n") {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                 let t = (json["t"] as? NSNumber)?.doubleValue, t > from, t <= from + seconds + 0.001
             else { continue }
             if let value = (json["gpu_ms"] as? NSNumber)?.doubleValue { gpu.append(value) }
+            let motion = json["motion"] as? String
+            if !(motion?.hasPrefix("moving") ?? false) { moving = false }
             if let value = (json["frames"] as? NSNumber)?.doubleValue {
                 frames.append(value)
-                // The saver's alarm redraws as it needs to, and a second without a frame in it is not still.
-                if value == 0, !(saving == "saver" && json["motion"] as? String == "alarm") { still = true }
+                // A second without a frame is still only where the stats give no motion to tell by: a moving scene
+                // may draw no frame that is the same as the last, and the saver's alarm redraws as it needs to.
+                if value == 0, motion == nil { still = true }
             }
-            if json["motion"] as? String == "still" { still = true }
+            // The scene's own word for the second: held still (an idle Mac, the pause key, the heat), hidden, or the
+            // alarm outside the saver, where it stands for the still image the full mode would not show.
+            if motion == "still" || motion == "hidden" || (motion == "alarm" && saving != "saver") { still = true }
         }
-        let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : []
+        let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : frames.allSatisfy { $0 == 0 } && moving ? [drewNothing] : []
         return (gpu.isEmpty ? nil : CostSitting.median(gpu), frames.isEmpty ? nil : CostSitting.median(frames), why)
     }
 

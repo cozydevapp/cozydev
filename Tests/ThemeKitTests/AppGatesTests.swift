@@ -274,7 +274,27 @@ import Testing
         let idle = (1...12).map { line(Double($0) + 0.16, 0, "still") }
         #expect(AppGates.summarize(stats: idle.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
 
+        var hidden = moving
+        hidden[5] = line(6.16, 0, "hidden")
+        #expect(AppGates.summarize(stats: hidden.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
+
         #expect(AppGates.summarize(stats: "", from: 3, seconds: 8).why == ["no scene stats"])
+    }
+
+    /// A moving scene that draws no frame the same as the last may go a second without one; that is the saving
+    /// measured, not a scene gone still (Codex's instruction reading 2, 2026-12-18, finding 1.4). A window in which no
+    /// second drew anything measures nothing, and is disturbed.
+    @Test func aMovingSecondWithoutAFrameIsNotStillButAWindowThatDrewNothingIs() {
+        func line(_ t: Double, _ frames: Int, _ motion: String) -> String {
+            "{\"t\":\(t),\"window\":1,\"frames\":\(frames),\"gpu_ms\":\(Double(frames) * 0.4),\"motion\":\"\(motion)\",\"level\":\"full\"}"
+        }
+        var skipping = (1...12).map { line(Double($0) + 0.16, 24, "moving") }
+        skipping[6] = line(7.16, 0, "moving")
+        skipping[7] = line(8.16, 0, "moving-light")
+        #expect(AppGates.summarize(stats: skipping.joined(separator: "\n"), from: 3, seconds: 8).why.isEmpty)
+
+        let nothing = (1...12).map { line(Double($0) + 0.16, 0, "moving") }
+        #expect(AppGates.summarize(stats: nothing.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
     }
 
     /// A case file written before the panel's cases had a window beside reads as it did, and one that asks for it
