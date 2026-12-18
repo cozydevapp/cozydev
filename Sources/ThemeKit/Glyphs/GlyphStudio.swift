@@ -478,10 +478,13 @@ public enum GlyphStudio {
         let size = "\(record.size[0])x\(record.size[1])"
         return try staged(record: record, moment: moment, lines: lines, notes: notes, shots: shots, end: end) { shot in
             try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into!) { aligned, tick in
+                // The form follows the window's kind, as the app's does: the panel shows the strip at any height.
                 let baked = try GlyphMoments.baked(
-                    aligned, folder: folder, loopTicks: tick...tick, size: size, textRight: aligned.textRight
+                    aligned, folder: folder, loopTicks: tick...tick, size: size, textRight: aligned.textRight,
+                    inStrip: record.inStrip
                 ).theme
-                let run = try GlyphMomentRun(moment: aligned, theme: baked, size: size, textRight: aligned.textRight)
+                let run = try GlyphMomentRun(
+                    moment: aligned, theme: baked, size: size, textRight: aligned.textRight, inStrip: record.inStrip)
                 return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
             }
         }

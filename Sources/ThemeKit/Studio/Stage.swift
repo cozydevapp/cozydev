@@ -65,6 +65,12 @@ public struct StageRecord: Codable, Equatable {
 
     /// The judged view is a scene outside the terminal, which has no text: a shot's tool picture is drawn without one.
     public var isSurface: Bool { kind.map { $0 != SurfaceKind.terminal.rawValue } ?? false }
+
+    /// Whether the judged view shows a glyph theme in a strip, by its kind: a terminal and the panel do, whatever their
+    /// size; nil when the build does not say.
+    public var inStrip: Bool? {
+        kind.map { $0 == SurfaceKind.terminal.rawValue || $0 == SurfaceKind.panel.rawValue }
+    }
 }
 
 /// A capture asked for in a play: the scene's second it was asked at or after, and the folder the app named in its

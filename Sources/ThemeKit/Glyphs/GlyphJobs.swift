@@ -260,8 +260,8 @@ public enum GlyphJobs {
         }
         for set in sets {
             var pending = planned.filter { ($0.values, $0.order) == set }
-            // The theme's canvas is known only once it has run: the first bake is at the largest wanted (density 1 for
-            // a screen named for a whole view, which covers most views in it) and over every pending job's ticks, and
+            // The theme's canvas is known only once it has run: the first bake is at the largest wanted (density 1 where
+            // the screen is tried first for a whole view, which it covers most views in) and over every pending job's ticks, and
             // the jobs whose window shows its density are drawn on it; the next bakes are in the form it built.
             var built: GlyphCanvas?
             while !pending.isEmpty {
@@ -274,7 +274,7 @@ public enum GlyphJobs {
                     wanted = group.map { built.form == .screen && !$0.inStrip ? density : $0.wanted }.max()!
                 } else {
                     group = pending
-                    wanted = group.map { $0.form == .screen && !$0.inStrip ? 1 : $0.wanted }.max()!
+                    wanted = group.map { $0.order.first == .screen && !$0.inStrip ? 1 : $0.wanted }.max()!
                 }
                 let theme: GlyphTheme
                 do {

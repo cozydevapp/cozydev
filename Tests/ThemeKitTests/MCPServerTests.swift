@@ -434,7 +434,6 @@ import Testing
         #expect(refused)
     }
 
-    /// A glyph theme's look and clip take a moments file through the tool as on the command line, held to the root.
     /// A glyph theme's form and the window's text edge reach the tool from look, clip and what, so a judge working
     /// through the tools can see the screen form over a whole screen.
     @Test func aFormAndATextEdgeReachTheTool() throws {
@@ -453,6 +452,7 @@ import Testing
         }
     }
 
+    /// A glyph theme's look and clip take a moments file through the tool as on the command line, held to the root.
     @Test func aLooksAndAClipsMomentsFileReachTheTool() throws {
         let root = try Stub.checkout(named: "root")
         defer { Stub.remove(root) }

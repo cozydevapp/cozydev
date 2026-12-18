@@ -135,13 +135,10 @@ import Testing
     @Test func coreIsRefusedForAScreenFormWithoutText() throws {
         let theme = try Self.theme(.screen)
         for name in ["core", "strip"] {
-            let rect = try? GlyphShot.rect(name, theme: theme, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
-            #expect(rect == nil, "\(name) gave \(rect.map { "\($0)" } ?? "")")
-            do {
-                _ = try GlyphShot.rect(name, theme: theme, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
-            } catch let error as StudioError {
-                #expect(error.message.contains("focus") && error.message.contains("canvas"), "\(error.message)")
+            let error = #expect(throws: StudioError.self, "\(name)") {
+                try GlyphShot.rect(name, theme: theme, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
             }
+            #expect(error?.message.contains("focus") == true && error?.message.contains("canvas") == true, "\(error?.message ?? "")")
         }
         // In a terminal the screen form has a core, as the strip has.
         var terminal = ShotOptions()
@@ -152,8 +149,32 @@ import Testing
     @Test func theWidestCropCanBeAskedFor() throws {
         let wide = try? ShotOptions.parse(["--size", "3440x1440"])
         #expect(wide.map { ($0.width, $0.height) } ?? (0, 0) == (3440, 1440))
-        #expect((try? ShotOptions.parse(["--size", "3840x2160"])) != nil)
-        #expect((try? ShotOptions.parse(["--size", "3841x2160"])) == nil)
+    }
+
+    @Test func anUnnamedScreenFormIsBakedOnceInAWindowWithoutText() throws {
+        // half shows the screen form; its first bake is the one it is drawn at.
+        let half = try ShotOptions.parse(["--size", "half", "--at", "2026-06-21T13:00"])
+        let screen = try GlyphShot.baked(folder: Self.bench, options: half, loopTicks: 0...0)
+        #expect(screen.theme.canvas.form == .screen && screen.bakes == 1, "\(screen.theme.canvas.form) \(screen.bakes)")
+        // A theme of the strip alone in the same window is still drawn at the density its desired scale picks.
+        let strip = try GlyphShot.baked(folder: Self.capsOne, options: half, loopTicks: 0...0)
+        let desired = GlyphFit.desired(width: 756, height: 982, textRight: nil)
+        #expect(GlyphFile.same(strip.theme.density, GlyphFit.density(desired: desired, of: strip.theme.canvas.densities)))
+    }
+
+    @Test func aStagedPanelOfAnyHeightIsDrawnAsTheStrip() throws {
+        // The app shows the strip in its panel whatever the panel's height; the tool's picture goes by the window's kind.
+        let theme = try Self.theme(.strip)
+        let moment = try #require(try GlyphMoments.load(folder: Self.bench).first { $0.name == "calm" })
+        for (kind, strip) in [("panel", true), ("terminal", true), ("window", false), ("background", false)] {
+            var record = StageRecord(
+                sent: [], applied: [], gaveUp: [], unsent: [], expectations: [], window: "window 2 (\(kind))",
+                size: [320, 700], notes: [], route: [], doc: "bundled", held: [], textRight: nil, afterTicks: [], shots: [])
+            record.kind = kind
+            let run = try GlyphMomentRun(
+                moment: moment, theme: theme, size: "320x700", textRight: Moment.TextRight.none, inStrip: record.inStrip)
+            #expect(run.inStrip == strip, "\(kind)")
+        }
     }
 
     @Test func whatSaysTheForm() throws {

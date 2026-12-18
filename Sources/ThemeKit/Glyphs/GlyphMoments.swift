@@ -488,13 +488,13 @@ public enum GlyphMoments {
     /// form the window shows, at the density that form's view shows (`GlyphShot.bake`), with its source rows.
     static func baked(
         _ moment: Moment, folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, size: String? = nil,
-        textRight: Moment.TextRight? = nil, form: GlyphForm? = nil
+        textRight: Moment.TextRight? = nil, form: GlyphForm? = nil, inStrip: Bool? = nil
     ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
         let window = try window(moment, size: size, textRight: textRight)
         return try GlyphShot.bake(
             folder: folder, values: values, loopTicks: loopTicks, form: form ?? moment.form, width: window.width,
             height: window.height, textRight: window.textRight,
-            inStrip: GlyphShot.inStrip(width: window.width, height: window.height, text: window.textRight != nil),
+            inStrip: inStrip ?? GlyphShot.inStrip(width: window.width, height: window.height, text: window.textRight != nil),
             pixels: GlyphShot.scale)
     }
 }
@@ -520,8 +520,8 @@ final class GlyphMomentRun {
     let scene: GlyphScene
     let width: Int, height: Int
     let textRight: Double?
-    /// Whether the window is a terminal's or the panel's, in a strip (`GlyphShot.inStrip`): one with text, or the
-    /// panel's size.
+    /// Whether the window is a terminal's or the panel's, in a strip: as given (a staged window's kind), else by
+    /// `GlyphShot.inStrip`, one with text or the panel's size.
     let inStrip: Bool
     /// Each tick's seconds and the state after it.
     private(set) var samples: [(seconds: Double, state: [String])] = []
@@ -543,9 +543,11 @@ final class GlyphMomentRun {
     private var heldOn: Int?
     private var prepared = false
 
-    init(moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil) throws {
+    init(
+        moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil, inStrip: Bool? = nil
+    ) throws {
         (width, height, self.textRight) = try GlyphMoments.window(moment, size: size, textRight: textRight)
-        inStrip = GlyphShot.inStrip(width: width, height: height, text: self.textRight != nil)
+        self.inStrip = inStrip ?? GlyphShot.inStrip(width: width, height: height, text: self.textRight != nil)
         let plumbing = Plumbing(), calendar = Moments.calendar
         for word in Moments.header(moment) {
             plumbing.overrides.apply(try StudioRun.parse(word, calendar: calendar), at: plumbing.moment, calendar: calendar)
