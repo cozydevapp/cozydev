@@ -41,9 +41,9 @@
   {"name": "pond-night-panel-moved", "about": "the pond at night as a panel beside a window moved 200 pt there and back thirty times a second, its size kept, as a title-bar drag moves it",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
    "theme": "Themes/pond/pond.scene.bin", "beside": {"moves": 30}},
-  {"name": "pond-night-terminal-swarm-answer", "about": "the pond at night in the terminal window with one swarm asked for at 2 s, so that its answer (5.3 s later, for 5 s) lies inside the measured seconds; read the app's CPU beside WindowServer's, against the terminal alone",
+  {"name": "pond-night-terminal-swarm-answer", "about": "the pond at night in the terminal window with one swarm asked for at 2.5 s, so that its answer (5.3 s later, for 5 s) lies inside the measured seconds; read the app's CPU beside WindowServer's, against the terminal alone",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
-   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:swarm 600 asking"]},
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2.5:swarm 600 asking"]},
   {"name": "pond-night-terminal-swarm", "about": "the pond at night in the terminal window with two swarms asked for through the measured seconds: a glyph theme has no cap for the flies to leave, so they draw nothing, but their link runs beside the scene's through each gesture and flight; measured against the terminal alone",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
    "theme": "Themes/pond/pond.scene.bin", "remote": ["6.5:swarm 600 asking", "10.5:swarm 300 asking"]}
