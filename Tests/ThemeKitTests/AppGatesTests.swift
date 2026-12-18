@@ -253,7 +253,7 @@ import Testing
 
     @Test func aSaversAlarmSecondWithoutAFrameIsNotStill() {
         func line(_ t: Double, _ motion: String) -> String { "{\"t\": \(t), \"frames\": 0, \"gpu_ms\": 0.1, \"motion\": \"\(motion)\"}" }
-        let text = [line(4, "alarm"), line(5, "alarm")].joined(separator: "\n")
+        let text = (4...11).map { line(Double($0), "alarm") }.joined(separator: "\n")
         #expect(AppGates.summarize(stats: text, from: 3, seconds: 8, saving: "saver").why.isEmpty)
         #expect(AppGates.summarize(stats: text, from: 3, seconds: 8).why == [AppGates.wentStill])
     }
@@ -274,17 +274,13 @@ import Testing
         let idle = (1...12).map { line(Double($0) + 0.16, 0, "still") }
         #expect(AppGates.summarize(stats: idle.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
 
-        var hidden = moving
-        hidden[5] = line(6.16, 0, "hidden")
-        #expect(AppGates.summarize(stats: hidden.joined(separator: "\n"), from: 3, seconds: 8).why == ["the scene went still"])
-
         #expect(AppGates.summarize(stats: "", from: 3, seconds: 8).why == ["no scene stats"])
     }
 
     /// A moving scene that draws no frame the same as the last may go a second without one; that is the saving
-    /// measured, not a scene gone still (Codex's instruction reading 2, 2026-12-18, finding 1.4). A window in which no
-    /// second drew anything measures nothing, and is disturbed.
-    @Test func aMovingSecondWithoutAFrameIsNotStillButAWindowThatDrewNothingIs() {
+    /// measured, not a scene gone still (Codex's instruction reading 2, 2026-12-18, finding 1.4). A window in which
+    /// most seconds drew nothing tells a starved renderer no better than a scene at rest, and is disturbed.
+    @Test func aMovingSecondWithoutAFrameIsNotStillButAWindowThatMostlyDrewNothingIs() {
         func line(_ t: Double, _ frames: Int, _ motion: String) -> String {
             "{\"t\":\(t),\"window\":1,\"frames\":\(frames),\"gpu_ms\":\(Double(frames) * 0.4),\"motion\":\"\(motion)\",\"level\":\"full\"}"
         }
@@ -295,6 +291,9 @@ import Testing
 
         let nothing = (1...12).map { line(Double($0) + 0.16, 0, "moving") }
         #expect(AppGates.summarize(stats: nothing.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
+        var starved = (1...12).map { line(Double($0) + 0.16, 24, "moving") }
+        for i in 3...7 { starved[i] = line(Double(i + 1) + 0.16, 0, "moving") }
+        #expect(AppGates.summarize(stats: starved.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
     }
 
     /// A case file written before the panel's cases had a window beside reads as it did, and one that asks for it
@@ -437,7 +436,8 @@ import Testing
         let gate = try #require(try AppGates.known(file: file).first { $0.name == "pond-night-terminal-swarm-answer" })
         let swarms = (gate.remote ?? []).compactMap { item -> Double? in
             let parts = item.split(separator: ":", maxSplits: 1)
-            return parts.count == 2 && parts[1].hasPrefix("swarm ") ? Double(parts[0]) : nil
+            guard parts.count == 2, case .swarm = try? RemoteCommand.parse(String(parts[1])) else { return nil }
+            return Double(parts[0])
         }
         #expect(swarms.count == 1)
         let asked = try #require(swarms.first)
@@ -468,5 +468,30 @@ import Testing
             .init(name: "lost", this: AppGates.side([good]), against: AppGates.side([bad, bad])),
         ])
         #expect(AppGates.unmeasured(report) == ["lost"])
+    }
+
+    /// A run whose WindowServer or CPU reading was missing records 0 and stays undisturbed (the app's GPU is the
+    /// gate): its 0 is no reading, and is left out of those medians, never counted as a cost of nothing.
+    @Test func aMissingReadingIsLeftOutOfTheMediansNotCountedAsZero() {
+        func run(_ cpu: Double, _ ws: Double) -> GateRun {
+            GateRun(appGPU: 20, appCPU: cpu, windowServerGPU: ws, sceneGPU: 7, fps: 24, front: ["cozydev"], disturbed: false)
+        }
+        let side = AppGates.side([run(12, 60), run(0, 0), run(13, 0)])
+        #expect(side.windowServerMedian == 60 && side.cpuMedian == 12.5)
+        #expect(AppGates.side([run(0, 0)]).windowServerMedian == nil)
+    }
+
+    /// A scene writes no stats line while its window is hidden (SceneView stops the timer), so a window hidden for
+    /// part of the measured seconds leaves a gap and no hidden line to tell by: a window missing more than one
+    /// second's line is disturbed. Each window counts on its own, so a panel that hid while the terminal drew is seen.
+    @Test func aWindowWhoseStatsStopForSecondsIsDisturbed() {
+        func line(_ t: Double, window: Int) -> String {
+            "{\"t\":\(t),\"window\":\(window),\"frames\":24,\"gpu_ms\":9.6,\"motion\":\"moving\",\"level\":\"full\"}"
+        }
+        let whole = (1...12).map { line(Double($0) + 0.16, window: 1) }
+        let two = whole + (1...12).map { line(Double($0) + 0.16, window: 2) }
+        #expect(AppGates.summarize(stats: two.joined(separator: "\n"), from: 3, seconds: 8).why.isEmpty)
+        let gap = whole + (1...12).filter { !(6...8).contains($0) }.map { line(Double($0) + 0.16, window: 2) }
+        #expect(AppGates.summarize(stats: gap.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.statsGap])
     }
 }

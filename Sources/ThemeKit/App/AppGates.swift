@@ -368,7 +368,9 @@ public enum AppGates {
     /// so a rewording cannot part the two.
     static let wentStill = "the scene went still"
     /// Why a window in which the moving scene drew no frame at all measures nothing.
-    static let drewNothing = "the scene drew nothing"
+    static let drewNothing = "the scene drew no frame in most of the measured seconds"
+    /// Why a window with seconds missing from its stats measures what was not drawn: hidden for a while.
+    static let statsGap = "the scene wrote no stats for seconds (its window was hidden)"
 
     /// What a run says when the registry had no GPU time for the app's own process, before or after the window. The
     /// run writes it (with the pid after it) and the sitting's stop reads it by this start, so a rewording cannot
@@ -396,8 +398,13 @@ public enum AppGates {
 
     /// A checkout's runs and their medians over the undisturbed ones.
     static func side(_ runs: [GateRun]) -> GatesReport.Side {
+        // A missing CPU or WindowServer reading is written as 0 in an undisturbed run (`measure`): it is no reading,
+        // and stays out of its median.
         let kept = runs.filter { !$0.disturbed }
-        func of(_ values: [Double]) -> Double? { values.isEmpty ? nil : CostSitting.median(values) }
+        func of(_ values: [Double]) -> Double? {
+            let read = values.filter { $0 > 0 }
+            return read.isEmpty ? nil : CostSitting.median(read)
+        }
         return GatesReport.Side(runs: runs, median: median(runs), cpuMedian: of(kept.map(\.appCPU)),
             windowServerMedian: of(kept.map(\.windowServerGPU)))
     }
@@ -761,32 +768,40 @@ public enum AppGates {
     }
 
     /// The scene stats' lines with from < t <= from + seconds, as run.py's summarize took them: the median of gpu_ms
-    /// and of frames, and why the window cannot count: no stats line in it, a second the scene was held still or
-    /// hidden (an idle Mac stills the scene, and its low cost is no measure of the case), or no frame in any second.
+    /// and of frames, and why the window cannot count: no stats line in it, a second the scene was held still
+    /// (an idle Mac stills the scene, and its low cost is no measure of the case), a window missing seconds of lines
+    /// (hidden), or a moving scene without a frame in most of its seconds.
     static func summarize(stats text: String, from: Double, seconds: Double, saving: String = "full") -> (gpu: Double?, fps: Double?, why: [String]) {
         var gpu: [Double] = [], frames: [Double] = []
         var still = false
-        // Every second's motion was the scene's own movement: a window of them without a frame drew nothing. The
-        // saver's alarm may go a window without a frame as it is meant to.
-        var moving = true
+        // Seconds the scene moved and drew no frame: a few are frames skipped as the same as the last, most of the
+        // window a starved renderer or a scene that drew nothing, which no stats line tells apart. The saver's alarm
+        // may go without a frame as it is meant to, and is not counted.
+        var frameless = 0
+        // Each window's lines: a scene writes none while its window is hidden.
+        var lines: [Int: Int] = [:]
         for line in text.split(separator: "\n") {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                 let t = (json["t"] as? NSNumber)?.doubleValue, t > from, t <= from + seconds + 0.001
             else { continue }
             if let value = (json["gpu_ms"] as? NSNumber)?.doubleValue { gpu.append(value) }
             let motion = json["motion"] as? String
-            if !(motion?.hasPrefix("moving") ?? false) { moving = false }
+            lines[(json["window"] as? NSNumber)?.intValue ?? 0, default: 0] += 1
             if let value = (json["frames"] as? NSNumber)?.doubleValue {
                 frames.append(value)
                 // A second without a frame is still only where the stats give no motion to tell by: a moving scene
                 // may draw no frame that is the same as the last, and the saver's alarm redraws as it needs to.
                 if value == 0, motion == nil { still = true }
+                if value == 0, motion?.hasPrefix("moving") == true { frameless += 1 }
             }
-            // The scene's own word for the second: held still (an idle Mac, the pause key, the heat), hidden, or the
-            // alarm outside the saver, where it stands for the still image the full mode would not show.
-            if motion == "still" || motion == "hidden" || (motion == "alarm" && saving != "saver") { still = true }
+            // The scene's own word for the second: held still (an idle Mac, the pause key, the heat), or the alarm
+            // outside the saver, where it stands for the still image the full mode would not show.
+            if motion == "still" || (motion == "alarm" && saving != "saver") { still = true }
         }
-        let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : frames.allSatisfy { $0 == 0 } && moving ? [drewNothing] : []
+        let whole = Int(seconds.rounded(.down))
+        let gap = lines.values.contains { $0 < whole - 1 }
+        let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : gap ? [statsGap]
+            : frameless * 2 > frames.count ? [drewNothing] : []
         return (gpu.isEmpty ? nil : CostSitting.median(gpu), frames.isEmpty ? nil : CostSitting.median(frames), why)
     }
 
