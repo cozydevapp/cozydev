@@ -212,6 +212,18 @@ import Testing
         let folder = try Self.wide()
         let moment = try GlyphStudio.stagedMoment("named", folder: folder.url)
         #expect(moment.name == "named")
+        // A moment that names no form is linted against the form of the window stage judges.
+        #expect(try GlyphStudio.stagedMoment("terminal", folder: folder.url, window: .kind(.background)).name == "terminal")
+    }
+
+    /// The review of the fix: stage took a moment if any form would show it, so it played a moment on a terminal whose
+    /// strip can never show what it expects, which moments --lint refuses.
+    @Test func stageRefusesAMomentTheWindowsFormCannotShow() throws {
+        let folder = try Self.wide()
+        #expect(throws: StudioError.self) { try GlyphStudio.stagedMoment("terminal", folder: folder.url) }
+        #expect(throws: StudioError.self) {
+            try GlyphStudio.stagedMoment("terminal", folder: folder.url, window: .kind(.terminal))
+        }
     }
 
     @Test func aMomentNamingAFormTheThemeLacksFails() throws {
