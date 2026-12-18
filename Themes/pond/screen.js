@@ -9,9 +9,10 @@ const COMPOSITIONS = {};
 
 // A bed of pads grown from its root toward its tip: `count` pads at seeded places along the way, each within the bed's
 // half width at that share of the way (`halfWidth(t)`, t 0 at the root and 1 at the tip), smaller toward the tip, and
-// none lying more than a little over another, so the bed's edges are ragged and water shows between its pads. Root
-// first, the order they are drawn in.
-function bed(seed, root, tip, count, halfWidth) {
+// none lying more than a little over another, so the bed's edges are ragged and water shows between its pads; no pad
+// lies over the water `open` keeps clear ({x, y, r} each). Root first, the order they are drawn in. A bed that cannot
+// hold its count stops the bake rather than come out thinner than asked.
+function bed(seed, root, tip, count, halfWidth, open = []) {
   const r = mulberry(seed), out = [];
   const dx = tip[0] - root[0], dy = tip[1] - root[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
   for (let tries = 0; out.length < count && tries < 4000; tries++) {
@@ -19,18 +20,21 @@ function bed(seed, root, tip, count, halfWidth) {
     const pad = { x: root[0] + dx * t - uy * side, y: root[1] + dy * t + ux * side,
       r: Math.round((0.08 + (0.1 - 0.04 * t) * r()) * 1000) / 1000, n: Math.round(r() * TAU * 10) / 10 };
     if (out.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < 0.82 * (o.r + pad.r))) continue;
+    if (open.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < o.r + 0.6 * pad.r)) continue;
     out.push(pad);
   }
+  if (out.length < count) throw new Error("pond: a bed of " + count + " pads found room for " + out.length);
   return out;
 }
 
 // The diagonal pond. The lotus lies at (61 %, 38 %) on the tip of a spit of pads that grows in from the upper right
-// corner, the buds behind it; a smaller bed comes in from the lower left corner, and three lone pads lie far from
-// both. In front of the lotus the water opens down and to the left. The willow hangs over the left part, with a gap
-// where the sky shows in the water. The red koi swims a long S from the lower left past the lotus to under the spit
-// and comes back lower down; the gold a shorter bow the other way through the middle; the grey keeps deeper, in the
-// lower right quarter. The beds' outer edges are ragged and water opens inside them, so the diagonal does not read
-// as a stream.
+// corner, the buds behind it; a smaller bed comes in from the lower left corner along the bottom, bent away from the
+// spit's line, and three lone pads lie far from both and off that line. In front of the lotus the water opens down and
+// to the left. The willow hangs over the left part, with a gap where the sky shows in the water. The red koi swims a
+// long S from the lower left past the lotus to under the spit and comes back lower down; the gold a shorter bow the
+// other way through the middle; the grey keeps deeper, in the lower right quarter. The spit swells past its middle
+// and holds a pool of open water, the beds' outer edges are ragged and water opens inside them, so the diagonal does
+// not read as a stream.
 COMPOSITIONS.diagonal = (() => {
   const W = 7.2, H = 4.7;
   const lotus = { x: 0.61 * W, y: 0.38 * H, r: .125 };
@@ -40,12 +44,15 @@ COMPOSITIONS.diagonal = (() => {
     pads: [
       // The spit, from its root in the upper right corner to its tip under the lotus, root first so that the pads
       // nearer the lotus lie over those behind them; then the pad the lotus stands on.
-      ...bed(31, [7.05, .10], [lotus.x + .11, lotus.y - .06], 30, (t) => .14 + .72 * Math.pow(1 - t, 1.2)),
+      // Its half width swells again past its middle, and a pool of open water lies inside it nearer the root.
+      ...bed(31, [7.05, .10], [lotus.x + .11, lotus.y - .06], 30,
+        (t) => .14 + .62 * Math.pow(1 - t, 1.2) + .26 * Math.exp(-Math.pow((t - .55) / .14, 2)),
+        [{ x: 6.20, y: .62, r: .20 }]),
       { x: lotus.x - .02, y: lotus.y + .13, r: .17, n: 2.2 },
-      // The bed from the lower left corner, its tip toward the lotus.
-      ...bed(47, [.20, 4.55], [2.05, 3.40], 19, (t) => .16 + .55 * Math.pow(1 - t, 1.1)),
-      // Three alone in the open water.
-      { x: 2.96, y: 1.70, r: .10, n: 4.2 }, { x: 5.86, y: 3.36, r: .12, n: 1.3 }, { x: 3.32, y: 3.62, r: .085, n: 2.6 },
+      // The bed from the lower left corner, bent along the bottom away from the spit's line.
+      ...bed(47, [.15, 4.45], [2.40, 4.00], 19, (t) => .16 + .42 * Math.pow(1 - t, 1.1)),
+      // Three alone in the open water, off the line the spit points along.
+      { x: 1.80, y: 2.05, r: .10, n: 4.2 }, { x: 6.30, y: 2.50, r: .12, n: 1.3 }, { x: 3.32, y: 3.62, r: .085, n: 2.6 },
     ],
     lotus,
     buds: [{ x: lotus.x + .22, y: lotus.y - .16, r: .036 }, { x: lotus.x + .34, y: lotus.y - .02, r: .042 }],
