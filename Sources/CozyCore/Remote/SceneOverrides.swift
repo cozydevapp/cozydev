@@ -249,7 +249,7 @@ public struct SceneOverrides: Equatable, Sendable {
             self.hud = hud
             self.forcings = forcings
             return "reset"
-        case .status, .state, .front, .size, .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
+        case .status, .state, .front, .size, .move, .theme, .themeAdd, .themeMake, .themeShare, .config, .setting, .settings, .update, .dialog, .diskLook,
              .surface, .close, .closeNow:
             // The app answers these itself; nothing here changes.
             return ""

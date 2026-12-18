@@ -44,9 +44,12 @@ public struct GateCase: Codable, Equatable {
     public struct Beside: Codable, Equatable, Sendable {
         public var resizes: Double?
         public var panel: Bool?
-        public init(resizes: Double? = nil, panel: Bool? = nil) {
+        /// How often a second the window beside is moved there and back through the measured seconds, its size kept.
+        public var moves: Double?
+        public init(resizes: Double? = nil, panel: Bool? = nil, moves: Double? = nil) {
             self.resizes = resizes
             self.panel = panel
+            self.moves = moves
         }
     }
 
@@ -69,6 +72,21 @@ public struct GateCase: Codable, Equatable {
             return Resize(at: from + Double(k) / perSecond, word: "size \(width)x\(height)")
         }
     }
+
+    /// The `move` words the window beside is sent through the measured seconds from `from`: `perSecond` of them a
+    /// second, `moveBy` points to the left and back, so it ends where it began and never changes size. Leftwards,
+    /// because the panel stands right of that window with only a little screen to spare: moved right, the panel no
+    /// longer fits there and goes over to the left side, which no title-bar drag along one side does.
+    public static func moves(from: Double, seconds: Double, perSecond: Double) -> [Resize] {
+        guard perSecond > 0, seconds > 0, perSecond.isFinite, seconds.isFinite else { return [] }
+        let count = Int((seconds * perSecond).rounded(.down))
+        return (0..<count).map { k in
+            Resize(at: from + Double(k) / perSecond, word: "move \(k % 2 == 0 ? -moveBy : moveBy),0")
+        }
+    }
+
+    /// How far the window beside is moved there and back, in points: the 200 pt a resize's edge goes.
+    static let moveBy = 200
 
     /// The two sizes the window beside takes turns at, in points: a drag of its right edge by 200 pt.
     static let besideWidths = (narrow: (760, 600), wide: (960, 600))
@@ -229,8 +247,17 @@ public enum AppGates {
             if let resizes = gate.beside?.resizes, !(resizes.isFinite && resizes >= 0 && resizes <= 60) {
                 lines.append("\(name): beside's resizes \(Moments.plain(resizes)) is not 0 to 60 a second")
             }
+            if let moves = gate.beside?.moves, !(moves.isFinite && moves >= 0 && moves <= 60) {
+                lines.append("\(name): beside's moves \(Moments.plain(moves)) is not 0 to 60 a second")
+            }
             if gate.beside?.panel == false, (gate.beside?.resizes ?? 0) > 0 {
                 lines.append("\(name): beside resizes a window the scene is no panel of")
+            }
+            if gate.beside?.panel == false, (gate.beside?.moves ?? 0) > 0 {
+                lines.append("\(name): beside moves a window the scene is no panel of")
+            }
+            if (gate.beside?.resizes ?? 0) > 0, (gate.beside?.moves ?? 0) > 0 {
+                lines.append("\(name): beside moves and resizes its window, so neither is measured alone")
             }
             if let cover = gate.cover {
                 if !GateCover.modes.contains(cover) {
@@ -563,10 +590,11 @@ public enum AppGates {
         }
 
         // The panel is put beside the second app's window as soon as the measured app answers, and that window is
-        // resized through the measured seconds from a thread of its own.
+        // resized or moved through the measured seconds from a thread of its own.
         if let beside = beside, gate.beside?.panel != false {
             sent.enter()
             let resizes = GateCase.resizes(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.resizes ?? 0)
+                + GateCase.moves(from: gate.from, seconds: gate.seconds, perSecond: gate.beside?.moves ?? 0)
             Thread.detachNewThread {
                 defer { sent.leave() }
                 let word = "surface panel pid:\(beside.pid)"
@@ -634,13 +662,10 @@ public enum AppGates {
         let windowServerGPU = gpuPerSecond(pid: windowServer, before: gpuBefore, after: gpuAfter, span: span) ?? 0
         let cpu = cpuBefore.flatMap { b in cpuAfter.map { ($0 - b) / span * 100 } } ?? 0
         let scene = summarize(stats: (try? String(contentsOf: stats, encoding: .utf8)) ?? "", from: gate.from, seconds: gate.seconds, saving: saving)
-        // The window a panel follows is where its user works: that app in front is the case as meant, not a disturbance.
         let besidePid = gate.beside?.panel != false ? beside?.pid : nil
-        let ours = { (front: (name: String, pid: Int32?)) in
-            front.pid.map { $0 == pid || $0 == besidePid } ?? (front.name == "cozydev")
-        }
         var why: [String] = []
-        for front in [frontBefore, frontAfter] where !ours(front) {
+        for front in [frontBefore, frontAfter]
+        where !Self.inFrontAsMeant(gate, front: front.name, frontPid: front.pid, app: pid, beside: besidePid) {
             let line = "another app was in front: \(Printable.name(front.name))"
             if !why.contains(line) { why.append(line) }
         }
@@ -654,6 +679,18 @@ public enum AppGates {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(result).write(to: folder.appendingPathComponent("run.json"))
         return result
+    }
+
+    /// Whether the app in front is the one the case means there, so a run with it in front is not disturbed: the
+    /// measured app; the window a panel follows, where its user works; and the desktop's owner, Finder, for a case
+    /// that shows the scene as the background and closes the terminal, since no window of cozydev's is left to come
+    /// to the front. A front without a pid counts when it is named cozydev.
+    static func inFrontAsMeant(_ gate: GateCase, front name: String, frontPid: Int32?, app: Int32, beside: Int32?) -> Bool {
+        if let frontPid, frontPid == app || frontPid == beside { return true }
+        if frontPid == nil, name == "cozydev" { return true }
+        let words = (gate.remote ?? []).compactMap { $0.split(separator: ":", maxSplits: 1).last.map(String.init) }
+        let backgroundAlone = words.contains { $0.hasPrefix("surface background") } && words.contains("close now")
+        return backgroundAlone && name == "Finder"
     }
 
     /// Why a covered run is disturbed when its cover was not over the screen to the window's end.

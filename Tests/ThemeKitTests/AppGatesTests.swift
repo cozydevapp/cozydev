@@ -299,6 +299,56 @@ import Testing
         for moment in moments { #expect(throws: Never.self) { try RemoteCommand.parse(moment.word) } }
     }
 
+    /// The panel's move case shifts the window beside it there and back through the measured seconds, never resizing
+    /// it, so the panel follows a window whose size stays as a title-bar drag leaves it. It goes left first: moved
+    /// right, the window leaves its panel no room on the right, and the panel changes sides (seen in a run's window
+    /// list, 2026-12-18).
+    @Test func theWindowBesideIsMovedThereAndBackWithoutResizing() throws {
+        let moments = GateCase.moves(from: 3, seconds: 2, perSecond: 30)
+        #expect(moments.count == 60)
+        #expect(moments.allSatisfy { $0.at >= 3 && $0.at < 5 && $0.word.hasPrefix("move ") })
+        var dx = 0
+        for moment in moments {
+            guard case .move(let x, 0, nil) = try RemoteCommand.parse(moment.word) else {
+                Issue.record("\(moment.word) is no move along the screen"); continue
+            }
+            dx += x
+            #expect(dx == 0 || dx == -200, "the window wanders off, or to the right: \(dx) after \(moment.word)")
+        }
+        #expect(dx == 0)
+    }
+
+    /// A case that both resizes and moves the window beside would measure neither alone, and the control has no panel
+    /// to follow a move: both refused, as a resize of the control is.
+    @Test func aCaseThatMovesAndResizesOrMovesTheControlIsRefused() {
+        var both = caseA
+        both.name = "both"
+        both.beside = .init(resizes: 30, moves: 30)
+        var control = caseA
+        control.name = "control"
+        control.beside = .init(panel: false, moves: 30)
+        var moved = caseA
+        moved.beside = .init(moves: 30)
+        #expect(AppGates.problems([moved]) == [])
+        let lines = AppGates.problems([both, control])
+        #expect(lines.contains { $0.hasPrefix("both:") && $0.contains("moves and resizes") }, "\(lines)")
+        #expect(lines.contains { $0.hasPrefix("control:") && $0.contains("no panel") }, "\(lines)")
+    }
+
+    /// The background with the terminal closed leaves cozydev no window to bring to the front, so the desktop's
+    /// owner, Finder, stands there as the case means (sitting 6, 2026-12-18: every run was set aside for it). Finder
+    /// in front of a case that keeps the terminal is still a disturbance.
+    @Test func finderInFrontOfTheBackgroundWithoutTheTerminalIsTheCaseAsMeant() {
+        var background = caseA
+        background.remote = ["2:surface background 1", "3:close now"]
+        var terminal = caseA
+        terminal.remote = ["2:surface background 1"]
+        #expect(AppGates.inFrontAsMeant(background, front: "Finder", frontPid: 400, app: 100, beside: nil))
+        #expect(!AppGates.inFrontAsMeant(terminal, front: "Finder", frontPid: 400, app: 100, beside: nil))
+        #expect(!AppGates.inFrontAsMeant(background, front: "Safari", frontPid: 500, app: 100, beside: nil))
+        #expect(AppGates.inFrontAsMeant(terminal, front: "cozydev", frontPid: 100, app: 100, beside: nil))
+    }
+
     @Test func theSurfacesCasesAreAllRunnable() throws {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Samples/gates-surfaces.json")

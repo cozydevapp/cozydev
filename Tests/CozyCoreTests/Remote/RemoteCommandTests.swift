@@ -301,6 +301,16 @@ private func parse(_ line: String) throws -> RemoteCommand {
     #expect(try RemoteCommand.parse("size 4096x4096") == .size(width: 4096, height: 4096, window: nil))
 }
 
+/// `move` shifts a window by points and keeps its size, as a drag by the title bar does, so a panel's following of a
+/// move is measured apart from a resize; a shift off any screen, or one with nothing to shift, is refused.
+@Test func moveShiftsAWindowByPointsWithinAScreensReach() throws {
+    #expect(try RemoteCommand.parse("move 200,0") == .move(dx: 200, dy: 0, window: nil))
+    #expect(try RemoteCommand.parse("move -200,30 2") == .move(dx: -200, dy: 30, window: 2))
+    for bad in ["move", "move 200", "move 0,0", "move 200,0 0", "move 9000,0", "move a,b", "move 200,0 1 2"] {
+        #expect(throws: RemoteCommandError.self, "\(bad)") { try RemoteCommand.parse(bad) }
+    }
+}
+
 /// The remote takes the tenth fish, as `shot --signals fish=10` does: the scene shows up to ten.
 @Test func theTenthFishIsTaken() throws {
     #expect(try RemoteCommand.parse("fish 10") == .fish(10))

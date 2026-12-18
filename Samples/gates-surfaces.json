@@ -13,7 +13,7 @@
    "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface window corner"]},
   {"name": "pond-night-background", "about": "the pond at night as the background of the built-in screen, no terminal window",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
-   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background 1", "3:close"]},
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background 1", "3:close now"]},
   {"name": "pond-night-background-covered", "about": "the pond at night as the background, covered by the app's own terminal window zoomed to the screen",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
    "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background 1"], "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "performZoom:"}},
@@ -31,5 +31,11 @@
    "theme": "Themes/pond/pond.scene.bin", "remote": ["3:close now"], "beside": {"resizes": 0}},
   {"name": "pond-night-corner-alone", "about": "the pond at night in the window in the corner with the terminal window closed: one render, measured against the terminal alone",
    "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
-   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface window corner", "3:close now"]}
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface window corner", "3:close now"]},
+  {"name": "pond-night-panel-moved", "about": "the pond at night as a panel beside a window moved 200 pt there and back thirty times a second, its size kept, as a title-bar drag moves it",
+   "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "beside": {"moves": 30}},
+  {"name": "pond-night-terminal-swarm", "about": "the pond at night in the terminal window with two swarms asked for through the measured seconds: a glyph theme has no cap for the flies to leave, so they draw nothing, but their link runs beside the scene's through each gesture and flight; measured against the terminal alone",
+   "date": "2026-11-07T23:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["6.5:swarm 600 asking", "10.5:swarm 300 asking"]}
 ]

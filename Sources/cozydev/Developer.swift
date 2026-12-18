@@ -444,6 +444,7 @@ final class DeveloperTools {
         // Answered here, as `state` is: they act on a window, not on the scene.
         if command == .front { return front() }
         if case .size(let width, let height, let window) = command { return size(width: width, height: height, window: window) }
+        if case .move(let dx, let dy, let window) = command { return move(dx: dx, dy: dy, window: window) }
         // Answered before the overrides, as `state` is: the general path's refresh would redraw every layer.
         if case .frames(let count, let view) = command {
             return engine?.capture(frames: count, view: view) ?? "error: no scene: the windows show plain ink"
@@ -563,6 +564,24 @@ final class DeveloperTools {
             return "error: size: the window's scene is \(Int(now.width))x\(Int(now.height)) points, not \(width)x\(height)"
         }
         return "ok size \(width)x\(height) (window \(number))"
+    }
+
+    /// `move`: the window shifted `dx` points right and `dy` down with its size kept, as a drag by its title bar
+    /// moves it. A window in full screen stays where it is and says so.
+    private func move(dx: Int, dy: Int, window number: Int?) -> String {
+        guard let (number, view) = engine?.view(numbered: number, kind: number == nil ? .terminal : nil),
+              let window = view.window
+        else {
+            return "error: move: there is no window\(number.map { " \($0)" } ?? "")"
+        }
+        if let refusal = Self.notOrdinary(view, number: number, word: "move") { return refusal }
+        if window.styleMask.contains(.fullScreen) { return "error: move: the window is full screen" }
+        let size = window.frame.size
+        window.setFrameOrigin(NSPoint(x: window.frame.origin.x + CGFloat(dx), y: window.frame.origin.y - CGFloat(dy)))
+        // A window moved by the remote was not left there by hand: its frame is not kept for the next start.
+        (window.delegate as? SceneWindowSurface)?.frameLaidByTheApp()
+        guard window.frame.size == size else { return "error: move: the window changed its size as it moved" }
+        return "ok move \(dx),\(dy) (window \(number))"
     }
 
     /// The refusal of a word that acts on an ordinary window, for a view whose surface is none: a panel or a

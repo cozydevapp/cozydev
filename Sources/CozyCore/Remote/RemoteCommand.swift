@@ -135,6 +135,9 @@ public enum RemoteCommand: Equatable, Sendable {
     /// The window's scene made `width` × `height` points, from the window's own minimum to `largestSide` a side: the
     /// window `window` names, or the one with the lowest number.
     case size(width: Int, height: Int, window: Int?)
+    /// The window shifted `dx` points right and `dy` down, its size kept, as a drag by its title bar moves it: the
+    /// window `window` names, or the one with the lowest number.
+    case move(dx: Int, dy: Int, window: Int?)
     /// A word that changes nothing in the scene, named so a recipe's expectation can count from its step (`after`).
     case mark(String)
     /// A number a glyph theme asks pinned by its name (one of `SceneSignals.pinned`), or nil for `number <name> off`:
@@ -276,6 +279,7 @@ public enum RemoteCommand: Equatable, Sendable {
         frames <1-\(CapturedFrame.most)> [<view>]               the next n frames the lowest-numbered view shows, or the view named by its number or kind (terminal, window, panel, background), kept with a row each in the app's state folder
         front                                 the app comes to the front with its window
         size <w>x<h> [<window>]               the window's scene that many points (\(smallestSize.width)x\(smallestSize.height) to \(largestSide) a side); the lowest-numbered window unless named
+        move <dx>,<dy> [<window>]             the window shifted that many points right and down, its size kept, as a title-bar drag moves it; the lowest-numbered window unless named
         theme <id>                            every window shows the bundled theme with that id (lighthouse, deepwood, ...), as the menu's Themes does
         theme add <absolute path>             the file taken into the themes folder with no question, and shown
         theme make                            the work folder set up and a tab opened there that starts the studio, as the menu's Make Your Own Theme… does
@@ -528,6 +532,24 @@ public enum RemoteCommand: Equatable, Sendable {
                 window = n
             }
             return .size(width: width, height: height, window: window)
+        case "move":
+            let reach = largestSide
+            let what = "<dx>,<dy> in points, right and down, from -\(reach) to \(reach) and not both 0"
+            guard (1...2).contains(rest.count) else { throw RemoteCommandError("move takes \(what), and a window's number") }
+            let shift = rest[0].split(separator: ",", omittingEmptySubsequences: false).map { Int($0) }
+            guard shift.count == 2, let dx = shift[0], let dy = shift[1], (-reach...reach).contains(dx),
+                (-reach...reach).contains(dy), dx != 0 || dy != 0
+            else {
+                throw RemoteCommandError("move: \(rest[0]) is not \(what)")
+            }
+            var window: Int?
+            if rest.count == 2 {
+                guard let n = Int(rest[1]), n >= 1 else {
+                    throw RemoteCommandError("move: \(rest[1]) is not a window's number, 1 or more")
+                }
+                window = n
+            }
+            return .move(dx: dx, dy: dy, window: window)
         case "theme" where rest.count > 1 && rest[0] == "add":
             // The rest of the line after `add` is the path, so it may hold spaces.
             let afterName = line.drop(while: \.isWhitespace).dropFirst(name.count)
