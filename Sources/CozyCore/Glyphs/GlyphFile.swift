@@ -35,8 +35,10 @@ public enum GlyphFile {
     public static let magic: [UInt8] = Array("CZG2".utf8)
     public static let format = 2
 
-    /// Whether the data begins as a glyph file does.
-    public static func isGlyphFile(_ data: Data) -> Bool { data.prefix(4).elementsEqual(magic) }
+    /// Whether the data begins as a glyph file does: a theme's one form (`CZG2`) or its forms (`CZGF`, `GlyphForms`).
+    public static func isGlyphFile(_ data: Data) -> Bool {
+        data.prefix(4).elementsEqual(magic) || data.prefix(4).elementsEqual(formsMagic)
+    }
 
     // MARK: Reading
 
@@ -78,7 +80,11 @@ public enum GlyphFile {
     /// (four densities on the largest screen canvas); the head's own densities and canvas hold it to less once they
     /// are read.
     private static func headSlice(_ data: Data) throws -> Data {
-        guard isGlyphFile(data) else { throw GlyphFileError("not a glyph theme: it does not begin with CZG2") }
+        guard data.prefix(4).elementsEqual(magic) else {
+            throw GlyphFileError(data.prefix(4).elementsEqual(formsMagic)
+                ? "the file holds a theme's forms, and each is read from its own part"
+                : "not a glyph theme: it does not begin with CZG2")
+        }
         let start = data.startIndex
         guard data.count >= 8 else { throw GlyphFileError("the file ends inside the head's length") }
         let length = (4..<8).reduce(0) { $0 | Int(data[start + $1]) << (8 * ($1 - 4)) }
@@ -100,6 +106,12 @@ public enum GlyphFile {
         let list = canvas.has("densities") ? try canvas.doubles("densities") : [1]
         if let problem = densityProblem(list, columns: columns, rows: rows) { throw GlyphFileError(problem) }
         return (list, GlyphCaps.area(of: GlyphCanvas(columns: columns, rows: rows, anchor: .bottom, form: form)))
+    }
+
+    /// The form a file's canvas says it is, from its head alone.
+    static func canvasForm(of data: Data) throws -> GlyphForm {
+        let canvas = try GlyphHead(json(headSlice(data))["canvas"], at: "head: canvas", keys: [], open: true)
+        return canvas.has("form") ? try canvas.choice("form", GlyphForm.self) : .strip
     }
 
     /// A head's densities and its canvas's area factor, and the head held to the cap they give it: a file's and a

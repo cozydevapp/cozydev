@@ -109,15 +109,10 @@ public enum SceneFile {
         public let pinned: Bool
     }
 
-    /// The cap a glyph file is read under: that of the densities its head lists, told from its first bytes; for a head
-    /// that cannot be judged, a file of one density's, and the reader then says what is wrong with it.
-    public static func glyphLimit(of file: URL) -> Int {
-        let most = 8 + GlyphCaps.headBytes(for: Array(repeating: 1, count: GlyphCaps.densities))
-        guard let head = PlainFile.head(file, count: most, followsLinks: true),
-            let limit = try? GlyphFile.fileLimit(ofHead: head)
-        else { return GlyphCaps.fileBytes }
-        return limit
-    }
+    /// The cap a glyph file is read under (`GlyphFile.fileLimit(of:)`): that of the densities and canvas its head
+    /// gives, each head read by its length; for a file of forms its table and every part's cap together; for a file
+    /// whose cap cannot be told, a file of one density's, and the reader then says what is wrong with it.
+    public static func glyphLimit(of file: URL) -> Int { GlyphFile.fileLimit(of: file) }
 
     /// An entry's bytes by the way its kind is read: an own theme's never through a link, a bundled one's as before.
     public static func read(_ entry: ThemeEntry) throws -> Data {
