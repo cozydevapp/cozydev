@@ -52,15 +52,19 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// The follows the frame asked the view's `GlyphFollowing` (R24): one a follow of each entry that showed, a parts
     /// layer's `count` and `pick` left to its player and today's pairs to the moment (F13).
     public var follows: Int
+    /// The particles the frame's grid particles fields were walked with, each field's count as the world moved it in
+    /// the density drawn, held to its canvas's cap; those that fall off the grid among them.
+    public var particles: Int
 
     public init(
         passes: Int = 0, richMarks: Bool = false, glowPasses: Int = 0, lightTextures: Bool = false, freeDraws: Int = 0,
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
         characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
         toneEmits: Int = 0, marksAfter: Int = 0, afterTexture: Bool = false, toneGathers: Int = 0,
-        toneGatherTextures: Bool = false, follows: Int = 0
+        toneGatherTextures: Bool = false, follows: Int = 0, particles: Int = 0
     ) {
         self.follows = follows
+        self.particles = particles
         self.passes = passes
         self.richMarks = richMarks
         self.glowPasses = glowPasses
@@ -117,6 +121,10 @@ public final class GlyphScene: SceneSelfDrawing {
     /// glow and something to feed it; the gather's pass, timed by itself (R10), in a theme with a cloud in
     /// characters; and in a toned theme the tone grid's pass and, with a cloud in tone, the gather to tone, each timed
     /// by itself (R13).
+    /// The most `timedPasses` any glyph scene reports: a timer made once for a content whose scene may change has room
+    /// for any theme's passes.
+    public static var mostTimedPasses: Int { GlyphLight.mostPasses + 3 }
+
     public var timedPasses: Int {
         (Self.feedsGlow(traits, theme.glow) ? GlyphLight.mostPasses : 0) + (traits.charClouds.isEmpty ? 0 : 1)
             + (traits.tone ? 1 : 0) + (traits.toneClouds.isEmpty ? 0 : 1)
@@ -182,6 +190,8 @@ public final class GlyphScene: SceneSelfDrawing {
     private var particlePlaces: [UInt32] = []
     /// A particles field's points with their looks, for one that fades, trails, turns or sways.
     private var particlePoints: [SIMD2<UInt32>] = []
+    /// The particles the frame being encoded has walked, for its stats.
+    private var particlesWalked = 0
     /// The buffers a grid field's places go to the shader in when they are more than `setVertexBytes` takes. Internal
     /// for the tests.
     let placeBuffers = PlaceBuffers()
@@ -757,11 +767,12 @@ public final class GlyphScene: SceneSelfDrawing {
         state.conditions = read
         // A density read since the last frame is taken here, at the top of the frame, as `encodeFrame` takes it.
         densities.drain()
-        let drawn = choose(frame)
+        let pixels = state.pixels ?? pixelsPerPoint
+        let drawn = choose(frame, pixelsPerPoint: pixels)
         guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
         // A still frame is drawn again when a resize passes a step of the scale, as its cells are laid anew, and when
         // the density its window wants lands.
-        let fit = grid(for: frame, pixelsPerPoint: state.pixels ?? pixelsPerPoint, drawn: drawn).fit
+        let fit = grid(for: frame, pixelsPerPoint: pixels, drawn: drawn).fit
         var hasher = Hasher()
         hasher.combine(fit.scale)
         hasher.combine(fit.density)
@@ -806,8 +817,9 @@ public final class GlyphScene: SceneSelfDrawing {
     static func fieldKey(entry: Int, _ index: Int) -> Int { -1 - (entry << 8 | min(max(index, 0), 255)) }
 
     /// A layer follow's value held to its target's values (R24): a share 0…1 for `cover`, `lift`, `front` and `points`,
-    /// a strength 0…4 for `emit`, `light` and `gloss`, and for `column` and `row` a whole number of the theme's cells
-    /// within its columns or rows; a value that is not finite is its lowest.
+    /// a strength 0…4 for `emit`, `light` and `gloss`, for `count` and `pick` a strip canvas's cells times the canvas's
+    /// area, and for `column` and `row` a whole number of the theme's cells within its columns or rows, held to its
+    /// form's cap; a value that is not finite is its lowest.
     static func held(_ value: Double, _ what: GlyphFollowTarget, canvas: GlyphCanvas) -> Double {
         func bounded(_ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
@@ -815,12 +827,13 @@ public final class GlyphScene: SceneSelfDrawing {
         switch what {
         case .cover, .lift, .front, .points: return bounded(0...1)
         case .emit, .light, .gloss: return bounded(0...4)
-        case .count, .pick: return bounded(0...Double(GlyphCaps.columns * GlyphCaps.rows)).rounded()
+        case .count, .pick:
+            return bounded(0...Double(GlyphCaps.columns * GlyphCaps.rows) * GlyphCaps.area(of: canvas)).rounded()
         case .column:
-            let most = Double(min(max(canvas.columns, 0), GlyphCaps.columns))
+            let most = Double(min(max(canvas.columns, 0), GlyphCaps.canvas(for: canvas.form).columns))
             return value.isFinite ? min(max(value, -most), most).rounded() : 0
         case .row:
-            let most = Double(min(max(canvas.rows, 0), GlyphCaps.rows))
+            let most = Double(min(max(canvas.rows, 0), GlyphCaps.canvas(for: canvas.form).rows))
             return value.isFinite ? min(max(value, -most), most).rounded() : 0
         }
     }
@@ -932,6 +945,9 @@ public final class GlyphScene: SceneSelfDrawing {
         densities.onLanded = redraw
     }
 
+    /// The views this scene keeps a state for, for the tests.
+    var viewsKept: Set<Int> { Set(views.keys) }
+
     public func viewClosed(_ view: Int) {
         views[view] = nil
         densities.viewClosed(view)
@@ -939,6 +955,14 @@ public final class GlyphScene: SceneSelfDrawing {
 
     public func worldChanged() {
         momentIsStale = true
+    }
+
+    /// What the person's look sets per part of the day, as the engine last handed it; kept, though nothing a glyph
+    /// scene draws reads it yet.
+    public private(set) var tune: SceneTune?
+
+    public func tuned(_ tune: SceneTune) {
+        self.tune = tune
     }
 
     // MARK: What it shows
@@ -1065,15 +1089,22 @@ public final class GlyphScene: SceneSelfDrawing {
     /// density drawn (R6: the scale is a step of the density drawn).
     private func grid(for frame: SceneFrame, pixelsPerPoint: Double, drawn: Double) -> GlyphGrid {
         GlyphGrid(
-            width: frame.width, height: frame.height, textRight: frame.textRight, canvas: theme.canvas,
-            pixelsPerPoint: pixelsPerPoint, drawn: drawn)
+            width: frame.width, height: frame.height, textRight: frame.textRight, inStrip: frame.inStrip,
+            canvas: theme.canvas, pixelsPerPoint: pixelsPerPoint, drawn: drawn)
     }
 
-    /// The density the frame's window wants: the densest of the canvas's not over its desired scale (Task 1), among
-    /// those a density may be; the scene's own when the canvas lists none of them.
-    private func wanted(_ frame: SceneFrame) -> Double {
+    /// The density the frame's window wants on a screen of `pixelsPerPoint`: a screen canvas outside a strip the one
+    /// it covers the view in (`GlyphFit.cover`), any other canvas the densest of its own not over the window's desired
+    /// scale (Task 1), among those a density may be; the scene's own when the canvas lists none of them.
+    private func wanted(_ frame: SceneFrame, pixelsPerPoint: Double) -> Double {
         let listed = theme.canvas.densities.filter { $0.isFinite && $0 >= 1 && $0 <= GlyphCaps.densest }
         guard !listed.isEmpty else { return density }
+        if theme.canvas.form == .screen && !frame.inStrip {
+            return GlyphFit.cover(
+                width: Double(frame.width), height: Double(frame.height), canvas: theme.canvas,
+                pixelsPerPoint: pixelsPerPoint
+            ).density
+        }
         let desired = GlyphFit.desired(
             width: Double(frame.width), height: Double(frame.height), textRight: frame.textRight)
         return GlyphFit.density(desired: desired, of: listed)
@@ -1081,8 +1112,9 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// The density the frame's view draws (`GlyphDensities.choose`), the wanted one asked for.
     @discardableResult
-    private func choose(_ frame: SceneFrame) -> Double {
-        densities.choose(view: frame.view, wanted: wanted(frame))?.number ?? densities.drawn(by: frame.view)
+    private func choose(_ frame: SceneFrame, pixelsPerPoint: Double) -> Double {
+        densities.choose(view: frame.view, wanted: wanted(frame, pixelsPerPoint: pixelsPerPoint))?.number
+            ?? densities.drawn(by: frame.view)
     }
 
     private func viewState(_ view: Int) -> ViewState {
@@ -1103,8 +1135,11 @@ public final class GlyphScene: SceneSelfDrawing {
         // A density read since the last frame is taken at the top of this one, never within it; the frame then
         // draws one density throughout.
         densities.drain()
-        let drawing = densities.choose(view: frame.view, wanted: wanted(frame)) ?? first
+        // The target's pixels a point, which the density a screen canvas wants is counted in.
+        let pixels = Double(target.width) / Double(max(frame.width, 1))
+        let drawing = densities.choose(view: frame.view, wanted: wanted(frame, pixelsPerPoint: pixels)) ?? first
         let traits = drawing.traits, pipelines = drawing.pipelines, cells = drawing.cells, runs = drawing.runs
+        particlesWalked = 0
         let moment = moment(for: frame)
         let state = viewState(frame.view)
         let read = conditions(moment, frame)
@@ -1121,7 +1156,6 @@ public final class GlyphScene: SceneSelfDrawing {
 
         // The grid once, for the target's pixels a point; every pass reads the window, the cell, the fade and the
         // pixels a theme point from it.
-        let pixels = Double(target.width) / Double(max(frame.width, 1))
         state.pixels = pixels
         let grid = grid(for: frame, pixelsPerPoint: pixels, drawn: drawing.number)
         guard grid.columns > 0, grid.rows > 0 else {
@@ -1146,9 +1180,7 @@ public final class GlyphScene: SceneSelfDrawing {
             canvas: SIMD2(Int32(grid.canvasColumn), Int32(grid.canvasRow)),
             grid: SIMD2(Float(grid.columns), Float(grid.rows)))
 
-        // Where the fade begins and how wide it is, as the fade and the glow weigh a cell by it.
-        let span = SIMD4(
-            Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
+        let span = Self.fadeSpan(grid)
 
         // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it. Its
         // points, its gathered cells and its glow are all posed by it.
@@ -1284,7 +1316,7 @@ public final class GlyphScene: SceneSelfDrawing {
                     case .waves(let waves):
                         GlyphFields.waves(
                             waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid,
-                            into: &wavesUniforms)
+                            canvas: theme.canvas, into: &wavesUniforms)
                         encoder.setRenderPipelineState(pipelines.waves)
                         wavesUniforms.withUnsafeBytes {
                             encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
@@ -1366,7 +1398,9 @@ public final class GlyphScene: SceneSelfDrawing {
                     pipelines: pipelines, buffer: buffer, into: encoder)
             }
             // The fade, over the columns that start left of the scene's area.
-            let fading = min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / grid.cellWidth).rounded(.up))))
+            // A screen canvas drawn over the whole view has no fade, and its cells may begin left of the view.
+            let fading = grid.fade > 0
+                ? min(grid.columns, max(0, Int(((grid.sceneLeft - grid.left) / grid.cellWidth).rounded(.up)))) : 0
             if fading > 0 {
                 var fade = Fade(
                     ink0: SIMD4(Float(clear.red), Float(clear.green), Float(clear.blue), 1), span: span,
@@ -1458,7 +1492,7 @@ public final class GlyphScene: SceneSelfDrawing {
             toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits,
             marksAfter: marked.after ? 1 : 0, afterTexture: textures.after != nil,
             toneGathers: toneGathered == nil ? 0 : 1, toneGatherTextures: textures.toneGather != nil,
-            follows: state.followsAsked)
+            follows: state.followsAsked, particles: particlesWalked)
         return buffer
     }
 
@@ -1621,19 +1655,21 @@ public final class GlyphScene: SceneSelfDrawing {
         _ field: GlyphParticles, entry: Int, moment: Moment, followed: [String: Double], grid: GlyphGrid,
         pipelines: Pipelines, buffer: MTLCommandBuffer, into encoder: MTLRenderCommandEncoder
     ) {
-        // Bounded before it is made a whole number; the walk bounds it again to the density's cap.
+        // Bounded to its canvas's cap before it is made a whole number; the walk bounds it again to the density's.
+        let area = GlyphCaps.area(of: theme.canvas)
         let count = followed["count"].flatMap {
-            $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.particles)).rounded()) : nil
+            $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.particles(at: 1, area: area))).rounded()) : nil
         } ?? field.count
+        particlesWalked += GlyphFields.walked(count: count, density: grid.fit.density, area: area)
         if field.animated, let pipeline = pipelines.particlesLook {
             encodeParticlePoints(
                 field, count: count, speed: followed["velocity"] ?? 1, entry: entry, moment: moment, grid: grid,
-                pipeline: pipeline, buffer: buffer, into: encoder)
+                area: area, pipeline: pipeline, buffer: buffer, into: encoder)
             return
         }
         GlyphFields.particles(
             field, count: count, speed: followed["velocity"] ?? 1, salt: entry, tick: moment.tick, grid: grid,
-            into: &particlePlaces)
+            area: area, into: &particlePlaces)
         guard !particlePlaces.isEmpty else { return }
         var look = GlyphFields.particleLook(field, grid: grid)
         encoder.setRenderPipelineState(pipelines.particles)
@@ -1647,11 +1683,12 @@ public final class GlyphScene: SceneSelfDrawing {
     /// A particles field that fades, trails, turns or sways into the cells' pass: a point a place, its ink laid over by
     /// how much it shows.
     private func encodeParticlePoints(
-        _ field: GlyphParticles, count: Int, speed: Double, entry: Int, moment: Moment, grid: GlyphGrid,
+        _ field: GlyphParticles, count: Int, speed: Double, entry: Int, moment: Moment, grid: GlyphGrid, area: Double,
         pipeline: MTLRenderPipelineState, buffer: MTLCommandBuffer, into encoder: MTLRenderCommandEncoder
     ) {
         GlyphFields.particlePoints(
-            field, count: count, speed: speed, salt: entry, tick: moment.tick, grid: grid, into: &particlePoints)
+            field, count: count, speed: speed, salt: entry, tick: moment.tick, grid: grid, area: area,
+            into: &particlePoints)
         guard !particlePoints.isEmpty else { return }
         var look = GlyphFields.particleLook(field, grid: grid)
         encoder.setRenderPipelineState(pipeline)
@@ -1669,7 +1706,7 @@ public final class GlyphScene: SceneSelfDrawing {
         _ state: ViewState, frame: SceneFrame, grid: GlyphGrid, tones toneLayers: GlyphTones.Layers?, device: MTLDevice
     ) -> CellTextures {
         if let made = state.cells, made.width == frame.width, made.height == frame.height,
-            made.textRight == frame.textRight, made.grid.fit == grid.fit
+            made.textRight == frame.textRight, made.grid == grid
         {
             return made
         }
@@ -2018,5 +2055,17 @@ public final class GlyphScene: SceneSelfDrawing {
             }
         }
         return (count, cloudCount)
+    }
+}
+
+extension GlyphScene {
+    /// Where the fade begins and how wide it is, as the fade, the glow's lit pass and a free mark weigh a cell by it
+    /// (`glyphFadeWeight`): x the grid's left edge, y where the fade begins, z its width, w a cell's width. A grid with
+    /// no fade (a screen canvas's) weighs every cell whole: the fade is laid far to the left, one point wide.
+    static func fadeSpan(_ grid: GlyphGrid) -> SIMD4<Float> {
+        guard grid.fade > 0 else {
+            return SIMD4(Float(grid.left), -Float.greatestFiniteMagnitude / 2, 1, Float(grid.cellWidth))
+        }
+        return SIMD4(Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
     }
 }

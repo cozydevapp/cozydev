@@ -94,11 +94,16 @@ public struct SceneFrame: Sendable {
     /// The text's right edge in points from the layer's left edge, or nil when nobody said. It stays in points on
     /// a coarse layer, whose draws scale it.
     public let textRight: Double?
+    /// Whether the frame's view is a terminal window or the panel, whose scene keeps to the strip right of the text,
+    /// and not a surface the scene has to itself (a background, a window of its own). Unless given it is a terminal's,
+    /// as the studio's and the tests' frames are. It does not go by `textRight`, which a terminal's view lacks until its
+    /// first layout.
+    public let inStrip: Bool
 
     public init(
         width: Int, height: Int, time: TimeInterval, date: Date, still: Bool, light: Bool, view: Int = 0,
         signals: SceneSignals = SceneSignals(), coarse: Bool = false, directorStill: Bool? = nil, everyday: Bool = false,
-        textRight: Double? = nil, everydayCanReturn: Bool = false
+        textRight: Double? = nil, everydayCanReturn: Bool = false, inStrip: Bool = true
     ) {
         self.width = width
         self.height = height
@@ -113,6 +118,7 @@ public struct SceneFrame: Sendable {
         self.everyday = everyday
         self.everydayCanReturn = everydayCanReturn
         self.textRight = textRight
+        self.inStrip = inStrip
     }
 }
 

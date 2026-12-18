@@ -69,12 +69,14 @@ extension MCPServer {
         case "look":
             try value("moment")
             if let moments { line += ["--moments", moments.path] }
-            try value("size"); try number("time"); try integer("tick"); try value("zoom"); try flag("map")
+            try value("size"); try value("textRight", "text-right"); try value("form")
+            try number("time"); try integer("tick"); try value("zoom"); try flag("map")
             try values("values", "value")
         case "clip":
             try value("moment")
             if let moments { line += ["--moments", moments.path] }
-            try value("size"); try number("from"); try number("to"); try integer("every")
+            try value("size"); try value("textRight", "text-right"); try value("form")
+            try number("from"); try number("to"); try integer("every")
             try value("region"); try integer("around"); try integer("sheets"); try values("values", "value")
         case "jobs":
             if let jobs { line.append(jobs.path) }
@@ -86,7 +88,8 @@ extension MCPServer {
             try flag("drift"); try flag("sizes"); try flag("contact"); try number("from"); try number("to")
             try values("values", "value")
         case "what":
-            try value("moment"); try value("size"); try number("time"); try integer("tick"); try value("at"); try value("row")
+            try value("moment"); try value("size"); try value("textRight", "text-right"); try value("form")
+            try number("time"); try integer("tick"); try value("at"); try value("row")
             try value("rests"); try value("pixels")
             if let moments { line += ["--moments", moments.path] }
             try values("values", "value")

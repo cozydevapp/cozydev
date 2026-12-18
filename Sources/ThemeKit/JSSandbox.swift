@@ -27,16 +27,21 @@ public struct JSBudget: Sendable {
         self.bytes = bytes
     }
 
-    /// The budget for a run of a denser density: its ticks, heap, seconds and the bytes it hands out times `factor`
-    /// (a density's square), each rounded up; the stack as it was. The factor is held to 1...16 (density 4's square),
-    /// 1 when it is not finite, so no budget is made smaller or overflows.
+    /// The budget for a run of a denser density or a larger canvas: its ticks, heap, seconds and the bytes it hands
+    /// out times `factor` (a density's square times the canvas's area), each rounded up; the stack as it was. The
+    /// factor is held to 1...96 (density 4's square on a screen canvas of area 6), 1 when it is not finite, so no
+    /// budget is made smaller or overflows. The heap is held to `largestHeap` however large the factor (a budget
+    /// already over it keeps its own), so it stays a guard on a Mac of 16 GB.
     public func scaled(by factor: Double) -> JSBudget {
-        let f = factor.isFinite ? min(max(factor, 1), 16) : 1
+        let f = factor.isFinite ? min(max(factor, 1), 96) : 1
         func times(_ n: Int) -> Int { Int((Double(n) * f).rounded(.up)) }
         return JSBudget(
-            interruptTicks: times(interruptTicks), heapBytes: times(heapBytes), stackBytes: stackBytes,
-            seconds: seconds * f, bytes: times(bytes))
+            interruptTicks: times(interruptTicks), heapBytes: min(times(heapBytes), max(heapBytes, Self.largestHeap)),
+            stackBytes: stackBytes, seconds: seconds * f, bytes: times(bytes))
     }
+
+    /// The most heap a scaled budget gives a run: 6 GB.
+    public static let largestHeap = 6_000_000_000
 
     /// What a glyph bake may spend: twice what the probe's pond spent, drawn whole and held (5 861 frames, 2.1 million
     /// cells: 253 312 ticks, 95 s and a heap of 724 MB on a MacBook on mains), each rounded up to two figures.

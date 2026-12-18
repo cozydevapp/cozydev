@@ -75,7 +75,6 @@ public enum AppCommands {
             }
             surfaceWord = word
         }
-        let shownSize = surfaceWord.flatMap { surfaceSize($0) }
         if theme == nil, !values.isEmpty { throw StudioError("app start: --bundled takes no --value") }
         if theme != nil, cut { throw StudioError("app start: --cut goes with --bundled") }
         let folder = try AppFolder(name: name, root: root)
@@ -109,7 +108,7 @@ public enum AppCommands {
             let (_, scene) = try Origin.baking(sceneFile) {
                 let report = try Bake.bake(
                     folder: themeFolder, values: values, out: sceneFile, densities: glyphs ? densities : nil,
-                    shown: glyphs ? shownSize.map { desired(size: $0, surface: true) } ?? desired(size: size) : nil)
+                    shown: glyphs ? shown(size: size, surface: surfaceWord) : nil)
                 baked = (report.densities, report.listed)
                 return URL(fileURLWithPath: report.outputPath)
             }
@@ -219,6 +218,27 @@ public enum AppCommands {
         return try output(
             Output(name: name, status: "started", pid: pid, socket: folder.socket, folder: folder.url.path, digest: sceneDigest),
             lines.joined(separator: "\n"), origin: origin)
+    }
+
+    /// The density each form of a glyph theme is baked for by an app started on a window of `size` points and the
+    /// surface `surface`: the strip's from the desired scale of the surface's view (of the window's without one), as
+    /// it always was; the screen's from the scale at which its canvas covers the surface's view (the window's without
+    /// one), two pixels a point as the app draws it.
+    static func shown(
+        size: (Int, Int), surface: SurfaceWord?, screen: (Int, Int)? = mainScreen()
+    ) -> GlyphBake.Shown {
+        let shownSize = surface.flatMap { surfaceSize($0, screen: screen) }
+        let scale = shownSize.map { desired(size: $0, surface: true) } ?? desired(size: size)
+        let view = shownSize ?? size
+        return { canvas in
+            switch canvas.form {
+            case .strip: GlyphFit.density(desired: scale, of: canvas.densities)
+            case .screen:
+                GlyphFit.cover(
+                    width: Double(view.0), height: Double(view.1), canvas: canvas, pixelsPerPoint: Double(GlyphShot.scale)
+                ).density
+            }
+        }
     }
 
     /// The scale a glyph scene is drawn at in a fresh window of `size` points: its text as wide as the app lays it out

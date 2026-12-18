@@ -434,6 +434,24 @@ import Testing
         #expect(refused)
     }
 
+    /// A glyph theme's form and the window's text edge reach the tool from look, clip and what, so a judge working
+    /// through the tools can see the screen form over a whole screen.
+    @Test func aFormAndATextEdgeReachTheTool() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        for tool in ["look", "clip", "what"] {
+            var call: [String: Any] = ["scene": "Themes/t", "moment": "noon", "form": "screen", "textRight": "none"]
+            if tool == "what" { call["at"] = "10,10" }
+            let (text, refused) = try result(MCPServer(root: root).respond(to: Stub.call(tool, call)))
+            #expect(!refused, "\(tool): \(text)")
+            guard !refused else { continue }
+            let line = try Stub.arguments(root)
+            let form = line.firstIndex(of: "--form"), edge = line.firstIndex(of: "--text-right")
+            #expect(form.map { line[$0 + 1] } == "screen", "\(tool): \(line)")
+            #expect(edge.map { line[$0 + 1] } == "none", "\(tool): \(line)")
+        }
+    }
+
     /// A glyph theme's look and clip take a moments file through the tool as on the command line, held to the root.
     @Test func aLooksAndAClipsMomentsFileReachTheTool() throws {
         let root = try Stub.checkout(named: "root")

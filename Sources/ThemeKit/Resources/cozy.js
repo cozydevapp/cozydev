@@ -2789,6 +2789,15 @@
   const GLYPH_TICKS = 24, GLYPH_EVERY = 4;
   // The canvas's caps (GlyphCaps.columns, .rows), which a cell's 7 and 9 bits hold.
   const GLYPH_COLUMNS = 128, GLYPH_ROWS = 512;
+  // A theme's forms (GlyphForm), the strip's first; a screen canvas's columns (GlyphCaps.screenColumns), the cells of
+  // density 1 a screen canvas holds for each of its area factor (.cellsAnArea) and the most that factor may be
+  // (.largestArea); and the seconds a loop in a screen form may play (.screenLoopTicks).
+  const GLYPH_FORMS = ["strip", "screen"];
+  const GLYPH_SCREEN_COLUMNS = 768, GLYPH_AREA_CELLS = 65536, GLYPH_LARGEST_AREA = 768 * 512 / 65536;
+  const GLYPH_SCREEN_LOOP_SECONDS = 300;
+  // What a screen form refuses yet, as the reader says it.
+  const GLYPH_SCREEN_WAITS = "a screen form holds cell layers, fields and particles; free marks, tone and clouds come "
+    + "to it in a later version";
   // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
   const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
   // A grid particle's places a tick, its sway's reach in cells and its sway's period in seconds (GlyphCaps.tail,
@@ -2872,6 +2881,11 @@
   // densities not over it, as GlyphFit.density picks one; 1 without it.
   const GLYPH_WANTED = typeof globalThis.COZY_GLYPH_WANTED === "number" && Number.isFinite(globalThis.COZY_GLYPH_WANTED)
     ? globalThis.COZY_GLYPH_WANTED : 1;
+  // The bake gives the form it wants the theme for as COZY_GLYPH_FORM, "strip" or "screen"; without it the theme is
+  // built in the first form it has, the strip before the screen. A form the theme does not have is refused by an
+  // error whose message begins with this marker and goes on with {asked, has} as JSON, which the bake reads.
+  const GLYPH_FORM = typeof globalThis.COZY_GLYPH_FORM === "string" ? globalThis.COZY_GLYPH_FORM : null;
+  const GLYPH_NO_FORM = "COZY_NO_FORM ";
   const TWO_32 = 4294967296;
   // A theme's characters (R5, R15): at most 64 (GlyphCaps.chars), and a cell's mark when it is one (GlyphMark.char),
   // its size then the character's place in the set. A theme asks for them by throwing an error whose message begins
@@ -3107,10 +3121,32 @@
     return {api, index, wheel, byWheel: byCover};
   }
 
+  // A theme's forms: `canvas` is the strip's canvas, `screen` the screen's, and a theme gives one or both. A run builds
+  // one form, and g is that form's; the head lists every form the source declared as `forms`, which only a run's head
+  // carries, so the bake knows what else to run.
   function glyphs(options) {
     const where = "cozy.glyphs";
-    fields(options, ["name", "title", "author", "version", "license", "canvas", "chars"], where, "a glyph theme");
-    fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground", "tone"], where, "the canvas");
+    fields(options, ["name", "title", "author", "version", "license", "canvas", "screen", "chars"], where, "a glyph theme");
+    if (options.canvas !== undefined) {
+      fields(options.canvas, ["columns", "rows", "anchor", "cell", "densities", "ground", "tone"], where, "the canvas");
+    }
+    if (options.screen !== undefined) {
+      fields(options.screen, ["columns", "rows", "focus", "cell", "densities", "ground", "tone"], where, "the screen");
+    }
+    const declared = GLYPH_FORMS.filter((f) => options[f === "strip" ? "canvas" : "screen"] !== undefined);
+    if (declared.length === 0) {
+      fail(where, "a glyph theme gives its strip's canvas (canvas), its screen's (screen) or both");
+    }
+    const form = GLYPH_FORM === null ? declared[0] : GLYPH_FORM;
+    if (!declared.includes(form)) throw new Error(GLYPH_NO_FORM + JSON.stringify({asked: form, has: declared}));
+    // The form's canvas, and what this run's messages call it. A screen canvas takes its cell and ground from the
+    // strip's canvas when it gives none of its own, since the forms must agree on both anyway; never its tone, which
+    // a screen form does not have yet.
+    const onScreen = form === "screen";
+    const given = onScreen ? options.screen : options.canvas;
+    const named = onScreen ? "the screen" : "the canvas";
+    const shared = (key) => given[key] !== undefined || !onScreen || options.canvas === undefined
+      ? given[key] : options.canvas[key];
     const head = {
       format: 2,
       name: glyphName(options.name, where, "the name"),
@@ -3118,30 +3154,45 @@
       author: text(options.author, where, "author"),
       version: text(options.version, where, "version"),
       license: text(options.license, where, "license"),
-      canvas: {
-        columns: wholeWithin(options.canvas.columns, 1, GLYPH_COLUMNS, where, "the canvas's columns"),
-        rows: wholeWithin(options.canvas.rows, 1, GLYPH_ROWS, where, "the canvas's rows"),
-        anchor: oneOf(options.canvas.anchor, GLYPH_ANCHORS, where, "the canvas's anchor"),
-      },
+      canvas: onScreen
+        ? {
+          columns: wholeWithin(given.columns, 1, GLYPH_SCREEN_COLUMNS, where, "the screen's columns"),
+          rows: wholeWithin(given.rows, 1, GLYPH_ROWS, where, "the screen's rows"),
+          form: "screen",
+          focus: list(given.focus, 2, 2, where, "the screen's focus [x, y]")
+            .map((n, k) => within(n, 0, 1, where, "the screen's focus " + (k === 0 ? "x" : "y"))),
+        }
+        : {
+          columns: wholeWithin(given.columns, 1, GLYPH_COLUMNS, where, "the canvas's columns"),
+          rows: wholeWithin(given.rows, 1, GLYPH_ROWS, where, "the canvas's rows"),
+          anchor: oneOf(given.anchor, GLYPH_ANCHORS, where, "the canvas's anchor"),
+        },
+      forms: declared,
     };
     // How the cells' grounds meet: soft flows from cell to cell, hard keeps each its own; soft is written as nothing.
-    if (options.canvas.ground !== undefined) {
-      if (oneOf(options.canvas.ground, GLYPH_GROUNDS, where, "the canvas's ground") === "hard") head.canvas.ground = "hard";
+    const groundGiven = shared("ground");
+    if (groundGiven !== undefined) {
+      if (oneOf(groundGiven, GLYPH_GROUNDS, where, named + "'s ground") === "hard") head.canvas.ground = "hard";
     }
     // Density 1's canvas, in its cells; the cell in the theme's points.
     const columns = head.canvas.columns, rowCount = head.canvas.rows;
+    // What the caps that count cells are multiplied by: a screen canvas's area factor, a strip canvas's 1.
+    const area = onScreen ? Math.min(Math.max(1, columns * rowCount / GLYPH_AREA_CELLS), GLYPH_LARGEST_AREA) : 1;
     let cellWidth = 3, cellHeight = 3;
-    if (options.canvas.cell !== undefined) {
-      list(options.canvas.cell, 2, 2, where, "the canvas's cell [width, height]");
-      cellWidth = wholeWithin(options.canvas.cell[0], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's width in points");
-      cellHeight = wholeWithin(options.canvas.cell[1], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's height in points");
+    const cellGiven = shared("cell");
+    if (cellGiven !== undefined) {
+      list(cellGiven, 2, 2, where, named + "'s cell [width, height]");
+      cellWidth = wholeWithin(cellGiven[0], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's width in points");
+      cellHeight = wholeWithin(cellGiven[1], GLYPH_CELL_SIDE[0], GLYPH_CELL_SIDE[1], where, "the cell's height in points");
       if (cellWidth !== 3 || cellHeight !== 3) head.canvas.cell = [cellWidth, cellHeight];
     }
     // The canvas's tone (R2, R12): 1, 2 or 4 tone cells a side of its cell, dividing both sides into whole points; a
-    // theme draws in tone (g.surface and the tone layers) only with one. None when not given.
+    // theme draws in tone (g.surface and the tone layers) only with one. None when not given, and none in a screen
+    // form yet.
     let tone = null;
-    if (options.canvas.tone !== undefined) {
-      tone = options.canvas.tone;
+    if (onScreen && given.tone !== undefined) fail(where + ", the screen's tone", GLYPH_SCREEN_WAITS);
+    if (given.tone !== undefined) {
+      tone = given.tone;
       if (!GLYPH_TONES.includes(tone)) {
         fail(where, "the canvas's tone is 1, 2 or 4 tone cells a side of its cell, not " + show(tone));
       }
@@ -3165,28 +3216,28 @@
       head.chars = given.set;
     }
     let densities = [1];
-    if (options.canvas.densities !== undefined) {
-      const given = options.canvas.densities;
-      if (!Array.isArray(given)) throw new TypeError(where + ": the canvas's densities is a list, not " + show(given));
-      if (given.length === 0) fail(where, "the canvas's densities is empty; the first density is 1");
-      if (given.length > GLYPH_DENSITIES) {
-        fail(where, "the canvas has " + given.length + " densities, over the " + GLYPH_DENSITIES + " a theme may have");
+    if (given.densities !== undefined) {
+      const listed = given.densities;
+      if (!Array.isArray(listed)) throw new TypeError(where + ": " + named + "'s densities is a list, not " + show(listed));
+      if (listed.length === 0) fail(where, named + "'s densities is empty; the first density is 1");
+      if (listed.length > GLYPH_DENSITIES) {
+        fail(where, named + " has " + listed.length + " densities, over the " + GLYPH_DENSITIES + " a theme may have");
       }
-      given.forEach((d, i) => {
-        const what = "the canvas's densities[" + i + "]";
+      listed.forEach((d, i) => {
+        const what = named + "'s densities[" + i + "]";
         number(d, where, what);
         if (i === 0) {
-          if (d !== 1) fail(where, "the canvas's densities begin at " + d + "; the first density is 1");
+          if (d !== 1) fail(where, named + "'s densities begin at " + d + "; the first density is 1");
           return;
         }
-        if (!(d > given[i - 1])) fail(where, what + " " + d + " does not rise from " + given[i - 1]);
+        if (!(d > listed[i - 1])) fail(where, what + " " + d + " does not rise from " + listed[i - 1]);
         if (d > GLYPH_DENSEST) fail(where, what + " " + d + " is over the densest, " + GLYPH_DENSEST);
         const c = columns * d, r = rowCount * d;
         if (Math.abs(c - Math.round(c)) > 1e-6 || Math.abs(r - Math.round(r)) > 1e-6) {
           fail(where, what + " " + d + " gives " + c + " columns and " + r + " rows, not a whole number of each");
         }
       });
-      densities = given.slice();
+      densities = listed.slice();
       if (densities.length > 1) head.canvas.densities = densities;
     }
     // The density this run builds, the densest not over the scale wanted (the first when none is), and its canvas.
@@ -3194,7 +3245,9 @@
     if (density !== 1) head.density = density;
     const denseColumns = Math.round(columns * density), denseRows = Math.round(rowCount * density);
     const across = Math.ceil(denseColumns / GLYPH_TILE_COLUMNS), tileCount = across * Math.ceil(denseRows / GLYPH_TILE_ROWS);
-    const frameCells = Math.floor(GLYPH_FRAME_CELLS * density * density);
+    const frameCells = Math.floor(GLYPH_FRAME_CELLS * density * density * area);
+    // A grid particles field's count, in density 1's terms whatever the density built (GlyphCaps.particles(at: 1)).
+    const particleCap = Math.floor(GLYPH_PARTICLES * area);
     // The canvas in the theme's points, the same in every density; a density's cell in them.
     const width = columns * cellWidth, height = rowCount * cellHeight;
     const denseCell = Object.freeze({width: cellWidth / density, height: cellHeight / density});
@@ -4164,7 +4217,7 @@
               fail(f, "follows live by what is not the world's; a waves field's live follows only the moon's numbers, "
                 + "the wind or the cover");
             }
-            const top = param === "live" ? 1 : param === "count" ? (head.params.free ? GLYPH_GRAINS : GLYPH_PARTICLES) : null;
+            const top = param === "live" ? 1 : param === "count" ? (head.params.free ? GLYPH_GRAINS : particleCap) : null;
             if (top !== null) {
               made.line.forEach((point, k) => within(point[1], 0, top, f, "the line's point " + k + "'s value"));
             }
@@ -4213,6 +4266,10 @@
       // points, a cell's centre in points from the canvas's top-left (x, y), and the cell a point lies in (column, row).
       density, columns: denseColumns, rows: denseRows, cell: denseCell,
       x: grid.x, y: grid.y, column: grid.column, row: grid.row,
+
+      // The form this run builds, "strip" or "screen", and where the eye rests on a screen canvas, [x, y] as shares
+      // of it (null on a strip canvas).
+      form, focus: onScreen ? Object.freeze(head.canvas.focus.slice()) : null,
 
       // The theme's characters, as the bake drew them (undefined in a theme without chars): `set`, `count`,
       // `index(ch)` (its place in the set, or -1), `shape(ch)` (its coverage over the six boxes of its cell, two
@@ -4429,6 +4486,8 @@
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
         const free = params.free !== undefined;
+        // Free grains are free marks, which a screen form does not hold yet.
+        if (free && onScreen) fail(here + ".free", GLYPH_SCREEN_WAITS);
         // Free grains are their own marks, never a character; a grid field's may be one (R11).
         if (free && !GLYPH_FREE_MARKS.includes(params.mark)) {
           fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);
@@ -4440,7 +4499,7 @@
           }
         }
         const made = {
-          count: wholeWithin(params.count, 0, free ? GLYPH_GRAINS : GLYPH_PARTICLES, here, "count"),
+          count: wholeWithin(params.count, 0, free ? GLYPH_GRAINS : particleCap, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
           spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
           mark, size,
@@ -4516,6 +4575,10 @@
         const at = "g.loop(" + show(layerName) + ")";
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
+        if (onScreen && every * count > GLYPH_SCREEN_LOOP_SECONDS * GLYPH_TICKS) {
+          fail(at, (every * count / GLYPH_TICKS) + " s, over the " + GLYPH_SCREEN_LOOP_SECONDS
+            + " s a loop in a screen form may play");
+        }
         return layer(
           layerName, "loop", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, shownFrames(every, count));
       },
@@ -4609,6 +4672,7 @@
       freeStill(layerName, draw) {
         const chain = chainHere();
         const at = "g.freeStill(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return freeLayer(layerName, "still", 1, 1, (f) => draw(f), at, chain, all);
       },
@@ -4617,6 +4681,7 @@
       freeLoop(layerName, timing, draw) {
         const chain = chainHere();
         const at = "g.freeLoop(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return freeLayer(
@@ -4627,6 +4692,7 @@
       freeClip(layerName, timing, draw) {
         const chain = chainHere();
         const at = "g.freeClip(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return freeLayer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
@@ -4655,6 +4721,7 @@
       toneStill(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneStill(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return toneLayer(layerName, "still", 1, 1, toneOptions(options, at, false), (f) => draw(f), at, chain, all);
       },
@@ -4664,6 +4731,7 @@
       toneLoop(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneLoop(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const made = toneOptions(options, at, true);
         return toneLayer(layerName, "loop", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
@@ -4674,6 +4742,7 @@
       toneClip(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneClip(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const made = toneOptions(options, at, true);
         return toneLayer(layerName, "clip", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
@@ -4686,6 +4755,7 @@
       toneParts(layerName, n, options, draw) {
         const chain = chainHere();
         const at = "g.toneParts(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         whole(n, at, "the parts");
         if (n < 1) fail(at, "a layer has one part or more, not " + n);
@@ -4778,6 +4848,7 @@
       cloud(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.cloud(" + show(layerName) + ")";
+        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return cloudLayer(layerName, options, draw, at, chain);
       },

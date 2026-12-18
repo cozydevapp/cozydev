@@ -2,9 +2,11 @@ import CozyCore
 import Foundation
 import SceneEngine
 
-/// The question and the urgency, judged in the canvas's core block by block, a block 3 points on the screen whatever
-/// the theme's cell and density: A1, that each shows in enough blocks, A2, that the urgency is more than the question,
-/// and A3, that the question shows soon after it arrives.
+/// The question and the urgency, judged block by block in the canvas's core of a window with text, or in the whole of
+/// a view without text, a block 3 points on the screen whatever the theme's cell and density: A1, that each shows in
+/// enough blocks, A2, that the urgency is more than the question, A3, that the question shows soon after it arrives,
+/// A4 (A1's question and urgency in each crop of a screen form) and A5, that the question shows clear of the
+/// desktop's own things.
 extension GlyphCheck {
     /// A1's and A3's least count of blocks that must differ in density 1's window.
     static let blocksAtOne = 40
@@ -23,6 +25,47 @@ extension GlyphCheck {
     static let urgencyOverQuestion: Float = 1.3
     /// A3: the ticks after the question arrives at which it must show.
     static let showsWithin = 72
+
+    /// A5: the bands of a 1512 × 982 desktop its own things cover, each its name, its edge and its width in points
+    /// from that edge: the icons' column at the right, Stage Manager's strip at the left, the Dock at the bottom and
+    /// the menu bar at the top. The widths are estimates, to be measured against a real desktop in Plan B.
+    static let desktop: [(name: String, edge: Edge, points: Double)] = [
+        ("the icons' column", .right, 120), ("Stage Manager", .left, 140), ("the Dock", .bottom, 100),
+        ("the menu bar", .top, 40),
+    ]
+
+    enum Edge: String {
+        case right, left, bottom, top
+    }
+
+    /// The region a view's blocks are counted in: the whole window without text, else the core.
+    static func measured(theme: GlyphTheme, options: ShotOptions, tick: Int) throws -> PixelRect {
+        if options.noText { return PixelRect(x: 0, y: 0, w: options.width * GlyphShot.scale, h: options.height * GlyphShot.scale) }
+        return try GlyphShot.rect("core", theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
+    }
+
+    /// Of the blocks the question changes in a view of `width` × `height` points (their numbers, row by row over
+    /// `columns`), how many lie in each of `desktop`'s bands, and how many in none of them: a block lies in a band when
+    /// its centre does, and a block in a corner, where two bands meet, is counted once, in the band whose edge is nearer.
+    static func underTheDesktop(_ blocks: [Int], columns: Int, width: Int, height: Int) -> (bands: [Int], clear: Int) {
+        var bands = [Int](repeating: 0, count: desktop.count), clear = 0
+        for block in blocks {
+            let x = (Double(block % columns) + 0.5) * GlyphGrid.unit, y = (Double(block / columns) + 0.5) * GlyphGrid.unit
+            var nearest: (band: Int, distance: Double)?
+            for (i, band) in desktop.enumerated() {
+                let distance: Double
+                switch band.edge {
+                case .right: distance = Double(width) - x
+                case .left: distance = x
+                case .bottom: distance = Double(height) - y
+                case .top: distance = y
+                }
+                if distance <= band.points, distance < nearest?.distance ?? .infinity { nearest = (i, distance) }
+            }
+            if let nearest { bands[nearest.band] += 1 } else { clear += 1 }
+        }
+        return (bands, clear)
+    }
 
     /// Each block's mean colour over the core, row by row, as the window shows it over the ink: blocks `blockSide`
     /// pixels a side from the core's top left, a part block at its right or bottom edge left out.
@@ -63,6 +106,14 @@ extension GlyphCheck {
         return (cells, sum)
     }
 
+    /// The numbers of the blocks two cores differ in, as `difference` counts them.
+    static func differing(_ a: [SIMD3<Float>], _ b: [SIMD3<Float>]) -> [Int] {
+        zip(a, b).enumerated().compactMap { i, pair in
+            let (x, y) = pair
+            return max(abs(x.x - y.x), abs(x.y - y.y), abs(x.z - y.z)) > channelStep ? i : nil
+        }
+    }
+
     /// The most ticks `weakestTick` looks over: ten seconds.
     static let weakestReach = 240
 
@@ -70,8 +121,9 @@ extension GlyphCheck {
     /// the atom itself, and with none it is 0. Otherwise every tick from 0 to the least common multiple of their rounds
     /// (capped at `weakestReach`), in steps of the smallest `every` among them, is drawn still at the night moment,
     /// clear, with the signal and with what it is judged against (nothing for the question, the question for the
-    /// urgency), and the tick whose cores differ least in sum is the weakest; the first of equals.
-    static func weakestTick(_ signal: String, theme: GlyphTheme, renderer: SceneRenderer) throws -> Int {
+    /// urgency), and the tick whose cores differ least in sum is the weakest; the first of equals. In the window of the
+    /// theme's density, or in `view` when one is given.
+    static func weakestTick(_ signal: String, theme: GlyphTheme, view: View? = nil, renderer: SceneRenderer) throws -> Int {
         let loops = theme.stack.compactMap { entry -> GlyphLayer? in
             guard case .layer(let layer) = entry, layer.kind == .loop, !layer.frames.isEmpty,
                 layer.when.contains(signal)
@@ -95,15 +147,17 @@ extension GlyphCheck {
         let seconds = Double(last) / 24
         let against = signal == "urgent" ? "asking" : ""
         let d = theme.density
-        let quiet = try options(at: night, weather: weather, seconds: seconds, still: true, density: d)
-        let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: 0, scale: GlyphShot.scale)
+        let quiet = try options(at: night, weather: weather, seconds: seconds, still: true, density: d, view: view)
+        let core = try measured(theme: theme, options: quiet, tick: 0)
         let shown = try GlyphShotRun(
             theme: theme,
-            options: try options(at: night, weather: weather, signals: signal, seconds: seconds, still: true, density: d),
+            options: try options(
+                at: night, weather: weather, signals: signal, seconds: seconds, still: true, density: d, view: view),
             signalsAt: 0)
         let base = try GlyphShotRun(
             theme: theme,
-            options: try options(at: night, weather: weather, signals: against, seconds: seconds, still: true, density: d),
+            options: try options(
+                at: night, weather: weather, signals: against, seconds: seconds, still: true, density: d, view: view),
             signalsAt: 0)
         var weakest = 0, least = Float.infinity
         for tick in ticks {
@@ -115,61 +169,74 @@ extension GlyphCheck {
         return weakest
     }
 
-    /// A1, A2, R1 and R-strip, those of them in `rules`, at each of `Contrast.moments` × `Contrast.weathers`: a still
-    /// frame with no signal, one asking at the question's weakest tick beside nothing at that tick, and one urgent at
-    /// the urgency's weakest tick beside the question at that tick (`weakestTick`). R1 and R-strip read the frame with
-    /// no signal at tick 0. All in the window of the theme's density; with `tell`, A1 says what it found there as a
-    /// note, the window it drew in among it, for a theme of several densities.
-    static func stills(theme: GlyphTheme, rules: Set<String>, tell: Bool = false, renderer: SceneRenderer) throws
-        -> [Finding]
-    {
+    /// A1, A2, A5, R1 and R-strip, those of them in `rules`, at each of `Contrast.moments` × `Contrast.weathers`: a
+    /// still frame with no signal, one asking at the question's weakest tick beside nothing at that tick, and one urgent
+    /// at the urgency's weakest tick beside the question at that tick (`weakestTick`, or `weakest` when given, the
+    /// question's tick and the urgency's). R1 and R-strip read the frame with no signal at tick 0. All in the window of
+    /// the theme's density, or in `view` when one is given; with `tell`, A1 says what it found there as a note, the
+    /// window it drew in among it when no view is given. A5, in a view without text, warns once, at the moment whose
+    /// question shows least clear of the desktop's things (`desktop`), when fewer than A1's least lie clear of them.
+    static func stills(
+        theme: GlyphTheme, rules: Set<String>, tell: Bool = false, view: View? = nil, weakest: (Int, Int)? = nil,
+        renderer: SceneRenderer
+    ) throws -> [Finding] {
         var findings: [Finding] = []
-        let d = theme.density, edge = window(at: d).textRight
+        let d = theme.density
+        let edge = view.map { $0.textRight } ?? window(at: d).textRight
         let least = cellsThatShow(at: d)
+        let place = view?.textRight == nil && view != nil ? "the view" : "the core"
         var fewest: (asked: Int, urged: Int)?
         var drawnIn: (width: Int, height: Int)?
-        let asks = !rules.isDisjoint(with: ["A1", "A2"])
-        let asksAt = asks ? try weakestTick("asking", theme: theme, renderer: renderer) : 0
-        let urgesAt = asks ? try weakestTick("urgent", theme: theme, renderer: renderer) : 0
+        var leastClear: (at: String, asked: Int, bands: [Int], clear: Int)?
+        let clearOfTheDesktop = rules.contains("A5") && view != nil && view?.textRight == nil
+        let asks = !rules.isDisjoint(with: ["A1", "A2"]) || clearOfTheDesktop
+        let asksAt = asks ? try weakest?.0 ?? weakestTick("asking", theme: theme, view: view, renderer: renderer) : 0
+        let urgesAt = asks ? try weakest?.1 ?? weakestTick("urgent", theme: theme, view: view, renderer: renderer) : 0
         for moment in Contrast.moments {
             for (name, weather) in Contrast.weathers {
                 let at = "\(moment) \(name)"
-                let quiet = try options(at: moment, weather: weather, still: true, density: d)
+                let quiet = try options(at: moment, weather: weather, still: true, density: d, view: view)
                 let none = try GlyphShot.shot(theme: theme, options: quiet, signalsAt: 0, renderer: renderer)
                 drawnIn = (none.image.width / GlyphShot.scale, none.image.height / GlyphShot.scale)
-                if !rules.isDisjoint(with: ["R1", "R-strip"]) {
+                if let edge, !rules.isDisjoint(with: ["R1", "R-strip"]) {
                     findings += reading(
                         none.image, rim: none.scene.textRim(at: quiet.at), at: at, rules: rules, textRight: edge)
                 }
                 guard asks else { continue }
-                let core = try GlyphShot.rect(
-                    "core", theme: theme, options: quiet, tick: GlyphShot.tick(of: quiet.seconds), scale: GlyphShot.scale)
+                let core = try measured(theme: theme, options: quiet, tick: GlyphShot.tick(of: quiet.seconds))
                 func cells(_ signals: String, at tick: Int) throws -> [SIMD3<Float>] {
                     if signals.isEmpty, tick == 0 { return coreCells(none.image, core: core) }
                     let shot = try GlyphShot.shot(
                         theme: theme,
                         options: try options(
                             at: moment, weather: weather, signals: signals, seconds: Double(tick) / 24, still: true,
-                            density: d),
+                            density: d, view: view),
                         signalsAt: 0, renderer: renderer)
                     return coreCells(shot.image, core: core)
                 }
                 let nothing = try cells("", at: asksAt), asking = try cells("asking", at: asksAt)
+                let asked = difference(asking, nothing)
+                if clearOfTheDesktop, let view {
+                    let under = underTheDesktop(
+                        differing(asking, nothing), columns: core.w / blockSide, width: view.width, height: view.height)
+                    if under.clear < leastClear?.clear ?? .max { leastClear = (at, asked.cells, under.bands, under.clear) }
+                }
+                guard !rules.isDisjoint(with: ["A1", "A2"]) else { continue }
                 let urgedFrom = asksAt == urgesAt ? asking : try cells("asking", at: urgesAt)
                 let urgedNothing = asksAt == urgesAt ? nothing : try cells("", at: urgesAt)
                 let urgent = try cells("urgent", at: urgesAt)
-                let asked = difference(asking, nothing), urged = difference(urgent, urgedFrom)
+                let urged = difference(urgent, urgedFrom)
                 fewest = (min(fewest?.asked ?? .max, asked.cells), min(fewest?.urged ?? .max, urged.cells))
                 if rules.contains("A1") {
                     if asked.cells < least {
                         findings.append(Finding(
                             rule: "A1", severity: .fail,
-                            detail: "\(at): the question changes \(asked.cells) blocks of the core, under \(least)"))
+                            detail: "\(at): the question changes \(asked.cells) blocks of \(place), under \(least)"))
                     }
                     if urged.cells < least {
                         findings.append(Finding(
                             rule: "A1", severity: .fail,
-                            detail: "\(at): the urgency changes \(urged.cells) blocks of the core from the question, "
+                            detail: "\(at): the urgency changes \(urged.cells) blocks of \(place) from the question, "
                                 + "under \(least)"))
                     }
                 }
@@ -186,28 +253,40 @@ extension GlyphCheck {
             }
         }
         if tell, rules.contains("A1"), let fewest, let drawnIn {
+            let within = view == nil
+                ? "in a window of \(drawnIn.width) × \(drawnIn.height) pt with the text to \(GlyphFile.word(edge ?? 0)) pt, "
+                : "in density \(GlyphFile.word(d)), "
             findings.append(Finding(
                 rule: "A1", severity: .info,
-                detail: "in a window of \(drawnIn.width) × \(drawnIn.height) pt with the text to \(GlyphFile.word(edge)) pt, "
-                    + "the question changes at least \(fewest.asked) blocks of the core and the urgency \(fewest.urged) "
-                    + "from it, of \(least)"))
+                detail: within + "the question changes at least \(fewest.asked) blocks of \(place) and the urgency "
+                    + "\(fewest.urged) from it, of \(least)"))
+        }
+        if let leastClear, leastClear.clear < least {
+            let bands = zip(desktop, leastClear.bands).map { "\($0.name), \($0.edge.rawValue) \(GlyphFile.word($0.points)) pt: \($1)" }
+            findings.append(Finding(
+                rule: "A5", severity: .warn,
+                detail: "\(leastClear.at): of the \(leastClear.asked) blocks the question changes, "
+                    + "\(leastClear.asked - leastClear.clear) lie under the desktop's own things ("
+                    + bands.joined(separator: "; ") + ") and \(leastClear.clear) clear of them, under \(least)"))
         }
         return findings
     }
 
     /// A3: moving, the question arriving one second in; `showsWithin` ticks after it, the core must differ in
-    /// `cellsThatShow` blocks from the same tick without it, by day and by night, in the window of the theme's density.
-    static func soon(theme: GlyphTheme, renderer: SceneRenderer) throws -> [Finding] {
+    /// `cellsThatShow` blocks from the same tick without it, by day and by night, in the window of the theme's density
+    /// or in `view` when one is given (the whole view without text).
+    static func soon(theme: GlyphTheme, view: View? = nil, renderer: SceneRenderer) throws -> [Finding] {
         let arrives = 1.0
         let tick = GlyphShot.tick(of: arrives) + showsWithin
         let seconds = Double(tick) / 24
         var findings: [Finding] = []
         for moment in [day, night] {
             let quiet = try options(
-                at: moment, weather: Contrast.weathers[0].1, seconds: seconds, density: theme.density)
+                at: moment, weather: Contrast.weathers[0].1, seconds: seconds, density: theme.density, view: view)
             let asked = try options(
-                at: moment, weather: Contrast.weathers[0].1, signals: "asking", seconds: seconds, density: theme.density)
-            let core = try GlyphShot.rect("core", theme: theme, options: quiet, tick: tick, scale: GlyphShot.scale)
+                at: moment, weather: Contrast.weathers[0].1, signals: "asking", seconds: seconds, density: theme.density,
+                view: view)
+            let core = try measured(theme: theme, options: quiet, tick: tick)
             func cells(_ options: ShotOptions) throws -> [SIMD3<Float>] {
                 let image = try GlyphShot.frames(
                     theme: theme, options: options, signalsAt: arrives, ticks: [tick], renderer: renderer)[0]
@@ -218,8 +297,8 @@ extension GlyphCheck {
             if shown < least {
                 findings.append(Finding(
                     rule: "A3", severity: .fail,
-                    detail: "\(moment): \(showsWithin) ticks after the question arrives it changes \(shown) blocks of the "
-                        + "core, under \(least)"))
+                    detail: "\(moment): \(showsWithin) ticks after the question arrives it changes \(shown) blocks of "
+                        + "\(view?.textRight == nil && view != nil ? "the view" : "the core"), under \(least)"))
             }
         }
         return findings

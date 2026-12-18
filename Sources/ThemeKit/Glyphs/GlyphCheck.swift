@@ -9,14 +9,24 @@ import SceneEngine
 /// (the text stays readable), `R-strip` (a warn over the strip, for a narrow window) and `moments` (the theme's own
 /// moments hold their form and what they expect, `GlyphMoments`).
 ///
-/// The file's rules (`schema`, `budget`) and `moments` run once; the others once a density the bake keeps, on that
-/// density's theme, a finding naming its density when the theme has more than one. The drawn rules see density *d* in
-/// its own window (`window(at:)`): 960 × 600 pt times *d*, at two pixels a point as the app draws it on a Retina
-/// screen, with the text to the width less 240 × *d* pt, so the core (`GlyphGrid.core`) lies wholly in the strip at
-/// scale *d* and the window shows that density. Density 1's is today's: 960 × 600 with the text to 720.
+/// Every rule runs once a form the theme has, and when it has a screen form each line begins with the form's name
+/// (`screen: `); a theme of the strip alone is told as it always was. Within a form the file's rules (`schema`,
+/// `budget`) and `moments` run once; the others once a density the bake keeps, on that density's theme, a finding
+/// naming its density when the form has more than one. The strip's drawn rules see density *d* in its own window
+/// (`window(at:)`): 960 × 600 pt times *d*, at two pixels a point as the app draws it on a Retina screen, with the text
+/// to the width less 240 × *d* pt, so the core (`GlyphGrid.core`) lies wholly in the strip at scale *d* and the window
+/// shows that density. Density 1's is today's: 960 × 600 with the text to 720.
+///
+/// A screen form's drawn rules see views (`View`), each in the density it shows (`GlyphFit.cover`): F1, A1 to A3 and
+/// `A5` (the question clear of the desktop's things) the whole of a 1512 × 982 view without text, `A4` the question in
+/// each crop of `View.crops`, and for a theme with no strip, whose screen form a terminal shows, A1 to A3, R1 and
+/// R-strip in 960 × 600 with the text to 720 as well. A view without text has no text to read, so R1 is never judged
+/// in one. A moment is run on the form it names, else on the form its window shows.
 public enum GlyphCheck {
     /// The rules in the order they are told.
-    public static let rules = ["schema", "budget", "layers", "pure", "G1", "F1", "A1", "A2", "A3", "R1", "R-strip", GlyphMoments.rule]
+    public static let rules = [
+        "schema", "budget", "layers", "pure", "G1", "F1", "A1", "A2", "A3", "A4", "A5", "R1", "R-strip", GlyphMoments.rule,
+    ]
 
     /// The window the drawn rules see a density in: 960 × 600 pt times the density, each rounded up, with the text's
     /// edge the width less 240 times the density rounded up, so the window always shows that density.
@@ -26,6 +36,44 @@ public enum GlyphCheck {
         func up(_ points: Double) -> Int { Int((points - 1e-9).rounded(.up)) }
         let width = up(960 * d), height = up(600 * d)
         return (width, height, Double(width - up(GlyphGrid.core.width * d)))
+    }
+
+    /// A view a screen form's drawn rules see: `width` × `height` points with the text to `textRight`, nil for a
+    /// view without text, the screen form over the whole of it and every block of it judged.
+    struct View: Equatable {
+        var width: Int, height: Int
+        var textRight: Double?
+
+        /// The view as a line tells it: "1512 × 982 pt without text" or "960 × 600 pt with the text to 720 pt".
+        var told: String {
+            "\(width) × \(height) pt " + (textRight.map { "with the text to \(GlyphFile.word($0)) pt" } ?? "without text")
+        }
+
+        /// The whole screen of a 14-inch MacBook Pro, the view the screen form is composed for.
+        static let screen = View(width: 1512, height: 982, textRight: nil)
+        /// The terminal window of today's rules, which shows a theme's screen form when it has no strip.
+        static let terminal = View(width: 960, height: 600, textRight: 720)
+        /// The crops A4 judges: a wide screen and an ultra-wide one, the app's halves of a 14-inch screen (whole, and
+        /// within its visible area) and the corner window.
+        static let crops = [(1920, 1080), (3440, 1440), (756, 982), (756, 874), (420, 280)].map {
+            View(width: $0.0, height: $0.1, textRight: nil)
+        }
+    }
+
+    /// The theme of the density `view` shows of a form's `themes` (density 1 first): over a view without text the one
+    /// its canvas covers the view in, in a terminal's strip the densest not over the scale the window asks for, as the
+    /// app picks them; density 1's when the bake kept no such density.
+    static func shown(_ themes: [GlyphTheme], in view: View) -> GlyphTheme {
+        let first = themes[0]
+        let density = view.textRight == nil
+            ? GlyphFit.cover(
+                width: Double(view.width), height: Double(view.height), canvas: first.canvas,
+                pixelsPerPoint: Double(GlyphShot.scale)
+            ).density
+            : GlyphFit.density(
+                desired: GlyphFit.desired(width: Double(view.width), height: Double(view.height), textRight: view.textRight),
+                of: first.canvas.densities)
+        return themes.first { GlyphFile.same($0.density, density) } ?? first
     }
 
     /// The night moment of A3 and F1, and the day moment of A3, in Stockholm.
@@ -69,64 +117,90 @@ public enum GlyphCheck {
         if let momentNames, let all = try? momentsFile.map({ try Moments.load(file: $0) }) ?? GlyphMoments.load(folder: folder) {
             _ = try chosen(all, momentNames, file: momentsFile)
         }
-        let themes: [GlyphTheme]
+        let made: [GlyphForm: [GlyphTheme]]
         do {
-            themes = try GlyphBake.themes(folder: folder, values: values, densities: densities)
+            made = try GlyphBake.forms(folder: folder, values: values, densities: densities)
         } catch let error as BakeError {
             if case .manifest = error { throw error }
             let lines = Bake.messages(for: error, budget: .glyphs).map { $0.hasPrefix("bake: ") ? String($0.dropFirst(6)) : $0 }
             return ([Finding(rule: "schema", severity: .fail, detail: lines.joined(separator: "; "))], nil, nil)
         }
-        let theme = themes[0]
+        let forms = GlyphForm.allCases.filter { made[$0]?.isEmpty == false }
+        guard let firstForm = forms.first, let theme = made[firstForm]?.first else {
+            return ([Finding(rule: "schema", severity: .fail, detail: "the bake made no form")], nil, nil)
+        }
+        // A theme with a screen form tells each line's form; one of the strip alone is told as it always was.
+        let screened = forms.contains(.screen)
+        func told(_ form: GlyphForm, _ found: [Finding]) -> [Finding] {
+            screened ? found.map { named(form, $0) } : found
+        }
         let file: Data
+        var parts: [GlyphForm: Data] = [:]
         do {
-            file = try GlyphFile.write(theme, denser: Array(themes.dropFirst()))
+            file = try GlyphFile.write(forms: made.mapValues { (theme: $0[0], denser: Array($0.dropFirst())) })
+            for form in forms { parts[form] = try GlyphFile.part(file, form: form) }
         } catch {
             return ([Finding(rule: "schema", severity: .fail, detail: "the theme cannot be written: \(error)")], theme, nil)
         }
 
-        var findings = budget(themes: themes, fileBytes: file.count)
+        // Each form's caps against its own part of the file.
+        var findings = forms.flatMap { told($0, budget(themes: made[$0] ?? [], fileBytes: parts[$0]?.count ?? file.count)) }
         if Check.fails(findings) {
             findings.append(Finding(
                 rule: "budget", severity: .info,
                 detail: "the app would not read a theme past a cap, so no other rule is run"))
             return (findings, theme, nil)
         }
-        findings += layers(themes: themes)
-        // The file is read back as the app reads it, so what it refuses is refused here.
-        do {
-            for one in themes { _ = try GlyphFile.read(file, density: one.density) }
-        } catch {
-            findings.append(Finding(rule: "schema", severity: .fail, detail: "\(error)"))
-            return (sorted(findings), theme, nil)
+        findings += forms.flatMap { told($0, layers(themes: made[$0] ?? [])) }
+        // The file is read back as the app reads it, a form and a density at a time, so what it refuses is refused here.
+        for form in forms {
+            do {
+                for one in made[form] ?? [] { _ = try GlyphFile.read(parts[form] ?? file, density: one.density) }
+            } catch {
+                findings += told(form, [Finding(rule: "schema", severity: .fail, detail: "\(error)")])
+                return (sorted(findings), theme, nil)
+            }
         }
 
-        // The rules of the drawn theme, once a density, each in its own window.
-        let several = themes.count > 1
-        let drawn = wanted.intersection(["F1", "A1", "A2", "A3", "R1", "R-strip"])
-        for one in themes {
+        let drawn = wanted.intersection(["F1", "A1", "A2", "A3", "A4", "A5", "R1", "R-strip"])
+        for form in forms {
+            let themes = made[form] ?? []
+            // The rules of the drawn theme, once a density; the strip's each in its own window.
+            let several = themes.count > 1
             var found: [Finding] = []
-            if wanted.contains("pure") { found += try pure(folder: folder, whole: one, values: values) }
-            if wanted.contains("G1") { found += seams(one) }
-            if !drawn.isEmpty {
-                found += try Shot.withRenderer { renderer in
-                    var found: [Finding] = []
-                    if drawn.contains("F1") { found += try flashes(theme: one, renderer: renderer) }
-                    if !drawn.isDisjoint(with: ["A1", "A2", "R1", "R-strip"]) {
-                        found += try stills(theme: one, rules: drawn, tell: several, renderer: renderer)
+            for one in themes {
+                var each: [Finding] = []
+                if wanted.contains("pure") { each += try pure(folder: folder, whole: one, values: values) }
+                if wanted.contains("G1") { each += seams(one) }
+                if form == .strip, !drawn.isEmpty {
+                    each += try Shot.withRenderer { renderer in
+                        var each: [Finding] = []
+                        if drawn.contains("F1") { each += try flashes(theme: one, renderer: renderer) }
+                        if !drawn.isDisjoint(with: ["A1", "A2", "R1", "R-strip"]) {
+                            each += try stills(theme: one, rules: drawn, tell: several, renderer: renderer)
+                        }
+                        if drawn.contains("A3") { each += try soon(theme: one, renderer: renderer) }
+                        return each
                     }
-                    if drawn.contains("A3") { found += try soon(theme: one, renderer: renderer) }
-                    return found
                 }
+                found += several ? each.map { named(one.density, $0) } : each
             }
-            findings += several ? found.map { named(one.density, $0) } : found
+            // The screen form's, once a view, each in the density that view shows.
+            if form == .screen, !drawn.isEmpty {
+                found += try screen(themes: themes, rules: drawn, inTerminal: !forms.contains(.strip))
+            }
+            findings += told(form, found)
         }
-        // A moment's expectations are of the theme's structure, the same in every density: run once, on density 1's.
+        // A moment's expectations are of the theme's structure, the same in every density: run once, on density 1's of
+        // the form it is drawn in.
         if wanted.contains(GlyphMoments.rule) {
-            findings += try moments(folder: folder, theme: theme, file: momentsFile, momentNames: momentNames)
+            findings += try moments(
+                folder: folder, themes: made.compactMapValues(\.first), file: momentsFile, momentNames: momentNames)
         }
         if let only {
-            let passed = rules.filter { !["schema", "budget", "layers"].contains($0) && !only.contains($0) }
+            // The screen form's own rules are passed over only in a theme that has one.
+            let own = screened ? [] : ["A4", "A5"]
+            let passed = rules.filter { !["schema", "budget", "layers"].contains($0) && !own.contains($0) && !only.contains($0) }
             if !passed.isEmpty {
                 findings.append(Finding(
                     rule: "schema", severity: .info,
@@ -135,6 +209,57 @@ public enum GlyphCheck {
             }
         }
         return (sorted(findings), theme, file)
+    }
+
+    /// A screen form's drawn rules of those in `rules`, each line beginning with the view it was judged in: F1, A1 to
+    /// A3 and A5 over the whole of `View.screen`, A4 in each of `View.crops`, and with `inTerminal` (a theme with no
+    /// strip, whose screen form a terminal shows) A1 to A3, R1 and R-strip in `View.terminal`. Each view finds the
+    /// question's and the urgency's weakest ticks in itself: what moves or grows past a crop's edge is weakest there at
+    /// another tick than over the whole screen.
+    static func screen(themes: [GlyphTheme], rules: Set<String>, inTerminal: Bool) throws -> [Finding] {
+        try Shot.withRenderer { renderer in
+            var found: [Finding] = []
+            func at(_ view: View, _ list: [Finding]) -> [Finding] {
+                list.map { var f = $0; f.detail = "\(view.told): " + f.detail; return f }
+            }
+            let whole = View.screen, one = shown(themes, in: whole)
+            if rules.contains("F1") { found += at(whole, try flashes(theme: one, view: whole, renderer: renderer)) }
+            let asks = !rules.isDisjoint(with: ["A1", "A2", "A5"])
+            let weakest = asks
+                ? (try weakestTick("asking", theme: one, view: whole, renderer: renderer),
+                    try weakestTick("urgent", theme: one, view: whole, renderer: renderer))
+                : (0, 0)
+            let onWhole = rules.intersection(["A1", "A2", "A5"])
+            if !onWhole.isEmpty {
+                found += at(
+                    whole, try stills(theme: one, rules: onWhole, tell: true, view: whole, weakest: weakest, renderer: renderer))
+            }
+            if rules.contains("A3") { found += at(whole, try soon(theme: one, view: whole, renderer: renderer)) }
+            if rules.contains("A4") {
+                for crop in View.crops {
+                    let cropped = try stills(
+                        theme: shown(themes, in: crop), rules: ["A1"], view: crop, renderer: renderer)
+                    found += at(crop, cropped.map { var f = $0; f.rule = "A4"; return f })
+                }
+            }
+            if inTerminal {
+                let terminal = View.terminal, one = shown(themes, in: terminal)
+                let inIt = rules.intersection(["A1", "A2", "R1", "R-strip"])
+                if !inIt.isEmpty {
+                    found += at(
+                        terminal, try stills(theme: one, rules: inIt, tell: true, view: terminal, renderer: renderer))
+                }
+                if rules.contains("A3") { found += at(terminal, try soon(theme: one, view: terminal, renderer: renderer)) }
+            }
+            return found
+        }
+    }
+
+    /// The finding, its line naming the form it was found in.
+    static func named(_ form: GlyphForm, _ finding: Finding) -> Finding {
+        var finding = finding
+        finding.detail = "\(form.rawValue): " + finding.detail
+        return finding
     }
 
     /// The finding, its line naming the density it was found in.
@@ -153,10 +278,14 @@ public enum GlyphCheck {
         }.map(\.element)
     }
 
-    /// moments: each of the folder's own moments run on the whole bake's theme, a fail for each lint line and each
-    /// expectation not met; a file that does not read is one fail. A theme with no moments has none.
-    /// `file` is a moments file in place of the folder's own, `momentNames` the moments of it that run.
-    static func moments(folder: URL, theme: GlyphTheme, file: URL? = nil, momentNames: [String]? = nil) throws -> [Finding] {
+    /// moments: each of the folder's own moments run on density 1's theme of the form it is drawn in (`GlyphMoments.form`),
+    /// a fail for each lint line and each expectation not met, its line beginning with that form when the theme has a
+    /// screen form; a moment naming a form the theme lacks is one fail naming the forms it has, and a file that does not
+    /// read is one fail. A theme with no moments has none. `file` is a
+    /// moments file in place of the folder's own, `momentNames` the moments of it that run.
+    static func moments(
+        folder: URL, themes: [GlyphForm: GlyphTheme], file: URL? = nil, momentNames: [String]? = nil
+    ) throws -> [Finding] {
         var own: [Moment]
         if let file, !FileManager.default.fileExists(atPath: file.path) {
             return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(file.path): no such moments file")]
@@ -167,7 +296,18 @@ public enum GlyphCheck {
             return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)]
         }
         if let momentNames { own = try chosen(own, momentNames, file: file) }
-        return try own.flatMap { try GlyphMoments.run($0, theme: theme) }
+        let has = GlyphForm.allCases.filter { themes[$0] != nil }
+        return try own.flatMap { moment -> [Finding] in
+            switch GlyphMoments.form(moment, among: has) {
+            case .failure(let refusal):
+                return [Finding(rule: GlyphMoments.rule, severity: .fail, detail: "\(Printable.name(moment.name)): \(refusal.line)")]
+            case .success(let form):
+                guard let theme = themes[form] else { return [] }
+                // A theme with a screen form tells each line's form, as its other rules do.
+                let found = try GlyphMoments.run(moment, theme: theme)
+                return has.contains(.screen) ? found.map { named(form, $0) } : found
+            }
+        }
     }
 
     /// The moments called `names`, in the file's order; a name it does not hold is refused.
@@ -211,15 +351,20 @@ public enum GlyphCheck {
     /// The drawn rules' options at a moment as `--at` takes it, with a weather as `--weather` takes it (none for the
     /// app's own with no feed), the signals, the seconds of the scene and whether the frame is still, in the window of
     /// `density` (`window(at:)`). The text ends where that window's does, or at `textRight` when one is given (nil
-    /// within it for no text).
+    /// within it for no text, the strip still drawn). A `view` given is the window instead, with its text or none, a
+    /// view without text drawn as a surface the scene has to itself.
     static func options(
         at moment: String, weather: String? = nil, signals: String = "", seconds: Double = 0, still: Bool = false,
-        textRight: Double?? = nil, density: Double = 1
+        textRight: Double?? = nil, density: Double = 1, view: View? = nil
     ) throws -> ShotOptions {
         var options = try ShotOptions.parse(["--at", moment] + (weather.map { ["--weather", $0] } ?? []))
         let window = window(at: density)
         (options.width, options.height) = (window.width, window.height)
         options.textRight = textRight ?? window.textRight
+        if let view {
+            (options.width, options.height, options.textRight) = (view.width, view.height, view.textRight)
+            options.noText = view.textRight == nil
+        }
         options.signals = signals
         options.seconds = seconds
         options.still = still
@@ -230,19 +375,20 @@ public enum GlyphCheck {
 
     /// F1: at the night moment, the 240 ticks after the question arrives one second into the scene, and the 240 ticks
     /// from a question already urgent, each judged by `FlashFrames` over the strip of the widest window a 960 pt window
-    /// gives a scene (no text), the frames read as they are drawn.
-    static func flashes(theme: GlyphTheme, renderer: SceneRenderer) throws -> [Finding] {
+    /// gives a scene (no text), or over the whole of a `view` without text, the frames read as they are drawn.
+    static func flashes(theme: GlyphTheme, view: View? = nil, renderer: SceneRenderer) throws -> [Finding] {
         let ticks = 240
         var findings: [Finding] = []
         for (what, signals, at) in [("after the question arrives", "asking", 1.0), ("of an urgent question", "urgent", 0)] {
             let first = GlyphShot.tick(of: at)
             let options = try options(
                 at: night, signals: signals, seconds: Double(first + ticks) / 24, textRight: .some(nil),
-                density: theme.density)
+                density: theme.density, view: view)
             let scale = GlyphShot.scale
             let grid = GlyphShot.grid(theme: theme, options: options, scale: scale)
             // Left of the strip the scene draws only ink 0, which never flashes; the grid's left edge in screen points.
-            let left = Int((grid.left * grid.fit.scale).rounded(.down)) * scale
+            // A view without text is the scene's whole.
+            let left = view == nil ? Int((grid.left * grid.fit.scale).rounded(.down)) * scale : 0
             let strip = PixelRect(x: left, y: 0, w: options.width * scale - left, h: options.height * scale)
             let run = try GlyphShotRun(theme: theme, options: options, signalsAt: at)
             var watch = FlashFrames.Watch(width: strip.w / scale, height: strip.h / scale, scale: scale, perSecond: 24)

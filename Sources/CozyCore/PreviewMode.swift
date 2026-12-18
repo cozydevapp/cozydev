@@ -34,8 +34,12 @@ public enum PreviewMode {
         let bytes: Data
         do {
             bytes = try PlainFile.read(baked, limit: limit(of: baked), followsLinks: true)
-            // Every density it holds, since the screen it shows on picks one: a broken 1.5 is a broken preview.
-            for density in try GlyphFile.densities(of: bytes) { _ = try GlyphFile.read(bytes, density: density) }
+            // Every form it holds and every density of each, since the screen it shows on picks one: a broken 1.5
+            // or a broken screen form is a broken preview.
+            for form in try GlyphFile.forms(of: bytes) {
+                let part = try GlyphFile.part(bytes, form: form)
+                for density in try GlyphFile.densities(of: part) { _ = try GlyphFile.read(part, density: density) }
+            }
         } catch PlainFile.Refusal.tooLarge {
             throw Refusal(description: "\(baked.path) is over the \(limit(of: baked)) bytes a glyph theme may take")
         } catch let error as GlyphFileError {
@@ -61,13 +65,7 @@ public enum PreviewMode {
         }
     }
 
-    /// The cap a glyph file is read under: that of the densities its head lists, or one density's for a head that
-    /// cannot be judged, whose read then says what is wrong.
-    private static func limit(of file: URL) -> Int {
-        let most = 8 + GlyphCaps.headBytes(for: Array(repeating: 1, count: GlyphCaps.densities))
-        guard let head = PlainFile.head(file, count: most, followsLinks: true),
-              let limit = try? GlyphFile.fileLimit(ofHead: head)
-        else { return GlyphCaps.fileBytes }
-        return limit
-    }
+    /// The cap a glyph file is read under, as a start reads it (`GlyphFile.fileLimit(of:)`): its forms' and their
+    /// densities', or one density's for a file whose cap cannot be told, whose read then says what is wrong.
+    private static func limit(of file: URL) -> Int { GlyphFile.fileLimit(of: file) }
 }

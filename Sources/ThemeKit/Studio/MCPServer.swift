@@ -153,7 +153,9 @@ public final class MCPServer {
     static let scene = string("A theme folder or a .scene.json, relative to the project's root or absolute under it")
     static let momentName = string("The moment's name, as `cozydev-theme moments <theme>` lists them")
     static let momentsFile = string("A moments file, as a theme's moments.json, under the root, to find the moment in instead of the theme's own (a glyph theme's look and clip take one too; diff and what as before)")
-    static let size = string("The window in points like 960x600, or full; by default the moment's own or 960x600")
+    static let size = string("The window in points like 960x600 (at most 3840x2160), full (the built-in screen, with the terminal's text), or a scene outside the terminal without text: corner, half or panel; by default the moment's own or 960x600")
+    static let form = string("A glyph theme's form to draw, strip or screen; by default the moment's own, else the form the window shows (a window with text and the panel the strip, any other the screen); one the theme lacks is refused, naming the forms it has")
+    static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text (full and none: the whole screen); by default the moment's own, else the size's")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
     static let valuesObject: [String: Any] = [
         "type": "object", "additionalProperties": ["type": ["number", "string", "boolean"]],
@@ -162,15 +164,17 @@ public final class MCPServer {
     static let regionText =
         "man, item:<id>, place:<name>:<margin>, a watch's rectangle right:<n>,up:<n>,<w>x<h> (from the right edge and "
             + "the horizon) or a box <x>,<y>,<w>,<h> in the window's pixels, as zoom counts them. A glyph theme takes canvas, "
-            + "strip, core, window, layer:<name> (a layer's own box, a tone layer's included) or a box, in the window's "
-            + "pixels, two a point; it refuses man and place: (its man is its own layer)"
+            + "strip, core, focus (a screen form's 480 × 320 pt round its focus), window, layer:<name> (a layer's own box, a "
+            + "tone layer's included) or a box, in the window's pixels, two a point; it refuses man and place: (its man is "
+            + "its own layer), focus for a strip form, and core and strip for a screen form drawn without text"
 
     static let tools: [Tool] = [
         Tool(
             name: "look",
             description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (not for a glyph theme). The text is the pictures and the tick's state as JSON.",
             properties: [
-                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
+                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size, "form": form,
+                "textRight": textRight,
                 "time": number("The scene's seconds to run to; by default the watch's end, else what the expectations need"),
                 "tick": integer("The tick to run to, in place of time: 24 a second, as the text's landed line names it"),
                 "zoom": string("<x>,<y>,<w>,<h>@<scale> in scene pixels of the frame, magnified by a whole number"),
@@ -182,11 +186,12 @@ public final class MCPServer {
             name: "clip",
             description: "The moment run over its watch, or from from to to, and its region as sheets of numbered cells (the first sheet is the picture returned), a slice of one row a tick, a moving picture and with around a strip of five cells. The text is the pictures and the cells' states as JSON. A glyph theme's clip is its sheets alone: no slice, moving picture or around.",
             properties: [
-                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size,
+                "scene": scene, "moment": momentName, "moments": momentsFile, "size": size, "form": form,
+                "textRight": textRight,
                 "from": number("The scene's second the clip starts at; needed with to for a moment without a watch"),
                 "to": number("The scene's second the clip ends at"),
                 "every": integer("Ticks between two cells"),
-                "region": string("The region, \(regionText); by default the watch's first, else man (core for a glyph theme)"),
+                "region": string("The region, \(regionText); by default the watch's first, else man (for a glyph theme core, or focus for a screen form drawn without text)"),
                 "around": integer("A tick to show as a strip of five cells around it"),
                 "sheets": integer("How many sheets of twelve cells a clip has at most, 1 to 16; 4 without it"),
                 "values": valuesObject, "out": out,
@@ -194,7 +199,7 @@ public final class MCPServer {
             required: ["scene", "moment"]),
         Tool(
             name: "jobs",
-            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, …}]), on one bake per window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
+            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, size, rim, form: strip|screen, …}]), on one bake per form and window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
             properties: [
                 "scene": scene,
                 "jobs": string("The jobs file, a JSON list of jobs, under the root"),
@@ -235,7 +240,7 @@ public final class MCPServer {
             name: "what",
             description: "Which thing lies at a point of the moment's frame, front to back, with the source rows that made each; with rests, what lies under each column of a thing's lowest pixels, front to back; with pixels, a thing's own pixels as text, a sign a colour; or with row, what a source row draws: the things the map has pass through it, the items that show them, and row.png (the picture returned) with their boxes outlined. A row is where a thing was made: look at or above it. Says when a source changed since the bake. For a glyph theme: at lists the layers and fields that draw at a point of the window's pixels (two a point), front to back, each with its kind, frame, colour and source row; pixels takes layer:<name> (its own pixels in its box as a grid); row, rests, man, item and carried are refused.",
             properties: [
-                "scene": scene, "moment": momentName, "size": size,
+                "scene": scene, "moment": momentName, "size": size, "form": form, "textRight": textRight,
                 "time": number("The scene's seconds to run to; by default as look runs it"),
                 "tick": integer("The tick to run to, in place of time: 24 a second, as look's landed line names it"),
                 "at": string("<x>,<y> in scene pixels of the frame; exactly one of at, row, rests and pixels"),
@@ -253,7 +258,7 @@ public final class MCPServer {
                 "theme": scene, "moment": momentName,
                 "window": [
                     "type": ["integer", "string"],
-                    "description": "The app's window to judge and shoot: its number, or a kind (terminal, window, panel, background) for a scene outside the terminal; by default the one with the lowest number",
+                    "description": "The app's window to judge and shoot: its number, or a kind (terminal, window, panel, background) for a scene outside the terminal; by default the one with the lowest number. A glyph theme shows its strip in a terminal and the panel, its screen form in a window and the background, and the tool's picture beside a shot is drawn in that form",
                 ] as [String: Any],
                 "compare": flag("Run the moment in the tool too and say where his routes differ"),
                 "end": flag("Send reset after the play, whether it held or failed"),

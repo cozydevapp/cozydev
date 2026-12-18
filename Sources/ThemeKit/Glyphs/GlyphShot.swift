@@ -27,9 +27,8 @@ public enum GlyphShot {
     public static func render(
         folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:], renderer: SceneRenderer
     ) throws -> RGBAImage {
-        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
+        let (theme, options, _) = try baked(folder: folder, options: options, values: values, loopTicks: tick...tick)
         return try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
     }
 
@@ -38,8 +37,7 @@ public enum GlyphShot {
         folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:], ticks: ClosedRange<Int>,
         renderer: SceneRenderer
     ) throws -> [RGBAImage] {
-        let (options, wanted) = window(options)
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
+        let (theme, options, _) = try baked(folder: folder, options: options, values: values, loopTicks: ticks)
         return try frames(theme: theme, options: options, signalsAt: signalsAt, ticks: Array(ticks), renderer: renderer)
     }
 
@@ -55,13 +53,8 @@ public enum GlyphShot {
     ) throws -> (frames: Int, said: String, bakes: Int) {
         var options = options
         options.seconds = film.from
-        let (windowed, wanted) = window(options)
-        var bakes = 0
-        func bake(_ ticks: ClosedRange<Int>) throws -> GlyphTheme {
-            bakes += 1
-            return try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted)
-        }
-        let theme = try bake(film.ticks)
+        let (theme, windowed, bakes) = try baked(
+            folder: folder, options: options, values: values, loopTicks: film.ticks)
         let frames = try filmed(theme: theme, options: windowed, signalsAt: signalsAt, film: film, write: write)
         return (frames, said(theme: theme, options: windowed), bakes)
     }
@@ -90,9 +83,8 @@ public enum GlyphShot {
 
     /// Cuts a region out of an image: "canvas", "strip", "core" or "layer:<name>" (the box of that layer's cells; a cloud's is the canvas).
     public static func region(_ name: String, of image: RGBAImage, folder: URL, options: ShotOptions) throws -> RGBAImage {
-        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: tick...tick, wanted: wanted)
+        let (theme, options, _) = try baked(folder: folder, options: options, loopTicks: tick...tick)
         return crop(image, to: try rect(name, theme: theme, options: options, tick: tick, scale: image.width / max(options.width, 1)))
     }
 
@@ -110,13 +102,71 @@ public enum GlyphShot {
         return (options, wanted)
     }
 
-    /// What a picture of the theme in the window says of how it is drawn: "scale 1.5, density 1.5, the text to
-    /// 1000 pt" (or "no text").
+    /// The theme baked for a picture of the window (`window`) in the form it draws and the density that form's view
+    /// wants (`bake`), with the options as the window has them.
+    static func baked(
+        folder: URL, options: ShotOptions, values: [String: String] = [:], loopTicks: ClosedRange<Int>
+    ) throws -> (theme: GlyphTheme, options: ShotOptions, bakes: Int) {
+        let (options, _) = window(options)
+        let made = try bake(
+            folder: folder, values: values, loopTicks: loopTicks, form: options.form, width: options.width,
+            height: options.height, textRight: options.textRight, inStrip: inStrip(options), pixels: pixels(options))
+        return (made.theme, options, made.bakes)
+    }
+
+    /// The theme baked for a view of `width` × `height` points with the text to `textRight` (nil for none), in a
+    /// strip or over the whole view (`inStrip`), on a screen of `pixels` a point, with the source rows its layers and
+    /// fields were made on. The form is `form`, refused naming the forms the theme has when it lacks it; without one,
+    /// the form the view shows: a view in a strip the strip's and any other the screen's, each when the theme has it,
+    /// else the form it has. A strip is baked at the view's desired scale (`GlyphFit.desired`), as before; a screen
+    /// form over the whole view at the density it covers the view in (`GlyphFit.cover`), which its canvas says, so a
+    /// second bake is made when that is not the first's; `bakes` says how many. Over the whole view the screen form is
+    /// tried at density 1, the one it covers most views in, and the strip at its desired scale, in the one bake (a
+    /// form the theme lacks is refused before any cell is made), so each is mostly baked once.
+    static func bake(
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, form: GlyphForm?, width: Int,
+        height: Int, textRight: Double?, inStrip: Bool, pixels: Int
+    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
+        let desired = GlyphFit.desired(width: Double(width), height: Double(height), textRight: textRight)
+        let order: [GlyphForm] = form.map { [$0] } ?? (inStrip ? [.strip, .screen] : [.screen, .strip])
+        let made = try GlyphBake.mapped(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: desired, screenWanted: inStrip ? nil : 1,
+            form: form, order: order)
+        guard made.theme.canvas.form == .screen, !inStrip else { return (made.theme, made.map, 1) }
+        let covers = GlyphFit.cover(
+            width: Double(width), height: Double(height), canvas: made.theme.canvas, pixelsPerPoint: Double(pixels)
+        ).density
+        guard !GlyphFile.same(covers, made.theme.density) else { return (made.theme, made.map, 1) }
+        let again = try GlyphBake.mapped(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: covers, form: .screen)
+        return (again.theme, again.map, 2)
+    }
+
+    /// Whether the window is drawn as a terminal's or the panel's, in a strip right of its text: one with text (given
+    /// or the app's), and the panel's size; any other window without text is a surface the scene has to itself.
+    static func inStrip(_ options: ShotOptions) -> Bool {
+        inStrip(width: options.width, height: options.height, text: !options.noText)
+    }
+
+    /// Whether a window `width` × `height` that has `text` or not is drawn in a strip: with text, or at the panel's size.
+    static func inStrip(width: Int, height: Int, text: Bool) -> Bool {
+        let panel = ShotOptions.shapes.first { $0.name == "panel" }
+        return text || (width == panel?.width && height == panel?.height)
+    }
+
+    /// The region a picture is cut to: the one `given`, else the core, or the focus for a screen form drawn without
+    /// text, which has no core.
+    static func region(_ given: String?, theme: GlyphTheme, options: ShotOptions) -> String {
+        given ?? (theme.canvas.form == .screen && !inStrip(options) ? "focus" : "core")
+    }
+
+    /// What a picture of the theme in the window says of how it is drawn: "the strip form, scale 1.5, density 1.5,
+    /// the text to 1000 pt" (or "no text").
     static func said(theme: GlyphTheme, options: ShotOptions) -> String {
         let fit = grid(theme: theme, options: options, scale: pixels(options)).fit
         // Three decimals at most: a scale of 4/3 is said 1.333.
         func number(_ x: Double) -> String { GlyphFile.word((x * 1000).rounded() / 1000) }
-        return "scale \(number(fit.scale)), density \(number(theme.density)), "
+        return "the \(theme.canvas.form.rawValue) form, scale \(number(fit.scale)), density \(number(theme.density)), "
             + (options.textRight.map { "the text to \(number($0)) pt" } ?? "no text")
     }
 
@@ -152,9 +202,8 @@ public enum GlyphShot {
     public static func png(folder: URL, options: ShotOptions, signalsAt: Double = 0, values: [String: String] = [:]) throws
         -> (png: Data, said: String)
     {
-        let (options, wanted) = window(options)
         let tick = tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
+        let (theme, options, _) = try baked(folder: folder, options: options, values: values, loopTicks: tick...tick)
         let (image, scene, _) = try Shot.withRenderer { renderer in
             try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
         }
@@ -195,13 +244,17 @@ public enum GlyphShot {
 
     /// The names a region is given by, as a refusal lists them.
     static let regionNames =
-        "canvas, strip, core, window, layer:<name> or a box <x>,<y>,<w>,<h> in the window's pixels (two a point)"
+        "canvas, strip, core, focus, window, layer:<name> or a box <x>,<y>,<w>,<h> in the window's pixels (two a point)"
+    /// The focus region's size in the theme's points.
+    static let focusBox = (width: 480.0, height: 320.0)
 
     /// A region's box in the image's pixels (`scale` a point), clipped to the image. The strip is every column the scene
     /// draws (its area and the fade), the whole height; the canvas is the canvas's cells where the grid lays them; the
     /// core is 240 × 600 of the theme's points (its scale times that on the screen) at the window's right edge, by the
-    /// canvas's anchor, whatever the canvas's own size; a layer's box is that of its cells (a free layer's of its
-    /// marks), each at its place in the whole canvas (its tile's origin added), over every frame of a still, parts or
+    /// canvas's anchor, whatever the canvas's own size (a screen form's in a strip round its focus's height); a screen
+    /// form drawn without text has neither strip nor core, and they are refused naming focus and canvas. The focus is a
+    /// screen form's 480 × 320 of the theme's points centred on its focus and held inside the view, and a strip form
+    /// has none. A layer's box is that of its cells (a free layer's of its marks), each at its place in the whole canvas (its tile's origin added), over every frame of a still, parts or
     /// clip, and over the frame a loop shows on `tick`; a tone layer's is that of its tone cells, each its step's
     /// square of the theme's tone cells. The window is the whole frame, and a box `<x>,<y>,<w>,<h>` is of the window's
     /// pixels, as the zoom counts them, clipped to the frame. A glyph theme has no engine man and no places: its man is
@@ -225,6 +278,15 @@ public enum GlyphShot {
                     + "(layer:<name>), and it has no places; its layers are "
                     + (names.isEmpty ? "none" : names.map(Printable.name).joined(separator: ", ")))
         }
+        let screen = theme.canvas.form == .screen
+        if (name == "core" || name == "strip"), screen, !inStrip(options) {
+            throw StudioError(
+                "\(name) is a terminal's region: a screen form drawn without text has no strip or core; "
+                    + "give focus (480 × 320 pt round where the eye rests) or canvas")
+        }
+        if name == "focus", !screen {
+            throw StudioError("focus is a screen form's region: the strip form has no focus; give core, strip or canvas")
+        }
         let grid = Self.grid(theme: theme, options: options, scale: scale)
         guard grid.columns > 0, grid.rows > 0 else {
             throw StudioError("the window has no strip: the text reaches its right edge, so no region has a cell")
@@ -239,6 +301,11 @@ public enum GlyphShot {
             box = (grid.left, 0, grid.width - grid.left, grid.height)
         case "canvas":
             box = (canvasX, canvasY, canvasW, canvasH)
+        case "core" where screen:
+            // A screen form in a strip: the core at the window's right edge, round the focus's height.
+            let (w, h) = GlyphGrid.core
+            let y = (grid.focus?.y ?? 0) / grid.fit.scale - h / 2
+            box = (grid.width - w, min(max(y, 0), max(grid.height - h, 0)), w, h)
         case "core":
             let (w, h) = GlyphGrid.core
             let y: Double
@@ -248,6 +315,12 @@ public enum GlyphShot {
             case .middle: y = canvasY + (canvasH - h) / 2
             }
             box = (canvasX + canvasW - w, y, w, h)
+        case "focus":
+            guard let focus = grid.focus else { throw StudioError("focus: the window draws no cell, so it has no focus") }
+            // The focus is in the view's points; the box in the theme's, held inside the view where it fits.
+            let (w, h) = Self.focusBox
+            let x = focus.x / grid.fit.scale - w / 2, y = focus.y / grid.fit.scale - h / 2
+            box = (min(max(x, 0), max(grid.width - w, 0)), min(max(y, 0), max(grid.height - h, 0)), w, h)
         default:
             guard name.hasPrefix("layer:"), !name.dropFirst(6).isEmpty else {
                 throw StudioError("\(Printable.quoted(name)) is no region: give \(regionNames)")
@@ -347,8 +420,8 @@ public enum GlyphShot {
     /// density the scene holds, the theme's.
     static func grid(theme: GlyphTheme, options: ShotOptions, scale: Int) -> GlyphGrid {
         GlyphGrid(
-            width: options.width, height: options.height, textRight: options.textRight, canvas: theme.canvas,
-            pixelsPerPoint: Double(scale), drawn: theme.density)
+            width: options.width, height: options.height, textRight: options.textRight, inStrip: inStrip(options),
+            canvas: theme.canvas, pixelsPerPoint: Double(scale), drawn: theme.density)
     }
 
     /// The part of the image inside `rect`.
@@ -404,7 +477,7 @@ final class GlyphShotRun {
             width: options.width, height: options.height, time: s, date: options.at.addingTimeInterval(s - options.seconds),
             still: still, light: options.light, view: Self.view,
             signals: s + 1e-9 >= signalsAt ? signals : SceneSignals(), coarse: options.coarse,
-            textRight: options.textRight)
+            textRight: options.textRight, inStrip: GlyphShot.inStrip(options))
     }
 
     /// The scene asked for every tick before `tick` not yet asked, then `tick` drawn at the options' pixels a point. A

@@ -11,6 +11,7 @@ public enum Usage {
         (name: "bake", lines: """
                    cozydev-theme bake <folder> [--value <name>=<value>]… [--out <file>]   (--value needs --out, outside the folder)
                           [--densities <list>|all]   a glyph theme's densities to bake, like 1,1.5 (1 always); all by default
+                          [--forms strip|screen|all]   a glyph theme's forms to bake; all by default
             """),
         (name: "values", lines: """
                    cozydev-theme values <theme folder> [--json]
@@ -82,7 +83,11 @@ public enum Usage {
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
                           and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); corner, half and
-                          panel are the shapes of a scene outside the terminal, and --text-right none a window with no text; it takes
+                          panel are the shapes of a scene outside the terminal, a window with no text unless --text-right gives
+                          an edge; full keeps the terminal's text, and --text-right none is a window with no text; --size takes
+                          at most 3840x2160; --form
+                          strip|screen draws that form of the theme, by default the form the window shows (a window with text and the
+                          panel the strip's, any other the screen's, each when the theme has it); it takes
                           --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
                           tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
             """),
@@ -139,20 +144,25 @@ public enum Usage {
         (name: "look", lines: """
                    cozydev-theme look <theme folder or scene file> --moment <name> [--size 960x600|full] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--map] [--value <name>=<value>]… --out <folder> [--json]
-                   cozydev-theme look <glyph theme folder> [--region canvas|strip|core|layer:<name>] [--signals-at <s>]
+                   cozydev-theme look <glyph theme folder> [--region canvas|strip|core|focus|layer:<name>] [--signals-at <s>]
                           [--out <folder>] [--json] [the shot's flags]      the frame and a ruled zoom of the region (core)
-                   cozydev-theme look <glyph theme folder> --moment <name> [--moments <file>] [--size 960x600|full] [--time <s> | --tick <n>]
+                   cozydev-theme look <glyph theme folder> --moment <name> [--moments <file>] [--size 960x600|full|corner|half|panel]
+                          [--text-right 720|none] [--form strip|screen] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--region …] [--out <folder>] [--json]
-                          a glyph theme's look takes --value <name>=<value>… either way
+                          a glyph theme's look takes --value <name>=<value>… either way; it draws the form --form names, else the
+                          moment's, else the one the window shows, and says it; focus is a screen form's 480 × 320 pt round its
+                          focus, and the region without --region (core and strip are not a screen form's without text)
             """),
         (name: "clip", lines: """
                    cozydev-theme clip <theme folder or scene file> --moment <name> [--size 960x600|full] [--from <s>] [--to <s>]
                           [--every <ticks>] [--region <region>] [--around <tick>] [--sheets <n>] [--value <name>=<value>]… --out <folder> [--json]
                           a region is man, item:<id>, place:<name>:<margin>, right:<n>,up:<n>,<w>x<h> or a box <x>,<y>,<w>,<h> of the window's pixels
                    cozydev-theme clip <glyph theme folder> --from <s> --to <s> [--every <ticks>] [--sheets <n>]
-                          [--region canvas|strip|core|layer:<name>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]
-                          the region (core) tick by tick as contact sheets; --at is the world's moment at --from
-                   cozydev-theme clip <glyph theme folder> <moment> [--moments <file>] [--size 960x600|full] [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
+                          [--region canvas|strip|core|focus|layer:<name>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]
+                          the region (core, or focus for a screen form without text) tick by tick as contact sheets; --at is the
+                          world's moment at --from
+                   cozydev-theme clip <glyph theme folder> <moment> [--moments <file>] [--size 960x600|full|corner|half|panel]
+                          [--text-right 720|none] [--form strip|screen] [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
                           [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
                           a glyph theme's clip takes --value <name>=<value>… either way
             """),
@@ -160,7 +170,8 @@ public enum Usage {
                    cozydev-theme jobs <glyph theme folder> <jobs.json> [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
                           many pictures of a glyph theme from a list of jobs, on one bake per window's density (a theme with a long
                           bake, the pond, or a file of several bake groups runs here, not through the MCP): stills, a zoom, sheets or a film
-                          a job is {"name", "moment" (a name, or a moment written as in moments.json), "draw": still|zoom|sheet|film, …};
+                          a job is {"name", "moment" (a name, or a moment written as in moments.json), "draw": still|zoom|sheet|film,
+                          "size", "rim", "form": strip|screen, …}; jobs are baked once per form and density their windows show;
                           one line a picture, one a failed job, and "jobs: <n> pictures, <m> failed, <b> bakes"; exit 1 when a job
                           failed or an expectation did not hold, 2 for a refusal (every job is checked before anything is baked)
             """),
@@ -174,7 +185,8 @@ public enum Usage {
                           (--at <x>,<y> | --row <file>:<line> | --rests man|item:<id> | --pixels man|item:<id>|carried)
                           [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
                           --pixels: the thing's own pixels as a grid, its box, its lightest pixel; for man his hand point
-                          a glyph theme folder takes --at (its layers there, front to back) and --pixels layer:<name>, not --row or --rests
+                          a glyph theme folder takes --at (its layers there, front to back, and the form they were drawn from) and
+                          --pixels layer:<name>, not --row or --rests, and --text-right 720|none and --form strip|screen as look does
             """),
         (name: "pixels", lines: """
                    cozydev-theme pixels <png> (--at <x>,<y> [--at <x>,<y>]… | --box <x>,<y>,<w>,<h> [--grid | --stats] | --count <#rrggbb>

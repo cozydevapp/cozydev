@@ -48,7 +48,7 @@ public enum Reference {
     /// The most moments a theme keeps, and the largest moments file read.
     static let mostMoments = 32
     static let momentsBytes = 64 << 10
-    /// The largest reference PNG read, and its largest side in pixels: a shot's largest window, 3072 × 1728 pt, fits
+    /// The largest reference PNG read, and its largest side in pixels: a shot's largest window, 3840 × 2160 pt, fits
     /// (Lighthouse's are about 200 KB at 960 × 600). Both are checked before the file is read or its pixels allocated, as a
     /// theme folder may come from anyone.
     static let referenceBytes = 4 << 20

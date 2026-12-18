@@ -2,8 +2,9 @@ import Foundation
 
 /// R1: a density's canvas wider than 128 columns or taller than 512 rows is cut into tiles of at most 128 × 512 cells,
 /// row-major, so a cell keeps its six bytes and says its place within its tile. Tile *t* has its origin at column
-/// `128 × (t mod across)` and row `512 × (t / across)`; the last tile of a row or a column may be smaller. Density 1's
-/// canvas is always one tile. Every function bounds its inputs, so a hand-made count never traps.
+/// `128 × (t mod across)` and row `512 × (t / across)`; the last tile of a row or a column may be smaller. A strip
+/// canvas in density 1 is one tile; a screen canvas wider than 128 columns is several in every density, density 1's
+/// too. Every function bounds its inputs, so a hand-made count never traps.
 public enum GlyphTiles {
     public static let columns = 128, rows = 512
     /// The most cells a side the functions count with: past every density's canvas.

@@ -284,8 +284,12 @@ import Testing
         parts.head["canvas"] = canvas
         var file = parts.file
         if list.contains(where: { !$0.isFinite }) {
-            // JSON has no infinity; -1e999 is how a head comes to carry one.
-            file = Data(String(decoding: file, as: UTF8.self).replacingOccurrences(of: "\"@\"", with: "-1e999").utf8)
+            // JSON has no infinity; -1e999 is how a head comes to carry one. It goes into the head alone, and the head's
+            // length is counted after it: the blocks are not text, and the length must say the head's new size.
+            let json = try JSONSerialization.data(withJSONObject: parts.head, options: [.sortedKeys])
+            let head = Data(String(decoding: json, as: UTF8.self).replacingOccurrences(of: "\"@\"", with: "-1e999").utf8)
+            file = Data("CZG2".utf8) + Data([0, 8, 16, 24].map { UInt8(truncatingIfNeeded: head.count >> $0) }) + head
+                + file[(8 + json.count)...]
         }
         let error = #expect(throws: GlyphFileError.self, "\(what)") { _ = try GlyphFile.densities(of: file) }
         #expect(error?.description.contains("densities") == true, "\(what): \(error?.description ?? "")")

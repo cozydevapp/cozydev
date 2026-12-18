@@ -141,6 +141,7 @@ case "bake":
     var values: [String: String] = [:]
     var out: URL?
     var densities: [Double]?
+    var forms: [GlyphForm]?, formsGiven = false
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         guard let argument = rest.first else { fail("bake: \(flag) takes a value", code: 2) }
@@ -169,6 +170,13 @@ case "bake":
             } catch {
                 fail("bake: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
             }
+        case "--forms":
+            do {
+                forms = try GlyphBake.forms(argument)
+                formsGiven = true
+            } catch {
+                fail("bake: --forms is strip, screen or all", code: 2)
+            }
         default:
             failMissing()
         }
@@ -177,8 +185,12 @@ case "bake":
     if densities != nil, !GlyphBake.isGlyphs(folder: folder) {
         fail("bake: --densities is for a glyph theme", code: 2)
     }
+    if formsGiven, !GlyphBake.isGlyphs(folder: folder) {
+        fail("bake: --forms is for a glyph theme", code: 2)
+    }
     do {
-        let report = try Bake.bake(folder: folder, budget: budget, values: values, out: out, densities: densities)
+        let report = try Bake.bake(
+            folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms)
         print("bake: wrote \(report.outputPath)")
         if report.listed.count > 1 {
             print("bake: densities \(report.densities.map(GlyphFile.word).joined(separator: ", ")) of "
@@ -224,6 +236,7 @@ case "shot", "sheet":
             let options = try ShotOptions.parse(rest)
             // A scene is drawn as a Retina screen shows it: only a glyph theme's shot takes another screen.
             if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
+            if !glyphs, rest.contains("--form") { fail("shot: --form is a glyph theme's; a scene has no forms", code: 2) }
             if let film {
                 // One bake for the whole film, said once with how the window is drawn.
                 try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)

@@ -138,5 +138,13 @@ scene belongs to its step; a later step redraws its own.
   words, and `fails-in-a-tab` is an agent's moment for the app, whose turn fails in a tab. `SampleTests` holds it to
   its caps, its check and its moments.
 
+- `forms/`: a bench of the screen form, not a theme (the screen form's step): one source of both forms, the strip's
+  canvas of 128 × 400 cells and the screen's of 576 × 376 resting on [0.5, 0.45], each in densities 1 and 1.5, its
+  motifs drawn by functions both forms call. In each form: water under slow waves, a still of a dozen discs, a small
+  disc going once round the canvas's edge in 40 s (through every tile of the screen in both densities), rain while it
+  rains as dense in points in either form (240 drops and 1 015), and the question as a warm disc where the eye rests
+  (in the strip, in the core) with rings spreading from it when urgent. `GlyphFormBakeTests` bakes it into one file of
+  both forms.
+
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
