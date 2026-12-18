@@ -470,6 +470,8 @@ case "gates":
         print(AppGates.table(report), terminator: "")
         print("gates: wrote \(folder.appendingPathComponent("gates.json").path)")
         if let stopped = report.stopped { fail("gates: stopped: \(stopped)", code: 1) }
+        let lost = AppGates.unmeasured(report)
+        if !lost.isEmpty { fail("gates: no undisturbed run, so no median, in " + lost.map(Printable.name).joined(separator: ", "), code: 1) }
     } catch {
         fail("gates: \(error)", code: 1)
     }

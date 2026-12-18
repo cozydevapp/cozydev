@@ -427,4 +427,46 @@ import Testing
         #expect(try AppGates.launchSettings(for: glyphCase, checkout: this).set["COZYDEV_DEV"] == "1")
         #expect(try AppGates.launchSettings(for: docCase, checkout: this).set["COZYDEV_DEV"] == nil)
     }
+
+    /// Sitting 6's swarm case asked for its second swarm before the first answered, and that one answered after the
+    /// measured seconds (Codex's instruction reading 2, 2026-12-18, finding 1.3). The answer case's swarm answers
+    /// inside them, its whole answer, and asks for no second swarm.
+    @Test func theSwarmAnswerCaseAnswersInsideItsMeasuredSeconds() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Samples/gates-surfaces.json")
+        let gate = try #require(try AppGates.known(file: file).first { $0.name == "pond-night-terminal-swarm-answer" })
+        let swarms = (gate.remote ?? []).compactMap { item -> Double? in
+            let parts = item.split(separator: ":", maxSplits: 1)
+            return parts.count == 2 && parts[1].hasPrefix("swarm ") ? Double(parts[0]) : nil
+        }
+        #expect(swarms.count == 1)
+        let asked = try #require(swarms.first)
+        let answer = asked + LightTimeline.leadSeconds + LightTimeline.gestureSeconds + LightTimeline.flightSeconds
+        #expect(answer >= gate.from && answer + LightTimeline.answerSeconds <= gate.from + gate.seconds, "answers at \(answer)")
+    }
+
+    /// A pass reads the panel's cost in WindowServer and the flies' in the app's CPU: the table gives each side's
+    /// median of both over the undisturbed runs, beside the app's GPU (sitting 6 had them counted by hand).
+    @Test func theTableGivesTheMediansOfCPUAndWindowServerToo() {
+        func run(_ cpu: Double, _ ws: Double, disturbed: Bool = false) -> GateRun {
+            GateRun(appGPU: 20, appCPU: cpu, windowServerGPU: ws, sceneGPU: 7, fps: 24, front: ["cozydev"], disturbed: disturbed)
+        }
+        let runs = [run(12, 30), run(14, 34), run(13, 31), run(90, 300, disturbed: true)]
+        let report = GatesReport(flags: [], machine: "m", power: "mains", beside: [], guiding: false,
+            cases: [.init(name: "c", this: AppGates.side(runs), against: nil)])
+        let text = AppGates.table(report)
+        #expect(text.contains("median app GPU 20.0 ms/s, CPU 13.0 %, WindowServer GPU 31.0 ms/s"), "\(text)")
+    }
+
+    /// Sitting 6's background case had every run disturbed and gates ended as if it had measured (finding 2.4): a
+    /// case with a side without a median is named, so the command fails after writing its report.
+    @Test func aSittingWhoseCaseHasNoMedianSaysSo() {
+        let bad = GateRun(appGPU: 1, appCPU: 1, windowServerGPU: 1, sceneGPU: nil, fps: nil, front: [], disturbed: true)
+        let good = GateRun(appGPU: 20, appCPU: 12, windowServerGPU: 30, sceneGPU: 7, fps: 24, front: ["cozydev"], disturbed: false)
+        let report = GatesReport(flags: [], machine: "m", power: "mains", beside: [], guiding: false, cases: [
+            .init(name: "measured", this: AppGates.side([good]), against: AppGates.side([good])),
+            .init(name: "lost", this: AppGates.side([good]), against: AppGates.side([bad, bad])),
+        ])
+        #expect(AppGates.unmeasured(report) == ["lost"])
+    }
 }

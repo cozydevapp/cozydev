@@ -161,8 +161,14 @@ public struct GateRun: Codable, Equatable {
 
 /// A sitting of gates, `gates.json`.
 public struct GatesReport: Codable, Equatable {
-    /// The runs of one checkout, and the median of the undisturbed ones' app GPU.
-    public struct Side: Codable, Equatable { public var runs: [GateRun]; public var median: Double? }
+    /// The runs of one checkout, and the medians of the undisturbed ones: app GPU, and (nil in a report written
+    /// before they were kept) app CPU and WindowServer's GPU.
+    public struct Side: Codable, Equatable {
+        public var runs: [GateRun]
+        public var median: Double?
+        public var cpuMedian: Double? = nil
+        public var windowServerMedian: Double? = nil
+    }
     public struct Case: Codable, Equatable { public var name: String; public var this: Side; public var against: Side? }
     /// The command line as run.
     public var flags: [String]
@@ -315,7 +321,7 @@ public enum AppGates {
         cases: for gate in cases {
             let sides = [this] + (gate.thisOnly == true ? [] : against.map { [$0] } ?? [])
             var measured = Array(repeating: [GateRun](), count: sides.count)
-            let side = { (runs: [GateRun]) in GatesReport.Side(runs: runs, median: median(runs)) }
+            let side = { (runs: [GateRun]) in Self.side(runs) }
             let measuredCase = { GatesReport.Case(name: gate.name, this: side(measured[0]), against: sides.count > 1 ? side(measured[1]) : nil) }
             for number in 1...runs {
                 for (index, checkout) in sides.enumerated() {
@@ -388,6 +394,21 @@ public enum AppGates {
             + "someone touches it, so nothing more was run"
     }
 
+    /// A checkout's runs and their medians over the undisturbed ones.
+    static func side(_ runs: [GateRun]) -> GatesReport.Side {
+        let kept = runs.filter { !$0.disturbed }
+        func of(_ values: [Double]) -> Double? { values.isEmpty ? nil : CostSitting.median(values) }
+        return GatesReport.Side(runs: runs, median: median(runs), cpuMedian: of(kept.map(\.appCPU)),
+            windowServerMedian: of(kept.map(\.windowServerGPU)))
+    }
+
+    /// The cases with a side whose every run was disturbed, so that it has no median: the sitting measured nothing
+    /// there, and the command says so after writing its report.
+    public static func unmeasured(_ report: GatesReport) -> [String] {
+        report.cases.filter { each in ([each.this] + (each.against.map { [$0] } ?? [])).contains { $0.median == nil } }
+            .map(\.name)
+    }
+
     /// The median of the undisturbed runs' app GPU; nil when every run was disturbed.
     static func median(_ runs: [GateRun]) -> Double? {
         let values = runs.filter { !$0.disturbed }.map(\.appGPU)
@@ -413,7 +434,8 @@ public enum AppGates {
                         + scene + ", front \(front)" + (run.disturbed ? " (disturbed, out of the median: "
                             + (run.why.isEmpty ? "another app was in front" : run.why.joined(separator: "; ")) + ")" : ""))
                 }
-                lines.append("  \(label.padding(toLength: 8, withPad: " ", startingAt: 0)) median app GPU \(number(side.median)) ms/s")
+                lines.append("  \(label.padding(toLength: 8, withPad: " ", startingAt: 0)) median app GPU \(number(side.median)) ms/s, "
+                    + "CPU \(number(side.cpuMedian)) %, WindowServer GPU \(number(side.windowServerMedian)) ms/s")
             }
         }
         return lines.joined(separator: "\n") + "\n"
