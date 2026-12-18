@@ -130,8 +130,9 @@ extension GlyphCheck {
         var found: [String: Finding] = [:]
         var order: [String] = []
         for tick in ticks {
-            // Baked alone in the whole bake's density, its cells compared by their places in that density's canvas.
-            let alone = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: whole.density)
+            // Baked alone in the whole bake's form and density, its cells compared by their places in that density's canvas.
+            let alone = try GlyphBake.theme(
+                folder: folder, values: values, loopTicks: tick...tick, wanted: whole.density, form: whole.canvas.form)
             for layer in whole.layers where found[layer.name] == nil {
                 guard let other = alone.layers.first(where: { $0.name == layer.name }) else { continue }
                 let frames: [Int]

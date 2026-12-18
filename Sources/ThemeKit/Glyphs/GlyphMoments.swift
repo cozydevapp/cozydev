@@ -91,6 +91,30 @@ public enum GlyphMoments {
         }
     }
 
+    /// A moment that names a form the theme lacks: the line that says so, naming the forms it has.
+    struct NoForm: Error {
+        var line: String
+    }
+
+    /// The form a moment is drawn in on a theme of `forms`: the one it names, else the one its window shows (a
+    /// terminal's or the panel's the strip, any other the screen) when the theme has it, else the form the theme has. A
+    /// form it names that the theme lacks is refused.
+    static func form(_ moment: Moment, among forms: [GlyphForm]) -> Result<GlyphForm, NoForm> {
+        if let named = moment.form {
+            guard forms.contains(named) else {
+                return .failure(NoForm(
+                    line: "the theme has no \(named.rawValue) form; its forms are "
+                        + (forms.isEmpty ? "none" : forms.map(\.rawValue).joined(separator: ", "))))
+            }
+            return .success(named)
+        }
+        // A size that does not read is the lint's to say; the window is then the default one, with text.
+        let window = try? window(moment)
+        let inStrip = window.map { GlyphShot.inStrip(width: $0.width, height: $0.height, text: $0.textRight != nil) } ?? true
+        let order: [GlyphForm] = inStrip ? [.strip, .screen] : [.screen, .strip]
+        return .success(order.first(where: forms.contains) ?? forms.first ?? .strip)
+    }
+
     /// The names of the numbers a theme reads: those its conditions (`in:<number>:<from>:<to>`) and its follows name,
     /// `quiet` where it asks for a stall, which is read through it, and the moonlight where a meteor falls, which thins
     /// them (`GlyphConditions.stamp`).

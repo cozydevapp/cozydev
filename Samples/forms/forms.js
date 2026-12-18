@@ -1,7 +1,7 @@
 // A bench of the screen form, not a theme: one source of both forms, the strip's canvas of 128 × 400 cells anchored at
 // the top and the screen's of 576 × 376 cells resting on [0.5, 0.45], each in densities 1 and 1.5. Every motif is
 // drawn by one function both forms call, in the theme's points from the canvas's top-left, so a form differs only in
-// its canvas, where the motifs lie and how much rain falls.
+// its canvas, where the motifs lie, how much rain falls and how wide the question's disc is.
 //
 // In each form: water under a few slow waves; a still of a dozen discs; one small disc that goes once round the
 // canvas's edge in 40 s, so in the screen form it passes through every tile in both densities; rain while it rains,
@@ -111,9 +111,12 @@ function generate() {
     velocity: [-0.5, 14], spread: 1, life: 2, mark: "dash", ink: rain,
   }).when("rain");
 
-  // The question: a warm disc where the eye rests. The urgency: rings that spread from it once a second.
+  // The question: a warm disc where the eye rests. The urgency: rings that spread from it once a second. The screen's
+  // disc is a little wider than the strip's, so the corner window, which draws the screen form at 2/3, still shows it
+  // in the 40 blocks of 3 pt the check asks of every crop.
+  const lit = g.form === "screen" ? 18 : 15;
   g.still("asking", (f) => {
-    disc(f, ask[0], ask[1], 15, (c, r, at) => f.put(c, r, {mark: "dot", size: 1 - 0.4 * at / 15, ink: lamp}));
+    disc(f, ask[0], ask[1], lit, (c, r, at) => f.put(c, r, {mark: "dot", size: 1 - 0.4 * at / lit, ink: lamp}));
   }).when("asking");
   g.loop("urgent", {seconds: 1, every: 2}, (f, k, t) => {
     for (const lead of [0, 0.5]) {

@@ -1,0 +1,209 @@
+import CozyCore
+import Foundation
+import Metal
+import Testing
+@testable import ThemeKit
+
+/// check judges each form of a theme: every row once a form, its line beginning with the form when the theme has a
+/// screen form, the screen form's question over the whole view (A1 to A3), in every crop (A4) and clear of the desktop's
+/// things (A5), and each moment linted against the form it is drawn in. The bench `Samples/forms` (a strip of 128 × 400
+/// cells and a screen of 576 × 376 resting on [0.5, 0.45]), edited in temporary copies; `Samples/caps-1` is a theme of
+/// the strip alone.
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphFormCheckTests {
+    static let bench = GlyphFormBakeTests.bench
+    static let capsOne = GlyphFormBakeTests.capsOne
+
+    /// A copy of the bench in a temporary folder, each (old, new) pair replaced once in its source, with `moments` as
+    /// its moments file (the bench's own when nil); a pair whose old text the source does not hold fails the test.
+    static func bench(_ edits: [(String, String)], moments: String? = nil) throws -> ThemeFolder {
+        var text = try String(contentsOf: bench.appendingPathComponent("forms.js"), encoding: .utf8)
+        for (old, new) in edits {
+            let range = try #require(text.range(of: old), "forms.js has no \(old)")
+            text.replaceSubrange(range, with: new)
+        }
+        let own = try String(contentsOf: bench.appendingPathComponent("moments.json"), encoding: .utf8)
+        return try ThemeFolder(
+            manifest: #"{"name": "forms", "kind": "glyphs", "sources": ["forms.js"]}"#,
+            files: ["forms.js": text, "moments.json": moments ?? own])
+    }
+
+    /// Where the bench's question lies in each form.
+    static let ask = #"const ask = g.form === "screen" ? [g.focus[0] * width, g.focus[1] * height] : [width - 120, 300];"#
+
+    static func fails(_ findings: [Finding], _ rule: String) -> [Finding] {
+        findings.filter { $0.rule == rule && $0.severity == .fail }
+    }
+
+    @Test func theSamplePassesEveryRowInBothForms() throws {
+        let found = try GlyphCheck.run(folder: Self.bench)
+        #expect(!Check.fails(found), "\(found.filter { $0.severity != .info })")
+        // Each form told its own rows: the caps and the layers of each, and the screen's question over the whole view.
+        for form in ["strip", "screen"] {
+            #expect(found.contains { $0.rule == "budget" && $0.detail.hasPrefix("\(form): ") }, "\(form) in \(found)")
+            #expect(found.contains { $0.rule == "layers" && $0.detail.hasPrefix("\(form): ") }, "\(form) in \(found)")
+        }
+        #expect(
+            found.contains { $0.rule == "A1" && $0.detail.hasPrefix("screen: ") && $0.detail.contains("1512 × 982") },
+            "\(found)")
+        #expect(found.filter { $0.rule != GlyphMoments.rule }.allSatisfy { $0.detail.hasPrefix("strip: ") || $0.detail.hasPrefix("screen: ") }, "\(found)")
+    }
+
+    @Test func aQuestionThatFallsOutsideACropFailsA4() throws {
+        // The screen's question at (0.95, 0.5) of its canvas while the eye rests at the focus: a crop round the focus
+        // narrower than the canvas cuts it off.
+        let folder = try Self.bench([
+            (Self.ask, Self.ask.replacingOccurrences(of: "[g.focus[0] * width, g.focus[1] * height]", with: "[0.95 * width, 0.5 * height]"))
+        ])
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A4"])
+        let fails = Self.fails(found, "A4")
+        #expect(fails.contains { $0.detail.hasPrefix("screen: ") && $0.detail.contains("756 × 982") }, "\(found)")
+        // The widest crops show the canvas nearly whole, the question in them.
+        #expect(!fails.contains { $0.detail.contains("3440 × 1440") }, "\(fails)")
+    }
+
+    @Test func aQuestionUnderTheIconsWarnsA5() throws {
+        // The focus and the question at (0.95, 0.5): in 1512 × 982 the warm disc stands 76 pt from the right edge,
+        // under the icons' column, and every crop keeps it, as each crop keeps the focus.
+        let folder = try Self.bench([("focus: [0.5, 0.45]", "focus: [0.95, 0.5]")])
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2", "A3", "A4", "A5"])
+        #expect(!Check.fails(found), "\(found.filter { $0.severity == .fail })")
+        let warned = found.filter { $0.rule == "A5" && $0.severity == .warn }
+        #expect(warned.count == 1, "\(found)")
+        #expect(warned.contains { $0.detail.hasPrefix("screen: ") && $0.detail.contains("right 120 pt: ") }, "\(warned)")
+    }
+
+    @Test func aScreenFormWhoseUrgencyIsNoMoreThanItsQuestionFailsA2() throws {
+        // In the screen form the urgency draws nothing more than the question.
+        let folder = try Self.bench([
+            ("for (const lead of [0, 0.5]) {", "for (const lead of g.form === \"screen\" ? [] : [0, 0.5]) {")
+        ])
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2"])
+        let fails = Self.fails(found, "A2")
+        #expect(!fails.isEmpty && fails.allSatisfy { $0.detail.hasPrefix("screen: ") }, "\(found)")
+    }
+
+    @Test func aLoopThatJumpsInAScreenFormFailsG1AndIsNamedWithItsForm() throws {
+        // In the screen form the small disc goes only half round the edge in its 40 s, so its last frame and its first
+        // lie on opposite sides of the canvas.
+        let folder = try Self.bench([
+            ("roundTheEdge(width, height, 0.03, t / 40)", "roundTheEdge(width, height, 0.03, g.form === \"screen\" ? t / 80 : t / 40)")
+        ])
+        let found = try GlyphCheck.run(folder: folder.url, only: ["G1"])
+        let fails = Self.fails(found, "G1")
+        #expect(!fails.isEmpty, "\(found)")
+        #expect(fails.allSatisfy { $0.detail.hasPrefix("screen: ") && $0.detail.contains("round") }, "\(fails)")
+    }
+
+    /// `cozydev-theme check Samples/caps-1` on main (b764c75), a theme of the strip alone.
+    static let capsOneOnMain = """
+        INFO budget: file bytes 182492 of 6291456
+        INFO budget: head bytes 3817 of 1048576
+        INFO budget: decoded bytes 440540 of 16777216
+        INFO budget: cells a frame 8000 of 8000
+        INFO budget: tone cells a frame 0 of 32000
+        INFO budget: tone plate bytes 0 of 67108864
+        INFO budget: free marks' area a frame 565968 of 576000
+        INFO budget: free grains 8192 of 8192
+        INFO budget: cloud points 0 of 65536
+        INFO budget: points gathered 0 of 262144
+        INFO budget: cloud area 0 of 576000
+        INFO budget: canvas columns 128 of 128
+        INFO budget: canvas rows 200 of 512
+        INFO budget: stack entries 24 of 24
+        INFO budget: inks 11 of 4096
+        INFO budget: ink stops 3 of 8
+        INFO budget: characters 0 of 64
+        INFO budget: materials 0 of 32
+        INFO budget: surfaces 0 of 32
+        INFO budget: ticks a loop plays 48 of 2880 (marks-loop)
+        INFO budget: ticks a clip plays 0 of 720
+        INFO budget: ticks a clip in tone plays 0 of 1440
+        INFO budget: waves in a field 3 of 16 (water)
+        INFO budget: steps in a ramp 1 of 8 (sky)
+        INFO budget: particles in a field 0 of 512
+        INFO budget: free grains in a field 4096 of 4096 (grains-lit)
+        INFO budget: points in a cloud 0 of 32768
+        INFO layers: ground: 14400 bytes decoded, largest frame 2400 cells
+        INFO layers: lights: 672 bytes decoded, largest frame 112 cells
+        INFO layers: marks-still: 32000 bytes decoded, largest frame 4000 cells
+        INFO layers: marks-loop: 384000 bytes decoded, largest frame 4000 cells
+        INFO layers: asking: 3600 bytes decoded, largest frame 600 cells
+        INFO layers: urgent: 3600 bytes decoded, largest frame 600 cells
+        INFO layers: band-0: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-1: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-2: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-3: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-4: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-5: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-6: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-7: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-8: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-9: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-10: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-11: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-12: 162 bytes decoded, largest frame 27 cells
+        INFO layers: band-13: 162 bytes decoded, largest frame 27 cells
+        WARN R-strip: 2026-06-21T04:00 clear: #f4f1ea over the strip reaches 1.09 without the rim and 4.76 with its alpha 0.63, under 4.9
+        WARN R-strip: 2026-06-21T04:00 code 3: #f4f1ea over the strip reaches 1.09 without the rim and 4.76 with its alpha 0.63, under 4.9
+        WARN R-strip: 2026-06-21T23:30 clear: #f4f1ea over the strip reaches 1.18 without the rim and 2.07 with its alpha 0.26, under 4.9
+        WARN R-strip: 2026-06-21T23:30 code 3: #f4f1ea over the strip reaches 1.18 without the rim and 2.07 with its alpha 0.26, under 4.9
+        WARN R-strip: 2026-12-21T08:45 clear: #f4f1ea over the strip reaches 1.11 without the rim and 3.84 with its alpha 0.56, under 4.9
+        WARN R-strip: 2026-12-21T08:45 code 3: #f4f1ea over the strip reaches 1.11 without the rim and 3.84 with its alpha 0.56, under 4.9
+        WARN R-strip: 2026-12-21T15:00 clear: #f4f1ea over the strip reaches 1.11 without the rim and 3.21 with its alpha 0.49, under 4.9
+        WARN R-strip: 2026-12-21T15:00 code 3: #f4f1ea over the strip reaches 1.11 without the rim and 3.21 with its alpha 0.49, under 4.9
+        WARN R-strip: 2026-12-21T22:00 clear: #f4f1ea over the strip reaches 2.06 without the rim and 2.06 with its alpha 0.00, under 4.9
+        WARN R-strip: 2026-12-21T22:00 code 3: #f4f1ea over the strip reaches 2.06 without the rim and 2.06 with its alpha 0.00, under 4.9
+        """
+
+    @Test func aStripOnlyThemesLinesAreTheLinesTheyWere() throws {
+        let found = try GlyphCheck.run(folder: Self.capsOne)
+        let lines = found.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
+        #expect(lines == Self.capsOneOnMain.components(separatedBy: "\n"))
+    }
+
+    // MARK: Moments in their form
+
+    /// The bench with a still `wide` in its screen form alone, and three moments that ask whether it shows: one that
+    /// names the screen form, one in a window without text (which shows the screen form), and one in the default
+    /// window with text (which shows the strip, where `wide` is no layer).
+    static func wide() throws -> ThemeFolder {
+        let moments = """
+            {"moments": [
+              {"name": "named", "at": "2026-06-21T13:00", "form": "screen", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
+              {"name": "half", "at": "2026-06-21T13:00", "sizes": ["half"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
+              {"name": "terminal", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]}
+            ]}
+            """
+        return try Self.bench(
+            [("  // One small disc once round", """
+                  if (g.form === "screen") g.still("wide", (f) => f.put(0, 0, {mark: "dot", ink: stone})).when("rain");
+                  // One small disc once round
+                """)],
+            moments: moments)
+    }
+
+    @Test func aMomentIsLintedAgainstTheFormItIsDrawnIn() throws {
+        let folder = try Self.wide()
+        let lint = try GlyphStudio.moments(folder: folder.url, lint: true)
+        #expect(lint.text.components(separatedBy: "\n") == ["terminal: the theme has no layer or field called wide"], "\(lint.text)")
+        let found = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule])
+        let fails = Self.fails(found, GlyphMoments.rule)
+        #expect(fails.map(\.detail) == ["terminal: the theme has no layer or field called wide"], "\(found)")
+    }
+
+    @Test func aMomentNamingAFormTheThemeLacksFails() throws {
+        let source = try String(contentsOf: Self.capsOne.appendingPathComponent("caps.js"), encoding: .utf8)
+        let folder = try ThemeFolder(
+            manifest: #"{"name": "caps-1", "kind": "glyphs", "sources": ["caps.js"]}"#,
+            files: [
+                "caps.js": source,
+                "moments.json": #"{"moments": [{"name": "wide", "at": "2026-06-21T13:00", "form": "screen", "watch": {"from": 0, "to": 1}}]}"#,
+            ])
+        let lint = try GlyphStudio.moments(folder: folder.url, lint: true)
+        #expect(lint.exit == 1 && lint.text.contains("no screen form") && lint.text.contains("its forms are strip"), "\(lint.text)")
+        let found = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule])
+        #expect(
+            Self.fails(found, GlyphMoments.rule).contains { $0.detail.contains("no screen form") && $0.detail.contains("its forms are strip") },
+            "\(found)")
+    }
+}

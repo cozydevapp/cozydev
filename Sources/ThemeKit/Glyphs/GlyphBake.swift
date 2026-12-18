@@ -306,6 +306,31 @@ public enum GlyphBake {
         screenWanted: Double? = nil, form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
         draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
     ) throws -> (theme: GlyphTheme, map: SourceMap) {
+        let made = try declaring(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, screenWanted: screenWanted, form: form,
+            order: order, draw: draw)
+        return (made.theme, made.map)
+    }
+
+    /// The theme in each form the source declares, from one run a form at density 1 with `loopTicks`, the first form's
+    /// run saying which forms there are: what a theme's moments are linted against, never a file that ships.
+    static func eachForm(
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil
+    ) throws -> [GlyphForm: GlyphTheme] {
+        let first = try declaring(folder: folder, values: values, loopTicks: loopTicks)
+        var themes = [first.theme.canvas.form: first.theme]
+        for form in first.forms where themes[form] == nil {
+            themes[form] = try mapped(folder: folder, values: values, loopTicks: loopTicks, form: form).theme
+        }
+        return themes
+    }
+
+    /// `mapped`, with the forms the source declares.
+    private static func declaring(
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
+        screenWanted: Double? = nil, form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
+        draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
+    ) throws -> (theme: GlyphTheme, map: SourceMap, forms: [GlyphForm]) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
@@ -327,7 +352,7 @@ public enum GlyphBake {
         } catch BakeError.glyphs(let line) where run.forms != [.strip] {
             throw BakeError.glyphs("the \((try? formOf(run))?.rawValue ?? "first") form: " + line)
         }
-        return (theme, try SourceMap.baked(rows: run.rows, scene: Data(), sources: run.sources))
+        return (theme, try SourceMap.baked(rows: run.rows, scene: Data(), sources: run.sources), run.forms)
     }
 
     // MARK: Characters (R5)

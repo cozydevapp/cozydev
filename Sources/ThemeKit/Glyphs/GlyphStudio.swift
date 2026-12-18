@@ -312,14 +312,21 @@ public enum GlyphStudio {
 
     /// `cozydev-theme moments <glyph theme folder> [--lint] [--value <name>=<value>]…`: the theme's own moments, a line
     /// each with its `about`; with `--lint`, what is wrong with each for the theme (`GlyphMoments.lint`), which bakes
-    /// the theme with its `values` to know its layers, fields and clips.
+    /// each form of the theme with its `values` to know its layers, fields and clips, and lints a moment against the
+    /// form it is drawn in (`GlyphMoments.form`); a moment naming a form the theme lacks is a line naming the forms it has.
     public static func moments(folder: URL, lint: Bool, values: [String: String] = [:]) throws -> StudioOutput {
         let own = try GlyphMoments.load(folder: folder)
         if lint {
-            let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: 0...0)
+            // Each moment is linted against the form it is drawn in.
+            let themes = try GlyphBake.eachForm(folder: folder, values: values, loopTicks: 0...0)
+            let has = GlyphForm.allCases.filter { themes[$0] != nil }
             struct Problem: Encodable { var moment: String, problem: String }
-            let problems = own.flatMap { moment in
-                GlyphMoments.problems(moment, theme: theme).map { Problem(moment: moment.name, problem: $0) }
+            let problems = own.flatMap { moment -> [Problem] in
+                switch GlyphMoments.form(moment, among: has) {
+                case .failure(let refusal): return [Problem(moment: moment.name, problem: refusal.line)]
+                case .success(let form):
+                    return GlyphMoments.problems(moment, theme: themes[form]!).map { Problem(moment: moment.name, problem: $0) }
+                }
             }
             let lines = problems.isEmpty
                 ? ["moments: \(own.count) hold their form"]
