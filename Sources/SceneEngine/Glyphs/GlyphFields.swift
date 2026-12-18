@@ -238,11 +238,11 @@ public enum GlyphFields {
     /// made by hand cannot trap the engine.
     ///
     /// In density *d* (`grid.fit.density`) its area is density 1's cells times *d*, it has `count × d²` particles,
-    /// rounded and at most `GlyphCaps.particles(at:)`, so they are as dense on the screen, and a tail of n > 1 has
-    /// `⌈n × d⌉` places, at most `GlyphCaps.tail(at:)`, so a streak that falls as fast in points is as unbroken in
-    /// the smaller cells. A tail of one place is no streak and stays one.
+    /// rounded and at most `GlyphCaps.particles(at:area:)` on a canvas of area factor `area`, so they are as dense on
+    /// the screen, and a tail of n > 1 has `⌈n × d⌉` places, at most `GlyphCaps.tail(at:)`, so a streak that falls as
+    /// fast in points is as unbroken in the smaller cells. A tail of one place is no streak and stays one.
     static func walk(
-        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, area canvasArea: Double = 1,
         _ body: (ParticleAt) -> Void
     ) {
         let d = grid.fit.density
@@ -269,9 +269,7 @@ public enum GlyphFields {
             return amount > 0 ? (amount, period) : nil
         }
         let seed = hash(UInt32(truncatingIfNeeded: salt) &* 0x9E37_79B1)
-        // Bounded in Double before it is made a whole number.
-        let particles = min((Double(max(count, 0)) * d * d).rounded(), Double(GlyphCaps.particles(at: d)))
-        for i in 0..<Int(particles) {
+        for i in 0..<walked(count: count, density: d, area: canvasArea) {
             let own = hash(UInt32(i) ^ seed)
             for k in 0..<tail {
                 // The latest place at the tick itself, so a tail of one is the tick's place.
@@ -308,6 +306,13 @@ public enum GlyphFields {
         }
     }
 
+    /// How many particles a field of `count` is walked with in density `density` on a canvas of area factor `area`:
+    /// `count × d²`, rounded, at most `GlyphCaps.particles(at:area:)`.
+    static func walked(count: Int, density d: Double, area: Double) -> Int {
+        // Bounded in Double before it is made a whole number.
+        Int(min((Double(max(count, 0)) * d * d).rounded(), Double(GlyphCaps.particles(at: d, area: area))))
+    }
+
     /// A particles field's area in the drawn density's grid cells: density 1's cells of the canvas times the density,
     /// from the canvas's place in the grid; nil is the whole grid. Counted in Double, so no area made by hand
     /// overflows; nil for an area of no cells.
@@ -335,11 +340,11 @@ public enum GlyphFields {
     /// Each particle's cell on `grid` at `tick`, as column | row << 16, into `places`, as `walk` places it; those off
     /// the grid are left out. For a field that neither fades, trails, turns nor sways.
     static func particles(
-        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, area: Double = 1,
         into places: inout [UInt32]
     ) {
         places.removeAll(keepingCapacity: true)
-        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid) { p in
+        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid, area: area) { p in
             if let place = cell(p.x, p.y, grid: grid) { places.append(place) }
         }
     }
@@ -349,12 +354,12 @@ public enum GlyphFields {
     /// screen when the field turns along its path) and how much it shows, 0...255, in bits 4–11. Those off the grid,
     /// and those that show nothing, are left out.
     static func particlePoints(
-        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid,
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, area: Double = 1,
         into points: inout [SIMD2<UInt32>]
     ) {
         points.removeAll(keepingCapacity: true)
         let along = field.along == true
-        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid) { p in
+        walk(field, count: count, speed: speed, salt: salt, tick: tick, grid: grid, area: area) { p in
             guard let place = cell(p.x, p.y, grid: grid) else { return }
             let shown = UInt32((p.shown * 255).rounded())
             guard shown > 0 else { return }

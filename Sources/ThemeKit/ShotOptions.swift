@@ -60,6 +60,9 @@ public struct ShotOptions: Equatable {
     /// --pixels 1: a glyph theme's shot drawn as a screen of that many pixels a point shows it, 1 or 2 (a Retina
     /// screen's, 2 when not given).
     public var pixels = 2
+    /// --form strip|screen: the form of a glyph theme drawn; nil when not given, the form the window shows (a
+    /// window with text and the panel the strip's, any other the screen's, each when the theme has it).
+    public var form: GlyphForm?
 
     public static let longest: Double = 3600
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
@@ -109,7 +112,7 @@ public struct ShotOptions: Equatable {
         var switches = Set<String>()
         let valued: Set<String> = [
             "--at", "--tz", "--place", "--weather", "--kp", "--signals", "--event", "--event-age", "--rained", "--time",
-            "--size", "--text-right", "--pixels",
+            "--size", "--text-right", "--pixels", "--form",
         ]
         let bare: Set<String> = ["--still", "--coarse", "--light", "--text", "--iss", "--everyday"]
         var i = 0
@@ -235,6 +238,12 @@ public struct ShotOptions: Equatable {
                 throw ShotOptionsError("--pixels: \(text) is not 1 or 2, the pixels a point of the screen the shot shows")
             }
             options.pixels = pixels
+        }
+        if let text = given["--form"] {
+            guard let form = GlyphForm(rawValue: text) else {
+                throw ShotOptionsError("--form: \(text) is not strip or screen, the forms a glyph theme may have")
+            }
+            options.form = form
         }
         options.everyday = switches.contains("--everyday")
         options.still = switches.contains("--still")

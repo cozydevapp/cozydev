@@ -83,7 +83,9 @@ public enum Usage {
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
                           and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); corner, half and
-                          panel are the shapes of a scene outside the terminal, and --text-right none a window with no text; it takes
+                          panel are the shapes of a scene outside the terminal, and --text-right none a window with no text; --form
+                          strip|screen draws that form of the theme, by default the form the window shows (a window with text and the
+                          panel the strip's, any other the screen's, each when the theme has it); it takes
                           --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
                           tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
             """),

@@ -208,30 +208,27 @@ public enum GlyphBake {
 
     /// A run of the source in `form` at density `d`, its budget `base` scaled by d² times the canvas's area: `area`
     /// when it is known, 1 for the strip, and for a screen whose canvas is not yet known the largest a screen canvas
-    /// may have. With no form, the run is of the theme's first: the strip, or the screen for a theme without a strip,
-    /// whose run is refused at once in cozy.glyphs and then made in the screen form, so a theme of the screen alone
-    /// runs with a screen's budget.
+    /// may have. With no form, the run is of the first of `order` the theme has (by default its first: the strip, or
+    /// the screen for a theme without a strip); a form it lacks is refused at once in cozy.glyphs and the run made in
+    /// the next, so a theme of the screen alone runs with a screen's budget.
     private static func first(
-        form: GlyphForm?, budget base: JSBudget, density d: Double, area: Double?,
-        _ attempt: (GlyphForm, JSBudget) throws -> Run
+        form: GlyphForm?, order: [GlyphForm] = [.strip, .screen], budget base: JSBudget, density d: Double,
+        area: Double?, _ attempt: (GlyphForm, JSBudget) throws -> Run
     ) throws -> Run {
         func budget(_ form: GlyphForm) -> JSBudget {
             base.scaled(by: d * d * (area ?? (form == .strip ? 1 : GlyphCaps.largestArea)))
         }
-        if let form {
-            do { return try attempt(form, budget(form)) } catch let refused as NoForm {
+        let tried = form.map { [$0] } ?? order
+        for (i, each) in tried.enumerated() {
+            do {
+                return try attempt(each, budget(each))
+            } catch let refused as NoForm where refused.has.contains(where: tried[(i + 1)...].contains) {
+                continue
+            } catch let refused as NoForm {
                 throw BakeError.glyphs(noForm(refused.asked, has: refused.has))
             }
         }
-        do {
-            return try attempt(.strip, budget(.strip))
-        } catch let refused as NoForm where refused.has.contains(.screen) {
-            do { return try attempt(.screen, budget(.screen)) } catch let again as NoForm {
-                throw BakeError.glyphs(noForm(again.asked, has: again.has))
-            }
-        } catch let refused as NoForm {
-            throw BakeError.glyphs(noForm(refused.asked, has: refused.has))
-        }
+        throw BakeError.glyphs(noForm(form, has: []))
     }
 
     /// The line that refuses a form the source does not declare.
@@ -269,7 +266,8 @@ public enum GlyphBake {
         return numbers
     }
 
-    /// The theme in memory, from one run in `form` (nil for the theme's first: the strip, else the screen) at the
+    /// The theme in memory, from one run in `form` (nil for the first of `order` the theme has, by default its first:
+    /// the strip, else the screen) at the
     /// density `wanted` picks (the densest the form lists not over it, as `GlyphFit.density` picks), its budget scaled
     /// by the square of `wanted` held to 1...4 times the canvas's area (a screen's largest, since its canvas is not
     /// known before the run). With `loopTicks`, a loop's draw function is called only for the frames those ticks show
@@ -277,10 +275,12 @@ public enum GlyphBake {
     /// asks for characters is run twice (R5). For a picture, never for a file that ships.
     public static func theme(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        form: GlyphForm? = nil
+        form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen]
     ) throws -> GlyphTheme {
-        try theme(
-            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, form: form, draw: GlyphCharDraw.images)
+        try mapped(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, form: form, order: order,
+            draw: GlyphCharDraw.images
+        ).theme
     }
 
     /// The theme for a picture with the characters' images drawn by `draw`, as a test makes them by hand.
@@ -295,14 +295,15 @@ public enum GlyphBake {
     /// bake writes beside its file, here with no file: its scene digest is empty).
     static func mapped(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        form: GlyphForm? = nil, draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
+        form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
+        draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
     ) throws -> (theme: GlyphTheme, map: SourceMap) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
         let w = wanted.isFinite ? min(max(wanted, 1), GlyphCaps.densest) : 1
         let (run, given) = try asking(draw: draw) { chars in
-            try first(form: form, budget: .glyphs, density: w, area: nil) { form, budget in
+            try first(form: form, order: order, budget: .glyphs, density: w, area: nil) { form, budget in
                 try self.run(
                     folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: loopTicks,
                     wanted: wanted.isFinite ? wanted : 1, form: form, chars: chars)
