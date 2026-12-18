@@ -68,6 +68,52 @@
       "weather": "0 3 30",
       "watch": {"from": 0.5, "to": 3},
       "expect": [{"never": true, "holds": ["shows:rain"]}]
+    },
+    {
+      "name": "screen-calm",
+      "about": "The diagonal pond over a whole screen with no text, a summer noon and nothing asked.",
+      "at": "2026-06-21T13:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "watch": {"from": 0, "to": 4},
+      "expect": [{"never": true, "holds": ["shows:lotus-lit"]}, {"never": true, "holds": ["shows:urgent-rings"]}]
+    },
+    {
+      "name": "screen-asks",
+      "about": "The question at 2 s on a summer noon over a whole screen: the lotus lights, and the dragonfly lands on it.",
+      "at": "2026-06-21T13:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 5.5},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
+      ]
+    },
+    {
+      "name": "screen-urgent",
+      "about": "A question asked 121 s ago on a winter night over a whole screen, so urgent from the first: the rings show.",
+      "at": "2026-12-21T22:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 2},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:urgent-rings"]}]
+    },
+    {
+      "name": "screen-rain",
+      "about": "Rain (weather code 63) on a summer noon over a whole screen: the rain falls and rings the water.",
+      "at": "2026-06-21T13:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "weather": "63 4 100",
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["shows:rain"]}]
     }
   ]
 }

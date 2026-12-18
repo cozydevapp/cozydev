@@ -30,6 +30,9 @@ let LAYOUT = null;
 // for a while to each density's when the inks are made.
 let CELL = ONE, COLUMNS = 0, ROWS = 0, LEFT = 0, WILLOW_REACH = null;
 function setGrid(cell, columns, rows) {
+  if (LAYOUT.origin !== "right" && LAYOUT.origin !== "left") {
+    throw new Error("pond: a layout's origin is \"right\" or \"left\", not " + JSON.stringify(LAYOUT.origin));
+  }
   CELL = cell; COLUMNS = columns; ROWS = rows; LEFT = LAYOUT.origin === "right" ? COLUMNS - SW / CELL : 0;
   WILLOW_REACH = willowReach();
 }
