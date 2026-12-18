@@ -28,10 +28,12 @@ extension GlyphCheck {
 
     /// A5: the bands of a 1512 × 982 desktop its own things cover, each its name, its edge and its width in points
     /// from that edge: the icons' column at the right, Stage Manager's strip at the left, the Dock at the bottom and
-    /// the menu bar at the top. The widths are estimates, to be measured against a real desktop in Plan B.
+    /// the menu bar at the top. Measured on a 14-inch MacBook Pro with the Dock at the bottom: the menu bar and the
+    /// Dock are the screen's frame less its visible frame. The icons' column is worked out from Finder's icon size
+    /// and grid spacing, not seen; Stage Manager's strip is still an estimate.
     static let desktop: [(name: String, edge: Edge, points: Double)] = [
-        ("the icons' column", .right, 120), ("Stage Manager", .left, 140), ("the Dock", .bottom, 100),
-        ("the menu bar", .top, 40),
+        ("the icons' column", .right, 120), ("Stage Manager", .left, 140), ("the Dock", .bottom, 53),
+        ("the menu bar", .top, 33),
     ]
 
     enum Edge: String {

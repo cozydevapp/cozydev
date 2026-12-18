@@ -77,9 +77,11 @@ import Testing
     }
 
     @Test func aQuestionUnderTheIconsWarnsA5() throws {
-        // The focus and the question at (0.95, 0.5): in 1512 × 982 the warm disc stands 76 pt from the right edge,
-        // under the icons' column, and every crop keeps it, as each crop keeps the focus.
-        let folder = try Self.bench([("focus: [0.5, 0.45]", "focus: [0.95, 0.5]")])
+        // The focus and the question in the middle of the icons' column as A5 measures it: in 1512 × 982 the warm
+        // disc stands under the icons, and every crop keeps it, as each crop keeps the focus.
+        let column = try #require(GlyphCheck.desktop.first { $0.name == "the icons' column" }).points
+        let x = 1 - column / 2 / 1512
+        let folder = try Self.bench([("focus: [0.5, 0.45]", "focus: [\(x), 0.5]")])
         let found = try GlyphCheck.run(folder: folder.url, only: ["A1", "A2", "A3", "A4", "A5"])
         #expect(!Check.fails(found), "\(found.filter { $0.severity == .fail })")
         let warned = found.filter { $0.rule == "A5" && $0.severity == .warn }
