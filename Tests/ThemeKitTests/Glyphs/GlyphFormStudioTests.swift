@@ -1,0 +1,184 @@
+import CozyCore
+import Foundation
+import Metal
+import Testing
+@testable import ThemeKit
+
+/// The studio draws the form a window shows and takes one by name: the bench `Samples/forms` (a strip and a screen
+/// resting on [0.5, 0.45]) and `Samples/caps-1` (a strip alone) looked at, clipped and asked about as a theme's maker
+/// asks, and a surface's size named for a window without text.
+@Suite(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) struct GlyphFormStudioTests {
+    static let bench = GlyphFormBakeTests.bench
+    static let capsOne = GlyphFormBakeTests.capsOne
+
+    /// A fresh folder for a command's pictures, under the temporary directory.
+    static func out(_ name: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("glyph-form-studio-\(name)-\(UUID().uuidString)")
+    }
+
+    /// The whole frame a look wrote.
+    static func whole(_ output: StudioOutput) throws -> Raster {
+        let path = try #require(output.pictures.first { $0.kind == "whole" }?.path, "\(output.text)")
+        return try Reference.load(URL(fileURLWithPath: path))
+    }
+
+    /// How many colours the columns `columns` of a picture hold.
+    static func colours(_ picture: Raster, columns: Range<Int>) -> Int {
+        var seen = Set<[UInt8]>()
+        for y in 0..<picture.height {
+            for x in columns {
+                let i = 3 * (y * picture.width + x)
+                seen.insert(Array(picture.rgb[i..<(i + 3)]))
+            }
+        }
+        return seen.count
+    }
+
+    /// The bench's own theme in `form`, baked for one tick.
+    static func theme(_ form: GlyphForm) throws -> GlyphTheme {
+        try GlyphBake.theme(folder: bench, loopTicks: 0...0, form: form)
+    }
+
+    /// A window of `width` × `height` with no text.
+    static func bare(_ width: Int, _ height: Int) -> ShotOptions {
+        var options = ShotOptions()
+        (options.width, options.height, options.noText) = (width, height, true)
+        return options
+    }
+
+    @Test func aSizeNamedForASurfaceIsAWindowWithoutText() throws {
+        // corner, half and panel are scenes outside the terminal: no text unless one is given; full is the terminal's.
+        for name in ["corner", "half", "panel"] {
+            let named = try ShotOptions.parse(["--size", name])
+            #expect(named.noText && named.textRight == nil, "\(name)")
+            let given = try ShotOptions.parse(["--size", name, "--text-right", "300"])
+            #expect(!given.noText && given.textRight == 300, "\(name)")
+        }
+        #expect(try !ShotOptions.parse(["--size", "full"]).noText)
+        // The bug the brainstorm met: half drawn as a terminal's strip left most of the picture ink alone.
+        let out = Self.out("half")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let options = try ShotOptions.parse(["--size", "half", "--at", "2026-06-21T13:00"])
+        let picture = try Self.whole(try GlyphStudio.look(folder: Self.bench, options: options, region: "window", out: out))
+        #expect(Self.colours(picture, columns: 0..<(picture.width / 3)) > 1)
+    }
+
+    @Test func aFormTheThemeLacksIsRefusedByName() throws {
+        let out = Self.out("lacks")
+        defer { try? FileManager.default.removeItem(at: out) }
+        var options = ShotOptions()
+        options.form = .screen
+        let error = #expect(throws: (any Error).self) {
+            try GlyphStudio.look(folder: Self.capsOne, options: options, region: "window", out: out)
+        }
+        #expect("\(error.map { "\($0)" } ?? "")".contains("strip"), "\(error.map { "\($0)" } ?? "")")
+        let moment = try #require(try GlyphMoments.load(folder: Self.capsOne).first)
+        let byMoment = #expect(throws: (any Error).self) {
+            try GlyphStudio.look(folder: Self.capsOne, moment: moment.name, form: .screen, region: "window", out: out)
+        }
+        #expect("\(byMoment.map { "\($0)" } ?? "")".contains("strip"), "\(byMoment.map { "\($0)" } ?? "")")
+    }
+
+    @Test func aMomentMaySayItsForm() throws {
+        let out = Self.out("says")
+        defer { try? FileManager.default.removeItem(at: out) }
+        // The bench's calm moment, and the same moment saying it is drawn in the strip.
+        var calm = try #require(try GlyphMoments.load(folder: Self.bench).first { $0.name == "calm" })
+        var strip = calm
+        (strip.name, strip.form) = ("calm-strip", .strip)
+        calm.expect = nil
+        strip.expect = nil
+        let file = out.appendingPathComponent("moments.json")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        struct File: Encodable { var moments: [Moment] }
+        try JSONEncoder().encode(File(moments: [calm, strip])).write(to: file)
+        func look(_ name: String) throws -> StudioOutput {
+            try GlyphStudio.look(
+                folder: Self.bench, moment: name, moments: file, tick: 24, size: "full", textRight: Moment.TextRight.none,
+                region: "window", out: out.appendingPathComponent(name))
+        }
+        let screen = try look("calm"), said = try look("calm-strip")
+        #expect(screen.json.contains(#""form" : "screen""#), "\(screen.json)")
+        #expect(said.json.contains(#""form" : "strip""#), "\(said.json)")
+        // The whole screen without text: the screen form's water to the left edge, the strip's ink alone there.
+        let third = { (picture: Raster) in Self.colours(picture, columns: 0..<(picture.width / 3)) }
+        #expect(third(try Self.whole(screen)) > 1)
+        #expect(third(try Self.whole(said)) == 1)
+    }
+
+    @Test func theFocusRegionLiesRoundTheFocus() throws {
+        let theme = try Self.theme(.screen)
+        for (width, height) in [(1512, 982), (420, 280)] {
+            let options = Self.bare(width, height)
+            let grid = GlyphShot.grid(theme: theme, options: options, scale: GlyphShot.scale)
+            let k = Double(GlyphShot.scale) * grid.fit.scale
+            let rect = try? GlyphShot.rect("focus", theme: theme, options: options, tick: 0, scale: GlyphShot.scale)
+            #expect(rect != nil, "\(width) × \(height)")
+            guard let rect else { continue }
+            // 480 × 320 of the theme's points, whole, inside the frame.
+            #expect(abs(Double(rect.w) - 480 * k) <= 1 && abs(Double(rect.h) - 320 * k) <= 1, "\(rect) at \(k)")
+            #expect(rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= width * 2 && rect.y + rect.h <= height * 2, "\(rect)")
+            if (width, height) == (1512, 982) {
+                let focus = try #require(grid.focus)
+                let centre = (x: Double(rect.x) + Double(rect.w) / 2, y: Double(rect.y) + Double(rect.h) / 2)
+                #expect(abs(centre.x - focus.x * 2) <= 1 && abs(centre.y - focus.y * 2) <= 1, "\(centre) \(focus)")
+            }
+        }
+        // The strip has no focus.
+        let strip = try Self.theme(.strip)
+        let refused = #expect(throws: StudioError.self) {
+            try GlyphShot.rect("focus", theme: strip, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
+        }
+        #expect(refused?.message.contains("strip") == true, "\(refused?.message ?? "")")
+    }
+
+    @Test func coreIsRefusedForAScreenFormWithoutText() throws {
+        let theme = try Self.theme(.screen)
+        for name in ["core", "strip"] {
+            let rect = try? GlyphShot.rect(name, theme: theme, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
+            #expect(rect == nil, "\(name) gave \(rect.map { "\($0)" } ?? "")")
+            do {
+                _ = try GlyphShot.rect(name, theme: theme, options: Self.bare(1512, 982), tick: 0, scale: GlyphShot.scale)
+            } catch let error as StudioError {
+                #expect(error.message.contains("focus") && error.message.contains("canvas"), "\(error.message)")
+            }
+        }
+        // In a terminal the screen form has a core, as the strip has.
+        var terminal = ShotOptions()
+        terminal.textRight = 720
+        #expect((try? GlyphShot.rect("core", theme: theme, options: terminal, tick: 0, scale: GlyphShot.scale)) != nil)
+    }
+
+    @Test func theWidestCropCanBeAskedFor() throws {
+        let wide = try? ShotOptions.parse(["--size", "3440x1440"])
+        #expect(wide.map { ($0.width, $0.height) } ?? (0, 0) == (3440, 1440))
+        #expect((try? ShotOptions.parse(["--size", "3840x2160"])) != nil)
+        #expect((try? ShotOptions.parse(["--size", "3841x2160"])) == nil)
+    }
+
+    @Test func whatSaysTheForm() throws {
+        let screen = try GlyphStudio.what(folder: Self.bench, moment: "calm", tick: 24, size: "half", at: (700, 900))
+        #expect(screen.text.contains("the screen form"), "\(screen.text)")
+        #expect(screen.json.contains(#""form" : "screen""#), "\(screen.json)")
+        let strip = try GlyphStudio.what(
+            folder: Self.bench, moment: "calm", tick: 24, size: "half", form: .strip, at: (1400, 100))
+        #expect(strip.text.contains("the strip form"), "\(strip.text)")
+    }
+
+    @Test func aJobDrawsTheFormItNames() throws {
+        let out = Self.out("job")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let jobs = [
+            GlyphJob(name: "screen", moment: .named("calm"), draw: .still(ticks: [24]), size: "half", region: "window"),
+            GlyphJob(
+                name: "strip", moment: .named("calm"), draw: .still(ticks: [24]), size: "half", region: "window",
+                form: .strip),
+        ]
+        let report = try GlyphJobs.run(folder: Self.bench, jobs: jobs, moments: nil, values: [:], out: out)
+        for (job, form) in [("screen", "the screen form"), ("strip", "the strip form")] {
+            let result = try #require(report.jobs.first { $0.name == job })
+            #expect(result.error == nil, "\(result.error ?? "")")
+            #expect(result.landed.first?.contains(form) == true, "\(result.landed)")
+        }
+    }
+}

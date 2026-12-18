@@ -20,6 +20,8 @@ public struct Moment: Codable, Equatable {
     /// The text's right edge in points, or `"none"` for a window with no text strip; without it, 720 at 960 × 600 and
     /// 1010 at full (`StudioRun.textRight`).
     public var textRight: TextRight?
+    /// A glyph theme's form the moment is drawn in, "strip" or "screen"; without it, the form its window shows.
+    public var form: GlyphForm?
     public var start: Start?
     public var steps: [Step]?
     public var watch: Watch?
@@ -43,7 +45,7 @@ public struct Moment: Codable, Equatable {
     public init(
         name: String, about: String? = nil, at: String? = nil, weather: String? = nil, place: String? = nil,
         speed: Double? = nil, motion: String? = nil, sizes: [String]? = nil, textRight: TextRight? = nil,
-        start: Start? = nil, steps: [Step]? = nil, watch: Watch? = nil, watches: [Watch]? = nil,
+        form: GlyphForm? = nil, start: Start? = nil, steps: [Step]? = nil, watch: Watch? = nil, watches: [Watch]? = nil,
         expect: [Expectation]? = nil, reads: [String]? = nil, sets: [String]? = nil, siblings: [String]? = nil,
         agent: [AgentStep]? = nil, hours: String? = nil, pending: String? = nil
     ) {
@@ -56,6 +58,7 @@ public struct Moment: Codable, Equatable {
         self.motion = motion
         self.sizes = sizes
         self.textRight = textRight
+        self.form = form
         self.start = start
         self.steps = steps
         self.watch = watch
@@ -71,7 +74,7 @@ public struct Moment: Codable, Equatable {
 
     /// Every field of a moment, which is all `moments.json` may hold in one.
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case name, about, at, weather, place, speed, motion, sizes, textRight, start, steps, watch, watches, expect
+        case name, about, at, weather, place, speed, motion, sizes, textRight, form, start, steps, watch, watches, expect
         case reads, sets, siblings, agent, hours, pending
     }
 
@@ -132,6 +135,7 @@ public struct Moment: Codable, Equatable {
         motion = try c.decodeIfPresent(String.self, forKey: .motion)
         sizes = try c.decodeIfPresent([String].self, forKey: .sizes)
         textRight = try c.decodeIfPresent(TextRight.self, forKey: .textRight)
+        form = try c.decodeIfPresent(GlyphForm.self, forKey: .form)
         start = try c.decodeIfPresent(Start.self, forKey: .start)
         steps = try c.decodeIfPresent([Step].self, forKey: .steps)
         watch = try c.decodeIfPresent(Watch.self, forKey: .watch)

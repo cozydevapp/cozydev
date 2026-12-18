@@ -40,7 +40,7 @@ public struct ShotOptions: Equatable {
     public var seconds: Double = 20
     /// --size 960x600, in points, which are scene pixels on the 1-pt grid; --size full is 1512x982, the built-in
     /// display's full screen [mitt], and corner, half and panel are the shapes of the scenes outside the terminal
-    /// (`shapes`).
+    /// (`shapes`), each a window without text unless --text-right gives one.
     public var width = 960, height = 600
     public var still = false, coarse = false, light = false
     /// --text: the prose test over the frame.
@@ -68,16 +68,19 @@ public struct ShotOptions: Equatable {
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
     public static let fullSize = (width: 1512, height: 982)
     /// The sizes a shot takes by name: the full screen, and the shapes a scene outside the terminal stands in, a
-    /// window in a corner, a window on half the screen and a panel beside another app's window. A shape says no
-    /// more than the size: no text is said with --text-right none.
+    /// window in a corner, a window on half the screen and a panel beside another app's window. Full keeps the
+    /// terminal's text, as it always has; a surface's shape is a window without text (`surfaces`), unless
+    /// --text-right gives one.
     public static let shapes: [(name: String, width: Int, height: Int)] = [
         ("full", fullSize.width, fullSize.height),
         ("corner", 420, 280),
         ("half", fullSize.width / 2, fullSize.height),
         ("panel", 320, 876),
     ]
-    /// The largest window a shot takes, a 6K display's points.
-    public static let largest = (width: 3072, height: 1728)
+    /// The shapes that are a scene outside the terminal, which has no text.
+    public static let surfaces: Set<String> = ["corner", "half", "panel"]
+    /// The largest window a shot takes, a 4K display's pixels as points, so the widest crop (3440 × 1440) fits.
+    public static let largest = (width: 3840, height: 2160)
 
     /// CelesTrak's elements for the ISS on 2026-10-24, the ones solar-clawd's sky.test.tsx pins (ISS_OMM) and
     /// CozyCore's ISSOrbitTests use.
@@ -211,6 +214,8 @@ public struct ShotOptions: Equatable {
         if let text = given["--size"] {
             if let shape = shapes.first(where: { $0.name == text }) {
                 (options.width, options.height) = (shape.width, shape.height)
+                // A surface has no text; a --text-right given still sets an edge, or says none.
+                if surfaces.contains(shape.name), given["--text-right"] == nil { options.noText = true }
             } else {
                 let parts = text.split(separator: "x", omittingEmptySubsequences: false).map { Int($0) }
                 guard parts.count == 2, let width = parts[0], let height = parts[1],
@@ -218,7 +223,7 @@ public struct ShotOptions: Equatable {
                 else {
                     throw ShotOptionsError(
                         "--size: \(text) is not \(shapes.map(\.name).joined(separator: ", ")) or points like 960x600, "
-                            + "at most 3072x1728")
+                            + "at most \(largest.width)x\(largest.height)")
                 }
                 (options.width, options.height) = (width, height)
             }

@@ -555,7 +555,8 @@ public enum Moments {
         // What an agent does.
         found += agentAndHoursProblems(moment)
 
-        // Sizes and text.
+        // Sizes, text and form.
+        if moment.form != nil { found.append("form is a glyph theme's: a scene has one form") }
         for size in moment.sizes ?? [] where (try? ShotOptions.parse(["--size", size])) == nil {
             found.append(
                 "sizes: \(Printable.quoted(size)) is neither full nor points like 960x600, at most "

@@ -437,13 +437,14 @@ func runClip(_ arguments: [String]) -> Never {
 /// <region>] [--signals-at <s>] [--out <folder>] [--json] [the shot's flags]`: the moment is the shot's flags. Or one of
 /// the theme's moments: `look <folder> --moment <name> [--time <s> | --tick <n>]` and `clip <folder> <name>` (or
 /// `--moment <name>`) `[--from <s>] [--to <s>]`, by default its watch, with the same `--region`, `--every`, `--sheets`,
-/// `--out` and `--json` and no shot's flags. Either way `--value <name>=<value>`, once a name, bakes the theme with it.
-/// Without --out the pictures go into a fresh folder of the system's temporary directory.
+/// `--out` and `--json` and no shot's flags but `--size`, `--text-right <n>|none` and `--form strip|screen`. Either way
+/// `--value <name>=<value>`, once a name, bakes the theme with it. Without --out the pictures go into a fresh folder of
+/// the system's temporary directory.
 func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     var rest = Array(arguments.dropFirst())
     let folder = URL(fileURLWithPath: arguments[0], isDirectory: true)
     var shotFlags: [String] = []
-    var region = "core", out: URL?, json = false, signalsAt: Double?
+    var region: String?, out: URL?, json = false, signalsAt: Double?
     var values: [String: String] = [:]
     var from: Double?, to: Double?, every: Int?, sheets: Int?, moment: String?, time: Double?, tick: Int?
     var momentsFile: URL?
@@ -502,8 +503,17 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     }
     if let moment {
         // The moment gives the world, the signals and the window: a shot's flags would contradict it. A look's --time
-        // is the moment's second, as for any theme.
+        // is the moment's second, as for any theme; the window's text and the form drawn may be given.
         if time != nil, let i = shotFlags.firstIndex(of: "--time") { shotFlags.removeSubrange(i...(i + 1)) }
+        var textRight: Moment.TextRight?, form: GlyphForm?
+        if let i = shotFlags.firstIndex(of: "--text-right"), i + 1 < shotFlags.count {
+            textRight = glyphTextRight(shotFlags[i + 1], command)
+            shotFlags.removeSubrange(i...(i + 1))
+        }
+        if let i = shotFlags.firstIndex(of: "--form"), i + 1 < shotFlags.count {
+            form = glyphForm(shotFlags[i + 1], command)
+            shotFlags.removeSubrange(i...(i + 1))
+        }
         guard shotFlags.isEmpty, signalsAt == nil else {
             fail(
                 "\(command): a moment gives the world, the signals and the window; give no shot's flags with it "
@@ -515,14 +525,14 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
             if clip {
                 finish(
                     try GlyphStudio.clip(
-                        folder: folder, moment: moment, moments: momentsFile, from: from, to: to, every: every, size: size, region: region,
-                        sheets: sheets, values: values, out: place),
+                        folder: folder, moment: moment, moments: momentsFile, from: from, to: to, every: every, size: size,
+                        textRight: textRight, form: form, region: region, sheets: sheets, values: values, out: place),
                     json: json)
             }
             finish(
                 try GlyphStudio.look(
-                    folder: folder, moment: moment, moments: momentsFile, tick: tick, time: time, size: size, zoom: zoom, region: region,
-                    values: values, out: place),
+                    folder: folder, moment: moment, moments: momentsFile, tick: tick, time: time, size: size,
+                    textRight: textRight, form: form, zoom: zoom, region: region, values: values, out: place),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
@@ -557,6 +567,23 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     } catch {
         fail("\(command): \(error)", code: 1)
     }
+}
+
+/// A moment's `--text-right`: points from 0, or none.
+func glyphTextRight(_ text: String, _ command: String) -> Moment.TextRight {
+    if text == "none" { return .none }
+    guard let points = Double(text), points.isFinite, points >= 0 else {
+        fail("\(command): --text-right: \(text) is not points from 0 up, or none", code: 2)
+    }
+    return .at(points)
+}
+
+/// A `--form`: strip or screen.
+func glyphForm(_ text: String, _ command: String) -> GlyphForm {
+    guard let form = GlyphForm(rawValue: text) else {
+        fail("\(command): --form: \(text) is not strip or screen, the forms a glyph theme may have", code: 2)
+    }
+    return form
 }
 
 /// `cozydev-theme jobs <glyph theme folder> <jobs.json> [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]`.
@@ -808,6 +835,7 @@ func runWhat(_ arguments: [String]) -> Never {
     guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
     rest.removeFirst()
     var moment: String?, size: String?, out: String?, time: Double?, tick: Int?, moments: String?, json = false
+    var textRight: String?, form: String?
     var at: (x: Int, y: Int)?, row: (file: String, line: Int)?, rests: String?, pixels: String?
     var values: [String: String] = [:]
     while !rest.isEmpty {
@@ -820,6 +848,8 @@ func runWhat(_ arguments: [String]) -> Never {
         switch flag {
         case "--moment": moment = value()
         case "--size": size = value()
+        case "--text-right": textRight = value()
+        case "--form": form = value()
         case "--time": time = number(value(), flag, "what")
         case "--tick": tick = number(value(), flag, "what")
         case "--at":
@@ -844,11 +874,14 @@ func runWhat(_ arguments: [String]) -> Never {
         case "--json": json = true
         default:
             fail(
-                "what: takes --moment, --size, --time, --tick, --at, --row, --rests, --pixels, --moments, --value, --out and --json, "
-                    + "not \(flag)", code: 2)
+                "what: takes --moment, --size, --text-right, --form, --time, --tick, --at, --row, --rests, --pixels, --moments, "
+                    + "--value, --out and --json, not \(flag)", code: 2)
         }
     }
     guard let moment else { fail("what: --moment <name> is missing", code: 2) }
+    if (textRight != nil || form != nil), !GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene)) {
+        fail("what: --text-right and --form are a glyph theme's", code: 2)
+    }
     guard [at != nil, row != nil, rests != nil, pixels != nil].filter({ $0 }).count == 1 else {
         fail("what: give exactly one of --at, --row, --rests and --pixels", code: 2)
     }
@@ -861,12 +894,13 @@ func runWhat(_ arguments: [String]) -> Never {
         if rests != nil {
             fail("what: --rests is not for a glyph theme: it has no man or items; --at names the layers at a point", code: 2)
         }
+        let edge = textRight.map { glyphTextRight($0, "what") }, named = form.map { glyphForm($0, "what") }
         do {
             finish(
                 try GlyphStudio.what(
                     folder: URL(fileURLWithPath: scene, isDirectory: true), moment: moment,
-                    moments: moments.map { URL(fileURLWithPath: $0) }, tick: tick, time: time, size: size, at: at,
-                    pixels: pixels, values: values),
+                    moments: moments.map { URL(fileURLWithPath: $0) }, tick: tick, time: time, size: size,
+                    textRight: edge, form: named, at: at, pixels: pixels, values: values),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)

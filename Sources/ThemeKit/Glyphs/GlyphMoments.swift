@@ -450,36 +450,52 @@ public enum GlyphMoments {
         return moment
     }
 
-    /// The window a moment is run in: a `size` given (`--size`, "960x600" or "full"), else the moment's first size,
-    /// else 960 × 600, and the text's edge by the size's rule for a glyph theme (a `textRight` given, else the
-    /// moment's own, else the app's in that window).
+    /// The window a moment is run in: a `size` given (`--size`, "960x600", "full" or a surface's shape), else the
+    /// moment's first size, else 960 × 600, and the text's edge by the size's rule for a glyph theme (a `textRight`
+    /// given, else the moment's own, else none in a surface's shape, else the app's in that window).
     static func window(
         _ moment: Moment, size given: String? = nil, textRight: Moment.TextRight? = nil
     ) throws -> (width: Int, height: Int, textRight: Double?) {
         var size = (width: 960, height: 600)
+        var surface = false
         if let given {
             guard let options = try? ShotOptions.parse(["--size", given]) else {
                 throw StudioError("--size: \(Printable.quoted(given)) is neither full nor points like 960x600")
             }
-            size = (options.width, options.height)
+            (size, surface) = ((options.width, options.height), options.noText)
         } else if let first = moment.sizes?.first {
             guard let options = try? ShotOptions.parse(["--size", first]) else {
                 throw StudioError("sizes: \(Printable.quoted(first)) is neither full nor points like 960x600")
             }
-            size = (options.width, options.height)
+            (size, surface) = ((options.width, options.height), options.noText)
         }
         return (
             size.width, size.height,
             StudioRun.textRight(
-                width: size.width, height: size.height, given: textRight ?? moment.textRight, glyphs: true)
+                width: size.width, height: size.height, given: textRight ?? moment.textRight, glyphs: true,
+                surface: surface)
         )
     }
 
-    /// The scale the moment's window asks for (`GlyphFit.desired`), at which a bake runs the density it shows (R5).
+    /// The scale the moment's window asks for (`GlyphFit.desired`), at which a bake runs the density a strip shows (R5).
     static func wanted(_ moment: Moment, size: String? = nil, textRight: Moment.TextRight? = nil) throws -> Double {
         let window = try window(moment, size: size, textRight: textRight)
         return GlyphFit.desired(
             width: Double(window.width), height: Double(window.height), textRight: window.textRight)
+    }
+
+    /// The theme baked for the moment's window (`window`) in the form `form` names, else the moment's own, else the
+    /// form the window shows, at the density that form's view shows (`GlyphShot.bake`), with its source rows.
+    static func baked(
+        _ moment: Moment, folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, size: String? = nil,
+        textRight: Moment.TextRight? = nil, form: GlyphForm? = nil
+    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
+        let window = try window(moment, size: size, textRight: textRight)
+        return try GlyphShot.bake(
+            folder: folder, values: values, loopTicks: loopTicks, form: form ?? moment.form, width: window.width,
+            height: window.height, textRight: window.textRight,
+            inStrip: GlyphShot.inStrip(width: window.width, height: window.height, text: window.textRight != nil),
+            pixels: GlyphShot.scale)
     }
 }
 
@@ -504,6 +520,9 @@ final class GlyphMomentRun {
     let scene: GlyphScene
     let width: Int, height: Int
     let textRight: Double?
+    /// Whether the window is a terminal's or the panel's, in a strip (`GlyphShot.inStrip`): one with text, or the
+    /// panel's size.
+    let inStrip: Bool
     /// Each tick's seconds and the state after it.
     private(set) var samples: [(seconds: Double, state: [String])] = []
     /// For each step, the tick it was applied on; nil while it waits or after it gave up.
@@ -526,6 +545,7 @@ final class GlyphMomentRun {
 
     init(moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil) throws {
         (width, height, self.textRight) = try GlyphMoments.window(moment, size: size, textRight: textRight)
+        inStrip = GlyphShot.inStrip(width: width, height: height, text: self.textRight != nil)
         let plumbing = Plumbing(), calendar = Moments.calendar
         for word in Moments.header(moment) {
             plumbing.overrides.apply(try StudioRun.parse(word, calendar: calendar), at: plumbing.moment, calendar: calendar)
@@ -557,7 +577,7 @@ final class GlyphMomentRun {
         let frame = SceneFrame(
             width: width, height: height, time: overrides.clock.time(engine: plumbing.engine), date: plumbing.day,
             still: overrides.motion == .still, light: overrides.motion == .moving(light: true), view: Self.view,
-            signals: overrides.signals(over: SceneSignals()), textRight: textRight)
+            signals: overrides.signals(over: SceneSignals()), textRight: textRight, inStrip: inStrip)
         _ = scene.revision(layer: 0, frame: frame)
         samples.append((seconds, scene.state(view: Self.view, frame: frame)))
         guard let renderer else { return nil }
@@ -568,10 +588,12 @@ final class GlyphMomentRun {
         return try OffscreenRender.render(glyphs: scene, frame: frame, scale: GlyphShot.scale, renderer: renderer)
     }
 
-    /// The window's size and the text's edge as a shot's options give them, for a region's box.
+    /// The window's size and the text's edge as a shot's options give them, for a region's box: no edge is a window
+    /// without text.
     var options: ShotOptions {
         var options = ShotOptions()
         (options.width, options.height, options.textRight) = (width, height, textRight)
+        options.noText = textRight == nil
         return options
     }
 

@@ -39,30 +39,37 @@ public enum GlyphStudio {
     }
 
     /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, and a
-    /// ruled zoom of `region` (by default the core) at the largest whole scale that fits a picture. The rulers count the
-    /// frame's pixels, two a point. A frame over `Pictures.longestSide` a side is written at one pixel a point. The
-    /// window is drawn as the app draws it (`GlyphShot.window`), and the text says its scale, density and text edge.
+    /// ruled zoom of `region` (by default the core, or the focus for a screen form drawn without text) at the largest
+    /// whole scale that fits a picture. The rulers count the frame's pixels, two a point. A frame over
+    /// `Pictures.longestSide` a side is written at one pixel a point. The window is drawn as the app draws it
+    /// (`GlyphShot.window`) in the options' form, else the form it shows (`GlyphShot.baked`), and the text says its
+    /// form, scale, density and text edge.
     public static func look(
-        folder: URL, options: ShotOptions, signalsAt: Double = 0, region: String = "core", values: [String: String] = [:],
-        out: URL
+        folder: URL, options: ShotOptions, signalsAt: Double = 0, region given: String? = nil,
+        values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
-        let (options, wanted) = GlyphShot.window(options)
         let tick = GlyphShot.tick(of: options.seconds)
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: tick...tick, wanted: wanted)
+        let (theme, options, _) = try GlyphShot.baked(
+            folder: folder, options: options, values: values, loopTicks: tick...tick)
+        let region = GlyphShot.region(given, theme: theme, options: options)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in
             try GlyphShot.shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer).image
         }
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s), the world at \(stamp(options)); "
             + GlyphShot.said(theme: theme, options: options)
-        return try looked(image, rect: rect, tick: tick, region: region, moment: "", landed: landed, out: out)
+        return try looked(
+            image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: "", landed: landed, out: out)
     }
 
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
-    /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's.
+    /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's: in the
+    /// window `size` and `textRight` give, else the moment's, and in the form `form` names, else the moment's, else the
+    /// form the window shows.
     public static func look(
         folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
-        size: String? = nil, zoom: String? = nil, region: String = "core", values: [String: String] = [:], out: URL
+        size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil, zoom: String? = nil,
+        region given: String? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
@@ -71,14 +78,16 @@ public enum GlyphStudio {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
         let zoomed = try zoom.map { try zoomBox($0) }
-        let theme = try GlyphBake.theme(
-            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found, size: size))
+        let theme = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form
+        ).theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         return try looked(
-            image, rect: rect, tick: tick, region: region, moment: moment.name,
+            image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
             landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, out: out)
     }
 
@@ -107,9 +116,9 @@ public enum GlyphStudio {
     }
 
     /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`, and with `zoom` a second
-    /// ruled zoom (zoom-2.png) of its box at its scale.
+    /// ruled zoom (zoom-2.png) of its box at its scale. Its state names the `form` drawn.
     static func looked(
-        _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, moment: String, landed: String,
+        _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, form: GlyphForm, moment: String, landed: String,
         zoom: (rect: PixelRect, scale: Int)? = nil, out: URL
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -160,29 +169,34 @@ public enum GlyphStudio {
                 "zoom-2.png", "zoom", zoom.rect, zoom.scale,
                 "the box \(zoom.rect) px of the frame (two a point), × \(zoom.scale); the rulers count the frame's pixels"))
         }
-        struct Output: Encodable { var landed: String, tick: Int, pictures: [Picture] }
+        struct Output: Encodable { var landed: String, tick: Int, form: GlyphForm, pictures: [Picture] }
         let lines = [landed] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
             text: lines.joined(separator: "\n"),
-            json: try Studio.json(Output(landed: landed, tick: tick, pictures: pictures)), pictures: pictures,
+            json: try Studio.json(Output(landed: landed, tick: tick, form: form, pictures: pictures)), pictures: pictures,
             origin: Origin(scenes: []))
     }
 
-    /// `cozydev-theme clip <glyph theme folder> --from <s> --to <s>`: `region` (by default the core) on every `every`th
-    /// tick from `from` to `to`, as numbered cells on contact sheets of at most `Pictures.longestSide` a side; `every`
-    /// is by default the smallest that fits `sheets` sheets. The options' `--at` is the world's moment at `from`.
+    /// `cozydev-theme clip <glyph theme folder> --from <s> --to <s>`: `region` (by default as `look` has it) on every
+    /// `every`th tick from `from` to `to`, as numbered cells on contact sheets of at most `Pictures.longestSide` a
+    /// side; `every` is by default the smallest that fits `sheets` sheets. The options' `--at` is the world's moment at
+    /// `from`, and the form drawn is `look`'s.
     public static func clip(
         folder: URL, options: ShotOptions, signalsAt: Double = 0, from: Double, to: Double, every: Int? = nil,
-        region: String = "core", sheets: Int? = nil, values: [String: String] = [:], out: URL
+        region given: String? = nil, sheets: Int? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
-        var (options, wanted) = GlyphShot.window(options)
+        var options = options
         options.seconds = from
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: first...last, wanted: wanted)
+        let (theme, windowed, _) = try GlyphShot.baked(
+            folder: folder, options: options, values: values, loopTicks: first...last)
+        options = windowed
+        let region = GlyphShot.region(given, theme: theme, options: options)
         let rect = try GlyphShot.rect(region, theme: theme, options: options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
-            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: "",
+            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, form: theme.canvas.form,
+            moment: "",
             head: "the world at \(stamp(options)) at \(Check.seconds(from)) s; "
                 + GlyphShot.said(theme: theme, options: options),
             out: out
@@ -195,12 +209,12 @@ public enum GlyphStudio {
     }
 
     /// `cozydev-theme clip <glyph theme folder> --moment <name>`: the moment's watch (or `from` to `to`, by default
-    /// the watch's) drawn as `clip` draws a shot's, the moment's steps played on the way as `GlyphMoments.run` plays
-    /// them.
+    /// the watch's) drawn as `clip` draws a shot's, in the window and form `look` gives a moment, the moment's steps
+    /// played on the way as `GlyphMoments.run` plays them.
     public static func clip(
         folder: URL, moment name: String, moments: URL? = nil, from: Double? = nil, to: Double? = nil,
-        every: Int? = nil, size: String? = nil, region: String = "core", sheets: Int? = nil,
-        values: [String: String] = [:], out: URL
+        every: Int? = nil, size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil,
+        region given: String? = nil, sheets: Int? = nil, values: [String: String] = [:], out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         let watch = found.watch
@@ -209,13 +223,16 @@ public enum GlyphStudio {
         }
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphBake.theme(
-            folder: folder, values: values, loopTicks: first...last, wanted: try GlyphMoments.wanted(found, size: size))
+        let theme = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form
+        ).theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
-            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, moment: moment.name,
+            region: region, rect: rect, first: first, last: last, every: every, sheets: sheets, form: theme.canvas.form,
+            moment: moment.name,
             head: "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s; "
                 + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options),
             out: out
@@ -242,9 +259,9 @@ public enum GlyphStudio {
     /// The region `rect` of the frames `draw` gives, on every `every`th tick from `first` to `last`, as numbered cells
     /// on contact sheets written into `out`. `draw` is given the ticks in rising order and hands each frame to `each` as
     /// it is drawn, which keeps only its cell. The head is read after the frames are drawn, as a moment's run says what
-    /// it pinned only then.
+    /// it pinned only then. Its state names the `form` drawn.
     static func contactSheets(
-        region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, moment: String,
+        region: String, rect: PixelRect, first: Int, last: Int, every: Int?, sheets: Int?, form: GlyphForm, moment: String,
         head: @autoclosure () -> String, out: URL,
         draw: ([Int], _ each: (Int, RGBAImage) throws -> Void) throws -> Void
     ) throws -> StudioOutput {
@@ -285,10 +302,11 @@ public enum GlyphStudio {
                 line: "\(region), ticks \(on.first!.tick)–\(on.last!.tick) every \(step), "
                     + "\(halve ? "one pixel" : "two pixels") a point"))
         }
-        struct Output: Encodable { var ticks: [Int], every: Int, pictures: [Picture] }
+        struct Output: Encodable { var ticks: [Int], every: Int, form: GlyphForm, pictures: [Picture] }
         let lines = [head()] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
-            text: lines.joined(separator: "\n"), json: try Studio.json(Output(ticks: ticks, every: step, pictures: pictures)),
+            text: lines.joined(separator: "\n"),
+            json: try Studio.json(Output(ticks: ticks, every: step, form: form, pictures: pictures)),
             pictures: pictures, origin: Origin(scenes: []))
     }
 
@@ -460,9 +478,9 @@ public enum GlyphStudio {
         let size = "\(record.size[0])x\(record.size[1])"
         return try staged(record: record, moment: moment, lines: lines, notes: notes, shots: shots, end: end) { shot in
             try Studio.shot(shot, moment: moment, record: record, stateFolder: state, out: into!) { aligned, tick in
-                let baked = try GlyphBake.theme(
-                    folder: folder, loopTicks: tick...tick,
-                    wanted: try GlyphMoments.wanted(aligned, size: size, textRight: aligned.textRight))
+                let baked = try GlyphMoments.baked(
+                    aligned, folder: folder, loopTicks: tick...tick, size: size, textRight: aligned.textRight
+                ).theme
                 let run = try GlyphMomentRun(moment: aligned, theme: baked, size: size, textRight: aligned.textRight)
                 return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
             }
@@ -576,7 +594,8 @@ public enum GlyphStudio {
 
 extension GlyphStudio {
     /// `cozydev-theme what <glyph theme folder> --moment <name> (--at <x>,<y> | --pixels layer:<name>)`, the moment run
-    /// to `tick` (or the tick `time` lands on, by default as `look` has it).
+    /// to `tick` (or the tick `time` lands on, by default as `look` has it), in the window and form `look` gives a
+    /// moment; the head says the form the point was drawn from.
     ///
     /// With `at`, a point of the frame in the window's pixels (two a point): the stack's layers and fields that draw
     /// something there, front to back (the stack's last entry is the front), each with its kind, the frame it shows,
@@ -593,7 +612,8 @@ extension GlyphStudio {
     /// drawing (the canvas's ground) is left blank. A glyph theme has no `man`, items or `carried`.
     public static func what(
         folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
-        size: String? = nil, at: (x: Int, y: Int)? = nil, pixels: String? = nil, values: [String: String] = [:]
+        size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil, at: (x: Int, y: Int)? = nil,
+        pixels: String? = nil, values: [String: String] = [:]
     ) throws -> StudioOutput {
         guard (at != nil) != (pixels != nil) else {
             throw StudioError("what takes exactly one of --at and --pixels for a glyph theme")
@@ -604,14 +624,15 @@ extension GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
-        let (theme, map) = try GlyphBake.mapped(
-            folder: folder, values: values, loopTicks: tick...tick, wanted: try GlyphMoments.wanted(found, size: size))
+        let (theme, map, _) = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form)
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let base = try GlyphMomentRun(moment: moment, theme: theme, size: size)
-        let head = "tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name))"
+        let base = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let head = "tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
+            + "drawn from the \(theme.canvas.form.rawValue) form"
         return try Shot.withRenderer { renderer in
             func frame(keeping kept: Set<Int>) throws -> (image: RGBAImage, state: [String]) {
-                let run = try GlyphMomentRun(moment: moment, theme: only(kept, of: theme), size: size)
+                let run = try GlyphMomentRun(moment: moment, theme: only(kept, of: theme), size: size, textRight: textRight)
                 let image = try run.frame(tick, renderer: renderer)
                 return (PixelText.straight(image), run.samples.last?.state ?? [])
             }
@@ -655,7 +676,7 @@ extension GlyphStudio {
                 let index = theme.stack.firstIndex { $0.name == drawing.name }!
                 found[n].changes = colour(try frame(keeping: Set(theme.stack.indices).subtracting([index])).image, x, y) != shown
             }
-            return try atPoint(found, x: x, y: y, shown: shown, empty: empty, head: head)
+            return try atPoint(found, x: x, y: y, shown: shown, empty: empty, form: theme.canvas.form, head: head)
         }
     }
 
@@ -710,7 +731,9 @@ extension GlyphStudio {
         }
     }
 
-    private static func atPoint(_ found: [Drawing], x: Int, y: Int, shown: String, empty: String, head: String) throws -> StudioOutput {
+    private static func atPoint(
+        _ found: [Drawing], x: Int, y: Int, shown: String, empty: String, form: GlyphForm, head: String
+    ) throws -> StudioOutput {
         let lines = found.map { drawing -> String in
             var line = "\(drawing.kind == "field" ? "field" : "layer") \(Printable.name(drawing.name))  \(drawing.kind)"
             if let frame = drawing.frame { line += "  \(frame)" }
@@ -723,9 +746,10 @@ extension GlyphStudio {
                 "front to back; an entry is named when it alone draws there; \"changes the frame here\" when leaving it out changes the pixel, "
                     + "\"buried\" when a nearer entry hides it"
             ])
-        struct Output: Encodable { var at: [Int], shown: String, empty: String, layers: [Drawing] }
+        struct Output: Encodable { var at: [Int], form: GlyphForm, shown: String, empty: String, layers: [Drawing] }
         return StudioOutput(
-            text: text.joined(separator: "\n"), json: try Studio.json(Output(at: [x, y], shown: shown, empty: empty, layers: found)),
+            text: text.joined(separator: "\n"),
+            json: try Studio.json(Output(at: [x, y], form: form, shown: shown, empty: empty, layers: found)),
             origin: Origin(scenes: []))
     }
 

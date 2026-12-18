@@ -11,8 +11,9 @@ import SceneEngine
 ///     {"name": "visit", "moment": "visit", "draw": "sheet", "from": 0, "to": 6, "every": 6, "region": "layer:visit"}
 ///     {"name": "dusk", "moment": {"name": "dusk", "at": "2026-12-21T15:30"}, "draw": "film", "from": 0, "to": 5}
 ///
-/// `size` and `rim` (the text's right edge in points) stand before the moment's `sizes` and `textRight`; `values`
-/// stand over the call's, key by key. A key the job does not know, or one its `draw` does not take, is refused by name.
+/// `size` and `rim` (the text's right edge in points) stand before the moment's `sizes` and `textRight`, and `form`
+/// ("strip" or "screen") before the moment's `form`; `values` stand over the call's, key by key. A key the job does
+/// not know, or one its `draw` does not take, is refused by name.
 public struct GlyphJob: Decodable, Equatable {
     /// The moment a job plays: named, or written in the job.
     public enum MomentRef: Equatable {
@@ -36,10 +37,13 @@ public struct GlyphJob: Decodable, Equatable {
     public var rim: Double?
     public var region: String?
     public var values: [String: String]?
+    /// The form drawn, "strip" or "screen"; it stands before the moment's `form`, and without either the form the
+    /// window shows.
+    public var form: GlyphForm?
 
     public init(
         name: String, moment: MomentRef, draw: Draw, size: String? = nil, rim: Double? = nil, region: String? = nil,
-        values: [String: String]? = nil
+        values: [String: String]? = nil, form: GlyphForm? = nil
     ) {
         self.name = name
         self.moment = moment
@@ -48,10 +52,11 @@ public struct GlyphJob: Decodable, Equatable {
         self.rim = rim
         self.region = region
         self.values = values
+        self.form = form
     }
 
     enum Key: String, CodingKey, CaseIterable {
-        case name, moment, draw, size, rim, region, values, ticks, times, tick, time, zoom, from, to, every, sheets
+        case name, moment, draw, size, rim, region, values, form, ticks, times, tick, time, zoom, from, to, every, sheets
     }
 
     /// Any key, for naming one the job does not know.
@@ -67,7 +72,7 @@ public struct GlyphJob: Decodable, Equatable {
         "still": [.ticks, .times], "zoom": [.tick, .time, .zoom], "sheet": [.from, .to, .every, .sheets],
         "film": [.from, .to, .every],
     ]
-    static let common: Set<Key> = [.name, .moment, .draw, .size, .rim, .region, .values]
+    static let common: Set<Key> = [.name, .moment, .draw, .size, .rim, .region, .values, .form]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -98,6 +103,14 @@ public struct GlyphJob: Decodable, Equatable {
         rim = try c.decodeIfPresent(Double.self, forKey: .rim)
         region = try c.decodeIfPresent(String.self, forKey: .region)
         values = try c.decodeIfPresent([String: String].self, forKey: .values)
+        if let text = try c.decodeIfPresent(String.self, forKey: .form) {
+            guard let named = GlyphForm(rawValue: text) else {
+                throw refuse("form is strip or screen, not \(Printable.quoted(text))")
+            }
+            form = named
+        } else {
+            form = nil
+        }
 
         func seconds(_ key: Key) throws -> Double? {
             guard let value = try c.decodeIfPresent(Double.self, forKey: key) else { return nil }
@@ -141,9 +154,11 @@ public struct GlyphJob: Decodable, Equatable {
 }
 
 /// Many pictures of a glyph theme from a list of jobs, on one bake a group: every job is checked before anything is
-/// baked, then the jobs are grouped by their values and the density their window shows, each group baked once over
-/// the union of its jobs' ticks (a loop's frames outside them are left empty, which no job draws), and each job played
-/// on its own run of that bake and drawn as `look`, `clip` or `shot --film` draws.
+/// baked, then the jobs are grouped by their values, the form they ask for and the density their window shows in it
+/// (`GlyphShot.bake`'s rule: the strip's at the window's desired scale, a screen over the whole view at the density
+/// that covers it), each group baked once over the union of its jobs' ticks (a loop's frames outside them are left
+/// empty, which no job draws), and each job played on its own run of that bake and drawn as `look`, `clip` or `shot
+/// --film` draws.
 public enum GlyphJobs {
     /// What a run did: how many bakes it took, and each job's pictures, landed lines and judged expectations, or the
     /// error it stopped on.
@@ -186,14 +201,30 @@ public enum GlyphJobs {
         }
     }
 
-    /// A job checked and ready to bake: its moment, the window it is drawn in, its values and the ticks it draws.
+    /// A job checked and ready to bake: its moment, the window it is drawn in, its values, the form it names (nil for
+    /// the one its window shows) and the ticks it draws.
     struct Planned {
         var job: GlyphJob
         var moment: Moment
         var values: [String: String]
         var wanted: Double
         var ticks: ClosedRange<Int>
+        var window: (width: Int, height: Int, textRight: Double?)
+        var form: GlyphForm?
         var textRight: Moment.TextRight? { job.rim.map { .at($0) } }
+        var inStrip: Bool { GlyphShot.inStrip(width: window.width, height: window.height, text: window.textRight != nil) }
+        /// The forms tried in turn: the one named, else the window's own first.
+        var order: [GlyphForm] { form.map { [$0] } ?? (inStrip ? [.strip, .screen] : [.screen, .strip]) }
+
+        /// The density the job's window shows of a theme with `canvas`: a screen over the whole view the one that
+        /// covers it, any other the densest not over its desired scale.
+        func density(_ canvas: GlyphCanvas) -> Double {
+            guard canvas.form == .screen, !inStrip else { return GlyphFit.density(desired: wanted, of: canvas.densities) }
+            return GlyphFit.cover(
+                width: Double(window.width), height: Double(window.height), canvas: canvas,
+                pixelsPerPoint: Double(GlyphShot.scale)
+            ).density
+        }
     }
 
     /// Runs the jobs on `folder`, writing each job's pictures under `out/<name>/`. A job that cannot be run is refused
@@ -202,14 +233,17 @@ public enum GlyphJobs {
     public static func run(
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL
     ) throws -> Report {
-        try run(folder: folder, jobs: jobs, moments: moments, values: values, out: out
-        ) { try GlyphBake.theme(folder: $0, values: $1, loopTicks: $2, wanted: $3) }
+        try run(folder: folder, jobs: jobs, moments: moments, values: values, out: out) {
+            folder, values, ticks, wanted, order in
+            try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted, order: order)
+        }
     }
 
-    /// `run` with the bake given, as a test makes a bake that shows another density than the one asked for.
+    /// `run` with the bake given (the folder, values, ticks, wanted scale and forms tried in turn), as a test makes a
+    /// bake that shows another density than the one asked for.
     static func run(
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL,
-        bake: (URL, [String: String], ClosedRange<Int>, Double) throws -> GlyphTheme
+        bake: (URL, [String: String], ClosedRange<Int>, Double, [GlyphForm]) throws -> GlyphTheme
     ) throws -> Report {
         let planned = try jobs.map { try plan($0, folder: folder, moments: moments, values: values) }
         // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
@@ -219,33 +253,45 @@ public enum GlyphJobs {
         }
         var results = Dictionary(uniqueKeysWithValues: jobs.map { ($0.name, JobResult(name: $0.name)) })
         var bakes = 0
-        // The jobs of one set of values, in the order the values first appear.
-        var sets: [[String: String]] = []
-        for job in planned where !sets.contains(job.values) { sets.append(job.values) }
+        // The jobs of one set of values and one order of forms, in the order they first appear.
+        var sets: [(values: [String: String], order: [GlyphForm])] = []
+        for job in planned where !sets.contains(where: { $0 == (job.values, job.order) }) {
+            sets.append((job.values, job.order))
+        }
         for set in sets {
-            var pending = planned.filter { $0.values == set }
-            // The theme's densities are known only once it has run: the first bake is at the largest wanted and
-            // over every pending job's ticks, and the jobs whose window shows its density are drawn on it.
-            var listed: [Double]?
+            var pending = planned.filter { ($0.values, $0.order) == set }
+            // The theme's canvas is known only once it has run: the first bake is at the largest wanted (density 1 for
+            // a screen named for a whole view, which covers most views in it) and over every pending job's ticks, and
+            // the jobs whose window shows its density are drawn on it; the next bakes are in the form it built.
+            var built: GlyphCanvas?
             while !pending.isEmpty {
-                let group: [Planned]
-                if let listed {
-                    let density = GlyphFit.density(desired: pending.map(\.wanted).max()!, of: listed)
-                    group = pending.filter { GlyphFile.same(GlyphFit.density(desired: $0.wanted, of: listed), density) }
+                let group: [Planned], wanted: Double
+                if let built {
+                    let density = pending.map { $0.density(built) }.max()!
+                    group = pending.filter { GlyphFile.same($0.density(built), density) }
+                    // A strip's group is baked at its largest desired scale, as before; a screen's over the whole view
+                    // at the density that covers it.
+                    wanted = group.map { built.form == .screen && !$0.inStrip ? density : $0.wanted }.max()!
                 } else {
                     group = pending
+                    wanted = group.map { $0.form == .screen && !$0.inStrip ? 1 : $0.wanted }.max()!
                 }
                 let theme: GlyphTheme
                 do {
                     bakes += 1
-                    theme = try bake(folder, set, union(group.map(\.ticks)), group.map(\.wanted).max()!)
+                    theme = try bake(
+                        folder, set.values, union(group.map(\.ticks)), wanted, built.map { [$0.form] } ?? set.order)
                 } catch {
                     for job in group { results[job.job.name]!.error = said(error) }
                     pending.removeAll { job in group.contains { $0.job.name == job.job.name } }
                     continue
                 }
-                listed = theme.canvas.densities
-                let drawn = group.filter { GlyphFile.same(GlyphFit.density(desired: $0.wanted, of: theme.canvas.densities), theme.density) }
+                let first = built == nil
+                built = theme.canvas
+                let drawn = group.filter { GlyphFile.same($0.density(theme.canvas), theme.density) }
+                // The first bake may show a density no job's window shows once its canvas is known (a screen over the
+                // whole view covers it in another): the jobs are baked again at theirs.
+                if drawn.isEmpty, first { continue }
                 guard !drawn.isEmpty else {
                     // A bake that shows none of its group's densities would be asked for again for ever.
                     for job in group {
@@ -344,6 +390,7 @@ public enum GlyphJobs {
             throw refuse("\(error)")
         }
         let textRight = job.rim.map { Moment.TextRight.at($0) }
+        let form = job.form ?? moment.form
         if let rim = job.rim, !(rim.isFinite && rim >= 0) { throw refuse("rim is points from 0, not \(rim)") }
         let window: (width: Int, height: Int, textRight: Double?)
         let wanted: Double
@@ -399,7 +446,7 @@ public enum GlyphJobs {
         }
         let merged = values.merging(job.values ?? [:]) { _, own in own }
         do { try Bake.checkValueNames(merged) } catch { throw refuse(said(error)) }
-        return Planned(job: job, moment: moment, values: merged, wanted: wanted, ticks: ticks)
+        return Planned(job: job, moment: moment, values: merged, wanted: wanted, ticks: ticks, window: window, form: form)
     }
 
     /// The job drawn on its group's bake: its moment linted against the theme, played on a run of its own, and drawn;
@@ -414,7 +461,7 @@ public enum GlyphJobs {
         }
         let run = try GlyphMomentRun(moment: moment, theme: theme, size: job.size, textRight: planned.textRight)
         let folder = out.appendingPathComponent(job.name)
-        let region = job.region ?? "core"
+        let region = GlyphShot.region(job.region, theme: theme, options: run.options)
         var result = JobResult(name: job.name)
         func rect(_ tick: Int) throws -> PixelRect {
             try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
@@ -423,8 +470,8 @@ public enum GlyphJobs {
             let image = try run.frame(tick, renderer: renderer)
             let landed = GlyphStudio.landed(run, tick: tick, moment: moment, theme: theme)
             let output = try GlyphStudio.looked(
-                image, rect: try rect(tick), tick: tick, region: region, moment: moment.name, landed: landed, zoom: zoom,
-                out: into)
+                image, rect: try rect(tick), tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
+                landed: landed, zoom: zoom, out: into)
             result.pictures += output.pictures
             result.landed.append(landed)
         }
@@ -441,7 +488,7 @@ public enum GlyphJobs {
                 + GlyphStudio.pinnedText(run) + GlyphShot.said(theme: theme, options: run.options) }
             let output = try GlyphStudio.contactSheets(
                 region: region, rect: try rect(first), first: first, last: last, every: every, sheets: sheets,
-                moment: moment.name, head: head(), out: folder
+                form: theme.canvas.form, moment: moment.name, head: head(), out: folder
             ) { ticks, each in
                 for tick in ticks { try each(tick, try run.frame(tick, renderer: renderer)) }
             }

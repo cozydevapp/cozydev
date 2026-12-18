@@ -726,11 +726,15 @@ public final class StudioRun {
 
     // MARK: Reading a recipe
 
-    /// The text's right edge by the header's rule: the moment's own (none for `"none"`); else, for a glyph theme, the
-    /// app's in a window of any size (`glyphText`); else 720 at 960 × 600 and 1010 at full, and none in a window of
-    /// another size.
-    static func textRight(width: Int, height: Int, given: Moment.TextRight?, glyphs: Bool = false) -> Double? {
+    /// The text's right edge by the header's rule: the moment's own (none for `"none"`); else none in a window
+    /// `surface` says is a scene outside the terminal (a size named corner, half or panel); else, for a glyph theme,
+    /// the app's in a window of any size (`glyphText`); else 720 at 960 × 600 and 1010 at full, and none in a window
+    /// of another size.
+    static func textRight(
+        width: Int, height: Int, given: Moment.TextRight?, glyphs: Bool = false, surface: Bool = false
+    ) -> Double? {
         if let given { return given.points }
+        if surface { return nil }
         if glyphs { return glyphText(width: width, height: height) }
         if (width, height) == (960, 600) { return 720 }
         if (width, height) == ShotOptions.fullSize { return 1010 }
