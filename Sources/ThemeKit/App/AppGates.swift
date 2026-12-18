@@ -774,10 +774,10 @@ public enum AppGates {
     static func summarize(stats text: String, from: Double, seconds: Double, saving: String = "full") -> (gpu: Double?, fps: Double?, why: [String]) {
         var gpu: [Double] = [], frames: [Double] = []
         var still = false
-        // Seconds the scene moved and drew no frame: a few are frames skipped as the same as the last, most of the
+        // Each window's seconds the scene moved and drew no frame: a few are frames skipped as the same as the last, most of the
         // window a starved renderer or a scene that drew nothing, which no stats line tells apart. The saver's alarm
         // may go without a frame as it is meant to, and is not counted.
-        var frameless = 0
+        var frameless: [Int: Int] = [:]
         // Each window's lines: a scene writes none while its window is hidden.
         var lines: [Int: Int] = [:]
         for line in text.split(separator: "\n") {
@@ -786,13 +786,14 @@ public enum AppGates {
             else { continue }
             if let value = (json["gpu_ms"] as? NSNumber)?.doubleValue { gpu.append(value) }
             let motion = json["motion"] as? String
-            lines[(json["window"] as? NSNumber)?.intValue ?? 0, default: 0] += 1
+            let window = (json["window"] as? NSNumber)?.intValue ?? 0
+            lines[window, default: 0] += 1
             if let value = (json["frames"] as? NSNumber)?.doubleValue {
                 frames.append(value)
                 // A second without a frame is still only where the stats give no motion to tell by: a moving scene
                 // may draw no frame that is the same as the last, and the saver's alarm redraws as it needs to.
                 if value == 0, motion == nil { still = true }
-                if value == 0, motion?.hasPrefix("moving") == true { frameless += 1 }
+                if value == 0, motion?.hasPrefix("moving") == true { frameless[window, default: 0] += 1 }
             }
             // The scene's own word for the second: held still (an idle Mac, the pause key, the heat), or the alarm
             // outside the saver, where it stands for the still image the full mode would not show.
@@ -801,7 +802,7 @@ public enum AppGates {
         let whole = Int(seconds.rounded(.down))
         let gap = lines.values.contains { $0 < whole - 1 }
         let why = frames.isEmpty ? ["no scene stats"] : still ? [wentStill] : gap ? [statsGap]
-            : frameless * 2 > frames.count ? [drewNothing] : []
+            : frameless.contains { window, count in count * 2 > lines[window, default: 0] } ? [drewNothing] : []
         return (gpu.isEmpty ? nil : CostSitting.median(gpu), frames.isEmpty ? nil : CostSitting.median(frames), why)
     }
 

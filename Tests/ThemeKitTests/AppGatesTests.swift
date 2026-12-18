@@ -494,4 +494,15 @@ import Testing
         let gap = whole + (1...12).filter { !(6...8).contains($0) }.map { line(Double($0) + 0.16, window: 2) }
         #expect(AppGates.summarize(stats: gap.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.statsGap])
     }
+
+    /// The background and the terminal each write their lines: a window that drew no frame in most of its seconds
+    /// is disturbed though the other drew every second (`/code-review medium`, 2026-12-18).
+    @Test func aWindowThatMostlyDrewNothingIsSeenBesideOneThatDrew() {
+        func line(_ t: Double, window: Int, frames: Int) -> String {
+            "{\"t\":\(t),\"window\":\(window),\"frames\":\(frames),\"gpu_ms\":1,\"motion\":\"moving\",\"level\":\"full\"}"
+        }
+        let drawn = (1...12).map { line(Double($0) + 0.16, window: 1, frames: 24) }
+        let starved = (1...12).map { line(Double($0) + 0.16, window: 2, frames: 0) }
+        #expect(AppGates.summarize(stats: (drawn + starved).joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
+    }
 }
