@@ -3140,7 +3140,8 @@
     const form = GLYPH_FORM === null ? declared[0] : GLYPH_FORM;
     if (!declared.includes(form)) throw new Error(GLYPH_NO_FORM + JSON.stringify({asked: form, has: declared}));
     // The form's canvas, and what this run's messages call it. A screen canvas takes its cell and ground from the
-    // strip's canvas when it gives none of its own, so the forms agree without saying it twice.
+    // strip's canvas when it gives none of its own, since the forms must agree on both anyway; never its tone, which
+    // a screen form does not have yet.
     const onScreen = form === "screen";
     const given = onScreen ? options.screen : options.canvas;
     const named = onScreen ? "the screen" : "the canvas";
@@ -4485,6 +4486,8 @@
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
         const free = params.free !== undefined;
+        // Free grains are free marks, which a screen form does not hold yet.
+        if (free && onScreen) fail(here + ".free", GLYPH_SCREEN_WAITS);
         // Free grains are their own marks, never a character; a grid field's may be one (R11).
         if (free && !GLYPH_FREE_MARKS.includes(params.mark)) {
           fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);

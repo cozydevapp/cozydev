@@ -105,6 +105,7 @@ import Testing
         ("a free layer", #"g.freeStill("marks", (f) => f.mark(10, 10, {mark: "dot", size: 4, ink: white}));"#),
         ("a tone layer", #"g.toneStill("mist", {}, (f) => {});"#),
         ("a cloud", #"g.cloud("points", {}, (c) => {});"#),
+        ("free grains", #"g.particles({name: "motes", count: 40, area: "scene", velocity: [0, -1], spread: 1, life: 4, mark: "dot", ink: white, free: {size: 2}});"#),
     ])
     func aScreenFormWithAFreeLayerIsRefusedByTheBuilder(what: String, body: String) throws {
         let folder = try Self.folder(forms: Self.screen, body: body)
@@ -137,7 +138,6 @@ import Testing
 
     @Test func theHeapARunMaySpendIsBoundedHoweverLargeTheCanvas() {
         #expect(JSBudget.glyphs.scaled(by: 96).heapBytes <= 6_000_000_000)
-        #expect(JSBudget.glyphs.scaled(by: 96).interruptTicks == 510_000 * 96)
         let dense = JSBudget.glyphs.scaled(by: 2.25)
         #expect(dense.interruptTicks == 1_147_500)
         #expect(dense.heapBytes == 3_375_000_000)

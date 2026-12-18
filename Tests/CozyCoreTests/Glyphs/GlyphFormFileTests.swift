@@ -198,7 +198,7 @@ import Testing
         #expect(refusal(screen.file)?.contains("anchor") == true)
     }
 
-    enum Waits: String, CaseIterable { case freeLayer, toneLayer, canvasTone, cloud }
+    enum Waits: String, CaseIterable { case freeLayer, toneLayer, canvasTone, cloud, grains }
 
     @Test(arguments: Waits.allCases) func aScreenFormIsRefusedAFreeLayerAToneAndACloud(_ waits: Waits) throws {
         var theme = Self.screen(columns: 300, rows: 40)
@@ -221,10 +221,15 @@ import Testing
             theme.stack.append(.layer(GlyphLayer(
                 name: "stars", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 4)],
                 cells: stars, cloud: GlyphDensityFileTests.cloud)))
+        case .grains:
+            theme.stack.append(.field(name: "motes", .particles(GlyphParticles(
+                count: 40, area: nil, velocity: [0.5, -1], spread: 0.25, life: 5, mark: .dot, size: 63, ink: 1,
+                over: false, free: .init(size: 1.75, sizeSpread: 0, add: false, weight: 3, glow: nil))),
+                when: [], follows: []))
         }
         let line = refusal(theme)
         #expect(line?.contains("screen form") == true, "\(waits): \(line ?? "")")
-        if waits != .canvasTone { #expect(line?.contains(waits == .toneLayer ? "wash" : waits == .cloud ? "stars" : "motes") == true) }
+        if waits != .canvasTone { #expect(line?.contains(waits == .toneLayer ? "wash" : waits == .cloud ? "stars" : "motes") == true, "\(waits): \(line ?? "")") }
     }
 
     @Test(arguments: [(769, 512), (768, 513)])

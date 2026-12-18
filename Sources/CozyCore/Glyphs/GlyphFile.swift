@@ -404,6 +404,10 @@ public enum GlyphFile {
             let what = layer.cloud != nil ? "a cloud" : layer.free ? "a free layer" : layer.tone != nil ? "a tone layer" : nil
             if let what { throw GlyphFileError("\(layer.name): \(what), and \(waits)") }
         }
+        // Free grains are free marks, whose caps wait for a screen canvas as the free layers' do.
+        for case .field(let name, .particles(let particles), _, _) in theme.stack where particles.free != nil {
+            throw GlyphFileError("\(name): free grains, and \(waits)")
+        }
         if canvas.tone != nil { throw GlyphFileError("canvas: tone, and \(waits)") }
     }
 
