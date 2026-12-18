@@ -2086,8 +2086,16 @@ private struct GlyphShape {
     init(_ json: [String: Any], run: Bool) throws {
         let head = try GlyphHead(json, at: "head", keys: [
             "format", "name", "title", "author", "license", "version", "canvas", "rim", "inks", "stack", "glow", "density",
-            "chars", "materials", "surfaces", "events", "sky",
+            "chars", "materials", "surfaces", "events", "sky", "forms",
         ])
+        // The forms the source declared, which tell the bake what else to run: a run's head alone carries them, and
+        // the theme itself is the one form the run built.
+        if head.has("forms") {
+            guard run else {
+                throw GlyphFileError("head: forms belongs in a run's head; a file holds each of its forms as a part")
+            }
+            _ = try head.strings("forms")
+        }
         var glow: GlyphGlow?
         if head.has("glow") {
             let g = try head.object("glow", keys: ["near", "wide", "haze"])

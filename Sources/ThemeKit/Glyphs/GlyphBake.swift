@@ -10,48 +10,57 @@ public enum GlyphBake {
     /// (`SourceMap`, each layer's and field's rows as "layer:<name>" and "field:<name>"). A bake with values writes
     /// only to an `out` outside the folder, as `Bake` does.
     ///
-    /// The source runs once a density (R4): first at 1, which gives the theme's list, then at each further density, its
-    /// budget scaled by the density's square. `densities` keeps to those named (1 always among them; nil for every
-    /// density the theme lists), and the file's canvas lists the densities it holds. Runs that differ in what the file
-    /// holds once are refused with a line naming what differs. The source map is the first run's. With `shown`, a
-    /// window's desired scale, the density it shows is kept too (`app start`, R5). A theme that asks for characters is
-    /// run as R5 has it (`asking`), and its characters are drawn from the tool's font.
+    /// The source runs once a form and density (R4): first in its first form at density 1, whose head lists the forms
+    /// the source declares and whose canvas lists that form's densities, then at each further density, then each other
+    /// form the same way, each run's budget scaled by its density's square times its canvas's area. `forms` keeps to
+    /// those named (nil for every form the source declares), `densities` to those named in each form (1 always among
+    /// them; nil for every density the form lists), and each form's canvas lists the densities it holds. Runs of a
+    /// form that differ in what the file holds once are refused with a line naming what differs. One file holds every
+    /// form kept (`GlyphFile.write(forms:)`); a file of the strip alone is the file a theme without a screen always
+    /// had. The source map is the first run's. With `shown`, a window's desired scale, the density it shows is kept
+    /// too (`app start`, R5). A theme that asks for characters is run as R5 has it (`asking`), and its characters are
+    /// drawn from the tool's font.
     public static func bake(
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil,
-        densities: [Double]? = nil, shown: Double? = nil
+        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Double? = nil
     ) throws -> BakeReport {
         try bake(
-            folder: folder, budget: budget, values: values, out: out, densities: densities, shown: shown,
+            folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms, shown: shown,
             draw: GlyphCharDraw.images)
     }
 
     /// The bake with the characters' images drawn by `draw` (the set, density 1's cell), as a test makes them by hand.
     static func bake(
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], out: URL? = nil,
-        densities: [Double]? = nil, shown: Double? = nil, draw: (String, GlyphCellSize) throws -> Data
+        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Double? = nil,
+        draw: (String, GlyphCellSize) throws -> Data
     ) throws -> BakeReport {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValues(values, out: out, folder: folder)
-        let (run, themes, listed) = try whole(
-            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, shown: shown,
-            draw: draw)
-        let theme = themes[0], denser = Array(themes.dropFirst())
-        let kept = theme.canvas.densities
+        let made = try whole(
+            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: forms,
+            shown: shown, draw: draw)
         let data: Data
+        var parts: [GlyphForm: Data] = [:]
         do {
-            data = try GlyphFile.write(theme, denser: denser)
+            data = try GlyphFile.write(forms: made.themes.mapValues { (theme: $0[0], denser: Array($0.dropFirst())) })
             // The file is read back as the app reads it, so what it refuses is refused here.
-            for one in [theme] + denser {
-                guard try GlyphFile.read(data, density: one.density) == one else {
-                    throw BakeError.glyphs(
-                        "the file read back at density \(GlyphFile.word(one.density)) is not the theme that was baked")
+            for form in made.order {
+                let part = try GlyphFile.part(data, form: form)
+                parts[form] = part
+                for one in made.themes[form] ?? [] {
+                    guard try GlyphFile.read(part, density: one.density) == one else {
+                        throw BakeError.glyphs(
+                            made.named(form) + "the file read back at density \(GlyphFile.word(one.density)) is not the "
+                                + "theme that was baked")
+                    }
                 }
             }
         } catch let error as GlyphFileError {
             throw BakeError.glyphs(error.description)
         }
-        let map = try SourceMap.baked(rows: run.rows, scene: data, sources: run.sources)
+        let map = try SourceMap.baked(rows: made.run.rows, scene: data, sources: made.run.sources)
         let output = out ?? folder.appendingPathComponent("\(manifest.name).scene.bin")
         do {
             try data.write(to: output, options: .atomic)
@@ -61,14 +70,22 @@ public enum GlyphBake {
         } catch {
             throw BakeError.manifest("cannot write \(output.path) and its map: \(error.localizedDescription)")
         }
-        let caps = Self.caps(of: themes, fileBytes: data.count)
+        // Each form's caps against its own part, a later form's named by it.
+        let caps = made.order.flatMap { form in
+            Self.caps(of: made.themes[form] ?? [], fileBytes: parts[form]?.count ?? data.count).map { use in
+                var use = use
+                if form != made.order[0] { use.name = "\(form.rawValue) form: \(use.name)" }
+                return use
+            }
+        }
+        let first = made.themes[made.order[0]] ?? []
         return BakeReport(
-            outputPath: output.path, ticks: run.ticks, heapPeak: run.heapPeak, bytes: data.count, caps: caps,
-            densities: kept, listed: listed)
+            outputPath: output.path, ticks: made.run.ticks, heapPeak: made.run.heapPeak, bytes: data.count, caps: caps,
+            densities: first.first?.canvas.densities ?? [], listed: made.listed)
     }
 
-    /// The theme whole, every frame of it, once a density it keeps (R4), density 1 first: what a bake writes, and what
-    /// `check` judges. `densities` keeps to those named (1 always among them; nil for every density the theme lists),
+    /// The theme whole in its first form, every frame of it, once a density it keeps (R4), density 1 first: what
+    /// `check` judges. `densities` keeps to those named (1 always among them; nil for every density the form lists),
     /// and each theme's canvas lists the densities kept.
     static func themes(
         folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], densities: [Double]? = nil
@@ -76,9 +93,34 @@ public enum GlyphBake {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
+        let made = try whole(
+            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: nil,
+            shown: nil, firstOnly: true, draw: GlyphCharDraw.images)
+        return made.themes[made.order[0]] ?? []
+    }
+
+    /// The theme whole in each form it keeps, every frame of it, once a density each keeps, density 1 first: what a
+    /// bake writes. `forms` keeps to those named (nil for every form the source declares) and `densities` to those
+    /// named in each form, as `bake` keeps them.
+    public static func forms(
+        folder: URL, budget: JSBudget = .glyphs, values: [String: String] = [:], densities: [Double]? = nil,
+        forms: [GlyphForm]? = nil
+    ) throws -> [GlyphForm: [GlyphTheme]] {
+        let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let manifest = try glyphManifest(in: folder)
+        try Bake.checkValueNames(values)
         return try whole(
-            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, shown: nil,
-            draw: GlyphCharDraw.images).themes
+            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: forms,
+            shown: nil, draw: GlyphCharDraw.images).themes
+    }
+
+    /// The forms `--forms` names: "all" (nil, every form the source declares), "strip" or "screen".
+    public static func forms(_ text: String) throws -> [GlyphForm]? {
+        if text == "all" { return nil }
+        guard let form = GlyphForm(rawValue: text) else {
+            throw BakeError.manifest("--forms is strip, screen or all; not \(text)")
+        }
+        return [form]
     }
 
     /// The caps of the whole file and density 1, then the rows each further density has of its own.
@@ -92,37 +134,116 @@ public enum GlyphBake {
         return caps
     }
 
-    /// The first run, at density 1 (twice for a theme that asks for characters, R5), then one run a further density
-    /// kept, each given the same characters, each judged; the theme's own list beside.
+    /// What `whole` makes: the first run, the forms kept in the order a file holds them, each form's themes (density 1
+    /// first), the first form's own list of densities, and whether a refusal names its form (a source that declares
+    /// more than the strip).
+    private struct Whole {
+        var run: Run, order: [GlyphForm], themes: [GlyphForm: [GlyphTheme]], listed: [Double], naming: Bool
+
+        /// What begins a refusal of `form`'s: "the screen form: ", or nothing for a source of the strip alone.
+        func named(_ form: GlyphForm) -> String { naming ? "the \(form.rawValue) form: " : "" }
+    }
+
+    /// The first run, in the first form kept at density 1 (twice for a theme that asks for characters, R5), whose head
+    /// lists the forms the source declares; then, form by form, its run at density 1 (the first run, for the first
+    /// form) and one run a further density kept, each given the same characters, each judged. With `firstOnly` only
+    /// the first form is made.
     private static func whole(
         folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], densities: [Double]?,
-        shown: Double?, draw: (String, GlyphCellSize) throws -> Data
-    ) throws -> (run: Run, themes: [GlyphTheme], listed: [Double]) {
-        let (run, given) = try asking(draw: draw) { chars in
-            try self.run(
-                folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1, chars: chars)
-        }
-        var theme = try judged(run, given: given)
-        let listed = theme.canvas.densities
-        let kept = try chosen(
-            densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: listed)] } ?? []) }, of: listed)
-        theme.canvas.densities = kept
-        var themes = [theme]
-        for d in kept.dropFirst() {
-            let denser = try knowing(given) { chars in
+        forms: [GlyphForm]?, shown: Double?, firstOnly: Bool = false, draw: (String, GlyphCellSize) throws -> Data
+    ) throws -> Whole {
+        let asked = forms.map { named in GlyphForm.allCases.filter { named.contains($0) } }
+        if asked?.isEmpty == true { throw BakeError.glyphs("forms: none is named; a bake keeps one form or more") }
+        func once(_ form: GlyphForm?, density d: Double, area: Double?, chars: String?) throws -> Run {
+            try first(form: form, budget: budget, density: d, area: area) { form, budget in
                 try self.run(
-                    folder: folder, manifest: manifest, budget: budget.scaled(by: d * d), values: values, loopTicks: nil,
-                    wanted: d, chars: chars)
+                    folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: d,
+                    form: form, chars: chars)
             }
-            var dense = try judged(denser, given: given)
-            guard GlyphFile.same(dense.density, d) else {
-                throw BakeError.glyphs(
-                    "the run for density \(GlyphFile.word(d)) built density \(GlyphFile.word(dense.density))")
-            }
-            dense.canvas.densities = kept
-            themes.append(dense)
         }
-        return (run, themes, listed)
+        let (run, given) = try asking(draw: draw) { chars in try once(asked?.first, density: 1, area: nil, chars: chars) }
+        let declared = run.forms
+        let firstForm = try formOf(run)
+        let order = firstOnly ? [firstForm] : (asked ?? GlyphForm.allCases.filter { declared.contains($0) })
+        for form in order where !declared.contains(form) {
+            throw BakeError.glyphs(noForm(form, has: declared))
+        }
+        let naming = declared != [.strip]
+        var themes: [GlyphForm: [GlyphTheme]] = [:]
+        var listed: [Double] = []
+        for form in order {
+            let name = naming ? "the \(form.rawValue) form: " : ""
+            do {
+                let one = form == firstForm
+                    ? run : try knowing(given) { chars in try once(form, density: 1, area: nil, chars: chars) }
+                var theme = try judged(one, given: given)
+                guard theme.canvas.form == form else {
+                    throw BakeError.glyphs("the run for the \(form.rawValue) form built the \(theme.canvas.form.rawValue) form")
+                }
+                let list = theme.canvas.densities
+                if form == order[0] { listed = list }
+                let kept = try chosen(
+                    densities.map { named in named + (shown.map { [GlyphFit.density(desired: $0, of: list)] } ?? []) },
+                    of: list)
+                theme.canvas.densities = kept
+                let area = GlyphCaps.area(of: theme.canvas)
+                var each = [theme]
+                for d in kept.dropFirst() {
+                    let denser = try knowing(given) { chars in try once(form, density: d, area: area, chars: chars) }
+                    var dense = try judged(denser, given: given)
+                    guard GlyphFile.same(dense.density, d) else {
+                        throw BakeError.glyphs(
+                            "the run for density \(GlyphFile.word(d)) built density \(GlyphFile.word(dense.density))")
+                    }
+                    dense.canvas.densities = kept
+                    each.append(dense)
+                }
+                themes[form] = each
+            } catch BakeError.glyphs(let line) where naming {
+                throw BakeError.glyphs(name + line)
+            }
+        }
+        return Whole(run: run, order: order, themes: themes, listed: listed, naming: naming)
+    }
+
+    /// A run of the source in `form` at density `d`, its budget `base` scaled by d² times the canvas's area: `area`
+    /// when it is known, 1 for the strip, and for a screen whose canvas is not yet known the largest a screen canvas
+    /// may have. With no form, the run is of the theme's first: the strip, or the screen for a theme without a strip,
+    /// whose run is refused at once in cozy.glyphs and then made in the screen form, so a theme of the screen alone
+    /// runs with a screen's budget.
+    private static func first(
+        form: GlyphForm?, budget base: JSBudget, density d: Double, area: Double?,
+        _ attempt: (GlyphForm, JSBudget) throws -> Run
+    ) throws -> Run {
+        func budget(_ form: GlyphForm) -> JSBudget {
+            base.scaled(by: d * d * (area ?? (form == .strip ? 1 : GlyphCaps.largestArea)))
+        }
+        if let form {
+            do { return try attempt(form, budget(form)) } catch let refused as NoForm {
+                throw BakeError.glyphs(noForm(refused.asked, has: refused.has))
+            }
+        }
+        do {
+            return try attempt(.strip, budget(.strip))
+        } catch let refused as NoForm where refused.has.contains(.screen) {
+            do { return try attempt(.screen, budget(.screen)) } catch let again as NoForm {
+                throw BakeError.glyphs(noForm(again.asked, has: again.has))
+            }
+        } catch let refused as NoForm {
+            throw BakeError.glyphs(noForm(refused.asked, has: refused.has))
+        }
+    }
+
+    /// The line that refuses a form the source does not declare.
+    private static func noForm(_ form: GlyphForm?, has: [GlyphForm]) -> String {
+        "forms: the theme has no \(form?.rawValue ?? "such") form; its forms are "
+            + (has.isEmpty ? "none" : has.map(\.rawValue).joined(separator: ", "))
+    }
+
+    /// The form a run built, from its head.
+    private static func formOf(_ run: Run) throws -> GlyphForm {
+        guard let form = run.built else { throw BakeError.glyphs("head: the run does not say which form it built") }
+        return form
     }
 
     /// The densities a bake keeps of those the theme lists: all of them for nil, else those named and 1; a named one
@@ -148,41 +269,52 @@ public enum GlyphBake {
         return numbers
     }
 
-    /// The theme in memory, from one run at the density `wanted` picks (the densest the theme lists not over it, as
-    /// `GlyphFit.density` picks), its budget scaled by the square of `wanted` held to 1...4. With `loopTicks`, a loop's
-    /// draw function is called only for the frames those ticks show (`GlyphPlayer.loopFrame`) and its other frames are
-    /// empty; stills, parts and clips are always whole. A theme that asks for characters is run twice (R5). For a
-    /// picture, never for a file that ships.
+    /// The theme in memory, from one run in `form` (nil for the theme's first: the strip, else the screen) at the
+    /// density `wanted` picks (the densest the form lists not over it, as `GlyphFit.density` picks), its budget scaled
+    /// by the square of `wanted` held to 1...4 times the canvas's area (a screen's largest, since its canvas is not
+    /// known before the run). With `loopTicks`, a loop's draw function is called only for the frames those ticks show
+    /// (`GlyphPlayer.loopFrame`) and its other frames are empty; stills, parts and clips are always whole. A theme that
+    /// asks for characters is run twice (R5). For a picture, never for a file that ships.
     public static func theme(
-        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
+        form: GlyphForm? = nil
     ) throws -> GlyphTheme {
-        try theme(folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, draw: GlyphCharDraw.images)
+        try theme(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, form: form, draw: GlyphCharDraw.images)
     }
 
     /// The theme for a picture with the characters' images drawn by `draw`, as a test makes them by hand.
     static func theme(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        draw: (String, GlyphCellSize) throws -> Data
+        form: GlyphForm? = nil, draw: (String, GlyphCellSize) throws -> Data
     ) throws -> GlyphTheme {
-        try mapped(folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, draw: draw).theme
+        try mapped(folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, form: form, draw: draw).theme
     }
 
     /// The theme for a picture as `theme` gives it, with the source rows its layers and fields were made on (the map a
     /// bake writes beside its file, here with no file: its scene digest is empty).
     static func mapped(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
+        form: GlyphForm? = nil, draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
     ) throws -> (theme: GlyphTheme, map: SourceMap) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
         let w = wanted.isFinite ? min(max(wanted, 1), GlyphCaps.densest) : 1
         let (run, given) = try asking(draw: draw) { chars in
-            try self.run(
-                folder: folder, manifest: manifest, budget: JSBudget.glyphs.scaled(by: w * w), values: values,
-                loopTicks: loopTicks, wanted: wanted.isFinite ? wanted : 1, chars: chars)
+            try first(form: form, budget: .glyphs, density: w, area: nil) { form, budget in
+                try self.run(
+                    folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: loopTicks,
+                    wanted: wanted.isFinite ? wanted : 1, form: form, chars: chars)
+            }
         }
-        return (try judged(run, given: given), try SourceMap.baked(rows: run.rows, scene: Data(), sources: run.sources))
+        let theme: GlyphTheme
+        do {
+            theme = try judged(run, given: given)
+        } catch BakeError.glyphs(let line) where run.forms != [.strip] {
+            throw BakeError.glyphs("the \((try? formOf(run))?.rawValue ?? "first") form: " + line)
+        }
+        return (theme, try SourceMap.baked(rows: run.rows, scene: Data(), sources: run.sources))
     }
 
     // MARK: Characters (R5)
@@ -330,12 +462,24 @@ public enum GlyphBake {
     private struct Run {
         var head: String, cells: [Data], rows: String, sources: [(name: String, bytes: Data)]
         var ticks: Int, heapPeak: Int
+        /// The forms the source declares, as the head lists them, and the form the run built (its canvas's).
+        var forms: [GlyphForm], built: GlyphForm?
     }
 
-    /// One run of the source; with `chars`, the constant `COZY_GLYPH_CHARS` (`Given`), without it none.
+    /// A form the bake asked a run for and the source does not declare: cozy.glyphs refuses it at once, with
+    /// `formMarker` and `{asked, has}` as JSON.
+    private struct NoForm: Error {
+        var asked: GlyphForm?, has: [GlyphForm]
+    }
+
+    /// What begins the message of the error cozy.glyphs throws for a form the source does not declare.
+    static let formMarker = "COZY_NO_FORM "
+
+    /// One run of the source in `form`, given as the constant `COZY_GLYPH_FORM`; with `chars`, the constant
+    /// `COZY_GLYPH_CHARS` (`Given`), without it none.
     private static func run(
         folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], loopTicks: ClosedRange<Int>?,
-        wanted: Double, chars: String?
+        wanted: Double, form: GlyphForm, chars: String?
     ) throws -> Run {
         guard let library = Bake.library else {
             throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources")
@@ -349,14 +493,17 @@ public enum GlyphBake {
         let shown = loopTicks.map { "[\($0.lowerBound), \($0.upperBound)]" } ?? "null"
         let ticks = (name: "ticks.js", source: Bake.constantScript("COZY_GLYPH_TICKS", shown))
         let scale = (name: "wanted.js", source: Bake.constantScript("COZY_GLYPH_WANTED", "\(wanted)"))
+        let built = (name: "form.js", source: Bake.constantScript("COZY_GLYPH_FORM", "\"\(form.rawValue)\""))
         let known = chars.map { [(name: "chars.js", source: Bake.constantScript("COZY_GLYPH_CHARS", $0))] } ?? []
 
         let result: (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data])
         do {
             result = try JSSandbox(budget: budget).run(
-                scripts: [library[0], given, ticks, scale] + known + [library[1]] + sources, call: "generate",
+                scripts: [library[0], given, ticks, scale, built] + known + [library[1]] + sources, call: "generate",
                 argument: #"{"seed": 1}"#,
                 also: "cozy.rows")
+        } catch JSSandboxError.exception(let message) where message.contains(formMarker) {
+            throw refusedForm(message)
         } catch let error as JSSandboxError {
             throw BakeError.script(error)
         }
@@ -367,9 +514,28 @@ public enum GlyphBake {
                 "no cozy.value call reads \(ThemeValue.printed(first)); the theme's values are "
                     + (declared.isEmpty ? "none" : declared.joined(separator: ", ")))
         }
+        let (forms, form) = declared(head: result.json)
         return Run(
             head: result.json, cells: result.bytes, rows: rows, sources: read, ticks: result.ticks,
-            heapPeak: result.heapPeak)
+            heapPeak: result.heapPeak, forms: forms, built: form)
+    }
+
+    /// The form cozy.glyphs refused, from its message: `formMarker`, then `{asked, has}` as JSON to the end of the line.
+    private static func refusedForm(_ message: String) -> NoForm {
+        let at = message.range(of: formMarker)!
+        let json = message[at.upperBound...].prefix { $0 != "\n" }
+        let fields = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        let has = (fields["has"] as? [String] ?? []).compactMap(GlyphForm.init(rawValue:))
+        return NoForm(asked: (fields["asked"] as? String).flatMap(GlyphForm.init(rawValue:)), has: has)
+    }
+
+    /// The forms a run's head lists and the form its canvas is: the strip's, unless it says "screen".
+    private static func declared(head: String) -> (forms: [GlyphForm], built: GlyphForm?) {
+        guard let tree = try? JSONSerialization.jsonObject(with: Data(head.utf8)) as? [String: Any] else { return ([], nil) }
+        let forms = (tree["forms"] as? [String] ?? []).compactMap(GlyphForm.init(rawValue:))
+        let canvas = tree["canvas"] as? [String: Any]
+        let built = canvas.map { ($0["form"] as? String).flatMap(GlyphForm.init(rawValue:)) ?? .strip }
+        return (forms, built)
     }
 
     /// The theme the run's head and cells describe, with the characters' images it was given, judged as the reader

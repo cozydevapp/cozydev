@@ -1,0 +1,38 @@
+{
+  "moments": [
+    {
+      "name": "calm",
+      "about": "A summer noon and nothing asked: the water, the dozen discs and the small disc going round the edge.",
+      "at": "2026-06-21T13:00",
+      "watch": {"from": 0, "to": 4},
+      "expect": [{"never": true, "holds": ["shows:asking"]}, {"never": true, "holds": ["shows:urgent"]}]
+    },
+    {
+      "name": "asking",
+      "about": "The question at 1 s on a summer noon: the warm disc where the eye rests, and no rings.",
+      "at": "2026-06-21T13:00",
+      "steps": [{"at": 1, "do": "signal asking"}],
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [
+        {"after": 0, "within": 0.2, "holds": ["asking", "shows:asking"]},
+        {"never": true, "holds": ["shows:urgent"]}
+      ]
+    },
+    {
+      "name": "urgent",
+      "about": "A question asked 121 s ago, so urgent from the first: rings spread from the warm disc once a second.",
+      "at": "2026-06-21T13:00",
+      "steps": [{"at": 0, "do": "signal asking 121"}],
+      "watch": {"from": 0.5, "to": 3},
+      "expect": [{"at": 1, "holds": ["urgent", "shows:asking", "shows:urgent"]}]
+    },
+    {
+      "name": "rain",
+      "about": "Rain (weather code 63) on a summer noon: the rain falls over the whole canvas, as dense in either form.",
+      "at": "2026-06-21T13:00",
+      "weather": "63 4 100",
+      "watch": {"from": 0.5, "to": 4},
+      "expect": [{"at": 1, "holds": ["shows:rain"]}]
+    }
+  ]
+}

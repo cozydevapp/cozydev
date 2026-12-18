@@ -108,16 +108,18 @@ public enum Bake {
     /// the default one (`JSBudget()`) except in tests and cozydev-theme's own `--seconds`. A folder whose manifest's
     /// kind is "glyphs" is baked by `GlyphBake` instead, with `JSBudget.glyphs` unless a budget is given, in the
     /// `densities` named (every one its source lists for nil) and the one a window of the desired scale `shown`
-    /// shows; a scene takes none.
+    /// shows, in the `forms` named (every one its source declares for nil); a scene takes none.
     public static func bake(
         folder: URL, budget: JSBudget? = nil, values: [String: String] = [:], out: URL? = nil,
-        densities: [Double]? = nil, shown: Double? = nil
+        densities: [Double]? = nil, forms: [GlyphForm]? = nil, shown: Double? = nil
     ) throws -> BakeReport {
         guard let library else { throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources") }
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try readManifest(in: folder)
         if manifest.kind == Manifest.glyphs {
-            return try GlyphBake.bake(folder: folder, budget: budget ?? .glyphs, values: values, out: out, densities: densities, shown: shown)
+            return try GlyphBake.bake(
+                folder: folder, budget: budget ?? .glyphs, values: values, out: out, densities: densities, forms: forms,
+                shown: shown)
         }
         let budget = budget ?? JSBudget()
         try checkValues(values, out: out, folder: folder)

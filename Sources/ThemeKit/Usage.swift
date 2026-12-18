@@ -11,6 +11,7 @@ public enum Usage {
         (name: "bake", lines: """
                    cozydev-theme bake <folder> [--value <name>=<value>]… [--out <file>]   (--value needs --out, outside the folder)
                           [--densities <list>|all]   a glyph theme's densities to bake, like 1,1.5 (1 always); all by default
+                          [--forms strip|screen|all]   a glyph theme's forms to bake; all by default
             """),
         (name: "values", lines: """
                    cozydev-theme values <theme folder> [--json]
