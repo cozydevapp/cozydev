@@ -4,14 +4,33 @@ import Foundation
 // in one ink. Format 2 holds it (`GlyphFile`); only data,
 // never code.
 
-/// The canvas in cells, and which edge of the window's height it keeps to.
+/// Which composition a canvas is: the strip's, right of a terminal's text, or the screen's, which covers a whole view.
+public enum GlyphForm: String, Codable, Sendable, CaseIterable { case strip, screen }
+
+/// Where a screen canvas's eye rests: a share 0...1 of the canvas's width from its left and of its height from its top.
+public struct GlyphFocus: Equatable, Sendable, Codable {
+    public var x: Double, y: Double
+
+    public init(x: Double, y: Double) {
+        self.x = x
+        self.y = y
+    }
+}
+
+/// The canvas in cells, which form it is, and where it keeps to: a strip canvas to an edge of the window's height, a
+/// screen canvas round its focus.
 public struct GlyphCanvas: Equatable, Sendable, Codable {
     public enum Anchor: String, Codable, Sendable { case top, middle, bottom }
     /// How a cell's ground meets its neighbours': soft flows from cell to cell, hard keeps each cell's own colour from
     /// edge to edge.
     public enum Ground: String, Codable, Sendable { case soft, hard }
-    /// Columns and rows in density 1's cells.
+    /// Columns and rows in density 1's cells, and the edge a strip canvas keeps to. A screen canvas has no anchor in
+    /// its file; read back it holds `.bottom`, which nothing reads.
     public var columns: Int, rows: Int, anchor: Anchor
+    /// The strip's or the screen's.
+    public var form: GlyphForm
+    /// A screen canvas's focus; nil for a strip canvas, never nil for a screen canvas.
+    public var focus: GlyphFocus?
     /// Density 1's cell in the theme's points, each side within `GlyphCaps.cellSide`.
     public var cell: GlyphCellSize
     /// The densities the theme is drawn in, rising from 1; a density *d*'s cell is the cell's sides over *d*.
@@ -23,11 +42,13 @@ public struct GlyphCanvas: Equatable, Sendable, Codable {
 
     public init(
         columns: Int, rows: Int, anchor: Anchor, cell: GlyphCellSize = .standard, densities: [Double] = [1],
-        ground: Ground = .soft, tone: Int? = nil
+        ground: Ground = .soft, tone: Int? = nil, form: GlyphForm = .strip, focus: GlyphFocus? = nil
     ) {
         self.columns = columns
         self.rows = rows
         self.anchor = anchor
+        self.form = form
+        self.focus = focus
         self.cell = cell
         self.densities = densities
         self.ground = ground

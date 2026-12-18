@@ -9,8 +9,13 @@ public enum GlyphCaps {
     /// Cells and free marks drawn a frame: the sum of each loop's and clip's largest frame and of each free layer's
     /// largest frame, a free still's too.
     public static let cellsAFrame = 8000
+    /// A strip canvas's columns and rows in density 1's cells; a screen canvas's are `canvas(for: .screen)`.
     public static let columns = 128
     public static let rows = 512
+    /// A screen canvas's columns in density 1's cells; its rows are a strip's.
+    public static let screenColumns = 768
+    /// The cells of density 1 a screen canvas holds for each of its area factor: a canvas of 256 × 256.
+    public static let cellsAnArea = 65_536
     /// A cell's side in the theme's points, across and down.
     public static let cellSide = 2...8
     public static let stack = 24
@@ -18,6 +23,8 @@ public enum GlyphCaps {
     public static let inkStops = 8
     public static let ticksASecond = 24
     public static let loopTicks = 120 * ticksASecond
+    /// The ticks a loop in a screen form may play: five minutes, a whole screen's slow motion.
+    public static let screenLoopTicks = 300 * ticksASecond
     public static let clipTicks = 30 * ticksASecond
     /// A theme's own event's slot, in seconds (R23): from half a minute to a day.
     public static let eventEvery: ClosedRange<Double> = 30...86_400
@@ -153,9 +160,34 @@ public enum GlyphCaps {
         places.reduce(.zero) { sum, place in sum + (place.map(value).max() ?? .zero) }
     }
 
-    /// Cells and free marks drawn a frame in density `density`: `cellsAFrame` × d², rounded down.
-    public static func cellsAFrame(at density: Double) -> Int {
-        Int(Double(cellsAFrame) * bounded(density) * bounded(density))
+    /// A form's canvas cap in density 1's cells: a strip's 128 × 512, a screen's 768 × 512.
+    public static func canvas(for form: GlyphForm) -> (columns: Int, rows: Int) {
+        form == .strip ? (columns, rows) : (screenColumns, rows)
+    }
+
+    /// The most a canvas's area factor may be: a screen canvas at its cap.
+    public static let largestArea = Double(screenColumns * rows) / Double(cellsAnArea)
+
+    /// What the caps that count cells are multiplied by for a canvas: a screen canvas's `max(1, columns × rows /
+    /// cellsAnArea)` in density 1's cells, at most `largestArea`; a strip canvas's exactly 1.
+    public static func area(of canvas: GlyphCanvas) -> Double {
+        guard canvas.form == .screen else { return 1 }
+        let columns = min(max(canvas.columns, 0), screenColumns), rows = min(max(canvas.rows, 0), Self.rows)
+        return max(1, Double(columns * rows) / Double(cellsAnArea))
+    }
+
+    /// An area factor bounded to 1...`largestArea`, 1 when it is not finite, so no cap traps on a hand-made number.
+    private static func bounded(area: Double) -> Double {
+        area.isFinite ? min(max(area, 1), largestArea) : 1
+    }
+
+    /// The ticks a loop may play in a form: a strip's two minutes, a screen's five.
+    public static func loopTicks(for form: GlyphForm) -> Int { form == .strip ? loopTicks : screenLoopTicks }
+
+    /// Cells and free marks drawn a frame in density `density` on a canvas of area factor `area`: `cellsAFrame` × d² ×
+    /// area, rounded down.
+    public static func cellsAFrame(at density: Double, area: Double = 1) -> Int {
+        Int(Double(cellsAFrame) * bounded(density) * bounded(density) * bounded(area: area))
     }
 
     /// Tone cells drawn a frame as points in density `density`: `toneCellsAFrame` × d², rounded down.
@@ -186,20 +218,32 @@ public enum GlyphCaps {
         }
     }
 
-    /// What density `density`'s blocks and the shared ones may unpack to: `decodedBytes` × d², rounded down.
-    public static func decodedBytes(at density: Double) -> Int {
-        Int(Double(decodedBytes) * bounded(density) * bounded(density))
+    /// What density `density`'s blocks and the shared ones may unpack to on a canvas of area factor `area`:
+    /// `decodedBytes` × d² × area, rounded down.
+    public static func decodedBytes(at density: Double, area: Double = 1) -> Int {
+        Int(Double(decodedBytes) * bounded(density) * bounded(density) * bounded(area: area))
     }
 
-    /// A file of `densities`: `fileBytes` × the sum of d² over them, rounded down.
-    public static func fileBytes(for densities: [Double]) -> Int { Int(Double(fileBytes) * max(1, squares(densities))) }
+    /// A file of `densities` on a canvas of area factor `area`: `fileBytes` × the sum of d² over them × area, rounded
+    /// down.
+    public static func fileBytes(for densities: [Double], area: Double = 1) -> Int {
+        Int(Double(fileBytes) * max(1, squares(densities)) * bounded(area: area))
+    }
 
-    /// A head of `densities`: `headBytes` a density.
-    public static func headBytes(for densities: [Double]) -> Int { headBytes * min(max(densities.count, 1), Self.densities) }
+    /// A head of `densities` on a canvas of area factor `area`: `headBytes` a density × area, rounded down.
+    public static func headBytes(for densities: [Double], area: Double = 1) -> Int {
+        Int(Double(headBytes * min(max(densities.count, 1), Self.densities)) * bounded(area: area))
+    }
 
-    /// A grid particles field's count in density `density`: `particles` × d², rounded down.
-    public static func particles(at density: Double) -> Int {
-        Int(Double(particles) * bounded(density) * bounded(density))
+    /// The largest head any canvas may have: four densities on a canvas of the largest area.
+    public static var largestHeadBytes: Int {
+        headBytes(for: Array(repeating: 1, count: densities), area: largestArea)
+    }
+
+    /// A grid particles field's count in density `density` on a canvas of area factor `area`: `particles` × d² × area,
+    /// rounded down.
+    public static func particles(at density: Double, area: Double = 1) -> Int {
+        Int(Double(particles) * bounded(density) * bounded(density) * bounded(area: area))
     }
 
     /// A grid particle's places a tick in density `density`: ⌈`tail` × d⌉.
@@ -267,9 +311,11 @@ public enum GlyphCaps {
     }
 
     /// What the theme uses of each counted cap, the whole scene's first: the file's caps for the densities its canvas
-    /// lists, and the caps of its own density, those rows named with the density when it is not 1.
+    /// lists, and the caps of its own density, those rows named with the density when it is not 1; each the cap of
+    /// its canvas's own form and area.
     public static func use(of theme: GlyphTheme, fileBytes: Int) -> [CapUse] {
         let d = bounded(theme.density), densities = theme.canvas.densities
+        let form = theme.canvas.form, area = area(of: theme.canvas), most = canvas(for: form)
         func dense(_ name: String) -> String { d == 1 ? name : "\(name) in density \(GlyphFile.word(d))" }
         func whole(_ name: String, _ used: Int, _ cap: Int) -> CapUse {
             CapUse(name: name, used: used, cap: cap, wholeScene: true)
@@ -327,12 +373,12 @@ public enum GlyphCaps {
             }
         }
         return [
-            whole("file bytes", fileBytes, Self.fileBytes(for: densities)),
-            whole("head bytes", GlyphFile.headBytes(of: theme), headBytes(for: densities)),
+            whole("file bytes", fileBytes, Self.fileBytes(for: densities, area: area)),
+            whole("head bytes", GlyphFile.headBytes(of: theme), headBytes(for: densities, area: area)),
             whole(
                 dense("decoded bytes"), layers.reduce(theme.chars?.images.count ?? 0) { $0 + $1.cells.count },
-                decodedBytes(at: d)),
-            whole(dense("cells a frame"), largest(places) { cells($0, tone: false) }, cellsAFrame(at: d)),
+                decodedBytes(at: d, area: area)),
+            whole(dense("cells a frame"), largest(places) { cells($0, tone: false) }, cellsAFrame(at: d, area: area)),
             whole(dense("tone cells a frame"), largest(places) { cells($0, tone: true) }, toneCellsAFrame(at: d)),
             whole(dense("tone plate bytes"), tonePlates(of: theme), tonePlateBytes(at: d)),
             whole("free marks' area a frame", Int(freeArea(of: theme).rounded(.up)), freeArea),
@@ -340,20 +386,20 @@ public enum GlyphCaps {
             whole("cloud points", cloudTotal, cloudPointsATheme),
             whole("points gathered", gatheredTotal, charCloudPoints),
             whole("cloud area", Int(cloudCover(of: theme).rounded(.up)), Int(cloudArea)),
-            whole(dense("canvas columns"), theme.columns, Int(Double(columns) * d)),
-            whole(dense("canvas rows"), theme.rows, Int(Double(rows) * d)),
+            whole(dense("canvas columns"), theme.columns, Int(Double(most.columns) * d)),
+            whole(dense("canvas rows"), theme.rows, Int(Double(most.rows) * d)),
             whole("stack entries", places.count, stack),
             whole("inks", theme.inks.count, inks),
             whole("ink stops", theme.inks.stops.count, inkStops),
             whole("characters", theme.chars?.count ?? 0, chars),
             whole("materials", theme.materials.count, materials),
             whole("surfaces", theme.surfaces.count, surfaces),
-            held("ticks a loop plays", loopTicks),
+            held("ticks a loop plays", loopTicks(for: form)),
             held("ticks a clip plays", clipTicks),
             held("ticks a clip in tone plays", toneClipTicks),
             held("waves in a field", waves),
             held("steps in a ramp", rampSteps),
-            held("particles in a field", particles),
+            held("particles in a field", Self.particles(at: 1, area: area)),
             held("free grains in a field", grains),
             held("points in a cloud", Self.cloudPoints),
         ]
