@@ -59,13 +59,13 @@ final class WindowListReader {
         let primaryHeight = Double(NSScreen.screens.first?.frame.height ?? 0)
         queue.async { [weak self] in
             let answer = Self.copy([.optionOnScreenOnly, .excludeDesktopElements])
-            let read = ListedWindow.parse(answer, primaryHeight: primaryHeight)
+            let read = ListedWindow.parse(list: answer, primaryHeight: primaryHeight)
             var open: Set<Int>?
             if let held, !read.windows.contains(where: { $0.number == held }) {
                 // Only numbers are needed: a closed window is told from a hidden one by being in no list at all.
                 // A read that gave nothing is not "every window closed": it leaves `open` unknown.
                 let all = Self.copy([.optionAll])
-                open = all.isEmpty ? nil : Set(all.compactMap { ($0["kCGWindowNumber"] as? NSNumber)?.intValue })
+                open = all.count == 0 ? nil : ListedWindow.numbers(list: all)
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -77,7 +77,8 @@ final class WindowListReader {
         return true
     }
 
-    private static func copy(_ options: CGWindowListOption) -> [[String: Any]] {
-        (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+    /// The answer as CoreGraphics hands it over, unbridged: `ListedWindow` reads it key by key.
+    private static func copy(_ options: CGWindowListOption) -> NSArray {
+        CGWindowListCopyWindowInfo(options, kCGNullWindowID) as NSArray? ?? []
     }
 }

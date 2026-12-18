@@ -348,9 +348,9 @@ public enum AppCommands {
     /// process, off any app's main thread), as `windowsReport` says them.
     public static func windows(name: String) throws -> StudioOutput {
         let (_, state) = try appState(name: name)
-        let answer = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let answer = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as NSArray? ?? []
         let primary = CGDisplayBounds(CGMainDisplayID()).height
-        let list = ListedWindow.parse(answer, primaryHeight: Double(primary)).windows
+        let list = ListedWindow.parse(list: answer, primaryHeight: Double(primary)).windows
         let followed = state.windows.first { $0.kind == SurfaceKind.panel.rawValue }?.follows
         let text = windowsReport(state: state, list: list, followed: followed, bundle: bundleID(pid:))
         struct Out: Encodable { var name: String, report: String }
