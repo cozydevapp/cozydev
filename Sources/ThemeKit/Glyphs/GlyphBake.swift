@@ -228,7 +228,8 @@ public enum GlyphBake {
                 throw BakeError.glyphs(noForm(refused.asked, has: refused.has))
             }
         }
-        throw BakeError.glyphs(noForm(form, has: []))
+        // Only an empty `order` comes here: there was no form to try.
+        throw BakeError.glyphs("forms: no form was given to try")
     }
 
     /// The line that refuses a form the source does not declare.
@@ -267,8 +268,7 @@ public enum GlyphBake {
     }
 
     /// The theme in memory, from one run in `form` (nil for the first of `order` the theme has, by default its first:
-    /// the strip, else the screen) at the
-    /// density `wanted` picks (the densest the form lists not over it, as `GlyphFit.density` picks), its budget scaled
+    /// the strip, else the screen) at the density `wanted` picks (the densest the form lists not over it, as `GlyphFit.density` picks), its budget scaled
     /// by the square of `wanted` held to 1...4 times the canvas's area (a screen's largest, since its canvas is not
     /// known before the run). With `loopTicks`, a loop's draw function is called only for the frames those ticks show
     /// (`GlyphPlayer.loopFrame`) and its other frames are empty; stills, parts and clips are always whole. A theme that

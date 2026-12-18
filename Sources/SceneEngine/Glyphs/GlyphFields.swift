@@ -79,8 +79,11 @@ public enum GlyphFields {
 
     /// The uniforms of a waves field into `u`, which holds `wavesUniforms` of them: `flow` is the water's own seconds,
     /// its seconds times its liveliness summed as they passed (so a change of `live` changes the pace, not the place).
+    /// On a screen canvas (`canvas`'s form) the water and its sparks are laid from the canvas's left edge, as its rows
+    /// are from its top, so they keep to the motifs however wide the view; a strip's keep to the window's right edge.
     static func waves(
-        _ field: GlyphWaves, flow: Double, tick: Int, grid: GlyphGrid, into u: inout [SIMD4<Float>]
+        _ field: GlyphWaves, flow: Double, tick: Int, grid: GlyphGrid, canvas: GlyphCanvas? = nil,
+        into u: inout [SIMD4<Float>]
     ) {
         let tau = 2 * Double.pi, n = min(field.waves.count, GlyphCaps.waves)
         func turn(_ speed: Double) -> Float { Float((speed * flow).truncatingRemainder(dividingBy: tau)) }
@@ -104,14 +107,18 @@ public enum GlyphFields {
         // edge; row 0's top from the canvas's top, so the water keeps to the right edge and the canvas's anchor as the
         // motifs do, and is the same water, larger, at every scale.
         let unit = grid.cellWidth / strip
-        let x0 = (grid.left - (grid.width - strip)) / strip
+        let screen = canvas?.form == .screen
+        let x0 = screen ? -Double(grid.canvasColumn) * unit : (grid.left - (grid.width - strip)) / strip
         // Row 0's top counts in rows, each the cell's height.
         let y0 = -Double(grid.canvasRow) * (grid.cellHeight / strip)
         u[base + 1] = SIMD4(Float(x0), Float(unit), Float(y0), Float(n))
-        // The sparks change eight times a second.
+        // The sparks change eight times a second. A spark's cell is numbered from this column's right, the grid's last
+        // on a strip and the canvas's last on a screen.
+        let rightmost = canvas.map { screen ? grid.canvasColumn + $0.columns(at: grid.fit.density) : grid.columns }
+            ?? grid.columns
         u[base + 2] = SIMD4(
             Float(min(max(field.spark, 0), 1)), Float(field.dashBelow), Float((tick / 3) & 0xffffff),
-            Float(grid.columns))
+            Float(rightmost))
         u[base + 3] = SIMD4(Float(field.shallow), Float(field.middle), Float(field.deep), Float(field.glint))
         (u[base + 4], u[base + 5]) = rings(field.drops, tick: tick)
         // A row's height in strip widths, which a cell that is not square has of its own, and the drops' unit, 3 of the

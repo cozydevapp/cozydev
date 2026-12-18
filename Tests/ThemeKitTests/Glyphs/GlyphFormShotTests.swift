@@ -13,8 +13,8 @@ import Testing
     /// The bench's screen canvas in the theme's points, and where its eye rests.
     static let canvas = (width: 576.0 * 3, height: 376.0 * 3)
     static let focus = (x: 0.5, y: 0.45)
-    /// The bench's inks at the moments' summer noon: the small disc's and the question's.
-    static let moving: [UInt8] = [0xff, 0xff, 0xff], lamp: [UInt8] = [0xff, 0xb4, 0x5a]
+    /// The bench's inks at the moments' summer noon: the small disc's, the question's and the still discs'.
+    static let moving: [UInt8] = [0xff, 0xff, 0xff], lamp: [UInt8] = [0xff, 0xb4, 0x5a], stone: [UInt8] = [0x8a, 0x8a, 0x80]
 
     let renderer: SceneRenderer
 
@@ -189,6 +189,32 @@ import Testing
         #expect(stats.density == 1 && stats.scale == 1.5)
         let ink0 = try self.ink0(scene, tick: 48, at: options.at)
         #expect(Self.shareNot(ink0, in: image, columns: 0..<image.width) == 1, "a pixel is left uncovered")
+    }
+
+    @Test func theWaterKeepsToTheMotifsHoweverWideTheView() throws {
+        // 1512 and 1312 points wide, both drawn at scale 1 in density 1: the canvas is cut 100 pt further left in the
+        // narrower view, and the water, its sparks and the discs go with it. Every pixel of the narrower view is the
+        // pixel of the wider at the same place on the canvas, within the one step a channel the water's arithmetic
+        // may round differently from another column 0.
+        let (wide, narrow) = (try shot(Self.options(1512, 982)), try shot(Self.options(1312, 982)))
+        for shot in [wide, narrow] {
+            let stats = try #require(shot.scene.stats(view: shot.view))
+            #expect(stats.scale == 1 && stats.density == 1)
+        }
+        let a = Self.canvasOrigin(width: 1512, height: 982, scale: 1), b = Self.canvasOrigin(width: 1312, height: 982, scale: 1)
+        let dx = Int(2 * (a.x - b.x)), dy = Int(2 * (a.y - b.y))
+        #expect(dx == 200 && dy == 0)
+        var differ = 0, discs = 0
+        for y in 0..<narrow.image.height {
+            for x in 0..<narrow.image.width {
+                let here = Self.colour(narrow.image, x, y)
+                let there = Self.colour(wide.image, x + dx, y + dy)
+                if zip(here, there).contains(where: { abs(Int($0) - Int($1)) > 1 }) { differ += 1 }
+                if here == Self.stone[...] { discs += 1 }
+            }
+        }
+        #expect(discs > 0, "no still disc in the view")
+        #expect(differ == 0, "\(differ) pixels differ at the same place on the canvas")
     }
 
     @Test func theStripFormOfTheSameThemeIsDrawnInATerminalWindow() throws {

@@ -1307,7 +1307,7 @@ public final class GlyphScene: SceneSelfDrawing {
                     case .waves(let waves):
                         GlyphFields.waves(
                             waves, flow: moment.flows[draw.entry] ?? 0, tick: moment.tick, grid: grid,
-                            into: &wavesUniforms)
+                            canvas: theme.canvas, into: &wavesUniforms)
                         encoder.setRenderPipelineState(pipelines.waves)
                         wavesUniforms.withUnsafeBytes {
                             encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 0)
