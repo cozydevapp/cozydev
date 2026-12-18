@@ -212,8 +212,9 @@ import Testing
         let report = try GlyphJobs.run(
             folder: folder.url, jobs: [Self.still("a", ticks: [24]), Self.still("b", ticks: [48])], moments: nil, values: [:],
             out: out
-        ) { folder, values, ticks, wanted, order in
-            var theme = try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted, order: order)
+        ) { folder, values, ticks, wanted, screenWanted, order in
+            var theme = try GlyphBake.theme(
+                folder: folder, values: values, loopTicks: ticks, wanted: wanted, screenWanted: screenWanted, order: order)
             theme.density = 7
             return theme
         }

@@ -155,11 +155,27 @@ import Testing
         // half shows the screen form; its first bake is the one it is drawn at.
         let half = try ShotOptions.parse(["--size", "half", "--at", "2026-06-21T13:00"])
         let screen = try GlyphShot.baked(folder: Self.bench, options: half, loopTicks: 0...0)
-        #expect(screen.theme.canvas.form == .screen && screen.bakes == 1, "\(screen.theme.canvas.form) \(screen.bakes)")
-        // A theme of the strip alone in the same window is still drawn at the density its desired scale picks.
-        let strip = try GlyphShot.baked(folder: Self.capsOne, options: half, loopTicks: 0...0)
+        #expect(screen.theme.canvas.form == .screen, "\(screen.theme.canvas.form)")
+        #expect(screen.bakes == 1)
+    }
+
+    @Test func aThemeOfTheStripAloneIsBakedOnceInAWindowWithoutText() throws {
+        // dense lists densities 1 and 1.5: at half its strip is drawn at 1.5, the density its desired scale picks, and
+        // the screen form it lacks costs no bake of its own.
+        let folder = try GlyphJobsTests.dense()
+        let half = try ShotOptions.parse(["--size", "half"])
+        let strip = try GlyphShot.baked(folder: folder.url, options: half, loopTicks: 0...0)
         let desired = GlyphFit.desired(width: 756, height: 982, textRight: nil)
         #expect(GlyphFile.same(strip.theme.density, GlyphFit.density(desired: desired, of: strip.theme.canvas.densities)))
+        #expect(GlyphFile.same(strip.theme.density, 1.5))
+        #expect(strip.bakes == 1)
+        let out = Self.out("strip-jobs")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url, jobs: [GlyphJobsTests.still("half", ticks: [24], size: "half", region: "window")],
+            moments: nil, values: [:], out: out)
+        #expect(report.jobs[0].error == nil, "\(report.jobs[0].error ?? "")")
+        #expect(report.bakes == 1)
     }
 
     @Test func aStagedPanelOfAnyHeightIsDrawnAsTheStrip() throws {

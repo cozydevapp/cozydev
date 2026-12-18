@@ -214,13 +214,15 @@ public enum GlyphBake {
     /// when it is known, 1 for the strip, and for a screen whose canvas is not yet known the largest a screen canvas
     /// may have. With no form, the run is of the first of `order` the theme has (by default its first: the strip, or
     /// the screen for a theme without a strip); a form it lacks is refused at once in cozy.glyphs and the run made in
-    /// the next, so a theme of the screen alone runs with a screen's budget.
+    /// the next, so a theme of the screen alone runs with a screen's budget. `screen`, when given, is the screen
+    /// form's own density for the budget, as a run of the screen form may want another density than the strip's.
     private static func first(
         form: GlyphForm?, order: [GlyphForm] = [.strip, .screen], budget base: JSBudget, density d: Double,
-        area: Double?, _ attempt: (GlyphForm, JSBudget) throws -> Run
+        screen: Double? = nil, area: Double?, _ attempt: (GlyphForm, JSBudget) throws -> Run
     ) throws -> Run {
         func budget(_ form: GlyphForm) -> JSBudget {
-            base.scaled(by: d * d * (area ?? (form == .strip ? 1 : GlyphCaps.largestArea)))
+            let d = form == .screen ? screen ?? d : d
+            return base.scaled(by: d * d * (area ?? (form == .strip ? 1 : GlyphCaps.largestArea)))
         }
         let tried = form.map { [$0] } ?? order
         for (i, each) in tried.enumerated() {
@@ -279,11 +281,11 @@ public enum GlyphBake {
     /// asks for characters is run twice (R5). For a picture, never for a file that ships.
     public static func theme(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen]
+        screenWanted: Double? = nil, form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen]
     ) throws -> GlyphTheme {
         try mapped(
-            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, form: form, order: order,
-            draw: GlyphCharDraw.images
+            folder: folder, values: values, loopTicks: loopTicks, wanted: wanted, screenWanted: screenWanted, form: form,
+            order: order, draw: GlyphCharDraw.images
         ).theme
     }
 
@@ -296,21 +298,27 @@ public enum GlyphBake {
     }
 
     /// The theme for a picture as `theme` gives it, with the source rows its layers and fields were made on (the map a
-    /// bake writes beside its file, here with no file: its scene digest is empty).
+    /// bake writes beside its file, here with no file: its scene digest is empty). `screenWanted`, when given, is the
+    /// scale a run of the screen form is made for in place of `wanted` (its budget scaled the same way), so one call
+    /// can try the screen at one density and fall to the strip at another without a second bake.
     static func mapped(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
-        form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
+        screenWanted: Double? = nil, form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
         draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images
     ) throws -> (theme: GlyphTheme, map: SourceMap) {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
-        let w = wanted.isFinite ? min(max(wanted, 1), GlyphCaps.densest) : 1
+        func held(_ x: Double) -> Double { x.isFinite ? min(max(x, 1), GlyphCaps.densest) : 1 }
+        func finite(_ x: Double) -> Double { x.isFinite ? x : 1 }
         let (run, given) = try asking(draw: draw) { chars in
-            try first(form: form, order: order, budget: .glyphs, density: w, area: nil) { form, budget in
+            try first(
+                form: form, order: order, budget: .glyphs, density: held(wanted), screen: screenWanted.map(held),
+                area: nil
+            ) { form, budget in
                 try self.run(
                     folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: loopTicks,
-                    wanted: wanted.isFinite ? wanted : 1, form: form, chars: chars)
+                    wanted: finite(form == .screen ? screenWanted ?? wanted : wanted), form: form, chars: chars)
             }
         }
         let theme: GlyphTheme

@@ -234,16 +234,17 @@ public enum GlyphJobs {
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL
     ) throws -> Report {
         try run(folder: folder, jobs: jobs, moments: moments, values: values, out: out) {
-            folder, values, ticks, wanted, order in
-            try GlyphBake.theme(folder: folder, values: values, loopTicks: ticks, wanted: wanted, order: order)
+            folder, values, ticks, wanted, screenWanted, order in
+            try GlyphBake.theme(
+                folder: folder, values: values, loopTicks: ticks, wanted: wanted, screenWanted: screenWanted, order: order)
         }
     }
 
-    /// `run` with the bake given (the folder, values, ticks, wanted scale and forms tried in turn), as a test makes a
-    /// bake that shows another density than the one asked for.
+    /// `run` with the bake given (the folder, values, ticks, wanted scale, the screen form's own wanted scale when it
+    /// has one, and forms tried in turn), as a test makes a bake that shows another density than the one asked for.
     static func run(
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL,
-        bake: (URL, [String: String], ClosedRange<Int>, Double, [GlyphForm]) throws -> GlyphTheme
+        bake: (URL, [String: String], ClosedRange<Int>, Double, Double?, [GlyphForm]) throws -> GlyphTheme
     ) throws -> Report {
         let planned = try jobs.map { try plan($0, folder: folder, moments: moments, values: values) }
         // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
@@ -260,12 +261,13 @@ public enum GlyphJobs {
         }
         for set in sets {
             var pending = planned.filter { ($0.values, $0.order) == set }
-            // The theme's canvas is known only once it has run: the first bake is at the largest wanted (density 1 where
-            // the screen is tried first for a whole view, which it covers most views in) and over every pending job's ticks, and
+            // The theme's canvas is known only once it has run: the first bake is at the largest wanted (a screen form
+            // over the whole view at density 1, which covers most views) and over every pending job's ticks, and
             // the jobs whose window shows its density are drawn on it; the next bakes are in the form it built.
             var built: GlyphCanvas?
             while !pending.isEmpty {
                 let group: [Planned], wanted: Double
+                var screenWanted: Double?
                 if let built {
                     let density = pending.map { $0.density(built) }.max()!
                     group = pending.filter { GlyphFile.same($0.density(built), density) }
@@ -274,13 +276,16 @@ public enum GlyphJobs {
                     wanted = group.map { built.form == .screen && !$0.inStrip ? density : $0.wanted }.max()!
                 } else {
                     group = pending
-                    wanted = group.map { $0.order.first == .screen && !$0.inStrip ? 1 : $0.wanted }.max()!
+                    wanted = group.map(\.wanted).max()!
+                    // Over the whole view a screen form is tried at density 1 and a strip at its desired scale.
+                    if group.allSatisfy({ !$0.inStrip }) { screenWanted = 1 }
                 }
                 let theme: GlyphTheme
                 do {
                     bakes += 1
                     theme = try bake(
-                        folder, set.values, union(group.map(\.ticks)), wanted, built.map { [$0.form] } ?? set.order)
+                        folder, set.values, union(group.map(\.ticks)), wanted, screenWanted,
+                        built.map { [$0.form] } ?? set.order)
                 } catch {
                     for job in group { results[job.job.name]!.error = said(error) }
                     pending.removeAll { job in group.contains { $0.job.name == job.job.name } }

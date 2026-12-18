@@ -120,26 +120,19 @@ public enum GlyphShot {
     /// the form the view shows: a view in a strip the strip's and any other the screen's, each when the theme has it,
     /// else the form it has. A strip is baked at the view's desired scale (`GlyphFit.desired`), as before; a screen
     /// form over the whole view at the density it covers the view in (`GlyphFit.cover`), which its canvas says, so a
-    /// second bake is made when that is not the first's; `bakes` says how many. Where the screen form is tried first
-    /// (named, or a view not in a strip) the first bake is at density 1, the one it covers most views in, so it is
-    /// mostly baked once; a theme of the strip alone there is baked again at its desired scale's density.
+    /// second bake is made when that is not the first's; `bakes` says how many. Over the whole view the screen form is
+    /// tried at density 1, the one it covers most views in, and the strip at its desired scale, in the one bake (a
+    /// form the theme lacks is refused before any cell is made), so each is mostly baked once.
     static func bake(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, form: GlyphForm?, width: Int,
         height: Int, textRight: Double?, inStrip: Bool, pixels: Int
     ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
         let desired = GlyphFit.desired(width: Double(width), height: Double(height), textRight: textRight)
         let order: [GlyphForm] = form.map { [$0] } ?? (inStrip ? [.strip, .screen] : [.screen, .strip])
-        let first = order.first == .screen && !inStrip ? 1 : desired
         let made = try GlyphBake.mapped(
-            folder: folder, values: values, loopTicks: loopTicks, wanted: first, form: form, order: order)
-        guard made.theme.canvas.form == .screen, !inStrip else {
-            // A strip is drawn at the density its desired scale picks, as it always was.
-            let shown = GlyphFit.density(desired: desired, of: made.theme.canvas.densities)
-            guard !GlyphFile.same(shown, made.theme.density) else { return (made.theme, made.map, 1) }
-            let again = try GlyphBake.mapped(
-                folder: folder, values: values, loopTicks: loopTicks, wanted: desired, form: made.theme.canvas.form)
-            return (again.theme, again.map, 2)
-        }
+            folder: folder, values: values, loopTicks: loopTicks, wanted: desired, screenWanted: inStrip ? nil : 1,
+            form: form, order: order)
+        guard made.theme.canvas.form == .screen, !inStrip else { return (made.theme, made.map, 1) }
         let covers = GlyphFit.cover(
             width: Double(width), height: Double(height), canvas: made.theme.canvas, pixelsPerPoint: Double(pixels)
         ).density
