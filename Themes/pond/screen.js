@@ -35,7 +35,7 @@ function bed(seed, root, tip, count, halfWidth, open = []) {
 // other way through the middle; the grey keeps deeper, in the lower right quarter. The spit swells past its middle
 // and holds a pool of open water, the beds' outer edges are ragged and water opens inside them, so the diagonal does
 // not read as a stream.
-COMPOSITIONS.diagonal = (() => {
+COMPOSITIONS.diagonal = () => {
   const W = 7.2, H = 4.7;
   const lotus = { x: 0.61 * W, y: 0.38 * H, r: .125 };
   return {
@@ -88,72 +88,84 @@ COMPOSITIONS.diagonal = (() => {
     rain: 1015,
     halo: 2.7,
   };
-})();
+};
 
-// A bed of pads along a bow, the quadratic curve from p0 through the control c to p2, between its shares t0 and t1:
-// `count` pads at seeded places along it, each within the bed's half width at that share (`halfWidth(t)`), lying more
-// on the bow's outer side, where the shore is, than on its inner, and smaller toward the bow's ends; as in bed(), none
-// lies more than a little over another and none over the water `open` keeps clear. A bow that cannot hold its count
-// stops the bake.
-function bowBed(seed, [p0, c, p2], t0, t1, count, halfWidth, open = []) {
-  const r = mulberry(seed), out = [];
-  const at = (t) => [(1 - t) * (1 - t) * p0[0] + 2 * t * (1 - t) * c[0] + t * t * p2[0],
-    (1 - t) * (1 - t) * p0[1] + 2 * t * (1 - t) * c[1] + t * t * p2[1]];
-  for (let tries = 0; out.length < count && tries < 4000; tries++) {
-    const t = t0 + (t1 - t0) * (out.length + 0.2 + 0.6 * r()) / count;
-    const tx = 2 * (1 - t) * (c[0] - p0[0]) + 2 * t * (p2[0] - c[0]), ty = 2 * (1 - t) * (c[1] - p0[1]) + 2 * t * (p2[1] - c[1]);
-    const l = Math.hypot(tx, ty), side = (r() * 1.6 - 0.6) * halfWidth(t), p = at(t);
-    const pad = { x: p[0] - ty / l * side, y: p[1] + tx / l * side,
-      r: Math.round((0.075 + (0.05 + 0.06 * Math.sin(Math.PI * t)) * r()) * 1000) / 1000, n: Math.round(r() * TAU * 10) / 10 };
-    if (out.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < 0.82 * (o.r + pad.r))) continue;
+// A shore's margin of pads round a centre, between the angles a0 and a1 (radians, y down, so a quarter turn points
+// down the screen): `count` pads at seeded places, each between the inner edge `inner(a)` and the outer `outer(a)`, the
+// outer cut where the canvas ends a little beyond its edge, so that the margin runs on out of sight. They lie thickest
+// toward the outer edge, the shore, and are larger there, thinning and growing smaller toward the open water; as in
+// bed(), no pad lies over another by more than the margin lets it (more at the shore, less toward the water) and
+// none over the water `open` keeps clear. A margin that cannot hold its count stops the bake.
+function marginBed(seed, centre, a0, a1, count, inner, outer, open = []) {
+  const r = mulberry(seed), out = [], W = 7.2, H = 4.7;
+  // How far from the centre the canvas ends along an angle, and a little more.
+  const edge = (a) => {
+    const c = Math.cos(a), s = Math.sin(a);
+    const tx = c > 1e-6 ? (W - centre[0]) / c : c < -1e-6 ? -centre[0] / c : 1e9;
+    const ty = s > 1e-6 ? (H - centre[1]) / s : s < -1e-6 ? -centre[1] / s : 1e9;
+    return Math.min(tx, ty) + 0.12;
+  };
+  for (let tries = 0; out.length < count && tries < 40000; tries++) {
+    const a = a0 + (a1 - a0) * r(), lo = inner(a), hi = Math.min(outer(a), edge(a));
+    if (hi <= lo) continue;
+    const u = Math.pow(r(), 0.3), rho = lo + (hi - lo) * u;
+    const pad = { x: centre[0] + Math.cos(a) * rho, y: centre[1] + Math.sin(a) * rho,
+      r: Math.round((0.075 + 0.035 * u + (0.03 + 0.03 * u) * r()) * 1000) / 1000, n: Math.round(r() * TAU * 10) / 10 };
+    // At the shore the pads crowd and lie partly over each other; toward the water they keep apart.
+    const near = 0.95 - 0.27 * u;
+    if (out.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < near * (o.r + pad.r))) continue;
     if (open.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < o.r + 0.6 * pad.r)) continue;
     out.push(pad);
   }
-  if (out.length < count) throw new Error("pond: a bow of " + count + " pads found room for " + out.length);
-  return out;
+  if (out.length < count) throw new Error("pond: a margin of " + count + " pads found room for " + out.length);
+  // Outer first, the shore's old pads under the younger ones that reach into the water.
+  return out.sort((p, q) => Math.hypot(q.x - centre[0], q.y - centre[1]) - Math.hypot(p.x - centre[0], p.y - centre[1]));
 }
 
 // The still cove. The lotus lies at (38 %, 46 %), in the lee under the willow, where the willow's shade gives way to
-// open water, on four pads of its own with the buds. Round it from the upper left to the lower middle the pads lie in
-// a broken crescent along the cove's shore, thick on the shore's side and thinning toward the water, in three runs
-// with water between them; five more lie low on the right. The willow hangs over the left third, longest over the
-// crescent's top, and a few short twigs reach out toward the middle. The whole right half is open water. The red koi
-// leaves the cove and goes a wide round out there; the gold follows the crescent's inside, there and back; the grey
-// goes almost level across the lower half, under the crescent's end and the pads on the right.
-COMPOSITIONS.cove = (() => {
+// open water, on four pads of its own with the buds. Round it the pads close in a crescent: the margin of the cove's
+// shore, which runs down the left edge under the willow, along the bottom, and hooks back up toward (50 %, 60 %),
+// thick at the shore and thinning toward the lotus, with two openings of water into it; the cove's mouth opens up and
+// to the right, onto the open half of the pond. A few pads lie low on the right. The willow hangs over the left third,
+// longest over the shore, and a few short twigs reach out toward the middle. The red koi comes out of the cove through
+// its mouth and goes a wide round in the open water; the gold follows the crescent's inside, there and back; the grey
+// goes almost level across the lower half, under the hook and the pads on the right.
+COMPOSITIONS.cove = () => {
   const W = 7.2, H = 4.7;
   const lotus = { x: 0.38 * W, y: 0.46 * H, r: .125 };
-  // The crescent's bow: from (8 %, 24 %) through (23 %, 58 %) at its middle to (44 %, 72 %).
-  const p0 = [0.08 * W, 0.24 * H], mid = [0.23 * W, 0.58 * H], p2 = [0.44 * W, 0.72 * H];
-  const bow = [p0, [2 * mid[0] - (p0[0] + p2[0]) / 2, 2 * mid[1] - (p0[1] + p2[1]) / 2], p2];
-  // Thickest where the shore lies under the willow, thinning toward the crescent's end in the open.
-  const thick = (t) => .12 + .30 * Math.sin(Math.PI * t) + .14 * (1 - t);
-  // A point on the bow and its inner side's normal, for the gold's way along the crescent's inside.
-  const inside = (t, by) => {
-    const [a, c, b] = bow, tx = 2 * (1 - t) * (c[0] - a[0]) + 2 * t * (b[0] - c[0]), ty = 2 * (1 - t) * (c[1] - a[1]) + 2 * t * (b[1] - c[1]);
-    const l = Math.hypot(tx, ty), x = (1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * c[0] + t * t * b[0];
-    const y = (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * c[1] + t * t * b[1];
-    return [Math.round((x + ty / l * by) * 100) / 100, Math.round((y - tx / l * by) * 100) / 100];
+  const C = [lotus.x, lotus.y], deg = Math.PI / 180;
+  // The crescent runs from the upper left (a 207°, under the willow) round the left and the bottom to its hook at 32°,
+  // reaching toward (50 %, 60 %).
+  const A0 = 32 * deg, A1 = 207 * deg;
+  // Its inner edge: nearest the lotus below and to the left of it, farther at the hook and under the willow.
+  const inner = (a) => {
+    const d = a / deg;
+    return 0.78 + 0.32 * smooth(150, 207, d) + 0.18 * (1 - smooth(32, 75, d)) + 0.22 * vnoise(d / 14, 3.7);
+  };
+  // Its outer edge, the shore, out to the canvas's edge round the left and the bottom; the hook is a narrow tongue.
+  const outer = (a) => inner(a) + 0.32 + 2.2 * smooth(40, 105, a / deg);
+  // A point on the crescent's inside, `by` in from its inner edge, for the gold's way.
+  const inside = (d, by) => {
+    const a = d * deg, rho = inner(a) - by;
+    return [Math.round((C[0] + Math.cos(a) * rho) * 100) / 100, Math.round((C[1] + Math.sin(a) * rho) * 100) / 100];
   };
   return {
     canvas: { columns: 576, rows: 376, focus: [0.38, 0.46], densities: [1, 1.5] },
     origin: "left",
     pads: [
-      // The crescent, in three runs from its top to its end.
-      ...bowBed(61, bow, 0, .30, 13, thick),
-      ...bowBed(62, bow, .37, .70, 12, thick),
-      ...bowBed(63, bow, .78, 1, 7, thick),
-      // Five low on the right.
-      { x: 5.55, y: 3.92, r: .12, n: 3.9 }, { x: 5.82, y: 4.12, r: .10, n: 1.2 }, { x: 6.12, y: 3.86, r: .14, n: 5.1 },
-      { x: 6.44, y: 4.10, r: .11, n: 2.4 }, { x: 5.98, y: 4.38, r: .13, n: .5 },
-      // The lotus's four, a little inside the bow: one under each bud, one below, and last the one it stands on.
+      // The crescent, the shore's pads first; two openings of water lie in it, below the lotus and at its left.
+      ...marginBed(71, C, A0, A1, 130, inner, outer, [{ x: 2.05, y: 3.30, r: .20 }, { x: 1.30, y: 2.45, r: .17 }]),
+      // A few low on the right.
+      { x: 5.40, y: 3.40, r: .12, n: 3.9 }, { x: 5.68, y: 3.62, r: .10, n: 1.2 }, { x: 5.98, y: 3.36, r: .14, n: 5.1 },
+      { x: 6.20, y: 3.70, r: .11, n: 2.4 }, { x: 5.86, y: 3.90, r: .13, n: .5 },
+      // The lotus's four: one under each bud, one below, and last the one it stands on.
       { x: lotus.x - .27, y: lotus.y + .10, r: .11, n: 5.0 }, { x: lotus.x + .22, y: lotus.y + .27, r: .12, n: .8 },
       { x: lotus.x - .08, y: lotus.y + .40, r: .10, n: 3.6 }, { x: lotus.x - .02, y: lotus.y + .13, r: .17, n: 2.2 },
     ],
     lotus,
     buds: [{ x: lotus.x - .25, y: lotus.y + .06, r: .036 }, { x: lotus.x + .20, y: lotus.y + .22, r: .042 }],
-    // Twenty-one stems over the left third, longest over the crescent's top, some down to 32 % of the height, and three
-    // short twigs reaching toward the middle. None reaches the lit lotus's light or the urgency's rings.
+    // Twenty-one stems over the left third, longest over the shore, some down to 32 % of the height, and three short
+    // twigs reaching toward the middle. None reaches the lit lotus's light or the urgency's rings.
     willow: (() => {
       const r = mulberry(17), out = [];
       for (let i = 0; i < 21; i++) {
@@ -173,12 +185,13 @@ COMPOSITIONS.cove = (() => {
         pts: [[1.75, 3.55], [2.50, 3.42], [3.30, 3.46], [4.20, 3.38], [5.10, 3.50], [5.80, 3.46], [6.20, 3.70],
           [5.90, 3.98], [5.00, 3.96], [4.10, 3.86], [3.20, 3.92], [2.40, 3.84], [1.85, 3.78]] },
       { name: "koi-gold", coat: "yamabuki", len: .28, wid: .040, beat: 1.05, speed: .060, depth: .30, seed: 4.1, start: 0.4,
-        pts: [inside(.08, .40), inside(.25, .42), inside(.42, .44), inside(.60, .44), inside(.78, .40), inside(.95, .36),
-          inside(.98, .62), inside(.80, .66), inside(.60, .70), inside(.40, .70), inside(.22, .66), inside(.06, .60)] },
+        pts: [inside(200, .10), inside(170, .02), inside(140, -.04), inside(110, -.04), inside(80, -.02), inside(50, .04),
+          inside(35, .10), inside(45, .26), inside(75, .24), inside(105, .22), inside(135, .24), inside(165, .28),
+          inside(195, .36)] },
       { name: "koi-red", coat: "kohaku", len: .34, wid: .046, beat: .95, speed: .085, depth: .16, seed: 1.7, start: 2.6,
-        pts: [[1.95, 2.40], [2.45, 2.80], [3.20, 2.95], [3.90, 3.40], [4.80, 3.70], [5.80, 3.55], [6.45, 2.95],
-          [6.55, 2.15], [6.10, 1.40], [5.25, 1.05], [4.35, 1.15], [3.70, 1.55], [3.10, 1.62], [2.45, 1.70],
-          [2.00, 1.95]] },
+        pts: [[2.10, 2.05], [2.35, 2.62], [2.95, 2.80], [3.55, 2.62], [4.20, 3.05], [5.00, 3.40], [5.95, 3.20],
+          [6.50, 2.70], [6.55, 1.95], [6.10, 1.30], [5.25, .98], [4.30, 1.08], [3.60, 1.40], [3.00, 1.52],
+          [2.45, 1.62]] },
     ],
     perch: [lotus.x + 0.065, lotus.y - 0.055],
     // It comes in from above the canvas's top, over the open water right of the willow, and bends down to the lotus.
@@ -186,8 +199,10 @@ COMPOSITIONS.cove = (() => {
     rain: 1015,
     halo: 2.7,
   };
-})();
+};
+
 
 const COMPOSITION = cozy.value("composition", "diagonal");
 if (!COMPOSITIONS[COMPOSITION]) throw new Error("pond: no composition " + JSON.stringify(COMPOSITION));
-LAYOUTS.screen = COMPOSITIONS[COMPOSITION];
+// Only the chosen composition is built, so that nothing in another can stop this one's bake.
+LAYOUTS.screen = COMPOSITIONS[COMPOSITION]();
