@@ -472,6 +472,11 @@ case "gates":
         if let stopped = report.stopped { fail("gates: stopped: \(stopped)", code: 1) }
         let lost = AppGates.unmeasured(report)
         if !lost.isEmpty { fail("gates: no undisturbed run, so no median, in " + lost.map(Printable.name).joined(separator: ", "), code: 1) }
+        let unread = AppGates.unread(report)
+        if !unread.isEmpty {
+            fail("gates: no CPU or WindowServer reading in any undisturbed run, so no median of it, in "
+                + unread.map(Printable.name).joined(separator: ", "), code: 1)
+        }
     } catch {
         fail("gates: \(error)", code: 1)
     }
