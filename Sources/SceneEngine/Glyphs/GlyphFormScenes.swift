@@ -77,7 +77,8 @@ public final class GlyphFormScenes: SceneSelfDrawing {
     /// frame of the first view is of its own form, whatever the rim made before it), else asked for on the queue; and
     /// what no view shows or wants any longer is let go.
     private func chosen(for frame: SceneFrame) -> GlyphScene? {
-        drain()
+        // A form taken here may be one another view waits for: the windows are asked to draw again, after this frame.
+        if drain(), let redraw { DispatchQueue.main.async { redraw() } }
         let view = frame.view, wanted = form(for: frame)
         wantedBy[view] = wanted
         if held[wanted] == nil {
@@ -85,6 +86,8 @@ public final class GlyphFormScenes: SceneSelfDrawing {
         }
         let last = drawnBy[view].flatMap { held[$0] != nil ? $0 : nil }
         guard let drawn = held[wanted] != nil ? wanted : last ?? firstHeld else { return nil }
+        // A view that moves to another form leaves the one it drew, its state and its density with it.
+        if let before = drawnBy[view], before != drawn { held[before]?.viewClosed(view) }
         drawnBy[view] = drawn
         letGo()
         return held[drawn]

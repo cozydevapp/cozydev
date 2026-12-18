@@ -945,6 +945,9 @@ public final class GlyphScene: SceneSelfDrawing {
         densities.onLanded = redraw
     }
 
+    /// The views this scene keeps a state for, for the tests.
+    var viewsKept: Set<Int> { Set(views.keys) }
+
     public func viewClosed(_ view: Int) {
         views[view] = nil
         densities.viewClosed(view)
@@ -1177,9 +1180,7 @@ public final class GlyphScene: SceneSelfDrawing {
             canvas: SIMD2(Int32(grid.canvasColumn), Int32(grid.canvasRow)),
             grid: SIMD2(Float(grid.columns), Float(grid.rows)))
 
-        // Where the fade begins and how wide it is, as the fade and the glow weigh a cell by it.
-        let span = SIMD4(
-            Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
+        let span = Self.fadeSpan(grid)
 
         // A cloud's pose is that of the tick the frame's revision names: in coarse mode the even tick before it. Its
         // points, its gathered cells and its glow are all posed by it.
@@ -2054,5 +2055,17 @@ public final class GlyphScene: SceneSelfDrawing {
             }
         }
         return (count, cloudCount)
+    }
+}
+
+extension GlyphScene {
+    /// Where the fade begins and how wide it is, as the fade, the glow's lit pass and a free mark weigh a cell by it
+    /// (`glyphFadeWeight`): x the grid's left edge, y where the fade begins, z its width, w a cell's width. A grid with
+    /// no fade (a screen canvas's) weighs every cell whole: the fade is laid far to the left, one point wide.
+    static func fadeSpan(_ grid: GlyphGrid) -> SIMD4<Float> {
+        guard grid.fade > 0 else {
+            return SIMD4(Float(grid.left), -Float.greatestFiniteMagnitude / 2, 1, Float(grid.cellWidth))
+        }
+        return SIMD4(Float(grid.left), Float(grid.sceneLeft - grid.fade), Float(grid.fade), Float(grid.cellWidth))
     }
 }

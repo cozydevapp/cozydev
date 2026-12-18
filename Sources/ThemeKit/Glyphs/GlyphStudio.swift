@@ -256,6 +256,33 @@ public enum GlyphStudio {
         if let every, every < 1 { throw StudioError("--every is a number of ticks from 1, not \(every)") }
     }
 
+    /// The moment `stage` plays, refused with the lint's lines as `moments --lint` refuses it: against the form it
+    /// names, and without one against the theme's forms, any of which a staged window may show, the form its window
+    /// would show first.
+    static func stagedMoment(_ name: String, folder: URL) throws -> Moment {
+        let themes = try GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
+        let moment = try GlyphMoments.find(name, folder: folder, agents: true)
+        let has = GlyphForm.allCases.filter { themes[$0] != nil }
+        func refused(_ lines: [String]) -> StudioError {
+            StudioError(
+                "the moment \(Printable.name(name)) is not run, as moments --lint refuses it: " + lines.joined(separator: "; "))
+        }
+        let first: GlyphForm
+        switch GlyphMoments.form(moment, among: has) {
+        case .success(let form): first = form
+        case .failure(let no): throw refused([no.line])
+        }
+        let tried = moment.form != nil ? [first] : [first] + has.filter { $0 != first }
+        var problems: [String]?
+        for form in tried {
+            guard let theme = themes[form] else { continue }
+            let found = GlyphMoments.problems(moment, theme: theme)
+            if found.isEmpty { return moment }
+            problems = problems ?? found
+        }
+        throw refused(problems ?? [])
+    }
+
     /// The region `rect` of the frames `draw` gives, on every `every`th tick from `first` to `last`, as numbered cells
     /// on contact sheets written into `out`. `draw` is given the ticks in rising order and hands each frame to `each` as
     /// it is drawn, which keeps only its cell. The head is read after the frames are drawn, as a moment's run says what
@@ -434,8 +461,7 @@ public enum GlyphStudio {
         } else {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: 0...0)
-        let moment = try GlyphMoments.resolve(name, folder: folder, theme: theme, agents: true)
+        let moment = try stagedMoment(name, folder: folder)
         let played = Expectations.seconds(moment)
         if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
             throw StudioError(

@@ -45,6 +45,17 @@ import Testing
         }
     }
 
+    /// The review of the branch: a denser density whose steps stop short of the ceiling was taken though its canvas no
+    /// longer covered, where density 1 would have.
+    @Test func aDensityWhoseStepsFallShortOfTheCeilingGivesWayToOneThatCovers() {
+        let canvas = GlyphCanvas(
+            columns: 160, rows: 100, anchor: .bottom, densities: [1, 2.5], form: .screen, focus: GlyphFocus(x: 0.5, y: 0.5))
+        for p in [1.0, 2, 3] {
+            let g = GlyphGrid(width: 1920, height: 1080, textRight: nil, inStrip: false, canvas: canvas, pixelsPerPoint: p)
+            #expect(Self.covers(g, canvas, width: 1920, height: 1080), "\(p) px/pt: \(g.fit) \(Self.canvasPixels(g, canvas))")
+        }
+    }
+
     @Test func theDensityFollowsTheScaleThatIsDrawn() {
         let cover = GlyphFit.cover(width: 2400, height: 1440, canvas: Self.pond(), pixelsPerPoint: 2)
         #expect(cover.scale == 1.5 && cover.density == 1.5)

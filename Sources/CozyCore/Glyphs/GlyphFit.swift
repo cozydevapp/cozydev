@@ -77,16 +77,32 @@ public struct GlyphFit: Equatable, Sendable {
     /// The scale and density at which a canvas covers a view `width` × `height` screen points, as a background image
     /// fills: for each of the canvas's densities, densest first, the least scale in that density's own steps at which
     /// the canvas covers the view, held to the floor and the ceiling; the first density whose scale is at least the
-    /// density itself is taken, and density 1 when none is. The density follows the scale drawn, not the unrounded one.
+    /// density itself and whose canvas covers the view at it is taken (a density whose steps stop short of the ceiling
+    /// may not cover where another does), else the first whose scale is at least the density, and density 1 when none
+    /// is. The density follows the scale drawn, not the unrounded one.
     public static func cover(width: Double, height: Double, canvas: GlyphCanvas, pixelsPerPoint: Double)
         -> (scale: Double, density: Double)
     {
+        var fallback: (scale: Double, density: Double)?
         for density in canvas.densities.sorted(by: >) {
             let scale = cover(
                 width: width, height: height, canvas: canvas, pixelsPerPoint: pixelsPerPoint, drawn: density)
-            if scale >= bounded(canvas.cell, density, pixelsPerPoint).density - slack { return (scale, density) }
+            guard scale >= bounded(canvas.cell, density, pixelsPerPoint).density - slack else { continue }
+            if covers(width: width, height: height, canvas: canvas, density: density, scale: scale) {
+                return (scale, density)
+            }
+            fallback = fallback ?? (scale, density)
         }
-        return (cover(width: width, height: height, canvas: canvas, pixelsPerPoint: pixelsPerPoint, drawn: 1), 1)
+        return fallback
+            ?? (cover(width: width, height: height, canvas: canvas, pixelsPerPoint: pixelsPerPoint, drawn: 1), 1)
+    }
+
+    /// Whether the canvas, drawn in `density` at `scale`, is at least as wide and as tall as the view.
+    static func covers(width: Double, height: Double, canvas: GlyphCanvas, density: Double, scale: Double) -> Bool {
+        let c = canvas.cell
+        let wide = Double(canvas.columns(at: density) * c.width) / density * scale
+        let tall = Double(canvas.rows(at: density) * c.height) / density * scale
+        return wide >= width - 1e-6 && tall >= height - 1e-6
     }
 
     /// The least scale in the steps of density `drawn` at which the canvas covers a view `width` × `height` screen

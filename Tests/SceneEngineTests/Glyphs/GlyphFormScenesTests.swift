@@ -303,6 +303,35 @@ import CozyCore
         #expect(scenes.scene(view: 2)?.theme.canvas.form == .strip, "the view still showed the strip until its next frame")
     }
 
+    /// The review of the branch: a terminal's frame took the landed screen form first and dropped the news, so the
+    /// background waiting for it was never asked to draw again.
+    @Test func aFormTakenByAnotherViewsFrameStillAsksTheWindowsToDrawAgain() async throws {
+        let scenes = Self.scenes(maker: Maker())
+        var redraws = 0
+        scenes.whenChanged { redraws += 1 }
+        Self.ask(scenes, Self.frame(view: 1, inStrip: true))
+        Self.ask(scenes, Self.frame(view: 2, inStrip: false))
+        scenes.settle()
+        // The terminal draws before the landing's own turn on the main thread comes.
+        Self.ask(scenes, Self.frame(view: 1, inStrip: true, tick: 1))
+        for _ in 0..<200 where redraws == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(redraws >= 1, "the background is asked to draw its form")
+    }
+
+    /// The review of the branch: a background that drew the strip until its form landed stayed among the strip's
+    /// views, its state and its density kept there until it closed.
+    @Test func aViewThatMovesToItsOwnFormLeavesTheOther() throws {
+        let scenes = Self.scenes(maker: Maker())
+        Self.ask(scenes, Self.frame(view: 1, inStrip: true))
+        Self.ask(scenes, Self.frame(view: 2, inStrip: false))
+        let strip = try #require(scenes.scene(view: 1))
+        #expect(strip.viewsKept == [1, 2], "the background drew the strip while it waited")
+        scenes.settle()
+        Self.ask(scenes, Self.frame(view: 2, inStrip: false, tick: 1))
+        #expect(scenes.scene(view: 2)?.theme.canvas.form == .screen)
+        #expect(strip.viewsKept == [1], "the strip no longer keeps the background")
+    }
+
     @Test func theLineForAFormGivenUpNamesTheOtherOnlyWhenItIsShown() throws {
         let lines = Lines()
         let scenes = Self.scenes(maker: Maker(fails: [.strip, .screen]), lines: lines)

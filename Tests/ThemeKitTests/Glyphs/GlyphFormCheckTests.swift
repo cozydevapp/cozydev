@@ -206,6 +206,14 @@ import Testing
         #expect(fails.map(\.detail) == ["strip: terminal: the theme has no layer or field called wide"], "\(found)")
     }
 
+    /// The review of the branch: stage linted every moment against the strip, so a moment of the screen form was
+    /// refused though the app shows that form on the window it judges.
+    @Test func stageRunsAMomentOfTheScreenFormThatOnlyTheScreenFormCanShow() throws {
+        let folder = try Self.wide()
+        let moment = try GlyphStudio.stagedMoment("named", folder: folder.url)
+        #expect(moment.name == "named")
+    }
+
     @Test func aMomentNamingAFormTheThemeLacksFails() throws {
         let source = try String(contentsOf: Self.capsOne.appendingPathComponent("caps.js"), encoding: .utf8)
         let folder = try ThemeFolder(

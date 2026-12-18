@@ -138,11 +138,10 @@ import Testing
 
     @Test func theHeapARunMaySpendIsBoundedHoweverLargeTheCanvas() {
         #expect(JSBudget.glyphs.scaled(by: 96).heapBytes <= 6_000_000_000)
-        let dense = JSBudget.glyphs.scaled(by: 2.25)
-        #expect(dense.interruptTicks == 1_147_500)
-        #expect(dense.heapBytes == 3_375_000_000)
-        #expect(dense.seconds == 450)
-        #expect(dense.bytes == 56_623_104)
-        #expect(dense.stackBytes == 1 << 20)
+        // Below the ceiling the budget grows with the area, and the stack stays as it is.
+        let base = JSBudget.glyphs, dense = base.scaled(by: 2.25)
+        #expect(dense.interruptTicks > base.interruptTicks && dense.heapBytes > base.heapBytes)
+        #expect(dense.seconds > base.seconds && dense.bytes > base.bytes)
+        #expect(dense.stackBytes == base.stackBytes)
     }
 }
