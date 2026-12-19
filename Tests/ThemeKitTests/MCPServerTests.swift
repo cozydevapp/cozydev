@@ -641,7 +641,7 @@ import Testing
 }
 
 /// A stub checkout for the MCP server's tests: a temporary folder with `Package.swift`, an executable
-/// `scripts/theme` from a sh body, an empty `Themes/t` and a small PNG `stub.png`.
+/// `scripts/theme` from a sh body, the run cache's source file, an empty `Themes/t` and a small PNG `stub.png`.
 enum Stub {
     /// The default body: the arguments one per line in `args.txt`, the PNG copied into `--out` as the picture of the
     /// kind the command returns, and a JSON object naming the checkout and that picture.
@@ -669,6 +669,9 @@ enum Stub {
         try manager.createDirectory(at: root.appendingPathComponent("scripts"), withIntermediateDirectories: true)
         try manager.createDirectory(at: root.appendingPathComponent("Themes/t"), withIntermediateDirectories: true)
         try Data().write(to: root.appendingPathComponent("Package.swift"))
+        // A checkout of today: its tool takes the run flags (`MCPServer.takesRunFlags`).
+        try manager.createDirectory(at: root.appendingPathComponent("Sources/cozydev-theme"), withIntermediateDirectories: true)
+        try Data().write(to: root.appendingPathComponent("Sources/cozydev-theme/RunCache.swift"))
         try Raster(width: 4, height: 3, fill: SIMD3(40, 90, 160)).write(root.appendingPathComponent("stub.png"))
         let script = root.appendingPathComponent("scripts/theme")
         let text = "#!/bin/sh\nhere=$(cd \"$(dirname \"$0\")/..\" && pwd)\n" + (body ?? Self.body(name)) + "\n"

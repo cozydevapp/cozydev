@@ -164,7 +164,7 @@ cozydev-theme cache clear
 In a Claude Code session started in the folder that holds `Themes/`, its MCP server `cozydev-theme` (`.mcp.json`) gives
 `look`, `clip`, `measure`, `diff`, `what`, `jobs`, `stage` and `state` as tools that take the same flags as an object, without the
 `--` (`{"scene": "Themes/lighthouse", "moment": "tea-break"}`), and for a glyph theme `check` (`scene`, `rules`,
-`forms`, `densities`, `values`, `fresh`: schema, budget and layers always run, the other rules only those named) and
+`forms`, `densities`, `values`, `fresh`: without `rules` every rule; with it schema, budget and layers and those named) and
 `events` (`scene`, `at`, `hours`, `form`, `values`), which draw nothing. They return the command's JSON and, for `look`, `clip`,
 `jobs` and `diff`, the first picture straight into the conversation: the whole frame, the first sheet, the first pair;
 `what` returns its picture for a row, and for a layer's pixels too large for a grid. The
@@ -194,8 +194,9 @@ A glyph theme's bake is runs of its source in the sandbox, one a form and densit
 a tick at a time). Every run is kept by its whole input (the sources, what the run is asked, the tool's own bytes, the
 macOS build and the machine) in `~/Library/Caches/cozydev-theme/runs/`, and the next bake whose input is the same fetches it instead of
 running it again: the same bytes as a run would give, checked as they are read back (an entry that does not read back
-whole is removed and the run made again). So only the first bake after a change takes its time, and a `look`, `clip`,
-`jobs` or `check` after a `bake` of unchanged sources is quick. A theme of format 1 is never kept.
+whole is removed and the run made again). So only the first bake after a change takes its time, and a `look`, `clip`
+or `jobs` after a `bake` of unchanged sources is quick; a `check` also bakes each loop's ticks alone (its rule `pure`),
+which only an earlier `check` of the same sources has kept. A theme of format 1 is never kept.
 
 - The origin line says what the runs did: `runs: 7, from the cache 7, run 0 (3 s)`, and `wrote <file> from the run
   cache` for a scene file whose every run was fetched.
@@ -204,9 +205,9 @@ whole is removed and the run made again). So only the first bake after a change 
 - `cozydev-theme cache` says how many runs are kept and how large they are, of the cap; `cozydev-theme cache clear`
   empties it. The tool inside the app keeps up to 1 GiB, and the runs read least recently go first.
   `COZYDEV_THEME_CACHE=<folder>` keeps them in another folder, and `COZYDEV_THEME_CACHE=off` keeps none.
-- Two commands that bake the same run do it once: the second waits and says so (`waiting for process <pid>, which
-  bakes this run`). An MCP call never waits: it is answered at once, `being baked by process <pid>; try again when
-  it is done`, and exits 3.
+- Two commands that bake the same run do it once: the second waits and says so (`waiting for process <pid> (<form>
+  <density>), which bakes this run`). An MCP call never waits: it is answered at once, `being baked by process <pid>
+  (<form> <density>); try again when it is done`, and exits 3.
 
 ## A scene outside the terminal
 

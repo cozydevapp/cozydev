@@ -510,11 +510,12 @@ public enum GlyphJobs {
             var written = 0
             let shown = GlyphFilm(from: from, to: to, every: every ?? 1).shown
             // With a region the film is also cut to it: one box for the whole span, the union of the region's box over
-            // the shown ticks, so what moves moves within the frame and the frames stack into a film.
+            // the shown ticks, so what moves moves within the frame and the frames stack into a film. A tick where the
+            // region has no box (a layer blank or out of the window then) adds nothing; with none at all, no crops.
             var cutBox: PixelRect?
             if job.region != nil {
                 for tick in shown {
-                    let box = try rect(tick)
+                    guard let box = try? rect(tick) else { continue }
                     cutBox = cutBox.map { $0.union(box) } ?? box
                 }
             }

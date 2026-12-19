@@ -44,10 +44,20 @@ extension MCPServer {
         return try checkout(holding: path, root: root).appendingPathComponent("scripts/theme")
     }
 
+    /// Whether the tool that `drawer` gives takes `--fresh` and `--no-wait`: a bundle's own tool does, and a checkout's
+    /// does when its sources hold the run cache's command line. An older checkout's tool refuses both as it reads them.
+    static func takesRunFlags(holding path: URL, root: URL, home: ToolHome) throws -> Bool {
+        if home.toolProgram != nil { return true }
+        let sources = try checkout(holding: path, root: root).appendingPathComponent("Sources/cozydev-theme/RunCache.swift")
+        return FileManager.default.fileExists(atPath: sources.path)
+    }
+
     /// The tool's command line as `scripts/theme` takes it, without the program: the command, its positional
-    /// arguments, its flags, `--out` when it draws, `--fresh` when asked, `--no-wait` and `--json`.
+    /// arguments, its flags, `--out` when it draws, `--fresh` when asked, `--no-wait` and `--json`. A tool that does
+    /// not take the run flags (`runFlags` false) is given neither, and a call that asks for `fresh` there is refused.
     static func commandLine(
-        _ tool: String, _ arguments: Arguments, scenes: [URL], out: URL?, moments: URL? = nil, jobs: URL? = nil
+        _ tool: String, _ arguments: Arguments, scenes: [URL], out: URL?, moments: URL? = nil, jobs: URL? = nil,
+        runFlags: Bool = true
     ) throws -> [String] {
         var line = [tool] + scenes.map(\.path)
         func value(_ key: String, _ flag: String? = nil) throws {
@@ -116,6 +126,12 @@ extension MCPServer {
         if let out { line += ["--out", out.path] }
         // A call never waits for a bake another process holds, which could take longer than the client gives it: it
         // is answered at once who bakes. Fresh makes every run anew (a tool without it refused it as it was read).
+        guard runFlags else {
+            if try arguments.flag("fresh") {
+                throw StudioError("fresh: the checkout that holds this scene has a tool without a run cache; leave it out")
+            }
+            return line + ["--json"]
+        }
         try flag("fresh")
         return line + ["--no-wait", "--json"]
     }

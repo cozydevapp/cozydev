@@ -249,4 +249,36 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: lock.path))
         }
     }
+
+    /// The cache is a saving: a folder that cannot be written (here a file stands where it would be) still bakes,
+    /// unlocked and unkept, rather than failing every bake.
+    @Test func aCacheThatCannotBeWrittenStillRuns() throws {
+        try Self.inFolder { folder in
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let blocked = folder.appendingPathComponent("blocked")
+            try Data("not a folder".utf8).write(to: blocked)
+            let cache = Self.cache(blocked)
+            var ran = 0
+            let answer = try cache.locked("ab12") { ran += 1; return 7 }
+            #expect(answer == 7 && ran == 1)
+        }
+    }
+
+    /// Clearing a cache whose folder a person named removes the cache's own places and nothing else of theirs.
+    @Test func clearingLeavesWhatIsNotTheCaches() throws {
+        try Self.inFolder { folder in
+            let cache = Self.cache(folder)
+            try cache.locked("ab12") { try cache.store("ab12", .run(Self.output())) }
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let theirs = folder.appendingPathComponent("notes.txt")
+            try Data("mine".utf8).write(to: theirs)
+            let alsoTheirs = folder.appendingPathComponent("photos")
+            try FileManager.default.createDirectory(at: alsoTheirs, withIntermediateDirectories: true)
+            try cache.clear()
+            #expect(try cache.size().entries == 0)
+            #expect(cache.fetch("ab12") == nil)
+            #expect(FileManager.default.fileExists(atPath: theirs.path))
+            #expect(FileManager.default.fileExists(atPath: alsoTheirs.path))
+        }
+    }
 }

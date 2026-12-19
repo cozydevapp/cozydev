@@ -216,7 +216,7 @@ public enum GlyphCheck {
             if !passed.isEmpty {
                 findings.append(Finding(
                     rule: "schema", severity: .info,
-                    detail: "only \(only.isEmpty ? "schema and budget" : only.joined(separator: ", ")) run: "
+                    detail: "only schema, budget, layers\(only.isEmpty ? "" : ", " + only.joined(separator: ", ")) run: "
                         + "\(passed.joined(separator: ", ")) passed over"))
             }
         }

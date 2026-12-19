@@ -468,4 +468,25 @@ import Testing
         // The whole frames stay the film's own kind, one a tick.
         #expect(result.pictures.filter { $0.kind == "film" }.count == 3)
     }
+
+    /// A layer blank on some of a film's ticks (a fish out of the window, a clip not yet playing) still gives the film:
+    /// its whole frames, and crops to the box of the ticks where it shows.
+    @Test func aFilmWhoseRegionIsBlankOnSomeTicksIsStillMade() throws {
+        let body = """
+            g.loop("a", {seconds: 3 / 24, every: 1}, (f, k) => { if (k === 1) for (let r = 12; r <= 14; r++) f.put(5, r, {mark: "dot", ink: white}); });
+              g.still("b", (f) => { for (let r = 3; r <= 5; r++) f.put(16, r, {mark: "dot", ink: white}); });
+            """
+        let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: body)
+        let moment = Moment(name: "noon", at: "2026-12-21T12:00", steps: [])
+        let out = Self.out("film-blank")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url,
+            jobs: [GlyphJob(name: "cut", moment: .inline(moment), draw: .film(from: 0, to: 0.1, every: nil), region: "layer:a")],
+            moments: nil, values: [:], out: out)
+        let result = report.jobs[0]
+        #expect(result.error == nil, "\(result.error ?? "")")
+        #expect(result.pictures.filter { $0.kind == "film" }.count == 3)
+        #expect(result.pictures.filter { $0.kind == "film-region" }.count == 3)
+    }
 }

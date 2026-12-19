@@ -25,4 +25,30 @@ import Testing
             #expect(line?.contains("--fresh") == true, "\(tool): \(line ?? [])")
         }
     }
+
+    /// A scene in an older checkout is drawn by that checkout's tool, which refuses the run flags as it reads them: it
+    /// is given neither, and a call that asks for fresh there is told why rather than refused by the tool.
+    @Test func anOlderCheckoutsToolIsGivenNoRunFlags() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("old-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scene = root.appendingPathComponent("Samples/forms")
+        try FileManager.default.createDirectory(at: scene, withIntermediateDirectories: true)
+        try Data().write(to: root.appendingPathComponent("Package.swift"))
+        let scripts = root.appendingPathComponent("scripts")
+        try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
+        let theme = scripts.appendingPathComponent("theme")
+        try Data("#!/bin/sh\n".utf8).write(to: theme)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: theme.path)
+        let home = ToolHome.checkout(root)
+        #expect(try MCPServer.takesRunFlags(holding: scene, root: root, home: home) == false)
+        let look = try MCPServer.Arguments(["moment": "noon"], tool: "look")
+        let line = try MCPServer.commandLine("look", look, scenes: [scene], out: nil, runFlags: false)
+        #expect(!line.contains("--no-wait") && !line.contains("--fresh") && line.last == "--json", "\(line)")
+        let fresh = try MCPServer.Arguments(["moment": "noon", "fresh": true], tool: "look")
+        #expect(throws: StudioError.self) { try MCPServer.commandLine("look", fresh, scenes: [scene], out: nil, runFlags: false) }
+        let sources = root.appendingPathComponent("Sources/cozydev-theme")
+        try FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+        try Data().write(to: sources.appendingPathComponent("RunCache.swift"))
+        #expect(try MCPServer.takesRunFlags(holding: scene, root: root, home: home))
+    }
 }

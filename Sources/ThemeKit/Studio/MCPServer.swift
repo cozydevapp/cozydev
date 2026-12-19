@@ -273,7 +273,7 @@ public final class MCPServer {
             required: ["theme", "moment"]),
         Tool(
             name: "check",
-            description: "A glyph theme held to its rules, baked whole in memory, every form and density it declares unless named: each finding with its rule, severity (fail, warn or info) and detail, as JSON; a fail makes its exit 1. It draws no picture. Claude Code ends a call to this stdio server that answers nothing for 30 minutes (its idle limit, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT; MCP_TOOL_TIMEOUT unset is about 28 hours): every check bakes the theme in each form and density named whatever its rules, so a check of a theme with a long bake (the pond) whose runs are not in the run cache may take longer and runs in Rex with `scripts/job <label> -- scripts/theme check <theme>`; fewer forms or densities make a call shorter, fewer rules hardly.",
+            description: "A glyph theme held to its rules, baked whole in memory, every form and density it declares unless named: each finding with its rule, severity (fail, warn or info) and detail, as JSON; a fail makes its exit 1. It draws no picture. Claude Code ends a call to this stdio server that answers nothing for 30 minutes (its idle limit, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT; MCP_TOOL_TIMEOUT unset is about 28 hours): every check bakes the theme in each form and density named whatever its rules, so a check of a theme with a long bake whose runs are not in the run cache may take longer and is run from the command line in the background instead (`cozydev-theme check <theme>`); fewer forms or densities make a call shorter, fewer rules hardly.",
             properties: [
                 "scene": scene,
                 "rules": [
@@ -421,9 +421,11 @@ public final class MCPServer {
             if pictureKind != nil, draws { (out, made) = try folder(arguments, name) }
             // A moments file is held to the root as a scene is.
             let moments = try ["look", "clip", "diff", "what", "jobs"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil
-            let line = try Self.commandLine(name, arguments, scenes: scenes, out: out, moments: moments, jobs: jobsFile)
             // The checkout of the scene after, for a diff: the one whose engine the change is in.
             let program = try Self.drawer(holding: scenes[scenes.count - 1], root: root, home: home)
+            let runFlags = try Self.takesRunFlags(holding: scenes[scenes.count - 1], root: root, home: home)
+            let line = try Self.commandLine(
+                name, arguments, scenes: scenes, out: out, moments: moments, jobs: jobsFile, runFlags: runFlags)
             let run = try Self.run(program, line, in: root)
             return answer(run, out: made ? out : nil, pictureKind: pictureKind, into: out, tool: name)
         default:

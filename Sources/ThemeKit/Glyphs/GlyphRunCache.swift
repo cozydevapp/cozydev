@@ -307,29 +307,38 @@ public struct GlyphRunCache: Sendable {
         return (all.count, all.reduce(0) { $0 + $1.bytes })
     }
 
-    /// Removes the whole folder, locks too.
+    /// Removes the cache's own places, the folders named by a key's first two hex digits, with their entries, locks
+    /// and temporaries; whatever else the folder holds is left, since a person may have named a folder of their own.
     public func clear() throws {
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
-        try FileManager.default.removeItem(at: folder)
+        let hex = Set("0123456789abcdef")
+        for place in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+            let name = place.lastPathComponent
+            guard name.count == 2, name.allSatisfy(hex.contains),
+                  (try? place.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            try FileManager.default.removeItem(at: place)
+        }
     }
 
     // MARK: The lock
 
     /// Runs `body` holding `flock` on `<key>.lock`, into which the holder writes its pid and `label`. Another holder,
     /// in this process or another, waits, and is first told who holds it (`waiting`); with `wait: false` it is thrown
-    /// `Busy` naming the holder instead.
+    /// `Busy` naming the holder instead. A lock that cannot be taken at all (a folder that cannot be written, a full
+    /// disk, a file system without `flock`) runs `body` without it: the cache is a saving, never a reason a bake fails.
     func locked<T>(_ key: String, label: String? = nil, _ body: () throws -> T) throws -> T {
         let file = entry(key)
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        guard (try? FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil else { return try body() }
         let path = file.path + ".lock"
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard descriptor >= 0 else { return try body() }
         defer { close(descriptor) }
         // Tried without waiting first, so a holder that waits can be told once whom it waits for.
         var told = false
         while flock(descriptor, wait && told ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
             if errno == EINTR { continue }
-            guard errno == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard errno == EWOULDBLOCK else { return try body() }
             guard wait else { throw Self.holder(path) }
             waiting?(Self.holder(path))
             told = true

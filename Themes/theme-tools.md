@@ -357,8 +357,8 @@ is never kept). A fetched run gives the same scene file and map, byte for byte, 
   and says `wrote <file> from the run cache` for a scene file a bake wrote now whose every run was fetched. With
   `--json` the line is the origin's `glyph`.
 - **One process a run:** a command that needs a run another process is making waits for it and says so on stderr,
-  `waiting for process <pid>, which bakes this run`. With `--no-wait` it does not wait: it says `being baked by
-  process <pid>; try again when it is done` and exits 3. The MCP face gives every call `--no-wait`.
+  `waiting for process <pid> (<form> <density>), which bakes this run`. With `--no-wait` it does not wait: it says
+  `being baked by process <pid> (<form> <density>); try again when it is done` and exits 3. The MCP face gives every call `--no-wait`.
 
 ### Progress in Rex
 
@@ -505,8 +505,8 @@ bytes, …`). `bake` and `watch` print only the caps at 90 % or more; this is th
 
 `--json` gives one object, `{"origin": …, "findings": [{"rule", "severity", "detail"}, …]}`. A glyph theme folder is
 baked whole in memory and takes `--forms strip|screen|all`, `--densities all|1,1.5` and `--rules <rule>[,<rule>…]`:
-`schema`, `budget` and `layers` always run, the others (`pure`, `G1`, `F1`, `A1` to `A5`, `R1`, `R-strip`, `moments`)
-only when named, and a note names those passed over. The bake is the same whatever the rules, so `--rules` saves the
+without it every rule runs; with it `schema`, `budget` and `layers` always run and the others (`pure`, `G1`, `F1`,
+`A1` to `A5`, `R1`, `R-strip`, `moments`) only when named, and a note names those passed over. The bake is the same whatever the rules, so `--rules` saves the
 judging and not the bake; fewer forms or densities save both.
 
 ### `measure <theme or scene> --moment <name> [--size …] [--pops] [--pixels <layer>]… [--drift] [--sizes] [--contact] [--from <s> --to <s>] [--findings]`
@@ -1030,7 +1030,7 @@ JSON, after its origin's line (whose engine drew, and whether it baked) as the t
 `clip`, `jobs` and `diff`, the first picture as an image: the whole frame, the first sheet, the first pair; `what`
 gives its picture for a row and for a glyph layer's pixels too large for a grid. `check` (`scene`, `rules`, `forms`,
 `densities`, `values`, `fresh`) and `events` (`scene`, `at`, `hours`, `form`, `values`) are a glyph theme's and draw
-nothing. The tools that may bake a glyph theme take `fresh`, which is `--fresh`; every call is run with `--no-wait`,
+nothing. `look`, `clip`, `jobs`, `what` and `check` take `fresh`, which is `--fresh`; every call is run with `--no-wait`,
 so a run another process is baking is answered at once with who bakes it rather than waited for. `state` sends the remote's word and returns the app's line. `stage` and `state` reach the app
 named by their `app` argument (one started by `app start --app <name>`), else the one whose state folder the
 server's environment names (`COZYDEV_STATE_DIR`), else the one `app start` started under `main` while it runs, else the default one, looked up at each call; `stage` also takes `shots` and `anyway`. A path is read under the project's root
