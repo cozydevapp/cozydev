@@ -497,33 +497,160 @@ function generate() {
   }
   makeEveryInk();
 
+  // ---- the screen's small event, as a motion test: the theme's own event `breeze`, once in each slot of ten
+  // minutes, drawn by one clip that never begins under a question or in rain and plays to its end once begun. The
+  // layout's `event` says which ({name, ...its places}); the strip has none. ----
+  function onBreeze(clip) {
+    return clip.on("breeze", { finishes: true }).when("!asking", "!rain");
+  }
+
+  // A breath of wind crosses the pond from left to right: a patch of ruffled water, darker than the still water round
+  // it, with a few sparks of light, comes in over the canvas's left edge, swells and narrows as it goes, and leaves
+  // over its right edge; where it passes the willow a few leaves let go and are carried after it, fluttering, out over
+  // the right edge too. It lies over the water and the koi, never over a pad, the lotus or a bud, and under the willow.
+  function drawGust() {
+    const E = LAYOUT.event, SECONDS = E.seconds, SPEED = E.speed, FROM = -E.along - 0.5;
+    g.event("breeze", { every: 600 });
+    // The cells the pads, the lotus and the buds cover, in this density's grid.
+    const covered = new Set();
+    const mark = { put(i, j) { covered.add(j * COLUMNS + i); }, shade() {}, light() {} };
+    drawPads(mark);
+    drawLotusAndBuds(mark);
+    // The patch's middle at a second: it crosses at the wind's speed, its line of travel bending a little.
+    const centre = (t) => [FROM + SPEED * t, E.y + E.bend * Math.sin(t * 0.35)];
+    // The leaves: each from a willow stem, let go as the patch's front reaches it, carried after it.
+    const leaves = (() => {
+      const r = mulberry(23), out = [];
+      const stems = LAYOUT.willow.filter((st) => st.len > 0.5);
+      for (let n = 0; n < E.leaves; n++) {
+        const st = stems[Math.floor(r() * stems.length)], y0 = st.len * (0.35 + 0.55 * r());
+        out.push({ st, x0: st.x, y0, at: (st.x - E.along - FROM) / SPEED + 0.4 * r(), carry: E.carry * (0.85 + 0.3 * r()),
+          fall: 0.035 + 0.04 * r(), ph: r() * TAU });
+      }
+      return out;
+    })();
+    onBreeze(g.clip("gust", { seconds: SECONDS, every: 1 }, (f, k) => {
+      const t = k / FPS, [cx, cy] = centre(t);
+      // It swells as it comes in and narrows as it leaves.
+      const across = E.across * (0.8 + 0.2 * Math.sin(Math.PI * clamp(t / (8.4 / SPEED), 0, 1)));
+      const flick = Math.floor(k / 3);  // its ripples change eight times a second
+      for (let j = rowOf(cy - across - 0.1); j <= rowOf(cy + across + 0.1); j++) {
+        for (let i = colOf(cx - E.along * 1.3); i <= colOf(cx + E.along * 1.3); i++) {
+          if (covered.has(j * COLUMNS + i)) continue;
+          const x = X(i), y = Y(j);
+          let u = (x - cx) / E.along; const v = (y - cy) / across;
+          if (u > 0) u *= 1.35;  // its front, where the wind first touches the water, is sharper than its back
+          const r = Math.hypot(u, v) + 0.7 * (vnoise((x - cx) * 2.6 + 7.3, y * 2.6 + t * 0.3) - 0.5)
+            + 0.25 * (vnoise((x - cx) * 9 + 1.1, y * 9 - t * 0.6) - 0.5);
+          const strength = 1 - smooth(0.4, 1, r);
+          if (strength <= 0) continue;
+          // Its ripples: crests across the wind, a cell apart, running through it a little faster than it moves and
+          // wavering, broken where the wind does not reach; a spark of the sky here and there between them.
+          const n = h2(i * 0.731 + flick * 0.377, j * 1.913 + flick * 0.119);
+          const run = (x * SW - 1.25 * SPEED * SW * t + 8 * vnoise(y * 14, t * 0.5)) / (3 * ONE);
+          const crest = run - Math.floor(run);
+          if (crest < 0.36 && n < 0.35 + 0.6 * strength) {
+            const through = Math.round((1 - (0.3 + 0.55 * strength)) * 7) / 7;
+            f.put(i, j, { mark: "bar", size: 0.55 + 0.35 * strength, ink: waterInks.deep, through, ground: 0 });
+          } else if (crest > 0.5 && crest < 0.8 && n > 1 - 0.08 * strength) {
+            f.put(i, j, { mark: "dot", size: 0.34, ink: waterInks.glint, through: 2 / 7 });
+          } else {
+            const shade = 1 - 0.38 * strength;
+            if (shade < 0.97) f.shade(i, j, shade);
+          }
+        }
+      }
+      for (const lf of leaves) {
+        const tau = t - lf.at;
+        if (tau < 0) continue;
+        const x = lf.x0 + lf.carry * (tau - 1.2 * (1 - Math.exp(-tau / 1.2))) + 0.015 * Math.sin(tau * 4.7 + lf.ph);
+        const y = lf.y0 + lf.fall * tau + 0.03 * Math.sin(tau * 2.9 + lf.ph);
+        // A leaf is a short stroke of three cells, turning as it flutters.
+        const turn = lf.ph + tau * 2.3, step = ONE / SW, ca = Math.cos(turn), sa = Math.sin(turn);
+        for (let d = -1; d <= 1; d++) {
+          const c = cellOf(x + d * step * ca, y + d * step * sa);
+          if (c) f.put(c[0], c[1], { mark: dirMark(turn), ink: willowLeaf(lf.st), ground: 0.3 });
+        }
+      }
+    }));
+  }
+
+  // Two koi side by side: a kohaku and a gold, smaller than the three, rise out from under a group of pads and swim
+  // together at a koi's pace; then one turns in under another group and slows and sinks out of sight there, and the
+  // other swims on into the open water and over the canvas's edge. Each is drawn by the koi's own spine, body and coat.
+  function drawPair() {
+    const E = LAYOUT.event, SECONDS = E.seconds;
+    g.event("breeze", { every: 600 });
+    // An open path: its first and last points only bend its ends, and the head swims from the second to the last but
+    // one, tail and all on the path from the first frame.
+    const fish = E.fish.map((p) => {
+      const f = Object.assign({}, p, { tab: buildPath(p.pts), px: new Float64Array(NP), py: new Float64Array(NP) });
+      const K = 40, n = p.pts.length;
+      f.from = f.tab.cum[K] + f.len * (NP - 1) / M;
+      f.to = f.tab.cum[(n - 2) * K];
+      return f;
+    });
+    // They keep together at the pace of the one that swims on, which takes the whole clip over its way; the one that
+    // turns in keeps that pace until `slows`, then slows evenly to reach its end as the clip ends.
+    const on = fish.find((fi) => !fi.slows), pace = (on.to - on.from) / SECONDS;
+    if (pace * SW > 14.9) throw new Error("pond: the pair swim faster than the red koi, " + (pace * SW).toFixed(1) + " pt a second");
+    const way = (fi, t) => {
+      if (!fi.slows || t <= fi.slows) return fi.from + pace * t;
+      const left = SECONDS - fi.slows, rest = fi.to - fi.from - pace * fi.slows, last = 2 * rest / left - pace;
+      if (last < 0 || last > pace) throw new Error("pond: the pair's " + fi.coat + " cannot slow into its end");
+      const tau = t - fi.slows;
+      return fi.from + pace * fi.slows + pace * tau + (last - pace) * tau * tau / (2 * left);
+    };
+    onBreeze(g.clip("pair", { seconds: SECONDS, every: 1 }, (f, k) => {
+      const t = k / FPS;
+      for (const fi of fish) {
+        const up = smooth(0, fi.rise, t), down = fi.slows ? smooth(SECONDS - fi.sinks, SECONDS - 0.4, t) : 0;
+        const sunk = Math.max(1 - up, down);
+        if (sunk >= 1) continue;
+        spine(fi, Math.min(way(fi, t), fi.to), fi.beat * t);
+        drawKoi(f, fi, sunk);
+      }
+    }));
+  }
+
   // ---- the koi, deepest first: each a loop once round its path ----
+  // A koi as its spine lies, with its shadow a little down and right of it. `sunk` 0...1 takes it down out of sight:
+  // its body and fins show less of themselves and its shadow fades, until at 1 nothing of it is drawn.
+  function drawKoi(f, fish, sunk = 0) {
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (let j = 0; j < NP; j++) {
+      x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
+    }
+    const ox = 0.02 + 0.03 * (1 - fish.depth), oy = 0.03 + 0.04 * (1 - fish.depth);
+    const bodyThrough = fish.depth + (1 - fish.depth) * sunk, fin = 0.18 + fish.depth * 0.5, finThrough = fin + (1 - fin) * sunk;
+    const shadow = 1 - 0.45 * (1 - sunk);
+    for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
+      const x = X(i), y = Y(j);
+      sample(fish, x - ox, y - oy); if (sKind && shadow < 1) f.shade(i, j, shadow);
+      sample(fish, x, y); if (!sKind) continue;
+      if (sKind === 1) {
+        if (Math.round(bodyThrough * 7) >= 7) continue;
+        const vn = sV / sW, round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
+        coat(fish, sU, vn, tmp);
+        f.put(i, j, { mark: "dot", size: dot(0.32 + 0.1 * round), ink: lit(tmp.map((v) => v * kk)),
+          through: bodyThrough, ground: 0.5 });
+      } else {
+        if (Math.round(finThrough * 7) >= 7) continue;
+        coat(fish, 0.5, 0, tmp);
+        const fan = sKind === 2 ? (sV / sW) * 0.55 : (sV > 0 ? 0.9 : -0.9);
+        f.put(i, j, { mark: dirMark(sAng + fan), ink: lit(tmp.map((v) => v * 0.8 + 40)),
+          through: finThrough, ground: 0.45 });
+      }
+    }
+  }
   for (const fish of KOI) {
     const every = 1, timing = koiTiming(fish, every);
     g.loop(fish.name, { seconds: timing.seconds, every }, (f, k) => {
       spine(fish, fish.start + fish.tab.len * k / timing.frames, timing.beats * k / timing.frames);
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-      for (let j = 0; j < NP; j++) {
-        x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
-      }
-      const ox = 0.02 + 0.03 * (1 - fish.depth), oy = 0.03 + 0.04 * (1 - fish.depth);
-      for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
-        const x = X(i), y = Y(j);
-        sample(fish, x - ox, y - oy); if (sKind) f.shade(i, j, 0.55);
-        sample(fish, x, y); if (!sKind) continue;
-        if (sKind === 1) {
-          const vn = sV / sW, round = Math.sqrt(Math.max(0, 1 - vn * vn)), kk = 0.55 + 0.45 * round;
-          coat(fish, sU, vn, tmp);
-          f.put(i, j, { mark: "dot", size: dot(0.32 + 0.1 * round), ink: lit(tmp.map((v) => v * kk)),
-            through: fish.depth, ground: 0.5 });
-        } else {
-          coat(fish, 0.5, 0, tmp);
-          const fan = sKind === 2 ? (sV / sW) * 0.55 : (sV > 0 ? 0.9 : -0.9);
-          f.put(i, j, { mark: dirMark(sAng + fan), ink: lit(tmp.map((v) => v * 0.8 + 40)),
-            through: 0.18 + fish.depth * 0.5, ground: 0.45 });
-        }
-      }
+      drawKoi(f, fish);
     });
+    // The pair swim among the koi, between the gold and the red, as deep as they are.
+    if (fish.name === "koi-gold" && g.form === "screen" && LAYOUT.event && LAYOUT.event.name === "pair") drawPair();
   }
 
   // ---- the pads: their shadows on the water, then the leaves with their veins ----
@@ -531,6 +658,9 @@ function generate() {
 
   // The lotus and the buds in one still, which keeps the stack within its cap.
   g.still("lotus", drawLotusAndBuds);
+
+  // The gust crosses the water over the pads and the lotus, under the willow.
+  if (g.form === "screen" && LAYOUT.event && LAYOUT.event.name === "gust") drawGust();
 
   // ---- the willow: stems and leaves hanging in from above, one sway a loop ----
   const willowFrames = Math.round(TAU / (0.6 * LIVE) * FPS);

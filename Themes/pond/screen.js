@@ -87,6 +87,23 @@ COMPOSITIONS.diagonal = () => {
     flyIn: [[4.95, -0.15], [4.10, 0.95]],
     rain: 1015,
     halo: 2.7,
+    // The small event's two motion tests, in this pond's places (units as above).
+    events: {
+      // The gust: its patch's middle crosses at `y`, bending by `bend`, at `speed` a second; `along` and `across` its
+      // half measures; `leaves` let go of the willow and are carried at about `carry` a second.
+      gust: { seconds: 18, speed: .6, y: 1.5, bend: .1, along: .65, across: .62, leaves: 9, carry: .55 },
+      // The pair: out from under the spit's middle, along its lower edge side by side; the kohaku turns up in under the
+      // pads above and sinks there, the gold swims on over the right edge. Each path's first and last points only bend
+      // its ends.
+      pair: { seconds: 30, fish: [
+        { coat: "kohaku", len: .30, wid: .041, beat: .95, depth: .2, seed: 2.3, rise: 3, slows: 11, sinks: 5,
+          pts: [[5.22, 1.20], [5.42, 1.24], [5.62, 1.28], [5.84, 1.34], [6.00, 1.40], [6.26, 1.50], [6.46, 1.54],
+            [6.58, 1.42], [6.50, 1.20], [6.40, 1.00], [6.34, .91], [6.30, .85], [6.27, .77]] },
+        { coat: "yamabuki", len: .27, wid: .038, beat: 1.05, depth: .24, seed: 5.2, rise: 3,
+          pts: [[5.26, 1.40], [5.46, 1.43], [5.66, 1.45], [5.88, 1.49], [6.04, 1.56], [6.30, 1.66], [6.58, 1.75],
+            [6.90, 1.82], [7.24, 1.86], [7.60, 1.88], [7.86, 1.89]] },
+      ] },
+    },
   };
 };
 
@@ -206,3 +223,15 @@ const COMPOSITION = cozy.value("composition", "diagonal");
 if (!COMPOSITIONS[COMPOSITION]) throw new Error("pond: no composition " + JSON.stringify(COMPOSITION));
 // Only the chosen composition is built, so that nothing in another can stop this one's bake.
 LAYOUTS.screen = COMPOSITIONS[COMPOSITION]();
+
+// The small event as a motion test, `gust` or `pair` (none by default), drawn in the screen form alone.
+const EVENT = cozy.value("event", "none");
+if (EVENT !== "none") {
+  const places = (LAYOUTS.screen.events || {})[EVENT];
+  if (!places) throw new Error("pond: no event " + JSON.stringify(EVENT) + " in the composition " + COMPOSITION);
+  LAYOUTS.screen.event = Object.assign({ name: EVENT }, places);
+}
+// The lit lotus's reach: `near`, today's 2.7 lotus radii, or `far`, 4.5.
+const LIGHT = cozy.value("light", "near");
+if (LIGHT !== "near" && LIGHT !== "far") throw new Error("pond: no light " + JSON.stringify(LIGHT));
+if (LIGHT === "far") LAYOUTS.screen.halo = 4.5;
