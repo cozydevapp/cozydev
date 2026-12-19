@@ -535,9 +535,23 @@ function generate() {
       spine(fi, s.D, fi.beat * k / FPS);
       drawKoi(f, fi, s.sunk);
     };
-    // The cells the pads' leaves cover in this density's grid; each fish's first and last drawn frames lie under them.
-    const covered = new Set();
-    drawPads({ put(i, j) { covered.add(j * COLUMNS + i); }, shade() {}, light() {} });
+    // Both in one frame, where the last write to a cell wins: first both shadows, then both bodies, the deeper first,
+    // so neither's shadow covers the other's body.
+    const deepestFirst = fish.slice().sort((a, b) => b.depth - a.depth);
+    const drawBoth = (f, k) => {
+      const laid = [];
+      for (const fi of deepestFirst) {
+        const s = state(fi, k / FPS);
+        if (!s) continue;
+        spine(fi, s.D, fi.beat * k / FPS);
+        laid.push([fi, s.sunk]);
+      }
+      for (const [fi, sunk] of laid) drawKoi(f, fi, sunk, "shadow");
+      for (const [fi, sunk] of laid) drawKoi(f, fi, sunk, "body");
+    };
+    // Each fish's first and last drawn frames lie under the pads' leaves.
+    const covered = leaves();
+    for (const fi of fish) turnsInTheOpen("the pair's " + fi.coat, fi.tab, fi.len, fi.tab.cum[40], fi.to);
     const ticks = Math.round(SECONDS * FPS);
     for (const fi of fish) {
       const cellsAt = (k) => {
@@ -556,15 +570,61 @@ function generate() {
         }
       }
     }
+    // In no frame does either's shadow lie over the other's body (the gold's cut into the kohaku before 2026-12-19).
+    for (let k = 0; k < ticks; k++) {
+      const last = new Map();
+      drawBoth({ put(i, j) { last.set(j * COLUMNS + i, 1); }, shade(i, j) { last.set(j * COLUMNS + i, 0); }, light() {} }, k);
+      for (const fi of fish) {
+        const s = state(fi, k / FPS);
+        if (!s) continue;
+        spine(fi, s.D, fi.beat * k / FPS);
+        drawKoi({ put(i, j) {
+          if (last.get(j * COLUMNS + i) === 0) {
+            throw new Error("pond: a shadow lies over the pair's " + fi.coat + " at tick " + k + ", column " + i + ", row " + j);
+          }
+        }, shade() {}, light() {} }, fi, s.sunk, "body");
+      }
+    }
     g.clip("pair", { seconds: SECONDS, every: 1 }, (f, k) => {
-      for (const fi of fish) draw(f, fi, k);
+      drawBoth(f, k);
     }).on("breeze", { finishes: true }).when("!asking", "!rain");
+  }
+
+  // The cells the pads' leaves cover in this density's grid.
+  let leafCells = null;
+  function leaves() {
+    if (!leafCells) {
+      leafCells = new Set();
+      drawPads({ put(i, j) { leafCells.add(j * COLUMNS + i); }, shade() {}, light() {} });
+    }
+    return leafCells;
+  }
+  // A koi turns in a C: where its path lies over open water it bends no tighter than a radius of TURN of its length,
+  // or its body folds back on itself at the turn. Before 2026-12-19 the screen's gold folded at 0.09 of its length,
+  // the pair's kohaku kinked at 0.16 and the strip's grey at 0.20, while the strip's gold bends cleanly at 0.25.
+  // Under the leaves it may turn as it likes. The radius is read over 0.03 of the path on either side of each point,
+  // from `from` to `to` along it.
+  const TURN = 0.22;
+  function turnsInTheOpen(name, tab, len, from, to) {
+    const a = [0, 0], b = [0, 0], c = [0, 0], h = 0.03, covered = leaves();
+    for (let D = from; D <= to; D += 0.005) {
+      at(tab, D - h, a); at(tab, D, b); at(tab, D + h, c);
+      const ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+      const ca = Math.hypot(a[0] - c[0], a[1] - c[1]);
+      const twice = Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+      const radius = twice < 1e-12 ? Infinity : ab * bc * ca / (2 * twice);
+      if (radius < TURN * len && !covered.has(rowOf(b[1]) * COLUMNS + colOf(b[0]))) {
+        throw new Error("pond: " + name + "'s path turns with a radius of " + radius.toFixed(3) + " over open water at ("
+          + b[0].toFixed(2) + ", " + b[1].toFixed(2) + "), under " + TURN + " of its length " + len);
+      }
+    }
   }
 
   // ---- the koi, deepest first: each a loop once round its path ----
   // A koi as its spine lies, with its shadow a little down and right of it. `sunk` 0...1 takes it down out of sight:
   // its body and fins show less of themselves and its shadow fades, gone by half way, until at 1 nothing of it is drawn.
-  function drawKoi(f, fish, sunk = 0) {
+  // `parts` draws both, or only its "shadow" or only its "body".
+  function drawKoi(f, fish, sunk = 0, parts = "both") {
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
     for (let j = 0; j < NP; j++) {
       x0 = Math.min(x0, fish.px[j]); x1 = Math.max(x1, fish.px[j]); y0 = Math.min(y0, fish.py[j]); y1 = Math.max(y1, fish.py[j]);
@@ -575,7 +635,8 @@ function generate() {
     const shadow = 1 - 0.45 * Math.max(0, 1 - 2 * sunk);
     for (let j = rowOf(y0 - 0.1); j <= rowOf(y1 + 0.1 + oy); j++) for (let i = colOf(x0 - 0.1); i <= colOf(x1 + 0.1 + ox); i++) {
       const x = X(i), y = Y(j);
-      sample(fish, x - ox, y - oy); if (sKind && shadow < 1) f.shade(i, j, shadow);
+      if (parts !== "body") { sample(fish, x - ox, y - oy); if (sKind && shadow < 1) f.shade(i, j, shadow); }
+      if (parts === "shadow") continue;
       sample(fish, x, y); if (!sKind) continue;
       if (sKind === 1) {
         if (Math.round(bodyThrough * 7) >= 7) continue;
@@ -594,6 +655,7 @@ function generate() {
   }
   // The pair, where a layout has them, swim among the koi as deep as they are: under the first koi nearer the surface.
   let pairLaid = !LAYOUT.pair;
+  for (const fish of KOI) turnsInTheOpen(fish.name, fish.tab, fish.len, 0, fish.tab.len);
   for (const fish of KOI) {
     if (!pairLaid && fish.depth < LAYOUT.pair.depth) { drawPair(); pairLaid = true; }
     const every = 1, timing = koiTiming(fish, every);
