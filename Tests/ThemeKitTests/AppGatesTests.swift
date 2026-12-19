@@ -265,6 +265,57 @@ import Testing
         #expect(lines[1].contains("gone") && lines[1].contains("/elsewhere/gone.scene.json") && !lines[1].contains("bake"))
     }
 
+    /// A glyph theme of the strip and the screen at `Themes/t` under `dir`, baked whole or in the forms named, and a
+    /// case that launches on its file as the background on every screen.
+    func glyphTheme(forms: [GlyphForm]? = nil) throws -> (folder: URL, gate: GateCase) {
+        let folder = dir.appendingPathComponent("Themes/t", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        try Data(GlyphFormBakeTests.source(forms: GlyphFormBakeTests.strip + ", " + GlyphFormBakeTests.screen, body: "").utf8)
+            .write(to: folder.appendingPathComponent("t.js"))
+        _ = try GlyphBake.bake(folder: folder, forms: forms)
+        var gate = caseD0
+        gate.name = "t-screen-background"
+        gate.theme = "Themes/t/t.scene.bin"
+        gate.remote = ["2:surface background all"]
+        return (folder, gate)
+    }
+
+    /// The fault the instructions reading found: the pond's file held the strip alone, and a case of the screen form
+    /// would have launched on it and measured the strip. A file that lacks a form its source declares is refused
+    /// before anything is launched, with the bake that makes it whole.
+    @Test func aScreenCaseRefusesAFileOfTheStripAlone() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme(forms: [.strip])
+        let lines = AppGates.unfitThemes([gate], checkout: URL(fileURLWithPath: dir.path, isDirectory: true))
+        try #require(lines.count == 1)
+        #expect(lines[0].contains("t-screen-background") && lines[0].contains("screen")
+            && lines[0].hasSuffix("scripts/theme bake \(folder.path)"), "\(lines[0])")
+        #expect(!lines[0].contains("--forms"))
+    }
+
+    /// A file baked before its source was changed would measure a theme that is no longer the folder's: refused, with
+    /// the source that differs and the bake that makes it again.
+    @Test func aFileFromOtherSourcesIsRefused() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme()
+        let source = folder.appendingPathComponent("t.js")
+        try Data((String(decoding: try Data(contentsOf: source), as: UTF8.self) + "\n// changed after the bake\n").utf8)
+            .write(to: source)
+        let lines = AppGates.unfitThemes([gate], checkout: URL(fileURLWithPath: dir.path, isDirectory: true))
+        try #require(lines.count == 1)
+        #expect(lines[0].contains("t-screen-background") && lines[0].contains("t.js")
+            && lines[0].hasSuffix("scripts/theme bake \(folder.path)"), "\(lines[0])")
+    }
+
+    /// A file baked whole from the folder as it is, and a case that names no glyph file, are taken.
+    @Test func aWholeFreshFileIsTaken() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (_, gate) = try glyphTheme()
+        #expect(AppGates.unfitThemes([gate, caseA], checkout: URL(fileURLWithPath: dir.path, isDirectory: true)) == [])
+    }
+
     @Test func aSavingThatIsNeitherIsRefused() throws {
         var bad = caseA
         bad.saving = "eco"

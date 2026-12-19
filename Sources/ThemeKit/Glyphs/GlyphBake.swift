@@ -140,6 +140,23 @@ public enum GlyphBake {
         return (made.themes, made.declared)
     }
 
+    /// The forms the source declares, as the bake's first run lists them: the run `bake` makes first, in the strip (or
+    /// the first form the theme has) at density 1 with its characters, so a cache that holds the bake's runs gives it
+    /// without running the source again.
+    public static func declaredForms(folder: URL, values: [String: String] = [:]) throws -> [String] {
+        let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
+        let manifest = try glyphManifest(in: folder)
+        try Bake.checkValueNames(values)
+        let (run, _) = try asking(draw: GlyphCharDraw.images) { chars in
+            try first(form: nil, budget: .glyphs, density: 1, area: nil) { form, budget in
+                try self.run(
+                    folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1,
+                    form: form, chars: chars)
+            }
+        }
+        return run.forms.map(\.rawValue)
+    }
+
     /// The forms `--forms` names: "all" (nil, every form the source declares), "strip" or "screen".
     public static func forms(_ text: String) throws -> [GlyphForm]? {
         if text == "all" { return nil }

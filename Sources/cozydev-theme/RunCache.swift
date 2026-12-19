@@ -5,7 +5,8 @@ import ThemeKit
 // The run cache, which only this tool turns on: the commands that may bake a glyph theme run inside `withRunCache`,
 // which binds the cache and a tally of the runs, and say what the runs did.
 
-/// The commands that may bake a glyph theme, run with the cache. `gates` joins them in its own pass.
+/// The commands that may bake a glyph theme, run with the cache. `gates` runs with it too, for the forms it judges a
+/// glyph file against, and takes neither flag.
 let runCacheCommands: Set<String> = ["bake", "check", "app", "jobs", "look", "clip", "what", "shot", "moments", "events", "stage"]
 
 /// The commands that take `--fresh` and `--no-wait`: those, and `measure` and `diff`, which bake no glyph theme and

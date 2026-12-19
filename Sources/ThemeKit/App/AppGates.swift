@@ -286,6 +286,80 @@ public enum AppGates {
         }
     }
 
+    /// One line for each case whose glyph file, there as `launchSettings` resolves it against `checkout`, is not the
+    /// whole of its folder as it is: a file that lacks a form the source declares (a case of the screen would measure
+    /// the strip), or whose map was not written for it or names other sources than the folder's, by name and SHA-256.
+    /// The forms declared are the bake's first run's (`GlyphBake.declaredForms`), made once a folder. Each line names
+    /// the case, what is wrong and the bake that makes the file whole.
+    public static func unfitThemes(_ cases: [GateCase], checkout: URL) -> [String] {
+        var found: [URL: String?] = [:]
+        return cases.compactMap { gate in
+            guard let theme = gate.theme, theme.hasSuffix(".scene.bin") else { return nil }
+            let file = URL(fileURLWithPath: theme, relativeTo: checkout).standardizedFileURL
+            let folder = file.deletingLastPathComponent()
+            guard FileManager.default.fileExists(atPath: file.path), GlyphBake.isGlyphs(folder: folder) else { return nil }
+            let why: String?
+            if let known = found[file] {
+                why = known
+            } else {
+                why = unfit(file, folder: folder)
+                found[file] = why
+            }
+            return why.map {
+                "\(Printable.name(gate.name)): the glyph file \(Printable.quoted(file.path)) \($0); "
+                    + "bake it whole: scripts/theme bake \(folder.path)"
+            }
+        }
+    }
+
+    /// What makes `file` unfit for its folder, or nil when it is the whole of it. Its map is read first, so a file baked
+    /// from other sources is refused without running the source; the forms are asked only of a file whose map is the
+    /// folder's, whose bake's first run the run cache then holds when the file was baked with it.
+    private static func unfit(_ file: URL, folder: URL) -> String? {
+        let map: SourceMap
+        do {
+            map = try SourceMap.read(forScene: file)
+        } catch {
+            return "has no map of its own: \(error)"
+        }
+        let names: [String]
+        do {
+            names = try Bake.sourceNames(in: folder)
+        } catch {
+            return "cannot be judged, as the folder's sources cannot be read: \(error)"
+        }
+        // A source the map does not name, names with another SHA-256 or that cannot be read differs, as does one the
+        // map names that the folder no longer has.
+        let baked = Dictionary(map.sources.map { ($0.name, $0.sha256) }, uniquingKeysWith: { first, _ in first })
+        var differ = names.filter { name in
+            guard let url = try? Bake.source(name, in: folder),
+                let data = try? Bake.readData(url, cap: Bake.Caps.sourceBytes, label: name)
+            else { return true }
+            return baked[name] != SourceMap.digest(data)
+        }
+        differ += map.sources.map(\.name).filter { !names.contains($0) }
+        guard differ.isEmpty else {
+            return "was baked from other sources than the folder's (" + differ.joined(separator: ", ") + " differ)"
+        }
+        let held: [GlyphForm]
+        do {
+            held = try GlyphFile.forms(of: Data(contentsOf: file))
+        } catch {
+            return "cannot be read: \(error)"
+        }
+        let declared: [String]
+        do {
+            declared = try GlyphBake.declaredForms(folder: folder)
+        } catch {
+            return "cannot be judged, as its source does not run: \(error)"
+        }
+        let lacking = declared.filter { form in !held.contains { $0.rawValue == form } }
+        if !lacking.isEmpty {
+            return "lacks the " + lacking.joined(separator: " and ") + " form its source declares"
+        }
+        return nil
+    }
+
     /// Checks every case before anything runs, refuses a Mac that is not quiet unless `anyway`, then runs each case
     /// `runs` times, this checkout then the other, alternating; a disturbed run is run once more, and both are kept,
     /// the disturbed one out of the median. A run whose scene went still while `idle` (seconds since the Mac's last

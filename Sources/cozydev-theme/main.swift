@@ -500,84 +500,92 @@ case "cost" where arguments.dropFirst().first == "--sitting":
         fail("cost --sitting: \(error)", code: 1)
     }
 case "gates":
-    let this = repositoryOrFail("gates")
-    // `gates [--cases a,d0] [--file <cases.json>] [--against <checkout>] [--runs n] [--anyway] [--out <folder>]`.
-    var rest = Array(arguments.dropFirst())
-    var names: [String]?
-    var file: URL?
-    var against: URL?
-    var runs = CostSitting.defaultRuns
-    var anyway = false
-    var out: URL?
-    while let flag = rest.first {
-        rest.removeFirst()
-        switch flag {
-        case "--anyway":
-            anyway = true
-        case "--cases", "--file", "--against", "--runs", "--out":
-            guard let value = rest.first else { fail("gates: \(flag) needs a value", code: 2) }
+    // Inside the run cache, so the forms a glyph file is judged against are the bake's own run, fetched.
+    withRunCache {
+        let this = repositoryOrFail("gates")
+        // `gates [--cases a,d0] [--file <cases.json>] [--against <checkout>] [--runs n] [--anyway] [--out <folder>]`.
+        var rest = Array(arguments.dropFirst())
+        var names: [String]?
+        var file: URL?
+        var against: URL?
+        var runs = CostSitting.defaultRuns
+        var anyway = false
+        var out: URL?
+        while let flag = rest.first {
             rest.removeFirst()
             switch flag {
-            case "--cases": names = value.split(separator: ",").map(String.init)
-            case "--file": file = URL(fileURLWithPath: value)
-            case "--against": against = URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
-            case "--runs":
-                guard let n = Int(value) else { fail("gates: --runs takes a number", code: 2) }
-                runs = n
-            default: out = URL(fileURLWithPath: value, isDirectory: true)
+            case "--anyway":
+                anyway = true
+            case "--cases", "--file", "--against", "--runs", "--out":
+                guard let value = rest.first else { fail("gates: \(flag) needs a value", code: 2) }
+                rest.removeFirst()
+                switch flag {
+                case "--cases": names = value.split(separator: ",").map(String.init)
+                case "--file": file = URL(fileURLWithPath: value)
+                case "--against": against = URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
+                case "--runs":
+                    guard let n = Int(value) else { fail("gates: --runs takes a number", code: 2) }
+                    runs = n
+                default: out = URL(fileURLWithPath: value, isDirectory: true)
+                }
+            default:
+                fail("gates: takes --cases, --file, --against, --runs, --anyway and --out, not \(Printable.name(flag))", code: 2)
             }
-        default:
-            fail("gates: takes --cases, --file, --against, --runs, --anyway and --out, not \(Printable.name(flag))", code: 2)
         }
-    }
-    let known: [GateCase]
-    do { known = try AppGates.known(file: file) } catch { fail("gates: \(error)", code: 2) }
-    var cases: [GateCase] = []
-    for name in names ?? known.map(\.name) {
-        guard let found = known.first(where: { $0.name == name }) else {
-            fail("gates: no case \(Printable.name(name)); known: " + known.map { Printable.name($0.name) }.joined(separator: ", "), code: 2)
-        }
-        cases.append(found)
-    }
-    let problems = AppGates.problems(cases)
-    guard problems.isEmpty else { fail("gates: nothing was run:\n" + problems.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
-    // A case whose scene file is missing would launch the app on plain ink and measure nothing: refused before any launch.
-    let missing = AppGates.missingThemes(cases, checkout: this) + (against.map { AppGates.missingThemes(cases.filter { $0.thisOnly != true }, checkout: $0) } ?? [])
-    guard missing.isEmpty else { fail("gates: nothing was run:\n" + missing.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
-    if let against, !FileManager.default.fileExists(atPath: against.appendingPathComponent("scripts/bundle.sh").path) {
-        fail("gates: --against \(Printable.quoted(against.path)) is not a checkout of cozydev (no scripts/bundle.sh)", code: 2)
-    }
-    let folder = out ?? this.appendingPathComponent("build/gates").appendingPathComponent({
-        let format = DateFormatter()
-        format.dateFormat = "yyyy-MM-dd-HHmmss"
-        return format.string(from: Date())
-    }())
-    let tool = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).standardizedFileURL
-    do {
-        // Both bundles are built first, so the build is over before the Mac is asked whether it is quiet.
-        try AppGates.build([this] + (against.map { [$0] } ?? [])) { print("gates: building the bundle in \($0.path)") }
-        var quiet = Quiet.now(checkout: this)
-        if let against { quiet.apps += Quiet.now(checkout: against).apps }
-        let report = try withProgress(folder: nil, command: "gates") {
-            Result {
-                try AppGates.sitting(
-                    cases: cases, this: this, against: against, runs: runs, anyway: anyway, quiet: quiet, out: folder,
-                    flags: arguments, run: AppGates.runner(this: this, folder: folder, tool: tool) { print($0) })
+        let known: [GateCase]
+        do { known = try AppGates.known(file: file) } catch { fail("gates: \(error)", code: 2) }
+        var cases: [GateCase] = []
+        for name in names ?? known.map(\.name) {
+            guard let found = known.first(where: { $0.name == name }) else {
+                fail("gates: no case \(Printable.name(name)); known: " + known.map { Printable.name($0.name) }.joined(separator: ", "), code: 2)
             }
-        }.get()
-        progressDone()
-        print(AppGates.table(report), terminator: "")
-        print("gates: wrote \(folder.appendingPathComponent("gates.json").path)")
-        if let stopped = report.stopped { fail("gates: stopped: \(stopped)", code: 1) }
-        let lost = AppGates.unmeasured(report)
-        if !lost.isEmpty { fail("gates: no undisturbed run, so no median, in " + lost.map(Printable.name).joined(separator: ", "), code: 1) }
-        let unread = AppGates.unread(report)
-        if !unread.isEmpty {
-            fail("gates: no CPU or WindowServer reading in any undisturbed run, so no median of it, in "
-                + unread.map(Printable.name).joined(separator: ", "), code: 1)
+            cases.append(found)
         }
-    } catch {
-        fail("gates: \(error)", code: 1)
+        let problems = AppGates.problems(cases)
+        guard problems.isEmpty else { fail("gates: nothing was run:\n" + problems.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
+        // A case whose scene file is missing would launch the app on plain ink and measure nothing: refused before any launch.
+        let missing = AppGates.missingThemes(cases, checkout: this) + (against.map { AppGates.missingThemes(cases.filter { $0.thisOnly != true }, checkout: $0) } ?? [])
+        guard missing.isEmpty else { fail("gates: nothing was run:\n" + missing.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
+        // A glyph file that lacks a form its source declares, or was baked from other sources, would measure another
+        // theme than the folder's: refused before any launch too. The forms come from the bake's first run, which the run
+        // cache holds when the folder was baked.
+        let unfit = AppGates.unfitThemes(cases, checkout: this) + (against.map { AppGates.unfitThemes(cases.filter { $0.thisOnly != true }, checkout: $0) } ?? [])
+        guard unfit.isEmpty else { fail("gates: nothing was run:\n" + unfit.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
+        if let against, !FileManager.default.fileExists(atPath: against.appendingPathComponent("scripts/bundle.sh").path) {
+            fail("gates: --against \(Printable.quoted(against.path)) is not a checkout of cozydev (no scripts/bundle.sh)", code: 2)
+        }
+        let folder = out ?? this.appendingPathComponent("build/gates").appendingPathComponent({
+            let format = DateFormatter()
+            format.dateFormat = "yyyy-MM-dd-HHmmss"
+            return format.string(from: Date())
+        }())
+        let tool = (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).standardizedFileURL
+        do {
+            // Both bundles are built first, so the build is over before the Mac is asked whether it is quiet.
+            try AppGates.build([this] + (against.map { [$0] } ?? [])) { print("gates: building the bundle in \($0.path)") }
+            var quiet = Quiet.now(checkout: this)
+            if let against { quiet.apps += Quiet.now(checkout: against).apps }
+            let report = try withProgress(folder: nil, command: "gates") {
+                Result {
+                    try AppGates.sitting(
+                        cases: cases, this: this, against: against, runs: runs, anyway: anyway, quiet: quiet, out: folder,
+                        flags: arguments, run: AppGates.runner(this: this, folder: folder, tool: tool) { print($0) })
+                }
+            }.get()
+            progressDone()
+            print(AppGates.table(report), terminator: "")
+            print("gates: wrote \(folder.appendingPathComponent("gates.json").path)")
+            if let stopped = report.stopped { fail("gates: stopped: \(stopped)", code: 1) }
+            let lost = AppGates.unmeasured(report)
+            if !lost.isEmpty { fail("gates: no undisturbed run, so no median, in " + lost.map(Printable.name).joined(separator: ", "), code: 1) }
+            let unread = AppGates.unread(report)
+            if !unread.isEmpty {
+                fail("gates: no CPU or WindowServer reading in any undisturbed run, so no median of it, in "
+                    + unread.map(Printable.name).joined(separator: ", "), code: 1)
+            }
+        } catch {
+            fail("gates: \(error)", code: 1)
+        }
     }
 case "harden" where arguments.dropFirst().first == "--child":
     // `harden --child <scene file> --seed <n> --from <index> --count <n>`: one child of a long run, which writes its
