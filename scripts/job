@@ -1,0 +1,42 @@
+#!/bin/sh
+# Starts a long job (the full suite, gates, a whole check) in a Rex block of its own under a label, once: when a live
+# block with the same label already runs, it refuses and names that block, so two sessions never run the same job at
+# once on one machine.
+#
+#   scripts/job <label> [--wait] -- <command> [arguments…]
+#
+# A block is live when its label matches and its command has not ended (`rex block call process` gives a null
+# last_exit); a block kept open after its command ended is not, and a new job under its label starts. The lookup sees
+# only the current Rex session's blocks, since `rex block ls` lists no other session's. A bake needs no label: its own
+# lock keeps one process at a time.
+#
+# The job starts in this directory, in a new window that does not take the focus and stays open after the command, and
+# this prints Rex's creation result as JSON: the window's id, to close it with `rex window close <id>`, and the block's.
+# With --wait it then waits and exits with the command's own code. A refusal exits 4. Needs rex and jq.
+set -eu
+
+usage() {
+    echo "usage: scripts/job <label> [--wait] -- <command> [arguments…]" >&2
+    exit 2
+}
+
+[ $# -ge 3 ] || usage
+label=$1
+shift
+wait=
+if [ "$1" = --wait ]; then
+    wait=--wait
+    shift
+fi
+[ "$1" = -- ] || usage
+shift
+[ $# -ge 1 ] || usage
+
+for block in $(rex block ls --json | jq -r --arg label "$label" '.blocks[] | select(.label == $label) | .block_id'); do
+    if rex block call -b "$block" process | jq -e '.last_exit == null' >/dev/null; then
+        echo "job: $label already runs in $block; wait for it or close its window" >&2
+        exit 4
+    fi
+done
+
+exec rex run --label "$label" -c "$PWD" --focus=false --keep-open $wait --json -- "$@"
