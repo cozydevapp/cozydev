@@ -416,6 +416,21 @@ public enum GlyphShot {
         return rect
     }
 
+    /// Each layer's own box on `tick`, front to back as the stack has them, in the window's pixels (two a point), as
+    /// the region `layer:<name>` counts it: a cloud's is the canvas's. A layer that draws nothing on that tick, or
+    /// only outside the window, has no box and is left out.
+    static func layerBoxes(theme: GlyphTheme, options: ShotOptions, tick: Int) throws -> [(name: String, box: PixelRect)] {
+        var boxes: [(name: String, box: PixelRect)] = []
+        for layer in theme.layers {
+            do {
+                boxes.append((layer.name, try rect("layer:\(layer.name)", theme: theme, options: options, tick: tick, scale: scale)))
+            } catch is StudioError {
+                continue
+            }
+        }
+        return boxes
+    }
+
     /// The window's grid as the scene lays it in an image of `scale` pixels a point: at the window's fit, in the one
     /// density the scene holds, the theme's.
     static func grid(theme: GlyphTheme, options: ShotOptions, scale: Int) -> GlyphGrid {

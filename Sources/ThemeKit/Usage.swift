@@ -158,7 +158,8 @@ public enum Usage {
                    cozydev-theme look <glyph theme folder> --moment <name> [--moments <file>] [--size 960x600|full|corner|half|panel]
                           [--text-right 720|none] [--form strip|screen] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--region …] [--out <folder>] [--json]
-                          a glyph theme's look takes --value <name>=<value>… either way; it draws the form --form names, else the
+                          a glyph theme's look takes --value <name>=<value>… and --map (map.png: each layer's box outlined and
+                          named over the frame) either way; it draws the form --form names, else the
                           moment's, else the one the window shows, and says it; focus is a screen form's 480 × 320 pt round its
                           focus, and the region without --region (core and strip are not a screen form's without text)
             """),

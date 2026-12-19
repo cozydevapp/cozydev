@@ -457,7 +457,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     var from: Double?, to: Double?, every: Int?, sheets: Int?, moment: String?, time: Double?, tick: Int?
     var momentsFile: URL?
     // A moment's window and zoom: a shot's own --size stays among the shot's flags when no moment is named.
-    var size: String?, zoom: String?
+    var size: String?, zoom: String?, map = false
     let clip = command == "clip"
     // A clip's moment may be named as its second argument.
     if clip, let first = rest.first, !first.hasPrefix("--") { moment = rest.removeFirst() }
@@ -479,6 +479,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         case ("--moments", _): momentsFile = URL(fileURLWithPath: value())
         case ("--size", _): size = value()
         case ("--zoom", false): zoom = value()
+        case ("--map", false): map = true
         case ("--signals-at", _):
             let seconds: Double = number(value(), flag, command)
             guard seconds.isFinite, seconds >= 0 else { fail("\(command): --signals-at takes seconds from 0", code: 2) }
@@ -540,7 +541,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
             finish(
                 try GlyphStudio.look(
                     folder: folder, moment: moment, moments: momentsFile, tick: tick, time: time, size: size,
-                    textRight: textRight, form: form, zoom: zoom, region: region, values: values, out: place),
+                    textRight: textRight, form: form, zoom: zoom, region: region, values: values, map: map, out: place),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
@@ -568,7 +569,8 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         }
         finish(
             try GlyphStudio.look(
-                folder: folder, options: options, signalsAt: signalsAt ?? 0, region: region, values: values, out: place),
+                folder: folder, options: options, signalsAt: signalsAt ?? 0, region: region, values: values, map: map,
+                out: place),
             json: json)
     } catch let error as BakeError {
         failBake(error, budget: .glyphs)

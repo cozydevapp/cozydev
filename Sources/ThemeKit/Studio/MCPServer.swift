@@ -172,14 +172,14 @@ public final class MCPServer {
     static let tools: [Tool] = [
         Tool(
             name: "look",
-            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (not for a glyph theme). The text is the pictures and the tick's state as JSON.",
+            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (for a glyph theme each layer's box, outlined and named). The text is the pictures and the tick's state as JSON.",
             properties: [
                 "scene": scene, "moment": momentName, "moments": momentsFile, "size": size, "form": form,
                 "textRight": textRight,
                 "time": number("The scene's seconds to run to; by default the watch's end, else what the expectations need"),
                 "tick": integer("The tick to run to, in place of time: 24 a second, as the text's landed line names it"),
                 "zoom": string("<x>,<y>,<w>,<h>@<scale> in scene pixels of the frame, magnified by a whole number"),
-                "map": flag("Also draw the map: every place, item and the horizon boxed over the frame"),
+                "map": flag("Also draw the map: every place, item and the horizon boxed over the frame; for a glyph theme each layer's own box, as layer:<name> counts it, outlined and named"),
                 "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
