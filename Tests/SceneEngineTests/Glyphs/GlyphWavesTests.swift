@@ -111,7 +111,51 @@ import CozyCore
         return cells
     }
 
+    /// The row, in strip widths from the canvas's top, where the water the uniforms `u` describe is deepest: where
+    /// `glyphWaterDepth` (Glyphs.metal) reaches 1, its ripple left out. Infinite for water that never deepens.
+    static func deepestAt(_ u: [SIMD4<Float>]) -> Double {
+        let slope = Double(u[2 * GlyphCaps.waves + 6].z)
+        return (1 - 0.12) / (0.36 * slope)
+    }
+
+    /// The pond's screen canvas, 1 728 × 1 128 pt, with `rows` rows of 3 pt.
+    static func screenCanvas(rows: Int = 376) -> GlyphCanvas {
+        GlyphCanvas(
+            columns: 576, rows: rows, anchor: .top, densities: [1, 1.5], form: .screen,
+            focus: GlyphFocus(x: 0.5, y: 0.45))
+    }
+
+    static func uniforms(_ canvas: GlyphCanvas, _ width: Int, _ height: Int, inStrip: Bool = false)
+        -> (u: [SIMD4<Float>], density: Double)
+    {
+        let grid = GlyphGrid(
+            width: width, height: height, textRight: inStrip ? 720 : nil, inStrip: inStrip, canvas: canvas,
+            pixelsPerPoint: 2)
+        var u = [SIMD4<Float>](repeating: .zero, count: GlyphFields.wavesUniforms)
+        GlyphFields.waves(waves, flow: 0, tick: 0, grid: grid, canvas: canvas, into: &u)
+        return (u, grid.fit.density)
+    }
+
     // MARK: Tests
+
+    /// Before 2026-12-20 the water was deepest 2.44 strip widths down the canvas in every form, so on the pond's screen
+    /// canvas, 4.7 strip widths high, the light ended in a line at the lotus. On a screen canvas the water now deepens
+    /// over the canvas's whole height, at every density the canvas is drawn in.
+    @Test func theScreensWaterReachesItsDeepestOnlyAtTheCanvassBottom() {
+        var densities = Set<Double>()
+        for (w, h) in [(1512, 982), (2560, 1440)] {
+            let (u, density) = Self.uniforms(Self.screenCanvas(), w, h)
+            densities.insert(density)
+            #expect(abs(Self.deepestAt(u) - 4.7) < 0.01, "\(w) × \(h) at density \(density): \(Self.deepestAt(u))")
+        }
+        #expect(densities == [1, 1.5])
+    }
+
+    /// A screen canvas without rows has no height to deepen over; its water deepens as a strip's does.
+    @Test func aScreenCanvasWithoutRowsKeepsTodaysWater() {
+        let (u, _) = Self.uniforms(Self.screenCanvas(rows: 0), 1512, 982)
+        #expect(abs(Self.deepestAt(u) - 0.88 / 0.36) < 1e-6)
+    }
 
     @Test func moreWindGivesLivelierWaterWithinTheThemesBounds() {
         let f = [GlyphFollows(of: .wind, param: "live", from: 0.4, to: 0.6, low: 2, high: 12)]

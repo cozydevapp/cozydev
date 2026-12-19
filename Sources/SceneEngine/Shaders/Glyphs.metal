@@ -71,11 +71,14 @@ struct GlyphWavesField {
                        // s, w: its speed in units a second
     float4 rings2;     // x: its wavelength in units, y: its strength, 0 for no drops; z: the seconds into the slots'
                        // period, w: the whole periods before it, folded to 24 bits
-    float4 cells;      // x: strip widths a row, y: strip widths a unit (3 of the theme's points)
+    float4 cells;      // x: strip widths a row, y: strip widths a unit (3 of the theme's points), z: the depth's
+                       // slope factor (GlyphFields.waves), 1 on a strip
 };
 
-static inline float glyphWaterDepth(float2 p) {
-    return clamp(0.12 + 0.36 * p.y + 0.12 * sin(p.x * 3.1 + 1.2) * sin(p.y * 2.3 + 0.4), 0.0, 1.0);
+// The water's depth at `p`, 0 shallow and 1 deep: it deepens down the canvas, by `slope` times a strip's slope, so a
+// screen canvas is deepest at its bottom edge. A slope of 1 is a strip's depth, the same float as before the factor.
+static inline float glyphWaterDepth(float2 p, float slope) {
+    return clamp(0.12 + 0.36 * slope * p.y + 0.12 * sin(p.x * 3.1 + 1.2) * sin(p.y * 2.3 + 0.4), 0.0, 1.0);
 }
 
 // The rings of falling drops at a place `pc`, in units (3 of the theme's points) from the strip's left edge and the
@@ -133,7 +136,7 @@ static inline float glyphWaterLight(float2 cell, float2 p, constant GlyphWavesFi
     // The drops' rings, in units; a field without drops passes them by here and is lit as before.
     if (w.rings2.y > 0.0) g += glyphRings(p / w.cells.y, w);
     float s = g.x * -0.6 + g.y * -0.8;
-    float shal = 1.0 - glyphWaterDepth(p);
+    float shal = 1.0 - glyphWaterDepth(p, w.cells.z);
     float xw = p.x + 0.12 * sin(p.y * 5.1 + w.caustic.x), yw = p.y + 0.12 * cos(p.x * 4.3 - w.caustic.y);
     float f = sin(xw * 9.7 + yw * 6.1 + w.caustic.z) + sin(-xw * 7.9 + yw * 11.3 - w.caustic.w + 1.3)
         + sin(xw * 5.6 - yw * 8.8 + w.caustic.y + 2.1);
@@ -156,7 +159,7 @@ fragment GlyphCells glyph_waves_fragment(GlyphFullOut in [[stage_in]], constant 
     float2 cell = floor(in.position.xy);
     float2 p = float2(w.place.x + (cell.x + 0.5) * w.place.y, w.place.z + (cell.y + 0.5) * w.cells.x);
     float light = glyphWaterLight(cell, p, w);
-    float d = glyphWaterDepth(p);
+    float d = glyphWaterDepth(p, w.cells.z);
     float3 shallow = glyphInk(inks, w.inks.x), middle = glyphInk(inks, w.inks.y), deep = glyphInk(inks, w.inks.z);
     float3 colour = d < 0.5 ? mix(shallow, middle, d * 2.0) : mix(middle, deep, d * 2.0 - 1.0);
     float k = 0.85 + 1.25 * light, glint = max(0.0, light - 0.62) * 1.1;

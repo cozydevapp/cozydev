@@ -81,6 +81,7 @@ public enum GlyphFields {
     /// its seconds times its liveliness summed as they passed (so a change of `live` changes the pace, not the place).
     /// On a screen canvas (`canvas`'s form) the water and its sparks are laid from the canvas's left edge, as its rows
     /// are from its top, so they keep to the motifs however wide the view; a strip's keep to the window's right edge.
+    /// The water deepens down a screen canvas's whole height, and down a strip's as it always has.
     static func waves(
         _ field: GlyphWaves, flow: Double, tick: Int, grid: GlyphGrid, canvas: GlyphCanvas? = nil,
         into u: inout [SIMD4<Float>]
@@ -121,9 +122,15 @@ public enum GlyphFields {
             Float(rightmost))
         u[base + 3] = SIMD4(Float(field.shallow), Float(field.middle), Float(field.deep), Float(field.glint))
         (u[base + 4], u[base + 5]) = rings(field.drops, tick: tick)
-        // A row's height in strip widths, which a cell that is not square has of its own, and the drops' unit, 3 of the
-        // theme's points, which their speed and wavelength are counted in.
-        u[base + 6] = SIMD4(Float(grid.cellHeight / strip), Float(GlyphGrid.unit / strip), 0, 0)
+        // The water deepens down the canvas: on a strip it is deepest 0.88 / 0.36 strip widths down, about 590 pt, and on
+        // a screen canvas at its bottom edge, so the light fades over the whole screen and not in a line at the lotus.
+        // The factor scales the depth's slope (`glyphWaterDepth`); it is exactly 1 on a strip and on a screen canvas
+        // with no height, so they deepen as before.
+        let height = screen ? Double(canvas.map { $0.rows(at: grid.fit.density) } ?? 0) * grid.cellHeight / strip : 0
+        let slope = height.isFinite && height > 0 ? (0.88 / 0.36) / height : 1
+        // A row's height in strip widths, which a cell that is not square has of its own, the drops' unit, 3 of the
+        // theme's points, which their speed and wavelength are counted in, and the depth's slope factor.
+        u[base + 6] = SIMD4(Float(grid.cellHeight / strip), Float(GlyphGrid.unit / strip), Float(slope), 0)
     }
 
     // MARK: tone@1
