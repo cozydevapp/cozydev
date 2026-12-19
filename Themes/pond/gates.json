@@ -23,5 +23,17 @@
    "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1", "COZYDEV_MENU": "toggleFullScreen:"}},
   {"name": "pond-light", "about": "the pond by day in light motion from 3 s",
    "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "remote": ["3:motion light"],
-   "from": 5, "seconds": 8, "end": 15, "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}}
+   "from": 5, "seconds": 8, "end": 15, "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-screen-background", "about": "the pond's screen form by day as the background on every screen, no terminal window",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background all", "3:close now"], "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-screen-full", "about": "the pond's screen form by day in a window of its own over the full screen, no text: the terminal window closed",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface window full", "3:close now"], "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-screen-background-rain", "about": "the pond's screen form by day in rain (weather code 63) as the background on every screen, no terminal window",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "63,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background all", "3:close now"], "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-screen-asking", "about": "the pond's screen form by day as the background, asking from 3 s: the lotus lit and the dragonfly on it",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background all", "3:close now", "3:signal asking"], "env": {"COZYDEV_DEV": "1"}}
 ]
