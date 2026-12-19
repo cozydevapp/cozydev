@@ -425,9 +425,10 @@ import Testing
     }
 
     @Test func aFilmWithARegionWritesTheRegionBesideTheWholeFrame() throws {
-        // Two layers apart on the canvas: the film cut to the first is its box of each whole frame, pixel for pixel.
+        // A swimmer that moves a column a tick, and a stone apart from it: the film cut to the swimmer is one box for
+        // the whole span, the union of its boxes, so it moves within the frame rather than being held at its corner.
         let body = """
-            g.still("a", (f) => { for (let c = 2; c <= 6; c++) for (let r = 12; r <= 14; r++) f.put(c, r, {mark: "dot", ink: white}); });
+            g.loop("a", {seconds: 3 / 24, every: 1}, (f, k) => { for (let r = 12; r <= 14; r++) f.put(2 + 3 * k, r, {mark: "dot", ink: white}); });
               g.still("b", (f) => { for (let r = 3; r <= 5; r++) f.put(16, r, {mark: "dot", ink: white}); });
             """
         let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: body)
@@ -442,18 +443,29 @@ import Testing
         #expect(result.error == nil, "\(result.error ?? "")")
         let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 0...2)
         let options = try GlyphMomentRun(moment: moment, theme: theme, size: nil, textRight: nil).options
+        let boxes = try (0...2).map {
+            try GlyphShot.rect("layer:a", theme: theme, options: options, tick: $0, scale: GlyphShot.scale)
+        }
+        // The swimmer's box moves, so a box a tick would differ from the union.
+        #expect(Set(boxes.map(\.x)).count > 1, "\(boxes)")
+        let union = boxes.dropFirst().reduce(boxes[0]) { u, b in
+            let x = min(u.x, b.x), y = min(u.y, b.y)
+            return PixelRect(x: x, y: y, w: max(u.x + u.w, b.x + b.w) - x, h: max(u.y + u.h, b.y + b.h) - y)
+        }
         let folderOut = out.appendingPathComponent("cut")
         for tick in 0...2 {
-            let box = try GlyphShot.rect("layer:a", theme: theme, options: options, tick: tick, scale: GlyphShot.scale)
             let whole = try Reference.load(folderOut.appendingPathComponent("tick-\(tick).png"))
-            #expect(box.w < whole.width && box.h < whole.height, "\(box)")
+            #expect(union.w < whole.width && union.h < whole.height, "\(union)")
             let cutFile = folderOut.appendingPathComponent("region/tick-\(tick).png")
             #expect(FileManager.default.fileExists(atPath: cutFile.path), "tick \(tick): \(result.pictures.map(\.path))")
             guard FileManager.default.fileExists(atPath: cutFile.path) else { continue }
             let cut = try Reference.load(cutFile)
-            #expect(cut.width == box.w && cut.height == box.h, "tick \(tick): \(cut.width) × \(cut.height), box \(box)")
-            #expect(cut.rgb == whole.cropped(box).rgb, "tick \(tick)")
-            #expect(result.pictures.contains { $0.path == cutFile.path && $0.rect == box })
+            #expect(cut.width == union.w && cut.height == union.h, "tick \(tick): \(cut.width) × \(cut.height), union \(union)")
+            #expect(cut.rgb == whole.cropped(union).rgb, "tick \(tick)")
+            let picture = try #require(result.pictures.first { $0.path == cutFile.path })
+            #expect(picture.kind == "film-region" && picture.rect == union, "\(picture)")
         }
+        // The whole frames stay the film's own kind, one a tick.
+        #expect(result.pictures.filter { $0.kind == "film" }.count == 3)
     }
 }

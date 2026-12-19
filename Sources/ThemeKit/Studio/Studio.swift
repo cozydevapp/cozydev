@@ -33,7 +33,8 @@ public struct StudioOutput {
 /// A picture a command wrote.
 public struct Picture: Codable, Equatable {
     public var path: String
-    /// "whole", "zoom", "sheet", "strip", "slice", "map", "clip", "outline", "pair", "mask", "board" or "sibling".
+    /// "whole", "zoom", "sheet", "strip", "slice", "map", "clip", "film", "film-region", "outline", "pair", "mask", "board" or
+    /// "sibling".
     public var kind: String
     public var moment: String
     public var ticks: [Int]

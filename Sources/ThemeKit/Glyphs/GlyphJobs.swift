@@ -508,7 +508,17 @@ public enum GlyphJobs {
         case .film(let from, let to, let every):
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             var written = 0
-            for tick in GlyphFilm(from: from, to: to, every: every ?? 1).shown {
+            let shown = GlyphFilm(from: from, to: to, every: every ?? 1).shown
+            // With a region the film is also cut to it: one box for the whole span, the union of the region's box over
+            // the shown ticks, so what moves moves within the frame and the frames stack into a film.
+            var cutBox: PixelRect?
+            if job.region != nil {
+                for tick in shown {
+                    let box = try rect(tick)
+                    cutBox = cutBox.map { $0.union(box) } ?? box
+                }
+            }
+            for tick in shown {
                 do {
                     let image = try run.frame(tick, renderer: renderer)
                     let file = folder.appendingPathComponent("tick-\(tick).png")
@@ -517,13 +527,11 @@ public enum GlyphJobs {
                     result.pictures.append(Picture(
                         path: file.path, kind: "film", moment: moment.name, ticks: [tick], hiddenTicks: [], rect: nil,
                         scale: 1, staged: false, line: "tick \(tick) of the film, two pixels a point"))
-                    // With a region the film is also cut to it, tick by tick (a loop's layer box moves with its frame).
-                    if job.region != nil {
-                        let box = try rect(tick)
+                    if let box = cutBox {
                         let cut = folder.appendingPathComponent("region/tick-\(tick).png")
                         try whole.cropped(box).write(cut)
                         result.pictures.append(Picture(
-                            path: cut.path, kind: "film", moment: moment.name, ticks: [tick], hiddenTicks: [], rect: box,
+                            path: cut.path, kind: "film-region", moment: moment.name, ticks: [tick], hiddenTicks: [], rect: box,
                             scale: 1, staged: false,
                             line: "tick \(tick) of the film, the region \(region) at \(box), two pixels a point"))
                     }
