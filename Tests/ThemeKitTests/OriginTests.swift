@@ -89,4 +89,22 @@ import Testing
         #expect(given.line.hasPrefix("engine "))
         #expect(given.line.hasSuffix("a scene file given, nothing baked"))
     }
+
+    /// A glyph command's origin names no scene file, and says after the engine what its bakes' runs did; through MCP
+    /// the origin's line is all of the JSON a caller is shown first.
+    @Test func aGlyphCommandsOriginSaysWhatItsRunsDid() throws {
+        var origin = Origin(checkout: "cozydev", commit: "16cc7e7", changed: false, scenes: [])
+        origin.glyph = "runs: 2, from the cache 2, run 0 (0.3 s)"
+        #expect(origin.line == "engine cozydev @ 16cc7e7; runs: 2, from the cache 2, run 0 (0.3 s)")
+        let merged = origin.merged(into: "{}")
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(merged.utf8)) as? [String: Any])
+        #expect((object["origin"] as? [String: Any])?["line"] as? String == origin.line)
+    }
+
+    /// A scene file a bake wrote with every run from the cache is said so, not as baked, though it is new: nothing ran.
+    @Test func aSceneWhoseRunsAllCameFromTheCacheIsSaidFetched() {
+        let one = Origin(checkout: "cozydev", commit: nil, changed: false, scenes: [Origin.Scene(file: "/t/a.glyphs", bake: .fetched)])
+        #expect(one.line == "engine cozydev (not in git); wrote /t/a.glyphs from the run cache")
+        #expect(one.baked == "/t/a.glyphs")
+    }
 }

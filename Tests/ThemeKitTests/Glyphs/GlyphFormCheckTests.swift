@@ -111,9 +111,10 @@ import Testing
         #expect(fails.allSatisfy { $0.detail.hasPrefix("screen: ") && $0.detail.contains("round") }, "\(fails)")
     }
 
-    /// `cozydev-theme check Samples/caps-1` on main (b764c75), a theme of the strip alone.
+    /// `cozydev-theme check Samples/caps-1` on main (b764c75), a theme of the strip alone; the file cap since said in
+    /// bytes and MiB (fix pass 4).
     static let capsOneOnMain = """
-        INFO budget: file bytes 182492 of 6291456
+        INFO budget: file bytes 182 492 B (0.2 MiB) of 6 291 456 B (6.0 MiB)
         INFO budget: head bytes 3817 of 1048576
         INFO budget: decoded bytes 440540 of 16777216
         INFO budget: cells a frame 8000 of 8000

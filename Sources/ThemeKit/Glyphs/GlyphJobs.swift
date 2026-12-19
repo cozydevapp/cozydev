@@ -286,6 +286,10 @@ public enum GlyphJobs {
                     theme = try bake(
                         folder, set.values, union(group.map(\.ticks)), wanted, screenWanted,
                         built.map { [$0.form] } ?? set.order)
+                } catch let busy as GlyphRunCache.Busy {
+                    // Another process bakes these runs, and the caller would not wait: no job is drawn, and the
+                    // caller is told who bakes, as a bake of its own is.
+                    throw busy
                 } catch {
                     for job in group { results[job.job.name]!.error = said(error) }
                     pending.removeAll { job in group.contains { $0.job.name == job.job.name } }

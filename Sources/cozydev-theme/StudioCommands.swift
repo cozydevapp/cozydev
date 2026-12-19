@@ -5,9 +5,9 @@ import ThemeKit
 // The studio's commands: each reads its arguments, calls Studio's function, prints its text (or its JSON with
 // --json) and exits with its code.
 
-/// The output printed as asked, its origin first, then the exit.
+/// The output printed as asked, its origin first (with what its glyph runs did), then the exit.
 func finish(_ output: StudioOutput, json: Bool) -> Never {
-    let shown = output.printout(json: json)
+    let shown = withRuns(output).printout(json: json)
     if !shown.isEmpty { print(shown) }
     exit(output.exit)
 }
@@ -96,7 +96,7 @@ func runMoments(_ arguments: [String]) -> Never {
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
-            fail("moments: \(error)", code: 1)
+            failRun(error, "moments")
         }
     }
     do {
@@ -150,7 +150,7 @@ func runEvents(_ arguments: [String]) -> Never {
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
-            fail("events: \(error)", code: 1)
+            failRun(error, "events")
         }
     }
     guard let at else { fail("events: --at <2026-10-26T13:00> is missing", code: 2) }
@@ -544,7 +544,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
-            fail("\(command): \(error)", code: 1)
+            failRun(error, command)
         }
     }
     if tick != nil { fail("look: --tick goes with --moment; a shot's moment is --time", code: 2) }
@@ -572,7 +572,7 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
     } catch let error as BakeError {
         failBake(error, budget: .glyphs)
     } catch {
-        fail("\(command): \(error)", code: 1)
+        failRun(error, command)
     }
 }
 
@@ -625,7 +625,7 @@ func runJobs(_ arguments: [String]) -> Never {
     } catch let error as BakeError {
         failBake(error, budget: .glyphs)
     } catch {
-        fail("jobs: \(error)", code: 1)
+        failRun(error, "jobs")
     }
 }
 
@@ -696,7 +696,7 @@ func runStage(_ arguments: [String]) -> Never {
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
-            fail("stage: \(error)", code: 1)
+            failRun(error, "stage")
         }
     }
     do {
@@ -912,7 +912,7 @@ func runWhat(_ arguments: [String]) -> Never {
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
         } catch {
-            fail("what: \(error)", code: 1)
+            failRun(error, "what")
         }
     }
     do {
@@ -1144,6 +1144,6 @@ func runApp(_ arguments: [String]) -> Never {
     } catch let error as BakeError {
         failBake(error, budget: JSBudget())
     } catch {
-        fail("app \(verb): \(error)", code: 1)
+        failRun(error, "app \(verb)")
     }
 }

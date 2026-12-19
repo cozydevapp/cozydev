@@ -94,6 +94,7 @@ func failMissing() -> Never {
 /// A bake that failed, said as the bake says it, and the exit. On a run past its time the run's thread may still
 /// be inside a built-in that never polls; exiting ends it.
 func failBake(_ error: Error, budget: JSBudget) -> Never {
+    if error is GlyphRunCache.Busy { failRun(error, currentCommand ?? "bake") }
     fail(Bake.messages(for: error, budget: budget).joined(separator: "\n"), code: 1)
 }
 
@@ -108,7 +109,15 @@ func repositoryOrFail(_ command: String) -> URL {
     do { return try ToolHome.current.checkout(for: command) } catch { fail("\(error)", code: 1) }
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
+// --fresh and --no-wait, which every command that may bake a glyph theme takes (and measure and diff, which ignore
+// them), are read here wherever they stand, and the command's own parsing never sees them.
+let given = Array(CommandLine.arguments.dropFirst())
+let takesRunFlags = given.first.map(runCacheFlagCommands.contains) ?? false
+if takesRunFlags {
+    runCacheFresh = given.contains("--fresh")
+    runCacheNoWait = given.contains("--no-wait")
+}
+let arguments = takesRunFlags ? given.filter { $0 != "--fresh" && $0 != "--no-wait" } : given
 guard let command = arguments.first else { fail("cozydev-theme: no command given", code: 2) }
 currentCommand = command
 refusalsAreJSON = commandsWithJSON.contains(command) && arguments.contains("--json")
@@ -133,209 +142,229 @@ case "help":
     default: fail("help: no command called \(Printable.name(arguments.dropFirst().joined(separator: " ")))", code: 2, command: "help")
     }
 case "bake":
-    var rest = Array(arguments.dropFirst())
-    guard let folderName = rest.first, !folderName.hasPrefix("--") else { failMissing() }
-    rest.removeFirst()
-    // A glyph theme bakes under its own budget, which --seconds changes as it changes a scene's.
-    var budget = bakeBudget(folderName)
-    var values: [String: String] = [:]
-    var out: URL?
-    var densities: [Double]?
-    var forms: [GlyphForm]?, formsGiven = false
-    while !rest.isEmpty {
-        let flag = rest.removeFirst()
-        guard let argument = rest.first else { fail("bake: \(flag) takes a value", code: 2) }
+    withRunCache {
+        var rest = Array(arguments.dropFirst())
+        guard let folderName = rest.first, !folderName.hasPrefix("--") else { failMissing() }
         rest.removeFirst()
-        switch flag {
-        case "--seconds":
-            guard let seconds = Double(argument), seconds.isFinite, seconds > 0 else {
-                fail("bake: --seconds takes a number of seconds above 0", code: 2)
+        // A glyph theme bakes under its own budget, which --seconds changes as it changes a scene's.
+        var budget = bakeBudget(folderName)
+        var values: [String: String] = [:]
+        var out: URL?
+        var densities: [Double]?
+        var forms: [GlyphForm]?, formsGiven = false
+        while !rest.isEmpty {
+            let flag = rest.removeFirst()
+            guard let argument = rest.first else { fail("bake: \(flag) takes a value", code: 2) }
+            rest.removeFirst()
+            switch flag {
+            case "--seconds":
+                guard let seconds = Double(argument), seconds.isFinite, seconds > 0 else {
+                    fail("bake: --seconds takes a number of seconds above 0", code: 2)
+                }
+                budget.seconds = seconds
+            case "--value":
+                do {
+                    let (name, raw) = try ThemeValue.parse(argument)
+                    guard values[name] == nil else { fail("bake: --value \(name) is given twice", code: 2) }
+                    values[name] = raw
+                } catch let error as ThemeValueError {
+                    fail("bake: --value: \(error)", code: 2)
+                } catch {
+                    fail("bake: --value: \(error)", code: 2)
+                }
+            case "--out":
+                out = URL(fileURLWithPath: argument)
+            case "--densities":
+                do {
+                    densities = try GlyphBake.densities(argument)
+                } catch {
+                    fail("bake: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
+                }
+            case "--forms":
+                do {
+                    forms = try GlyphBake.forms(argument)
+                    formsGiven = true
+                } catch {
+                    fail("bake: --forms is strip, screen or all", code: 2)
+                }
+            default:
+                failMissing()
             }
-            budget.seconds = seconds
-        case "--value":
-            do {
-                let (name, raw) = try ThemeValue.parse(argument)
-                guard values[name] == nil else { fail("bake: --value \(name) is given twice", code: 2) }
-                values[name] = raw
-            } catch let error as ThemeValueError {
-                fail("bake: --value: \(error)", code: 2)
-            } catch {
-                fail("bake: --value: \(error)", code: 2)
-            }
-        case "--out":
-            out = URL(fileURLWithPath: argument)
-        case "--densities":
-            do {
-                densities = try GlyphBake.densities(argument)
-            } catch {
-                fail("bake: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
-            }
-        case "--forms":
-            do {
-                forms = try GlyphBake.forms(argument)
-                formsGiven = true
-            } catch {
-                fail("bake: --forms is strip, screen or all", code: 2)
-            }
-        default:
-            failMissing()
         }
-    }
-    let folder = URL(fileURLWithPath: folderName)
-    if densities != nil, !GlyphBake.isGlyphs(folder: folder) {
-        fail("bake: --densities is for a glyph theme", code: 2)
-    }
-    if formsGiven, !GlyphBake.isGlyphs(folder: folder) {
-        fail("bake: --forms is for a glyph theme", code: 2)
-    }
-    do {
-        let report = try Bake.bake(
-            folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms)
-        print("bake: wrote \(report.outputPath)")
-        if report.listed.count > 1 {
-            print("bake: densities \(report.densities.map(GlyphFile.word).joined(separator: ", ")) of "
-                + report.listed.map(GlyphFile.word).joined(separator: ", "))
+        let folder = URL(fileURLWithPath: folderName)
+        if densities != nil, !GlyphBake.isGlyphs(folder: folder) {
+            fail("bake: --densities is for a glyph theme", code: 2)
         }
-        print("bake: \(report.bytes) bytes, \(report.ticks) of \(budget.interruptTicks) ticks, heap peak \(report.heapPeak) of \(budget.heapBytes) bytes")
-        if let caps = CapUses.line(report.caps) { print("bake: \(caps)") }
-    } catch {
-        failBake(error, budget: budget)
+        if formsGiven, !GlyphBake.isGlyphs(folder: folder) {
+            fail("bake: --forms is for a glyph theme", code: 2)
+        }
+        do {
+            let report = try Bake.bake(
+                folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms)
+            print("bake: wrote \(report.outputPath)")
+            if report.listed.count > 1 {
+                print("bake: densities \(report.densities.map(GlyphFile.word).joined(separator: ", ")) of "
+                    + report.listed.map(GlyphFile.word).joined(separator: ", "))
+            }
+            if let nearest = RunCacheLine.nearest(report.runs) {
+                // A glyph bake's runs each have a budget of their own, scaled for their density and form: the run
+                // nearest its own is said, then what the runs did.
+                print("bake: \(report.bytes) bytes, \(RunCacheLine.budget(nearest)), heap peak \(report.heapPeak) of \(budget.heapBytes) bytes")
+                print("bake: " + RunCacheLine.runs(report.runs, seconds: Date().timeIntervalSince(runsBegan)))
+            } else {
+                print("bake: \(report.bytes) bytes, \(report.ticks) of \(budget.interruptTicks) ticks, heap peak \(report.heapPeak) of \(budget.heapBytes) bytes")
+            }
+            if let caps = CapUses.line(report.caps) { print("bake: \(caps)") }
+        } catch {
+            failBake(error, budget: budget)
+        }
     }
 case "shot", "sheet":
-    // The scene, then --out and its value anywhere among the shot's own flags.
-    var rest = Array(arguments.dropFirst())
-    guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
-    rest.removeFirst()
-    guard let at = rest.firstIndex(of: "--out"), at + 1 < rest.count else {
-        fail("\(command): --out is missing", code: 2)
-    }
-    let out = URL(fileURLWithPath: rest[at + 1])
-    rest.removeSubrange(at...(at + 1))
-    do {
-        if command == "shot" {
-            // A glyph theme's shot takes --signals-at, the second its signals arrive, beside the shot's flags.
-            let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
-            var signalsAt = 0.0
-            if glyphs, let at = rest.firstIndex(of: "--signals-at") {
-                guard at + 1 < rest.count, let value = Double(rest[at + 1]), value.isFinite, value >= 0 else {
-                    fail("shot: --signals-at takes seconds from 0", code: 2)
-                }
-                signalsAt = value
-                rest.removeSubrange(at...(at + 1))
-            }
-            // A glyph theme's shot takes its values, and a film: one PNG a tick into the folder --out names.
-            var values: [String: String] = [:]
-            while let at = rest.firstIndex(of: "--value") {
-                guard glyphs else { fail("shot: --value is a glyph theme's; bake a scene's folder with it first", code: 2) }
-                guard at + 1 < rest.count, !rest[at + 1].hasPrefix("--") else { fail("shot: --value takes a value", code: 2) }
-                addValue(rest[at + 1], to: &values, "--value", "shot")
-                rest.removeSubrange(at...(at + 1))
-            }
-            let film = try GlyphFilm.take(from: &rest)
-            if !glyphs, film != nil { fail("shot: --film is a glyph theme's", code: 2) }
-            let options = try ShotOptions.parse(rest)
-            // A scene is drawn as a Retina screen shows it: only a glyph theme's shot takes another screen.
-            if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
-            if !glyphs, rest.contains("--form") { fail("shot: --form is a glyph theme's; a scene has no forms", code: 2) }
-            if let film {
-                // One bake for the whole film, said once with how the window is drawn.
-                try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
-                let filmed = try GlyphShot.film(
-                    folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film, values: values
-                ) { tick, png in try png.write(to: out.appendingPathComponent("tick-\(tick).png"), options: .atomic) }
-                let frames = "\(filmed.frames) frame\(filmed.frames == 1 ? "" : "s")"
-                let bakes = "\(filmed.bakes) bake\(filmed.bakes == 1 ? "" : "s")"
-                print("shot: wrote \(frames) in \(out.path) (\(filmed.said); \(bakes))")
-                exit(0)
-            }
-            // A glyph theme's shot says how its window is drawn: its scale, its density and its text's edge.
-            let (png, said) = glyphs
-                ? try GlyphShot.png(
-                    folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, values: values)
-                : (try Shot.png(scene: URL(fileURLWithPath: scene), options: options), nil)
-            // An atomic write makes no folder, so the one the picture lies in is made first.
-            try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try png.write(to: out, options: .atomic)
-            print("shot: wrote \(out.path)" + (said.map { " (\($0))" } ?? ""))
-        } else {
-            guard rest.isEmpty else { fail("sheet: takes only --out, not \(rest.joined(separator: " "))", code: 2) }
-            let names = try ContactSheet.make(scene: URL(fileURLWithPath: scene), into: out)
-            print("sheet: wrote \(names.count) frames and contact.png in \(out.path)")
+    withRunCache {
+        // The scene, then --out and its value anywhere among the shot's own flags.
+        var rest = Array(arguments.dropFirst())
+        guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
+        rest.removeFirst()
+        guard let at = rest.firstIndex(of: "--out"), at + 1 < rest.count else {
+            fail("\(command): --out is missing", code: 2)
         }
-    } catch let error as ShotOptionsError {
-        fail("\(command): \(error.message)", code: 2)
-    } catch let error as BakeError {
-        failBake(error, budget: bakeBudget(scene))
-    } catch {
-        fail("\(command): \(error)", code: 1)
+        let out = URL(fileURLWithPath: rest[at + 1])
+        rest.removeSubrange(at...(at + 1))
+        do {
+            if command == "shot" {
+                // A glyph theme's shot takes --signals-at, the second its signals arrive, beside the shot's flags.
+                let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+                var signalsAt = 0.0
+                if glyphs, let at = rest.firstIndex(of: "--signals-at") {
+                    guard at + 1 < rest.count, let value = Double(rest[at + 1]), value.isFinite, value >= 0 else {
+                        fail("shot: --signals-at takes seconds from 0", code: 2)
+                    }
+                    signalsAt = value
+                    rest.removeSubrange(at...(at + 1))
+                }
+                // A glyph theme's shot takes its values, and a film: one PNG a tick into the folder --out names.
+                var values: [String: String] = [:]
+                while let at = rest.firstIndex(of: "--value") {
+                    guard glyphs else { fail("shot: --value is a glyph theme's; bake a scene's folder with it first", code: 2) }
+                    guard at + 1 < rest.count, !rest[at + 1].hasPrefix("--") else { fail("shot: --value takes a value", code: 2) }
+                    addValue(rest[at + 1], to: &values, "--value", "shot")
+                    rest.removeSubrange(at...(at + 1))
+                }
+                let film = try GlyphFilm.take(from: &rest)
+                if !glyphs, film != nil { fail("shot: --film is a glyph theme's", code: 2) }
+                let options = try ShotOptions.parse(rest)
+                // A scene is drawn as a Retina screen shows it: only a glyph theme's shot takes another screen.
+                if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
+                if !glyphs, rest.contains("--form") { fail("shot: --form is a glyph theme's; a scene has no forms", code: 2) }
+                if let film {
+                    // One bake for the whole film, said once with how the window is drawn.
+                    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+                    let filmed = try GlyphShot.film(
+                        folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film, values: values
+                    ) { tick, png in try png.write(to: out.appendingPathComponent("tick-\(tick).png"), options: .atomic) }
+                    let frames = "\(filmed.frames) frame\(filmed.frames == 1 ? "" : "s")"
+                    let bakes = "\(filmed.bakes) bake\(filmed.bakes == 1 ? "" : "s")"
+                    print("shot: wrote \(frames) in \(out.path) (\(filmed.said); \(bakes))")
+                    if let runs = runsLine() { print("shot: " + runs) }
+                    exit(0)
+                }
+                // A glyph theme's shot says how its window is drawn: its scale, its density and its text's edge.
+                let (png, said) = glyphs
+                    ? try GlyphShot.png(
+                        folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, values: values)
+                    : (try Shot.png(scene: URL(fileURLWithPath: scene), options: options), nil)
+                // An atomic write makes no folder, so the one the picture lies in is made first.
+                try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try png.write(to: out, options: .atomic)
+                print("shot: wrote \(out.path)" + (said.map { " (\($0))" } ?? ""))
+                if let runs = runsLine() { print("shot: " + runs) }
+            } else {
+                guard rest.isEmpty else { fail("sheet: takes only --out, not \(rest.joined(separator: " "))", code: 2) }
+                let names = try ContactSheet.make(scene: URL(fileURLWithPath: scene), into: out)
+                print("sheet: wrote \(names.count) frames and contact.png in \(out.path)")
+            }
+        } catch let error as ShotOptionsError {
+            fail("\(command): \(error.message)", code: 2)
+        } catch let error as BakeError {
+            failBake(error, budget: bakeBudget(scene))
+        } catch {
+            failRun(error, command)
+        }
     }
 case "check":
-    // The origin's line (whose engine checked, and what the bake did), one line a finding, then "clean" when none is
-    // a fail or a warn: the notes are told either way. With --out, the same lines are written to the file too.
-    var rest = Array(arguments.dropFirst())
-    guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
-    rest.removeFirst()
-    var only: [String]?, out: URL?, moments: URL?
-    var values: [String: String] = [:]
-    var densities: [Double]?, densitiesGiven = false
-    var forms: [GlyphForm]?, formsGiven = false
-    while !rest.isEmpty {
-        let flag = rest.removeFirst()
-        guard let value = rest.first, !value.hasPrefix("--") else { fail("check: \(flag) takes a value", code: 2) }
+    withRunCache {
+        // The origin's line (whose engine checked, and what the bake did), one line a finding, then "clean" when none is
+        // a fail or a warn: the notes are told either way. With --out, the same lines are written to the file too.
+        var rest = Array(arguments.dropFirst())
+        guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
         rest.removeFirst()
-        switch flag {
-        case "--moment":
-            guard only == nil else { fail("check: --moment is given twice; name them as a,b", code: 2) }
-            let names = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-            guard !names.contains(where: \.isEmpty) else { fail("check: --moment takes names as a,b, not \(value)", code: 2) }
-            only = names
-        case "--moments": moments = URL(fileURLWithPath: value)
-        case "--value": addValue(value, to: &values, flag, "check")
-        case "--out": out = URL(fileURLWithPath: value)
-        case "--densities":
-            do {
-                densities = try GlyphBake.densities(value)
-                densitiesGiven = true
-            } catch {
-                fail("check: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
-            }
-        case "--forms":
-            do {
-                forms = try GlyphBake.forms(value)
-                formsGiven = true
-            } catch {
-                fail("check: --forms is strip, screen or all", code: 2)
-            }
-        default: fail("check: takes --moment, --moments, --value, --densities, --forms and --out, not \(flag)", code: 2)
-        }
-    }
-    // A glyph theme's rules are GlyphCheck's: --moment and --moments choose which of its moments the `moments` rule runs.
-    let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
-    if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
-    if formsGiven, !glyphs { fail("check: --forms is for a glyph theme", code: 2) }
-    do {
-        var origin: Origin?
-        let findings = glyphs
-            ? try GlyphCheck.run(
-                folder: URL(fileURLWithPath: scene), densities: densities, forms: forms, values: values, moments: moments,
-                momentNames: only)
-            : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
-        var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
-        if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }
-        let printout = lines.map { $0 + "\n" }.joined()
-        print(printout, terminator: "")
-        if let out {
-            do {
-                try Data(printout.utf8).write(to: out, options: .atomic)
-            } catch {
-                fail("check: --out \(Printable.quoted(out.path)) cannot be written: \(error.localizedDescription)", code: 1)
+        var only: [String]?, out: URL?, moments: URL?
+        var values: [String: String] = [:]
+        var densities: [Double]?, densitiesGiven = false
+        var forms: [GlyphForm]?, formsGiven = false
+        while !rest.isEmpty {
+            let flag = rest.removeFirst()
+            guard let value = rest.first, !value.hasPrefix("--") else { fail("check: \(flag) takes a value", code: 2) }
+            rest.removeFirst()
+            switch flag {
+            case "--moment":
+                guard only == nil else { fail("check: --moment is given twice; name them as a,b", code: 2) }
+                let names = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                guard !names.contains(where: \.isEmpty) else { fail("check: --moment takes names as a,b, not \(value)", code: 2) }
+                only = names
+            case "--moments": moments = URL(fileURLWithPath: value)
+            case "--value": addValue(value, to: &values, flag, "check")
+            case "--out": out = URL(fileURLWithPath: value)
+            case "--densities":
+                do {
+                    densities = try GlyphBake.densities(value)
+                    densitiesGiven = true
+                } catch {
+                    fail("check: --densities is all or a list of densities split by commas, like 1,1.5", code: 2)
+                }
+            case "--forms":
+                do {
+                    forms = try GlyphBake.forms(value)
+                    formsGiven = true
+                } catch {
+                    fail("check: --forms is strip, screen or all", code: 2)
+                }
+            default: fail("check: takes --moment, --moments, --value, --densities, --forms and --out, not \(flag)", code: 2)
             }
         }
-        if Check.fails(findings) { exit(1) }
-    } catch let error as BakeError {
-        failBake(error, budget: bakeBudget(scene))
-    } catch {
-        fail("check: \(error)", code: 1)
+        // A glyph theme's rules are GlyphCheck's: --moment and --moments choose which of its moments the `moments` rule runs.
+        let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+        if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
+        if formsGiven, !glyphs { fail("check: --forms is for a glyph theme", code: 2) }
+        do {
+            var origin: Origin?
+            let findings = glyphs
+                ? try GlyphCheck.run(
+                    folder: URL(fileURLWithPath: scene), densities: densities, forms: forms, values: values, moments: moments,
+                    momentNames: only)
+                : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
+            // A glyph theme's check names no scene file; its origin says whose engine checked and what its runs did.
+            if glyphs, let runs = runsLine() {
+                origin = Origin(scenes: [])
+                origin?.glyph = runs
+            }
+            var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
+            if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }
+            let printout = lines.map { $0 + "\n" }.joined()
+            print(printout, terminator: "")
+            if let out {
+                do {
+                    try Data(printout.utf8).write(to: out, options: .atomic)
+                } catch {
+                    fail("check: --out \(Printable.quoted(out.path)) cannot be written: \(error.localizedDescription)", code: 1)
+                }
+            }
+            if Check.fails(findings) { exit(1) }
+        } catch let error as BakeError {
+            failBake(error, budget: bakeBudget(scene))
+        } catch {
+            failRun(error, "check")
+        }
     }
 case "reference":
     // The theme's reference frames (ruling R42): each moment in <folder>/reference/moments.json drawn again and
@@ -917,19 +946,19 @@ case "values":
 case "value":
     runValue(Array(arguments.dropFirst()))
 case "what":
-    runWhat(Array(arguments.dropFirst()))
+    withRunCache { runWhat(Array(arguments.dropFirst())) }
 case "moments":
-    runMoments(Array(arguments.dropFirst()))
+    withRunCache { runMoments(Array(arguments.dropFirst())) }
 case "events":
-    runEvents(Array(arguments.dropFirst()))
+    withRunCache { runEvents(Array(arguments.dropFirst())) }
 case "measure":
     runMeasure(Array(arguments.dropFirst()))
 case "look":
-    runLook(Array(arguments.dropFirst()))
+    withRunCache { runLook(Array(arguments.dropFirst())) }
 case "clip":
-    runClip(Array(arguments.dropFirst()))
+    withRunCache { runClip(Array(arguments.dropFirst())) }
 case "jobs":
-    runJobs(Array(arguments.dropFirst()))
+    withRunCache { runJobs(Array(arguments.dropFirst())) }
 case "diff":
     runDiff(Array(arguments.dropFirst()))
 case "eyechart":
@@ -963,15 +992,17 @@ case "page":
 case "review":
     runReview(Array(arguments.dropFirst()))
 case "app":
-    runApp(Array(arguments.dropFirst()))
+    withRunCache { runApp(Array(arguments.dropFirst())) }
 case "stage":
-    runStage(Array(arguments.dropFirst()))
+    withRunCache { runStage(Array(arguments.dropFirst())) }
 case "frames":
     runFrames(Array(arguments.dropFirst()))
 case "moment":
     runMoment(Array(arguments.dropFirst()))
 case "mcp":
     runMCP(Array(arguments.dropFirst()))
+case "cache":
+    runCacheCommand(Array(arguments.dropFirst()))
 case "player":
     // The program in the tab of an app started by `app start`: it plays an agent's moment that `stage` writes.
     guard arguments.count == 2 else { fail("player: takes the app's folder", code: 2) }

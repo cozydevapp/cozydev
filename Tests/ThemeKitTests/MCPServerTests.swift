@@ -187,7 +187,7 @@ import Testing
         #expect(!isError)
         #expect(text.contains(#""from":"root""#))
         #expect(try Stub.arguments(root) == [
-            "look", server.root.path + "/Themes/t", "--moment", "noon", "--out", server.root.path + "/o", "--json",
+            "look", server.root.path + "/Themes/t", "--moment", "noon", "--out", server.root.path + "/o", "--no-wait", "--json",
         ])
         let content = try #require((answer["result"] as? [String: Any])?["content"] as? [[String: Any]])
         let images = content.filter { $0["type"] as? String == "image" }
@@ -551,14 +551,14 @@ import Testing
         defer { Stub.remove(root) }
         let server = MCPServer(root: root)
         _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "at": "12,34"])))
-        #expect(try Stub.arguments(root) == ["what", server.root.path + "/Themes/t", "--moment", "noon", "--at", "12,34", "--json"])
+        #expect(try Stub.arguments(root) == ["what", server.root.path + "/Themes/t", "--moment", "noon", "--at", "12,34", "--no-wait", "--json"])
         _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "row": "theme.js:5"])))
         let arguments = try Stub.arguments(root)
         #expect(arguments.contains("--row") && arguments.contains("--out"))
         // A thing's own pixels draw no picture either: they are text, the tick they are read on as the command has it.
         _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "pixels": "carried", "tick": 30])))
         #expect(try Stub.arguments(root) == [
-            "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "carried", "--json",
+            "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "carried", "--no-wait", "--json",
         ])
     }
 

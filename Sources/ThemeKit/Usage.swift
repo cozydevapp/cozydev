@@ -22,6 +22,11 @@ public enum Usage {
         (name: "watch", lines: """
                    cozydev-theme watch <folder>
             """),
+        (name: "cache", lines: """
+                   cozydev-theme cache [clear]
+                          the glyph runs kept so a bake whose input is unchanged fetches them instead of running again: how
+                          many and how large, of the cap; clear empties it
+            """),
         (name: "export", lines: """
                    cozydev-theme export <theme folder> [--out <file>] [--add] [--json]
                           <id>.cozytheme, refused for a theme check fails or a name that is no id or is a bundled theme's;

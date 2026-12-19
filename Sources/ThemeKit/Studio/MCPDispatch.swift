@@ -45,7 +45,7 @@ extension MCPServer {
     }
 
     /// The tool's command line as `scripts/theme` takes it, without the program: the command, its positional
-    /// arguments, its flags, `--out` when it draws, and `--json`.
+    /// arguments, its flags, `--out` when it draws, `--fresh` when asked, `--no-wait` and `--json`.
     static func commandLine(
         _ tool: String, _ arguments: Arguments, scenes: [URL], out: URL?, moments: URL? = nil, jobs: URL? = nil
     ) throws -> [String] {
@@ -109,7 +109,10 @@ extension MCPServer {
             throw StudioError("no tool called \(Printable.quoted(tool)) runs through scripts/theme")
         }
         if let out { line += ["--out", out.path] }
-        return line + ["--json"]
+        // A call never waits for a bake another process holds, which could take longer than the client gives it: it
+        // is answered at once who bakes. Fresh makes every run anew (a tool without it refused it as it was read).
+        try flag("fresh")
+        return line + ["--no-wait", "--json"]
     }
 
     /// A number as `Double("…")` reads it back exactly: a whole number without a decimal point.

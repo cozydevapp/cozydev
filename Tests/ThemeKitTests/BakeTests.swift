@@ -264,14 +264,17 @@ func themeTool() throws -> URL {
 
 /// Runs cozydev-theme with `arguments`, killing it after `limit`, and returns its exit status, its stdout and
 /// stderr and how long it ran. Both streams go to files: a file never fills, so nothing reads while the child runs,
-/// and no other thread is waited on, which a test on the cooperative pool must not do.
-func runTool(_ arguments: [String], limit: Duration = .seconds(10)) throws -> (status: Int32, stdout: String, stderr: String, elapsed: Duration) {
+/// and no other thread is waited on, which a test on the cooperative pool must not do. Its glyph runs are kept in
+/// `cache`, by default a fresh folder of its own removed after it, never the user's.
+func runTool(_ arguments: [String], limit: Duration = .seconds(10), cache: URL? = nil) throws -> (status: Int32, stdout: String, stderr: String, elapsed: Duration) {
     let process = Process()
     process.executableURL = try themeTool()
     process.arguments = arguments
     let streams = FileManager.default.temporaryDirectory.appendingPathComponent("tool-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: streams, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: streams) }
+    process.environment = ProcessInfo.processInfo.environment.merging(
+        ["COZYDEV_THEME_CACHE": (cache ?? streams.appendingPathComponent("runs", isDirectory: true)).path]) { $1 }
     let outURL = streams.appendingPathComponent("stdout"), errURL = streams.appendingPathComponent("stderr")
     FileManager.default.createFile(atPath: outURL.path, contents: nil)
     FileManager.default.createFile(atPath: errURL.path, contents: nil)
@@ -293,6 +296,43 @@ func runTool(_ arguments: [String], limit: Duration = .seconds(10)) throws -> (s
     let output = String(decoding: try Data(contentsOf: outURL), as: UTF8.self)
     let message = String(decoding: try Data(contentsOf: errURL), as: UTF8.self)
     return (process.terminationStatus, output, message, elapsed)
+}
+
+/// The suite's own runs of the tool keep their glyph runs in the folder they are given, never in the user's cache.
+@Test func aToolRunGivenACacheFolderKeepsItsRunsThere() throws {
+    let cache = FileManager.default.temporaryDirectory.appendingPathComponent("runs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: cache) }
+    let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
+    let out = cache.deletingLastPathComponent().appendingPathComponent("tiny-\(UUID().uuidString).glyphs")
+    defer { try? FileManager.default.removeItem(at: out) }
+    let run = try runTool(["bake", tiny.path, "--out", out.path], limit: .seconds(60), cache: cache)
+    #expect(run.status == 0, "\(run.stderr)")
+    let kept = try GlyphRunCache(folder: cache, engine: "", cap: .max).size()
+    #expect(kept.entries > 0, "\(run.stdout)")
+}
+
+/// A bake told not to wait, whose run another process holds, says who holds it and exits 3, as an MCP call is told.
+@Test func aBakeThatWillNotWaitIsToldWhoBakes() throws {
+    let cache = FileManager.default.temporaryDirectory.appendingPathComponent("runs-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: cache) }
+    let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
+    let out = cache.deletingLastPathComponent().appendingPathComponent("tiny-\(UUID().uuidString).glyphs")
+    defer { try? FileManager.default.removeItem(at: out) }
+    try #require(try runTool(["bake", tiny.path, "--out", out.path], limit: .seconds(60), cache: cache).status == 0)
+    // Every run's key is held here, as a bake in another process would hold it.
+    let keys = ((try? FileManager.default.subpathsOfDirectory(atPath: cache.path)) ?? []).filter { !$0.contains(".") && $0.contains("/") }
+    try #require(!keys.isEmpty)
+    let held = try keys.map { key -> Int32 in
+        let descriptor = open(cache.appendingPathComponent(key).path + ".lock", O_RDWR | O_CREAT, 0o644)
+        try #require(descriptor >= 0 && flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        let line = Array("\(getpid())\nstrip 1".utf8)
+        _ = line.withUnsafeBytes { pwrite(descriptor, $0.baseAddress, $0.count, 0) }
+        return descriptor
+    }
+    defer { held.forEach { close($0) } }
+    let run = try runTool(["bake", tiny.path, "--out", out.path, "--no-wait"], limit: .seconds(60), cache: cache)
+    #expect(run.status == 3, "\(run.stdout)\(run.stderr)")
+    #expect(run.stderr.contains("being baked by process \(getpid()) (strip 1)"), "\(run.stderr)")
 }
 
 @Test func moreToolRunsAtOnceThanThePoolHasThreadsAllReturn() async throws {

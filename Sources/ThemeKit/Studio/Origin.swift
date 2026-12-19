@@ -14,6 +14,9 @@ public struct Origin: Codable, Equatable {
     public var changed: Bool
     /// The scenes the command read, in the order it was given them.
     public var scenes: [Scene]
+    /// What a glyph command's bakes did with their runs (`RunCacheLine.runs`), said after the scenes; nil for a
+    /// command that made no glyph run.
+    public var glyph: String?
 
     /// A scene a command read, and what its bake did.
     public struct Scene: Codable, Equatable {
@@ -24,6 +27,8 @@ public struct Origin: Codable, Equatable {
             case kept
             /// A scene file given as it is: nothing was baked.
             case given
+            /// A glyph bake wrote the file now from runs the run cache gave, every one: nothing ran.
+            case fetched
         }
 
         public var file: String
@@ -36,7 +41,7 @@ public struct Origin: Codable, Equatable {
     }
 
     /// The scene file a bake wrote now; nil when it already was the sources' (or nothing was baked).
-    public var baked: String? { scenes.first { $0.bake == .baked }?.file }
+    public var baked: String? { scenes.first { $0.bake == .baked || $0.bake == .fetched }?.file }
 
     /// The engine of this process with `scenes`.
     public init(scenes: [Scene]) {
@@ -64,9 +69,10 @@ public struct Origin: Codable, Equatable {
             case .baked: return "baked \(file)"
             case .kept: return named ? "\(file) was already the sources' bake" : "the bake was already the sources'"
             case .given: return named ? "\(file) given as a scene file, nothing baked" : "a scene file given, nothing baked"
+            case .fetched: return "wrote \(file) from the run cache"
             }
         }
-        return ([engine] + bakes).joined(separator: "; ")
+        return ([engine] + bakes + (glyph.map { [$0] } ?? [])).joined(separator: "; ")
     }
 
     /// A path as the line shows it: from the working directory when it lies under it, raw as the commands print their
@@ -79,7 +85,7 @@ public struct Origin: Codable, Equatable {
         return plain ? relative : Printable.quoted(relative)
     }
 
-    private enum CodingKeys: String, CodingKey { case checkout, commit, changed, scenes, baked, line }
+    private enum CodingKeys: String, CodingKey { case checkout, commit, changed, scenes, glyph, baked, line }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -87,6 +93,7 @@ public struct Origin: Codable, Equatable {
         commit = try container.decodeIfPresent(String.self, forKey: .commit)
         changed = try container.decode(Bool.self, forKey: .changed)
         scenes = try container.decode([Scene].self, forKey: .scenes)
+        glyph = try container.decodeIfPresent(String.self, forKey: .glyph)
     }
 
     /// The fields, and `baked` and `line` beside them, so that a reader of the JSON need not make them.
@@ -96,6 +103,7 @@ public struct Origin: Codable, Equatable {
         try container.encode(commit, forKey: .commit)
         try container.encode(changed, forKey: .changed)
         try container.encode(scenes, forKey: .scenes)
+        try container.encodeIfPresent(glyph, forKey: .glyph)
         try container.encode(baked, forKey: .baked)
         try container.encode(line, forKey: .line)
     }

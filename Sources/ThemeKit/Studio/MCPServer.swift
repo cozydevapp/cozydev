@@ -157,6 +157,7 @@ public final class MCPServer {
     static let form = string("A glyph theme's form to draw, strip or screen; by default the moment's own, else the form the window shows (a window with text and the panel the strip, any other the screen); one the theme lacks is refused, naming the forms it has")
     static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text (full and none: the whole screen); by default the moment's own, else the size's")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
+    static let fresh = flag("A glyph theme's runs made anew, none fetched from the run cache, and kept there again: for a bake whose cost is measured, or one to check the cache against")
     static let valuesObject: [String: Any] = [
         "type": "object", "additionalProperties": ["type": ["number", "string", "boolean"]],
         "description": "Values the theme declares with cozy.value, by name (as `cozydev-theme values <theme>` lists them): the theme is baked with them into a variant, and the run is of that. Needs a theme folder",
@@ -179,7 +180,7 @@ public final class MCPServer {
                 "tick": integer("The tick to run to, in place of time: 24 a second, as the text's landed line names it"),
                 "zoom": string("<x>,<y>,<w>,<h>@<scale> in scene pixels of the frame, magnified by a whole number"),
                 "map": flag("Also draw the map: every place, item and the horizon boxed over the frame"),
-                "values": valuesObject, "out": out,
+                "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
         Tool(
@@ -194,7 +195,7 @@ public final class MCPServer {
                 "region": string("The region, \(regionText); by default the watch's first, else man (for a glyph theme core, or focus for a screen form drawn without text)"),
                 "around": integer("A tick to show as a strip of five cells around it"),
                 "sheets": integer("How many sheets of twelve cells a clip has at most, 1 to 16; 4 without it"),
-                "values": valuesObject, "out": out,
+                "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
         Tool(
@@ -203,7 +204,7 @@ public final class MCPServer {
             properties: [
                 "scene": scene,
                 "jobs": string("The jobs file, a JSON list of jobs, under the root"),
-                "moments": momentsFile, "values": valuesObject, "out": out,
+                "moments": momentsFile, "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "jobs"]),
         Tool(
@@ -248,7 +249,7 @@ public final class MCPServer {
                 "rests": string("man or item:<id>: what lies in the row under each column of its lowest pixels; exactly one of at, row, rests and pixels"),
                 "pixels": string("man, item:<id> or carried: the thing's own pixels on that tick as a grid of a sign a colour with its legend, its box in the window's pixels and its lightest pixel; for man his hand point, where a carried thing's grip is laid; exactly one of at, row, rests and pixels"),
                 "moments": momentsFile,
-                "values": valuesObject, "out": out,
+                "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
         Tool(
