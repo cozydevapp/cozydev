@@ -46,7 +46,8 @@ function marginBed(seed, centre, a0, a1, count, inner, outer, open = []) {
 // to the right, onto the open half of the pond. A few pads lie low on the right. The willow hangs over the left third,
 // longest over the shore, and a few short twigs reach out toward the middle. The red koi comes out of the cove through
 // its mouth and goes a wide round in the open water; the gold follows the crescent's inside, there and back; the grey
-// goes almost level across the lower half, under the hook and the pads on the right.
+// goes a long low round on the right, under the pads there and in at the hook's outer edge, clear of the way the
+// event's pair swim below the lotus, so that it never crosses them whenever the pair come.
 LAYOUTS.screen = (() => {
   const W = 7.2, H = 4.7;
   const lotus = { x: 0.38 * W, y: 0.46 * H, r: .125 };
@@ -99,8 +100,8 @@ LAYOUTS.screen = (() => {
     // 290 s.
     koi: [
       { name: "koi-grey", coat: "grey", len: .22, wid: .030, beat: 1.25, speed: .070, depth: .46, seed: 9.3, start: 1.1,
-        pts: [[1.75, 3.55], [2.50, 3.42], [3.30, 3.46], [4.20, 3.38], [5.10, 3.50], [5.80, 3.46], [6.20, 3.70],
-          [5.90, 3.98], [5.00, 3.96], [4.10, 3.86], [3.20, 3.92], [2.40, 3.84], [1.85, 3.78]] },
+        pts: [[4.20, 3.64], [4.90, 3.62], [5.50, 3.60], [6.05, 3.66], [6.42, 3.86], [6.25, 4.10], [5.60, 4.20],
+          [4.90, 4.16], [4.30, 4.08], [3.98, 3.88]] },
       { name: "koi-gold", coat: "yamabuki", len: .28, wid: .040, beat: 1.05, speed: .060, depth: .30, seed: 4.1, start: 0.4,
         pts: [inside(200, .10), inside(170, .02), inside(140, -.04), inside(110, -.04), inside(80, -.02), inside(50, .04),
           inside(35, .10), inside(45, .26), inside(75, .24), inside(105, .22), inside(135, .24), inside(165, .28),
