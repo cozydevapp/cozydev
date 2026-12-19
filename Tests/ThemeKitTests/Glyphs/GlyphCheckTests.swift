@@ -449,6 +449,35 @@ import Testing
         #expect(!fails.contains { $0.detail.hasPrefix("density 1:") }, "\(fails)")
     }
 
+    /// `check --rules` judges a glyph theme by the rules named alone (schema and budget always): a seam that jumps,
+    /// which a whole check fails as G1, is not judged by a check of schema.
+    @Test func aCheckGivenRulesJudgesOnlyThose() throws {
+        let folder = try Self.edited([
+            (Self.fish, Self.fish.replacingOccurrences(of: "seconds: 1", with: "seconds: 0.5").replacingOccurrences(of: "c = k - 2; c <= k", with: "c = k; c <= k + 2"))
+        ])
+        let whole = try runTool(["check", folder.url.path], limit: .seconds(120))
+        #expect(whole.status == 1 && whole.stdout.contains("FAIL G1"), "\(whole.stdout)\n\(whole.stderr)")
+        let schema = try runTool(["check", folder.url.path, "--rules", "schema"], limit: .seconds(120))
+        #expect(schema.status == 0, "\(schema.stdout)\n\(schema.stderr)")
+        #expect(!schema.stdout.contains("G1:") && schema.stdout.contains("clean"), "\(schema.stdout)")
+    }
+
+    /// `check --json` answers with one JSON object on stdout, the origin's line first and each finding with its rule,
+    /// severity and detail, as the MCP reads it; the exit is the check's own.
+    @Test func aCheckAnswersInJSON() throws {
+        let folder = try Self.edited([])
+        let run = try runTool(["check", folder.url.path, "--rules", "schema", "--json", "--no-wait"], limit: .seconds(120))
+        #expect(run.status == 0, "\(run.stdout)\n\(run.stderr)")
+        let object = try #require(
+            try JSONSerialization.jsonObject(with: Data(run.stdout.utf8)) as? [String: Any], "\(run.stdout)")
+        let line = try #require((object["origin"] as? [String: Any])?["line"] as? String)
+        #expect(line.hasPrefix("engine "))
+        let findings = try #require(object["findings"] as? [[String: Any]])
+        #expect(findings.contains { $0["rule"] as? String == "schema" && $0["severity"] as? String == "info"
+            && ($0["detail"] as? String)?.contains("passed over") == true }, "\(findings)")
+        #expect(!run.stdout.contains("clean\n"))
+    }
+
     @Test func theTinyThemePasses() throws {
         let findings = try GlyphCheck.run(folder: Self.tiny)
         #expect(!Check.fails(findings), "\(findings.filter { $0.severity == .fail })")

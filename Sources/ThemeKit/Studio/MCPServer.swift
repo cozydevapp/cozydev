@@ -271,6 +271,29 @@ public final class MCPServer {
             ],
             required: ["theme", "moment"]),
         Tool(
+            name: "check",
+            description: "A glyph theme held to its rules, baked whole in memory, every form and density it declares unless named: each finding with its rule, severity (fail, warn or info) and detail, as JSON; a fail makes its exit 1. It draws no picture. Claude Code ends a call to this stdio server that answers nothing for 30 minutes (its idle limit, CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT; MCP_TOOL_TIMEOUT unset is about 28 hours): every check bakes the theme in each form and density named whatever its rules, so a check of a theme with a long bake (the pond) whose runs are not in the run cache may take longer and runs in Rex with `scripts/job <label> -- scripts/theme check <theme>`; fewer forms or densities make a call shorter, fewer rules hardly.",
+            properties: [
+                "scene": scene,
+                "rules": [
+                    "type": "array", "items": ["type": "string"],
+                    "description": "The rules to judge by (schema and budget always run): pure, G1, F1, A1 to A5, R1, R-strip, layers, moments; an empty list runs schema and budget alone; by default every one, and a note names those passed over",
+                ] as [String: Any],
+                "forms": string("strip, screen or all: the forms baked and judged; by default all the theme declares, and a note names those passed over"),
+                "densities": string("all, or densities split by commas like 1,1.5: the densities judged, 1 always among them; by default every one the theme lists"),
+                "values": valuesObject, "fresh": fresh,
+            ],
+            required: ["scene"]),
+        Tool(
+            name: "events",
+            description: "A glyph theme's own timed events (g.event) over the 24 hours from 2026-10-26 13:00 in Stockholm (the studio's day, as `cozydev-theme events` takes it without --at), in one form: each with its Stockholm clock time and the scene second it comes at, as JSON. It draws no picture.",
+            properties: [
+                "scene": scene,
+                "form": string("strip or screen: the form whose events are listed; by default the theme's first"),
+                "values": valuesObject,
+            ],
+            required: ["scene"]),
+        Tool(
             name: "state",
             description: "The remote's word state sent to a cozydev started with COZYDEV_DEV=1, and its line returned: ok and its state as JSON, or error and why.",
             properties: ["app": string("The app started with `cozydev-theme app start --app <name>`; by default the one the environment names")],
@@ -372,7 +395,7 @@ public final class MCPServer {
                 throw StudioError("state: \(error)")
             }
             return ["content": [Self.text(reply)], "isError": !reply.hasPrefix("ok")]
-        case "look", "clip", "measure", "diff", "stage", "what", "jobs":
+        case "look", "clip", "measure", "diff", "stage", "what", "jobs", "check", "events":
             // The types and every path against the root are checked before anything runs. What a value means (a
             // zoom, a region, a size) is the command's to judge: the checkout's engine may read a form this build
             // does not, and its refusal comes back with its reason.
@@ -382,7 +405,7 @@ public final class MCPServer {
             case "stage": scenes = [try path(arguments.required("theme"), "theme")]
             default: scenes = [try path(arguments.required("scene"), "scene")]
             }
-            if name != "stage", name != "jobs" { _ = try arguments.required("moment") }
+            if !["stage", "jobs", "check", "events"].contains(name) { _ = try arguments.required("moment") }
             let jobsFile = name == "jobs" ? try path(arguments.required("jobs"), "jobs") : nil
             let pictureKind = ["look": "whole", "jobs": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
             var out: URL?, made = false

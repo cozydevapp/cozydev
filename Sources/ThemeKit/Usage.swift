@@ -100,10 +100,12 @@ public enum Usage {
                    cozydev-theme sheet <scene file or folder> --out <folder>
             """),
         (name: "check", lines: """
-                   cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]
+                   cozydev-theme check <scene file or folder> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>] [--json]
                           --moment runs only those of the theme's own moments (a scene file's are its folder's, or --moments's), and no other rule;
                           a scene file is judged as it lies, nothing baked and nothing written beside it; --out keeps the printout too;
-                          a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes only --out,
+                          --json gives one object, the origin and the findings, each with its rule, severity and detail;
+                          a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes
+                          --rules <rule>[,<rule>…] (schema and budget always; the rest passed over and a note says so),
                           --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it, and
                           --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so
             """),

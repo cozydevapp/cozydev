@@ -154,6 +154,15 @@ public enum Check {
     /// Whether the findings keep a theme out of review: any fail. A warn is for the reviewer's eye.
     public static func fails(_ findings: [Finding]) -> Bool { findings.contains { $0.severity == .fail } }
 
+    /// `check --json`: one object, the origin first as "origin" (as every command's JSON has it), then "findings", each
+    /// with its rule, severity and detail in the order told.
+    public static func json(_ findings: [Finding], origin: Origin) throws -> String {
+        struct Line: Encodable { var rule: String, severity: String, detail: String }
+        struct Answer: Encodable { var findings: [Line] }
+        let lines = findings.map { Line(rule: $0.rule, severity: $0.severity.rawValue, detail: $0.detail) }
+        return origin.merged(into: try Studio.json(Answer(findings: lines)))
+    }
+
     /// By rule in `order`, the order found kept within a rule; rules outside it last.
     static func sorted(_ findings: [Finding]) -> [Finding] {
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })

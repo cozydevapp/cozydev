@@ -69,7 +69,7 @@ var refusalsAreJSON = false
 
 /// The commands that take --json; a run of one with it writes its refusal as JSON on stdout too.
 let commandsWithJSON: Set<String> = [
-    "values", "value", "app", "cost", "moments", "events", "measure", "look", "clip", "jobs", "diff", "what", "pixels", "page",
+    "values", "value", "app", "check", "cost", "moments", "events", "measure", "look", "clip", "jobs", "diff", "what", "pixels", "page",
     "review", "stage", "frames", "moment", "eyechart", "harden", "export", "share", "receive",
 ]
 
@@ -300,19 +300,34 @@ case "shot", "sheet":
 case "check":
     withRunCache {
         // The origin's line (whose engine checked, and what the bake did), one line a finding, then "clean" when none is
-        // a fail or a warn: the notes are told either way. With --out, the same lines are written to the file too.
+        // a fail or a warn: the notes are told either way. With --out, the same lines are written to the file too. With
+        // --json, one object instead: the origin, and the findings each with its rule, severity and detail.
         var rest = Array(arguments.dropFirst())
         guard let scene = rest.first, !scene.hasPrefix("--") else { failMissing() }
         rest.removeFirst()
-        var only: [String]?, out: URL?, moments: URL?
+        var only: [String]?, rules: [String]?, out: URL?, moments: URL?, json = false
         var values: [String: String] = [:]
         var densities: [Double]?, densitiesGiven = false
         var forms: [GlyphForm]?, formsGiven = false
         while !rest.isEmpty {
             let flag = rest.removeFirst()
+            if flag == "--json" {
+                json = true
+                continue
+            }
             guard let value = rest.first, !value.hasPrefix("--") else { fail("check: \(flag) takes a value", code: 2) }
             rest.removeFirst()
             switch flag {
+            case "--rules":
+                guard rules == nil else { fail("check: --rules is given twice; name them as a,b", code: 2) }
+                // An empty list is schema and budget alone, as the MCP gives an empty list of rules.
+                if value.isEmpty {
+                    rules = []
+                    continue
+                }
+                let names = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                guard !names.contains(where: \.isEmpty) else { fail("check: --rules takes rules as a,b, not \(value)", code: 2) }
+                rules = names
             case "--moment":
                 guard only == nil else { fail("check: --moment is given twice; name them as a,b", code: 2) }
                 let names = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
@@ -335,23 +350,29 @@ case "check":
                 } catch {
                     fail("check: --forms is strip, screen or all", code: 2)
                 }
-            default: fail("check: takes --moment, --moments, --value, --densities, --forms and --out, not \(flag)", code: 2)
+            default: fail("check: takes --moment, --moments, --rules, --value, --densities, --forms, --out and --json, not \(flag)", code: 2)
             }
         }
-        // A glyph theme's rules are GlyphCheck's: --moment and --moments choose which of its moments the `moments` rule runs.
+        // A glyph theme's rules are GlyphCheck's: --rules names which run (schema and budget always), and --moment and
+        // --moments choose which of its moments the `moments` rule runs.
         let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
         if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
         if formsGiven, !glyphs { fail("check: --forms is for a glyph theme", code: 2) }
+        if rules != nil, !glyphs { fail("check: --rules is for a glyph theme", code: 2) }
         do {
             var origin: Origin?
             let findings = glyphs
                 ? try withProgress(
-                    folder: URL(fileURLWithPath: scene), command: progressCommand("check", forms: forms, densities: densities)
+                    // A check of some rules makes other runs than a whole one (pure's ticks are runs of their own), so
+                    // its count is remembered apart.
+                    folder: URL(fileURLWithPath: scene),
+                    command: progressCommand("check", forms: forms, densities: densities)
+                        + (rules.map { " --rules " + $0.joined(separator: ",") } ?? "")
                 ) {
                     Result {
                         try GlyphCheck.run(
-                            folder: URL(fileURLWithPath: scene), densities: densities, forms: forms, values: values,
-                            moments: moments, momentNames: only)
+                            folder: URL(fileURLWithPath: scene), only: rules, densities: densities, forms: forms,
+                            values: values, moments: moments, momentNames: only)
                     }
                 }.get()
                 : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
@@ -362,9 +383,16 @@ case "check":
                 origin = Origin(scenes: [])
                 origin?.glyph = runs
             }
-            var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
-            if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }
-            let printout = lines.map { $0 + "\n" }.joined()
+            let printout: String
+            if json {
+                // The origin always, as every answer an MCP call reads has one: a check that made no glyph run says whose
+                // engine checked all the same.
+                printout = try Check.json(findings, origin: origin ?? Origin(scenes: [])) + "\n"
+            } else {
+                var lines = (origin.map { [$0.line] } ?? []) + findings.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
+                if !findings.contains(where: { $0.severity != .info }) { lines.append("clean") }
+                printout = lines.map { $0 + "\n" }.joined()
+            }
             print(printout, terminator: "")
             if let out {
                 do {

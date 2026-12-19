@@ -97,6 +97,11 @@ extension MCPServer {
             try value("moment"); try value("size"); try number("time"); try integer("tick"); try value("inside")
             if let moments { line += ["--moments", moments.path] }
             try values("valuesA", "value-a"); try values("valuesB", "value-b")
+        case "check":
+            if arguments.values["rules"] != nil { line += ["--rules", try arguments.strings("rules").joined(separator: ",")] }
+            try value("forms"); try value("densities"); try values("values", "value")
+        case "events":
+            try value("form"); try values("values", "value")
         case "stage":
             line.append(try arguments.required("moment"))
             // A window by its number or its kind: an integer or a word.

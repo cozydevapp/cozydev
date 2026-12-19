@@ -68,11 +68,51 @@ import Testing
         #expect((probe["error"] as? [String: Any])?["code"] as? Int == -32601)
     }
 
-    @Test func itListsItsEightTools() throws {
+    @Test func itListsItsTenTools() throws {
         let list = try json(MCPServer(root: tiny.folder).respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
         let tools = try #require((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        #expect(tools.compactMap { $0["name"] as? String }.sorted() == ["clip", "diff", "jobs", "look", "measure", "stage", "state", "what"])
+        #expect(
+            tools.compactMap { $0["name"] as? String }.sorted()
+                == ["check", "clip", "diff", "events", "jobs", "look", "measure", "stage", "state", "what"])
         for tool in tools { #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object") }
+    }
+
+    /// A glyph theme is checked and its events listed through the MCP too, each call naming its theme; neither draws,
+    /// so neither takes a folder for pictures.
+    @Test func theServerListsCheckAndEvents() throws {
+        let list = try json(MCPServer(root: tiny.folder).respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
+        let tools = try #require((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        for name in ["check", "events"] {
+            let schema = try #require(tools.first { $0["name"] as? String == name }?["inputSchema"] as? [String: Any], "no \(name)")
+            #expect(schema["required"] as? [String] == ["scene"])
+            #expect((schema["properties"] as? [String: Any])?["out"] == nil)
+        }
+    }
+
+    /// A check asked for some rules and a form runs the command's check of those alone, in that form, never waiting
+    /// for a bake another process holds; fresh, densities and values go through as the command reads them.
+    @Test func aCheckCallRunsTheCheckWithItsRules() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        let server = MCPServer(root: root)
+        _ = try result(server.respond(to: Stub.call("check", ["scene": "Themes/t", "rules": ["pure", "G1"], "forms": "screen"])))
+        #expect(try Stub.arguments(root) == [
+            "check", server.root.path + "/Themes/t", "--rules", "pure,G1", "--forms", "screen", "--no-wait", "--json",
+        ])
+        _ = try result(server.respond(to: Stub.call(
+            "check", ["scene": "Themes/t", "densities": "1,1.5", "values": ["rock.w": 8], "fresh": true])))
+        #expect(try Stub.arguments(root) == [
+            "check", server.root.path + "/Themes/t", "--densities", "1,1.5", "--value", "rock.w=8", "--fresh", "--no-wait", "--json",
+        ])
+    }
+
+    /// An events call names the form whose events it lists.
+    @Test func anEventsCallNamesItsForm() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        let server = MCPServer(root: root)
+        _ = try result(server.respond(to: Stub.call("events", ["scene": "Themes/t", "form": "screen"])))
+        #expect(try Stub.arguments(root) == ["events", server.root.path + "/Themes/t", "--form", "screen", "--no-wait", "--json"])
     }
 
     @Test func aLookAnswersWithOnePictureAndItsText() throws {
