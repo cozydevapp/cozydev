@@ -115,13 +115,19 @@ LAYOUTS.screen = (() => {
     flyIn: [[3.70, -0.15], [3.40, 1.20]],
     rain: 1015,
     halo: 2.7,
+    // The small event: a pair of young koi come out from under the hook of pads below the lotus, where each lies wholly
+    // hidden, at a koi's pace, `pace` points a second. The kohaku rises from the hook's lower part heading north; the
+    // gold waits `delay` seconds and comes out of the hook's upper end heading west. They meet below the lotus and swim
+    // side by side for a few seconds, then part: the kohaku turns down first into the shore's pads, and the gold swims
+    // on and goes in after it. Each rises over `rise` seconds and sinks over its last `sinks`; each path's first and
+    // last points only bend its ends.
+    pair: { seconds: 30, pace: 14.9, depth: .22, fish: [
+      { coat: "kohaku", len: .25, wid: .034, beat: .95, depth: .2, seed: 2.3, delay: 0, rise: 2, sinks: 2,
+        pts: [[3.485, 4.338], [3.443, 4.041], [3.394, 3.694], [3.377, 3.575], [3.33, 3.45], [3.22, 3.37],
+          [3.08, 3.34], [2.94, 3.36], [2.86, 3.43], [2.846, 3.893], [2.542, 4.067], [2.439, 4.127]] },
+      { coat: "yamabuki", len: .24, wid: .032, beat: 1.05, depth: .24, seed: 5.2, delay: 2.2, rise: 2, sinks: 2,
+        pts: [[4.055, 3.119], [3.755, 3.119], [3.419, 3.119], [3.299, 3.119], [3.18, 3.17], [3.04, 3.21],
+          [2.90, 3.25], [2.78, 3.32], [2.66, 3.45], [2.525, 3.695], [2.287, 3.933], [2.202, 4.017]] },
+    ] },
   };
 })();
-
-// The small event as a motion test, `gust` or `pair` (none by default), drawn in the screen form alone.
-const EVENT = cozy.value("event", "none");
-if (EVENT !== "none") {
-  const places = (LAYOUTS.screen.events || {})[EVENT];
-  if (!places) throw new Error("pond: no event " + JSON.stringify(EVENT) + " in the screen form");
-  LAYOUTS.screen.event = Object.assign({ name: EVENT }, places);
-}

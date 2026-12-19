@@ -153,6 +153,44 @@
         {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
         {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
       ]
+        },
+    {
+      "name": "screen-pair",
+      "about": "The pond's event fired at 1 s on a summer noon over the whole screen: a pair of koi come out from under the pads, swim side by side, part and go back in, and the clip ends by its length.",
+      "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"],
+      "steps": [{"at": 1, "do": "fire breeze"}],
+      "watch": {"from": 0, "to": 33},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["playing:pair"]},
+        {"never": true, "from": 32, "holds": ["playing:pair"]}
+      ]
+    },
+    {
+      "name": "asks-during-the-event",
+      "about": "The pair fired at 1 s and the question asked at 3 s over the whole screen: the lotus lights all the same, and the pair swim on to their end.",
+      "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"],
+      "steps": [{"at": 1, "do": "fire breeze"}, {"at": 3, "do": "signal asking"}],
+      "watch": {"from": 0.5, "to": 6},
+      "expect": [
+        {"after": 1, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"at": 4, "holds": ["playing:pair"]}
+      ]
+    },
+    {
+      "name": "no-event-in-rain",
+      "about": "The pond's event fired at 1 s in rain (weather code 63) over the whole screen: the pair do not come.",
+      "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"], "weather": "63 4 100",
+      "steps": [{"at": 1, "do": "fire breeze"}],
+      "watch": {"from": 0, "to": 4},
+      "expect": [{"never": true, "holds": ["playing:pair"]}]
+    },
+    {
+      "name": "no-event-while-asking",
+      "about": "The question asked at 0 s and the pond's event fired at 2 s over the whole screen: the pair do not come while it asks.",
+      "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"],
+      "steps": [{"at": 0, "do": "signal asking"}, {"at": 2, "do": "fire breeze"}],
+      "watch": {"from": 0, "to": 5},
+      "expect": [{"never": true, "holds": ["playing:pair"]}]
     }
   ]
 }

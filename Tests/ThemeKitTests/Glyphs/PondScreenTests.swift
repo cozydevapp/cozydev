@@ -38,6 +38,63 @@ import Testing
         return (Double(rain.count), Double(columns * cell.width) * Double(rows * cell.height))
     }
 
+    /// The pond's small event, the screen form's own clip.
+    static let event = "pair"
+
+    /// A layer's frames.
+    static func frames(of layer: GlyphLayer) -> Int { layer.frames.count }
+
+    /// A frame's cells' centres in the theme's points, over the whole canvas.
+    static func points(of layer: GlyphLayer, frame: Int, in theme: GlyphTheme) -> [(x: Double, y: Double)] {
+        let cell = theme.canvas.cell
+        return GlyphCheck.placed(layer, frame: frame, columns: theme.canvas.columns, rows: theme.canvas.rows).map {
+            ((Double($0.column) + 0.5) * Double(cell.width), (Double($0.row) + 0.5) * Double(cell.height))
+        }
+    }
+
+    /// Whether a point lies within `within` points of the canvas's edge, where a thing comes in from out of sight.
+    static func isNearAnEdge(_ p: (x: Double, y: Double), of theme: GlyphTheme, within: Double) -> Bool {
+        p.x <= within || p.y <= within || p.x >= width(of: theme) - within || p.y >= height(of: theme) - within
+    }
+
+    /// The cells a pad's leaf or the willow covers: the still pads' puts (their shadows on the water are left out,
+    /// since what lies under them shows) and every put of each frame of the willow the bake holds.
+    static let cover: Set<Int> = {
+        var out = Set<Int>()
+        let theme = screen, columns = theme.canvas.columns, rows = theme.canvas.rows
+        for layer in theme.layers where layer.name == "pads" || layer.name == "willow" {
+            for frame in layer.frames.indices {
+                for placed in GlyphCheck.placed(layer, frame: frame, columns: columns, rows: rows) where !placed.cell.isShade {
+                    out.insert(placed.row * columns + placed.column)
+                }
+            }
+        }
+        return out
+    }()
+
+    /// Whether a point of `theme`, the screen bake, lies under a pad's leaf or the willow.
+    static func isCovered(_ p: (x: Double, y: Double), in theme: GlyphTheme) -> Bool {
+        let cell = theme.canvas.cell
+        return cover.contains(Int(p.y) / cell.height * theme.canvas.columns + Int(p.x) / cell.width)
+    }
+
+    /// How many of the 3-pt blocks of the whole window differ at a second between two of the theme's moments, run on
+    /// the screen bake.
+    static func blocksThatDiffer(asking: String, calm: String, atSecond second: Double) throws -> Int {
+        let tick = Int(second * 24)
+        return try Shot.withRenderer { renderer in
+            var cores: [[SIMD3<Float>]] = []
+            for name in [calm, asking] {
+                let moment = try GlyphMoments.find(name, folder: PondTests.pond)
+                let run = try GlyphMomentRun(moment: moment, theme: Self.screen)
+                let image = try run.frames([tick], renderer: renderer)[0]
+                let whole = try GlyphCheck.measured(theme: Self.screen, options: run.options, tick: tick)
+                cores.append(GlyphCheck.coreCells(image, core: whole))
+            }
+            return GlyphCheck.difference(cores[0], cores[1]).cells
+        }
+    }
+
     /// The lotus stands on the focus, so every crop keeps the question in view. The first frame of its opening is the
     /// lotus's petals alone, before any halo.
     @Test func thePondsFocusIsItsLotus() throws {
@@ -120,5 +177,33 @@ import Testing
             }
         }
         #expect(GlyphCheck.shown(themes, in: GlyphCheck.View(width: 3440, height: 1440, textRight: nil)).density == 1.5)
+    }
+
+    /// The event comes in over an edge or from under the pads or the willow and leaves so: nothing of it appears or
+    /// vanishes in open water, and no cell of it shows farther than 24 pt from where it was a frame before.
+    @Test func thePondsEventComesAndGoesWithoutAppearingInOpenWater() throws {
+        let theme = Self.screen, clip = try Self.layer(Self.event, in: theme)
+        let drawn = (0..<Self.frames(of: clip)).filter { !Self.points(of: clip, frame: $0, in: theme).isEmpty }
+        try #require(drawn.count * 2 >= Self.frames(of: clip), "the clip draws in fewer than half its frames")
+        for frame in [drawn.first!, drawn.last!] {
+            #expect(Self.points(of: clip, frame: frame, in: theme).allSatisfy {
+                Self.isNearAnEdge($0, of: theme, within: 12) || Self.isCovered($0, in: theme)
+            }, "frame \(frame)")
+        }
+        for (before, after) in zip(drawn, drawn.dropFirst()) {
+            let was = Self.points(of: clip, frame: before, in: theme)
+            #expect(Self.points(of: clip, frame: after, in: theme).allSatisfy { p in
+                was.contains { hypot($0.x - p.x, $0.y - p.y) <= 24 } || Self.isNearAnEdge(p, of: theme, within: 12)
+                    || Self.isCovered(p, in: theme)
+            }, "frame \(after)")
+        }
+    }
+
+    /// A question asked while the event crosses still moves A1's blocks over the whole screen: the event does not hide it.
+    @Test func theQuestionStillShowsWhileTheEventCrosses() throws {
+        // Two runs of the screen form at 1 512 × 982 without text, the event fired at 1 s in both, the question at 3 s in
+        // one; the frames two seconds after the question, at the same tick, differ in at least A1's blocks.
+        let differing = try Self.blocksThatDiffer(asking: "asks-during-the-event", calm: "screen-\(Self.event)", atSecond: 5)
+        #expect(differing >= GlyphCheck.cellsThatShow(at: 1))
     }
 }
