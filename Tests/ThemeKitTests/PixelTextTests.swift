@@ -188,4 +188,60 @@ import Testing
             #expect(error?.message.contains(grid ? "--grid" : "--stats") == true, "\(String(describing: error))")
         }
     }
+
+    /// A picture of `width` × `height` straight pixels, (x, y, 7) each, so that every pixel's place can be read back.
+    static func placed(_ width: Int, _ height: Int) -> RGBAImage {
+        RGBAImage(
+            width: width, height: height,
+            pixels: (0..<(width * height)).flatMap { [UInt8($0 % width % 256), UInt8($0 / width % 256), 7, 255] })
+    }
+
+    /// The pond's lotus is wider than a grid's 64: `what --pixels` gave its stats and "no grid", and its pixels could
+    /// not be seen at all.
+    @Test func aLayerTooLargeForAGridIsDrawnAsAPicture() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("pixels-\(UUID().uuidString)")
+        let shown = try PixelText.layer(Self.placed(100, 20), out: out)
+        guard case .picture(let path, let line) = shown else {
+            Issue.record("a 100 × 20 layer was shown as \(shown)")
+            return
+        }
+        #expect(path == out.appendingPathComponent("pixels.png"))
+        #expect(line.contains("magnified 20×"), "\(line)")
+        let drawn = try Raster.load(path)
+        #expect(drawn.width == 2000 && drawn.height == 400)
+        // Each pixel a block of 20 × 20: the block at (37, 11) holds the layer's pixel there.
+        #expect(drawn[37 * 20 + 19, 11 * 20] == SIMD3(37, 11, 7))
+        // A box small enough for a grid but of more colours than it has signs is drawn too.
+        let many = try PixelText.layer(Self.placed(9, 8), out: out)
+        guard case .picture(_, let manyLine) = many else {
+            Issue.record("a 9 × 8 layer of 72 colours was shown as \(many)")
+            return
+        }
+        #expect(manyLine.contains("72 colours"), "\(manyLine)")
+    }
+
+    @Test func aPictureOverTheLimitIsMadeSmaller() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("pixels-\(UUID().uuidString)")
+        let shown = try PixelText.layer(Self.placed(3000, 10), out: out)
+        guard case .picture(let path, let line) = shown else {
+            Issue.record("a 3000 × 10 layer was shown as \(shown)")
+            return
+        }
+        #expect(line.contains("reduced 2×"), "\(line)")
+        let drawn = try Raster.load(path)
+        #expect(drawn.width <= Pictures.longestSide && drawn.width == 1500 && drawn.height == 5)
+    }
+
+    @Test func aSmallLayerStillGetsItsGrid() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("pixels-\(UUID().uuidString)")
+        let image = Self.image(Array(repeating: Array(repeating: Self.red, count: 10), count: 10))
+        let shown = try PixelText.layer(image, out: out)
+        guard case .grid(let rows, let legend) = shown else {
+            Issue.record("a 10 × 10 layer was shown as \(shown)")
+            return
+        }
+        #expect(rows == Array(repeating: String(repeating: "#", count: 10), count: 10))
+        #expect(legend.map(\.colour) == ["#ff0000"])
+        #expect(!FileManager.default.fileExists(atPath: out.path))
+    }
 }

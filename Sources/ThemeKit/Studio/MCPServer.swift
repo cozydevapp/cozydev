@@ -17,7 +17,8 @@ import Foundation
 /// may also lie under the system's temporary folders. A call that names no `out` folder writes under a fresh folder
 /// in the system's temporary directory, and its text says where. A result is one text block, the command's origin line
 /// and its JSON, and for `look`, `clip`, `diff` and `what` with a row one PNG: the whole
-/// frame, the first sheet, the first pair. The other pictures are named by their paths in the JSON.
+/// frame, the first sheet, the first pair; `what` with pixels its pixels.png when they are too large for a grid. The
+/// other pictures are named by their paths in the JSON.
 public final class MCPServer {
     /// The newest protocol version with the `initialize` handshake, the one the server answers with.
     public static let version = "2025-11-25"
@@ -239,7 +240,7 @@ public final class MCPServer {
             required: ["a", "b", "moment"]),
         Tool(
             name: "what",
-            description: "Which thing lies at a point of the moment's frame, front to back, with the source rows that made each; with rests, what lies under each column of a thing's lowest pixels, front to back; with pixels, a thing's own pixels as text, a sign a colour; or with row, what a source row draws: the things the map has pass through it, the items that show them, and row.png (the picture returned) with their boxes outlined. A row is where a thing was made: look at or above it. Says when a source changed since the bake. For a glyph theme: at lists the layers and fields that draw at a point of the window's pixels (two a point), front to back, each with its kind, frame, colour and source row; pixels takes layer:<name> (its own pixels in its box as a grid); row, rests, man, item and carried are refused.",
+            description: "Which thing lies at a point of the moment's frame, front to back, with the source rows that made each; with rests, what lies under each column of a thing's lowest pixels, front to back; with pixels, a thing's own pixels as text, a sign a colour; or with row, what a source row draws: the things the map has pass through it, the items that show them, and row.png (the picture returned) with their boxes outlined. A row is where a thing was made: look at or above it. Says when a source changed since the bake. For a glyph theme: at lists the layers and fields that draw at a point of the window's pixels (two a point), front to back, each with its kind, frame, colour and source row; pixels takes layer:<name> (its own pixels in its box as a grid, or over 64 a side or 66 colours as pixels.png, the picture returned, magnified to fit 2000 px); row, rests, man, item and carried are refused.",
             properties: [
                 "scene": scene, "moment": momentName, "size": size, "form": form, "textRight": textRight,
                 "time": number("The scene's seconds to run to; by default as look runs it"),
@@ -409,10 +410,13 @@ public final class MCPServer {
             }
             if !["stage", "jobs", "check", "events"].contains(name) { _ = try arguments.required("moment") }
             let jobsFile = name == "jobs" ? try path(arguments.required("jobs"), "jobs") : nil
-            let pictureKind = ["look": "whole", "jobs": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
+            let pixels = try name == "what" && arguments.string("pixels") != nil
+            let pictureKind = pixels
+                ? "whole" : ["look": "whole", "jobs": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
             var out: URL?, made = false
-            // what draws only for a row, and stage only with shots.
-            let draws = try name == "what" ? arguments.string("row") != nil : name == "stage" ? !arguments.numbers("shots").isEmpty : true
+            // what draws only for a row, or for pixels too large for a grid; stage only with shots.
+            let draws = try name == "what"
+                ? arguments.string("row") != nil || pixels : name == "stage" ? !arguments.numbers("shots").isEmpty : true
             if pictureKind != nil, draws { (out, made) = try folder(arguments, name) }
             // A moments file is held to the root as a scene is.
             let moments = try ["look", "clip", "diff", "what", "jobs"].contains(name) ? arguments.string("moments").map { try path($0, "moments") } : nil

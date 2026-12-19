@@ -597,8 +597,8 @@ import Testing
     }
 
     /// A point asked of `what` draws nothing, so the server makes no folder for it; a row is answered with a picture,
-    /// so it gets one, and the command line carries the point and the row as the command reads them.
-    @Test func whatGetsAFolderOnlyForARow() throws {
+    /// and pixels may be, so they get one, and the command line carries the point and the row as the command reads them.
+    @Test func whatGetsAFolderOnlyForARowOrPixels() throws {
         let root = try Stub.checkout(named: "root")
         defer { Stub.remove(root) }
         let server = MCPServer(root: root)
@@ -607,10 +607,12 @@ import Testing
         _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "row": "theme.js:5"])))
         let arguments = try Stub.arguments(root)
         #expect(arguments.contains("--row") && arguments.contains("--out"))
-        // A thing's own pixels draw no picture either: they are text, the tick they are read on as the command has it.
-        _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "pixels": "carried", "tick": 30])))
-        #expect(try Stub.arguments(root) == [
-            "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "carried", "--no-wait", "--json",
+        // A layer's own pixels too large for a grid are drawn as pixels.png, so pixels get a folder as a row does.
+        _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "pixels": "layer:lotus", "tick": 30])))
+        let pixels = try Stub.arguments(root)
+        let out = try #require(pixels.firstIndex(of: "--out"))
+        #expect(Array(pixels[..<out]) == [
+            "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "layer:lotus",
         ])
     }
 

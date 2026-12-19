@@ -71,7 +71,8 @@ cozydev-theme what Themes/lagoon --moment stock --tick 960 --pixels carried
 # point), front to back, each with its kind, the frame it shows, the colour it draws there and its source row; one a nearer
 # layer hides there is named too, as "buried", the others "change the frame here"; the first line says what the frame shows. It is found by drawing the frame with one entry
 # alone, a frame for each, so it takes a few seconds. --pixels layer:<name> is that layer's own pixels in its box as a
-# grid; man, --row and --rests are refused (it has no man, items or rows of drawing)
+# grid, or, over 64 a side or 66 colours, as pixels.png in --out (else a fresh folder), magnified to fit 2000 px and the
+# line saying by how much; man, --row and --rests are refused (it has no man, items or rows of drawing)
 cozydev-theme what Samples/crystal --moment visit --at 1500,300
 cozydev-theme what Samples/crystal --moment visit --pixels layer:visit
 # a PNG read as text: points (--at again for more), a box (--grid for a sign a colour, --stats for its lightest and

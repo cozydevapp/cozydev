@@ -245,6 +245,55 @@ public enum PixelText {
             + (transparent > 0 ? [". transparent \(transparent)"] : [])
     }
 
+    /// How a layer's own pixels are shown: as a grid, or as a picture with the line that says what it is.
+    public enum LayerShown {
+        case grid(rows: [String], legend: [Sign])
+        case picture(URL, line: String)
+    }
+
+    /// A layer's own pixels (straight, a blank pixel transparent) as a grid when it fits one: at most `largestBox` a
+    /// side and of no more colours than a grid has signs. Otherwise as `pixels.png` in `out` (made only then): each
+    /// pixel magnified by the largest whole number that keeps each side within `Pictures.longestSide`, at least 1, and
+    /// when 1 is still over, one pixel of every n a side, n the smallest whole divisor that brings it within. A blank
+    /// pixel is drawn as a grey checkerboard of 8 px squares, so that it is not read as a dark one.
+    static func layer(_ image: RGBAImage, out: URL) throws -> LayerShown {
+        let whole = PixelRect(x: 0, y: 0, w: image.width, h: image.height)
+        let why: String
+        let colours = stats(image, box: whole).colours
+        if max(image.width, image.height) > largestBox {
+            why = "the box is over \(largestBox) a side"
+        } else if colours > signs.count {
+            why = "the layer holds \(colours) colours and a grid has \(signs.count) signs"
+        } else {
+            let (rows, legend) = try grid(image, box: whole)
+            return .grid(rows: rows, legend: legend)
+        }
+        let longest = Pictures.longestSide, side = max(image.width, image.height)
+        let scale = max(1, longest / side)
+        let reduced = side > longest ? (side + longest - 1) / longest : 1
+        let (w, h) = reduced > 1
+            ? ((image.width + reduced - 1) / reduced, (image.height + reduced - 1) / reduced)
+            : (image.width * scale, image.height * scale)
+        var picture = Raster(width: w, height: h)
+        for y in 0..<h {
+            for x in 0..<w {
+                let (sx, sy) = reduced > 1 ? (x * reduced, y * reduced) : (x / scale, y / scale)
+                let p = pixel(image, sx, sy)
+                picture[x, y] = p.a > 0
+                    ? SIMD3(Double(p.r), Double(p.g), Double(p.b))
+                    : (x / 8 + y / 8) % 2 == 0 ? SIMD3(40, 40, 44) : SIMD3(64, 64, 70)
+            }
+        }
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let path = out.appendingPathComponent("pixels.png")
+        try picture.write(path)
+        let how = reduced > 1 ? "reduced \(reduced)×: one pixel of every \(reduced) a side" : "magnified \(scale)×"
+        return .picture(
+            path,
+            line: "\(why), so no grid: the layer's own pixels as a \(w) × \(h) picture, \(how); "
+                + "a blank pixel is a grey checkerboard")
+    }
+
     /// The stats as lines: the visible pixels and colours, the lightest, the darkest and the mean luma.
     static func statsLines(_ stats: Stats) -> [String] {
         guard let lightest = stats.lightest, let darkest = stats.darkest, let mean = stats.meanLuma else {

@@ -910,7 +910,8 @@ func runWhat(_ arguments: [String]) -> Never {
                 try GlyphStudio.what(
                     folder: URL(fileURLWithPath: scene, isDirectory: true), moment: moment,
                     moments: moments.map { URL(fileURLWithPath: $0) }, tick: tick, time: time, size: size,
-                    textRight: edge, form: named, at: at, pixels: pixels, values: values),
+                    textRight: edge, form: named, at: at, pixels: pixels, values: values,
+                    out: out.map { URL(fileURLWithPath: $0, isDirectory: true) }),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)

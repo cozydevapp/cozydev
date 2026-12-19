@@ -717,11 +717,12 @@ extension GlyphStudio {
     ///
     /// With `pixels` (`layer:<name>`), that layer's own pixels in its box (`GlyphShot.rect`), as `PixelText` gives a
     /// scene's: the box, the colours and a grid of a sign a colour, where a pixel the frame holds alike with nothing
-    /// drawing (the canvas's ground) is left blank. A glyph theme has no `man`, items or `carried`.
+    /// drawing (the canvas's ground) is left blank. A layer too large for a grid (`PixelText.layer`) is drawn instead
+    /// as `pixels.png` in `out`, or without one in a fresh folder. A glyph theme has no `man`, items or `carried`.
     public static func what(
         folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
         size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil, at: (x: Int, y: Int)? = nil,
-        pixels: String? = nil, values: [String: String] = [:]
+        pixels: String? = nil, values: [String: String] = [:], out: URL? = nil
     ) throws -> StudioOutput {
         guard (at != nil) != (pixels != nil) else {
             throw StudioError("what takes exactly one of --at and --pixels for a glyph theme")
@@ -761,7 +762,8 @@ extension GlyphStudio {
                 }
                 return try layerPixels(
                     alone, box: box, layer: layer, head: head,
-                    source: map.shown(chain: map.chain(kind: "layer", name: layer)))
+                    source: map.shown(chain: map.chain(kind: "layer", name: layer)), moment: moment.name, tick: tick,
+                    out: out ?? freshFolder("what"))
             }
             let (x, y) = (at!.x, at!.y)
             let whole = try frame(keeping: Set(theme.stack.indices))
@@ -868,14 +870,16 @@ extension GlyphStudio {
         return p[i + 3] == 255 ? hex : p[i + 3] == 0 ? "nothing" : hex + String(format: "/%02x", p[i + 3])
     }
 
-    /// A layer's own pixels in `box`, as `PixelText` writes a scene's.
+    /// A layer's own pixels in `box`, as `PixelText` writes a scene's, or as a picture in `out` when they are too
+    /// large for a grid.
     private static func layerPixels(
-        _ frame: RGBAImage, box: PixelRect, layer: String, head: String, source: String
+        _ frame: RGBAImage, box: PixelRect, layer: String, head: String, source: String, moment: String, tick: Int,
+        out: URL
     ) throws -> StudioOutput {
         struct Legend: Encodable { var sign: String, colour: String, alpha: Int, count: Int }
         struct Output: Encodable {
             var layer: String, box: PixelRect, source: String?, stats: PixelText.Stats
-            var rows: [String]? = nil, legend: [Legend]? = nil, noGrid: String? = nil
+            var rows: [String]? = nil, legend: [Legend]? = nil, noGrid: String? = nil, pictures: [Picture]? = nil
         }
         let image = GlyphShot.crop(frame, to: box)
         let whole = PixelRect(x: 0, y: 0, w: image.width, h: image.height)
@@ -889,20 +893,21 @@ extension GlyphStudio {
             "layer \(Printable.name(layer)) on \(head)" + (source.isEmpty ? "" : "  \(source)"),
             "box x \(box.x) y \(box.y), \(box.w) × \(box.h) in the window's pixels",
         ] + PixelText.statsLines(stats)
-        if max(image.width, image.height) > PixelText.largestBox {
-            output.noGrid = "no grid: the box is over \(PixelText.largestBox) a side; look, and pixels --grid a part of it"
-            lines.append(output.noGrid!)
-        } else {
-            do {
-                let (rows, legend) = try PixelText.grid(image, box: whole)
-                output.rows = rows
-                output.legend = legend.map { Legend(sign: String($0.sign), colour: $0.colour, alpha: $0.alpha, count: $0.count) }
-                lines += PixelText.gridLines(rows: rows, legend: legend)
-            } catch let error as StudioError {
-                output.noGrid = "no grid: \(error.message)"
-                lines.append(output.noGrid!)
-            }
+        var pictures: [Picture] = []
+        switch try PixelText.layer(image, out: out) {
+        case .grid(let rows, let legend):
+            output.rows = rows
+            output.legend = legend.map { Legend(sign: String($0.sign), colour: $0.colour, alpha: $0.alpha, count: $0.count) }
+            lines += PixelText.gridLines(rows: rows, legend: legend)
+        case .picture(let path, let line):
+            output.noGrid = line
+            pictures = [Picture(
+                path: path.path, kind: "whole", moment: moment, ticks: [tick], hiddenTicks: [], rect: box, scale: 1,
+                staged: false, line: line)]
+            output.pictures = pictures
+            lines.append("\(path.path)  \(line)")
         }
-        return StudioOutput(text: lines.joined(separator: "\n"), json: try Studio.json(output), origin: Origin(scenes: []))
+        return StudioOutput(
+            text: lines.joined(separator: "\n"), json: try Studio.json(output), pictures: pictures, origin: Origin(scenes: []))
     }
 }
