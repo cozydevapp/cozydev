@@ -42,6 +42,8 @@ import Testing
         let tool = try themeTool()
         let process = Process()
         process.executableURL = tool
+        // No glyph run of the suite's is kept in the user's cache.
+        process.environment = ProcessInfo.processInfo.environment.merging(["COZYDEV_THEME_CACHE": "off"]) { $1 }
         process.arguments = ["moments", folder.path, "--lint"]
         process.currentDirectoryURL = elsewhere
         let out = Pipe()

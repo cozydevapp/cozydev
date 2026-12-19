@@ -81,6 +81,7 @@ func fail(_ message: String, code: Int32, command: String? = nil, json: Bool? = 
     // `Usage.of` gives the whole usage for a name it has not, as for no command.
     let named = command ?? currentCommand
     if code == 2, named != "" { shown += "\n" + Usage.of(named ?? "") }
+    progressFailed()
     FileHandle.standardError.write(Data((shown + "\n").utf8))
     if json ?? refusalsAreJSON { print(Usage.refusal(message, exit: code)) }
     exit(code)
@@ -199,8 +200,13 @@ case "bake":
             fail("bake: --forms is for a glyph theme", code: 2)
         }
         do {
-            let report = try Bake.bake(
-                folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms)
+            let command = progressCommand("bake", forms: forms, densities: densities)
+            let report = try withProgress(folder: folder, command: command) {
+                Result {
+                    try Bake.bake(folder: folder, budget: budget, values: values, out: out, densities: densities, forms: forms)
+                }
+            }.get()
+            progressDone()
             print("bake: wrote \(report.outputPath)")
             if report.listed.count > 1 {
                 print("bake: densities \(report.densities.map(GlyphFile.word).joined(separator: ", ")) of "
@@ -339,10 +345,18 @@ case "check":
         do {
             var origin: Origin?
             let findings = glyphs
-                ? try GlyphCheck.run(
-                    folder: URL(fileURLWithPath: scene), densities: densities, forms: forms, values: values, moments: moments,
-                    momentNames: only)
+                ? try withProgress(
+                    folder: URL(fileURLWithPath: scene), command: progressCommand("check", forms: forms, densities: densities)
+                ) {
+                    Result {
+                        try GlyphCheck.run(
+                            folder: URL(fileURLWithPath: scene), densities: densities, forms: forms, values: values,
+                            moments: moments, momentNames: only)
+                    }
+                }.get()
                 : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
+            // The check's bakes ended well, whatever it found.
+            progressDone()
             // A glyph theme's check names no scene file; its origin says whose engine checked and what its runs did.
             if glyphs, let runs = runsLine() {
                 origin = Origin(scenes: [])
@@ -516,9 +530,14 @@ case "gates":
         try AppGates.build([this] + (against.map { [$0] } ?? [])) { print("gates: building the bundle in \($0.path)") }
         var quiet = Quiet.now(checkout: this)
         if let against { quiet.apps += Quiet.now(checkout: against).apps }
-        let report = try AppGates.sitting(
-            cases: cases, this: this, against: against, runs: runs, anyway: anyway, quiet: quiet, out: folder, flags: arguments,
-            run: AppGates.runner(this: this, folder: folder, tool: tool) { print($0) })
+        let report = try withProgress(folder: nil, command: "gates") {
+            Result {
+                try AppGates.sitting(
+                    cases: cases, this: this, against: against, runs: runs, anyway: anyway, quiet: quiet, out: folder,
+                    flags: arguments, run: AppGates.runner(this: this, folder: folder, tool: tool) { print($0) })
+            }
+        }.get()
+        progressDone()
         print(AppGates.table(report), terminator: "")
         print("gates: wrote \(folder.appendingPathComponent("gates.json").path)")
         if let stopped = report.stopped { fail("gates: stopped: \(stopped)", code: 1) }

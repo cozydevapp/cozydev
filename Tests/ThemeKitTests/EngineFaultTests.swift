@@ -23,6 +23,8 @@ private func bakeWithFirstSource(_ source: String) throws -> (reason: Process.Te
     defer { try? errHandle.close() }
     let process = Process()
     process.executableURL = try themeTool()
+    // No glyph run of the suite's is kept in the user's cache.
+    process.environment = ProcessInfo.processInfo.environment.merging(["COZYDEV_THEME_CACHE": "off"]) { $1 }
     process.arguments = ["bake", folder.url.path, "--out", folder.url.appendingPathComponent("out.scene.json").path]
     process.standardOutput = FileHandle.nullDevice
     process.standardError = errHandle

@@ -144,9 +144,10 @@ public enum AppLaunch {
         return rows.themes.filter { ThemeCatalog.isID($0.id) }.map { ($0.id, $0.community == true) }
     }
 
-    /// The caller's environment without any COZYDEV_ variable, then `set`.
+    /// The caller's environment without any COZYDEV_ or REX_ variable, then `set`: a shell in an app started from a
+    /// Rex block would otherwise tell that block's Rex what its own programs do (OSC 7501).
     public static func environment(base: [String: String], set: [String: String]) -> [String: String] {
-        var result = base.filter { !$0.key.hasPrefix("COZYDEV_") }
+        var result = base.filter { !$0.key.hasPrefix("COZYDEV_") && !$0.key.hasPrefix("REX_") }
         for (key, value) in set { result[key] = value }
         return result
     }

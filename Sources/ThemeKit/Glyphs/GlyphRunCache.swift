@@ -14,13 +14,19 @@ public struct GlyphRunCache: Sendable {
     public let wait: Bool
     /// With `true`, nothing is fetched (every run is made anew) and what is stored is still kept.
     public let fresh: Bool
+    /// Told once, with the holder, when `locked` finds the key held and is about to wait for it.
+    public let waiting: (@Sendable (Busy) -> Void)?
 
-    public init(folder: URL, engine: String, cap: Int, wait: Bool = true, fresh: Bool = false) {
+    public init(
+        folder: URL, engine: String, cap: Int, wait: Bool = true, fresh: Bool = false,
+        waiting: (@Sendable (Busy) -> Void)? = nil
+    ) {
         self.folder = folder
         self.engine = engine
         self.cap = cap
         self.wait = wait
         self.fresh = fresh
+        self.waiting = waiting
     }
 
     /// The cache bakes in this task use; none unless the tool binds one.
@@ -71,6 +77,12 @@ public struct GlyphRunCache: Sendable {
         public var pid: Int32, label: String?
         public var description: String {
             "being baked by process \(pid)\(label.map { " (\($0))" } ?? ""); try again when it is done"
+        }
+        /// What a command line that waits for the holder says: "waiting for process <pid> (<label>), which bakes this
+        /// run", without the parenthesis for no label, and "another process" for a pid the lock file did not give.
+        public var waitingLine: String {
+            (pid > 0 ? "waiting for process \(pid)" : "waiting for another process")
+                + (label.map { " (\($0))" } ?? "") + ", which bakes this run"
         }
     }
 
@@ -304,7 +316,8 @@ public struct GlyphRunCache: Sendable {
     // MARK: The lock
 
     /// Runs `body` holding `flock` on `<key>.lock`, into which the holder writes its pid and `label`. Another holder,
-    /// in this process or another, waits; with `wait: false` it is thrown `Busy` naming the holder instead.
+    /// in this process or another, waits, and is first told who holds it (`waiting`); with `wait: false` it is thrown
+    /// `Busy` naming the holder instead.
     func locked<T>(_ key: String, label: String? = nil, _ body: () throws -> T) throws -> T {
         let file = entry(key)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -312,10 +325,14 @@ public struct GlyphRunCache: Sendable {
         let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(descriptor) }
-        while flock(descriptor, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+        // Tried without waiting first, so a holder that waits can be told once whom it waits for.
+        var told = false
+        while flock(descriptor, wait && told ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
             if errno == EINTR { continue }
-            if errno == EWOULDBLOCK { throw Self.holder(path) }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            guard errno == EWOULDBLOCK else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            guard wait else { throw Self.holder(path) }
+            waiting?(Self.holder(path))
+            told = true
         }
         defer { flock(descriptor, LOCK_UN) }
         let line = Array("\(getpid())\n\(label ?? "")".utf8)

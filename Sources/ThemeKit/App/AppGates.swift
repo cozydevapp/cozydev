@@ -318,6 +318,10 @@ public enum AppGates {
 
         var done: [GatesReport.Case] = []
         var stopped: String?
+        // Every case's runs on each of its sides are known from the start; a disturbed run run again adds one.
+        let progress = RexProgress.current
+        var planned = cases.reduce(0) { $0 + runs * (($1.thisOnly == true || against == nil) ? 1 : 2) }
+        progress?.found(planned)
         cases: for gate in cases {
             let sides = [this] + (gate.thisOnly == true ? [] : against.map { [$0] } ?? [])
             var measured = Array(repeating: [GateRun](), count: sides.count)
@@ -330,12 +334,16 @@ public enum AppGates {
                         try before(gate)
                         var result = try run(gate, checkout)
                         measured[index].append(result)
+                        progress?.step()
                         if let reason = untouched(result, idle: idle) {
                             stopped = "run \(number) of \(gate.name) (\(label)): \(reason)"
                         } else if result.disturbed {
+                            planned += 1
+                            progress?.found(planned)
                             try before(gate)
                             result = try run(gate, checkout)
                             measured[index].append(result)
+                            progress?.step()
                             if let reason = untouched(result, idle: idle) {
                                 stopped = "run \(number) of \(gate.name) (\(label)), run again: \(reason)"
                             } else if let reason = result.why.first(where: { $0.hasPrefix(noRegistryNumber) }) {

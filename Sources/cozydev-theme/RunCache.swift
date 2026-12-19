@@ -48,7 +48,7 @@ func runCache() -> GlyphRunCache? {
     }
     return GlyphRunCache(
         folder: folder, engine: engine, cap: GlyphRunCache.cap(executable: executable), wait: !runCacheNoWait,
-        fresh: runCacheFresh)
+        fresh: runCacheFresh, waiting: { FileHandle.standardError.write(Data(($0.waitingLine + "\n").utf8)) })
 }
 
 /// `cozydev-theme cache [clear]`: "cache: <n> entries, <MiB> MiB of <cap> MiB in <folder>", or the cache emptied.
@@ -102,4 +102,61 @@ func withRuns(_ output: StudioOutput) -> StudioOutput {
 /// is and exits 3; any other exits 1.
 func failRun(_ error: Error, _ command: String) -> Never {
     fail("\(command): \(error)", code: error is GlyphRunCache.Busy ? 3 : 1)
+}
+
+// MARK: Progress in Rex
+
+/// The progress this command tells Rex, and the theme folder and command its run count is remembered by.
+var rexProgress: RexProgress?
+var progressKey: (folder: URL, command: String)?
+
+/// Where a bake's run count is remembered: `counts` beside the cache's folder (`~/Library/Caches/cozydev-theme/counts`
+/// by default); nowhere when the cache is off.
+func countsFolder() -> URL? {
+    runCacheFolder()?.deletingLastPathComponent().appendingPathComponent("counts", isDirectory: true)
+}
+
+/// The key a run count is remembered by: the command and the forms and densities it was given, as "bake --forms
+/// screen --densities 1,2"; a flag at its command's default is left out.
+func progressCommand(_ name: String, forms: [GlyphForm]?, densities: [Double]?) -> String {
+    var words = [name]
+    if let forms { words += ["--forms", forms.map(\.rawValue).joined(separator: ",")] }
+    if let densities, !densities.isEmpty {
+        words += ["--densities", densities.map(GlyphFile.word).joined(separator: ",")]
+    }
+    return words.joined(separator: " ")
+}
+
+/// `body` telling Rex how far it has come, when the command runs in a Rex block and its stderr is a terminal (else
+/// nothing is told: in cozydev's own terminal a 7501 reads as an agent working). A glyph theme's `folder` is baked
+/// against the runs the last such command made of the same sources.
+func withProgress<T>(folder: URL?, command: String, _ body: () -> T) -> T {
+    let glyphs = folder.flatMap { GlyphBake.isGlyphs(folder: $0) ? $0 : nil }
+    let counts = countsFolder()
+    let expected = glyphs.flatMap { folder in
+        counts.flatMap { RexProgress.expected(folder: folder, command: command, counts: $0) }
+    }
+    rexProgress = RexProgress(
+        environment: ProcessInfo.processInfo.environment, isTerminal: isatty(STDERR_FILENO) == 1,
+        write: { FileHandle.standardError.write(Data($0.utf8)) }, expected: expected)
+    progressKey = glyphs.map { ($0, command) }
+    return RexProgress.$current.withValue(rexProgress) { body() }
+}
+
+/// The command's work ended well: its run count is remembered for the next, and Rex is told it is done. Said before
+/// anything is printed of its result.
+func progressDone() {
+    if let (folder, command) = progressKey, let counts = countsFolder() {
+        RexProgress.remember(folder: folder, command: command, runs: runsSoFar.count, counts: counts)
+    }
+    rexProgress?.done()
+    rexProgress = nil
+    progressKey = nil
+}
+
+/// The command's work failed: Rex is told so, and no count is remembered.
+func progressFailed() {
+    rexProgress?.failed()
+    rexProgress = nil
+    progressKey = nil
 }

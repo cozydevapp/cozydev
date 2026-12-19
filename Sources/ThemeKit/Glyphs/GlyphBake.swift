@@ -199,7 +199,12 @@ public enum GlyphBake {
         let naming = declared != [.strip]
         var themes: [GlyphForm: [GlyphTheme]] = [:]
         var listed: [Double] = []
-        for form in order {
+        // The runs known so far, told to the progress: those done, and `more` still to come. Told first in the first
+        // form, whose densities its first run lists, so that run is not taken for the whole bake.
+        func known(_ more: Int) {
+            if let progress = RexProgress.current { progress.found(progress.steps + more) }
+        }
+        for (index, form) in order.enumerated() {
             let name = naming ? "the \(form.rawValue) form: " : ""
             do {
                 let one = form == firstForm
@@ -214,6 +219,8 @@ public enum GlyphBake {
                     densities.map { named in named + (shown.map { $0(theme.canvas, declared) } ?? []) },
                     of: list)
                 theme.canvas.densities = kept
+                // This form's further densities are known now, beside one run for each form after it.
+                known(kept.count - 1 + order[(index + 1)...].filter { $0 != firstForm }.count)
                 let area = GlyphCaps.area(of: theme.canvas)
                 var each = [theme]
                 for d in kept.dropFirst() {
@@ -565,6 +572,7 @@ public enum GlyphBake {
         func told(ticks: Int, fetched: Bool) {
             tally?.add(
                 RunUse(form: form, density: wanted, ticks: ticks, budgetTicks: budget.interruptTicks, fetched: fetched))
+            RexProgress.current?.step()
         }
         /// The run made in the sandbox; an ask for characters is told as a run and, with a cache, kept as one. A form
         /// refused is no run, and nothing that throws besides an ask is kept.

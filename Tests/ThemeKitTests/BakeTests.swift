@@ -265,8 +265,11 @@ func themeTool() throws -> URL {
 /// Runs cozydev-theme with `arguments`, killing it after `limit`, and returns its exit status, its stdout and
 /// stderr and how long it ran. Both streams go to files: a file never fills, so nothing reads while the child runs,
 /// and no other thread is waited on, which a test on the cooperative pool must not do. Its glyph runs are kept in
-/// `cache`, by default a fresh folder of its own removed after it, never the user's.
-func runTool(_ arguments: [String], limit: Duration = .seconds(10), cache: URL? = nil) throws -> (status: Int32, stdout: String, stderr: String, elapsed: Duration) {
+/// `cache`, by default a fresh folder of its own removed after it, never the user's. `environment` is set over the
+/// suite's own.
+func runTool(
+    _ arguments: [String], limit: Duration = .seconds(10), cache: URL? = nil, environment: [String: String] = [:]
+) throws -> (status: Int32, stdout: String, stderr: String, elapsed: Duration) {
     let process = Process()
     process.executableURL = try themeTool()
     process.arguments = arguments
@@ -274,7 +277,8 @@ func runTool(_ arguments: [String], limit: Duration = .seconds(10), cache: URL? 
     try FileManager.default.createDirectory(at: streams, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: streams) }
     process.environment = ProcessInfo.processInfo.environment.merging(
-        ["COZYDEV_THEME_CACHE": (cache ?? streams.appendingPathComponent("runs", isDirectory: true)).path]) { $1 }
+        ["COZYDEV_THEME_CACHE": (cache ?? streams.appendingPathComponent("runs", isDirectory: true)).path]
+            .merging(environment) { $1 }) { $1 }
     let outURL = streams.appendingPathComponent("stdout"), errURL = streams.appendingPathComponent("stderr")
     FileManager.default.createFile(atPath: outURL.path, contents: nil)
     FileManager.default.createFile(atPath: errURL.path, contents: nil)
@@ -296,6 +300,22 @@ func runTool(_ arguments: [String], limit: Duration = .seconds(10), cache: URL? 
     let output = String(decoding: try Data(contentsOf: outURL), as: UTF8.self)
     let message = String(decoding: try Data(contentsOf: errURL), as: UTF8.self)
     return (process.terminationStatus, output, message, elapsed)
+}
+
+/// A bake run from a Rex block whose stderr is not a terminal (a file, a pipe, the suite) writes no OSC 7501, and a
+/// bake given a cache folder remembers its run count beside it, never in the user's caches.
+@Test func aBakeFromRexIntoAFileTellsRexNothing() throws {
+    let cache = FileManager.default.temporaryDirectory.appendingPathComponent("rex-\(UUID().uuidString)/runs")
+    defer { try? FileManager.default.removeItem(at: cache.deletingLastPathComponent()) }
+    let tiny = Bundle.module.resourceURL!.appendingPathComponent("Fixtures/glyphs/tiny")
+    let out = cache.deletingLastPathComponent().appendingPathComponent("tiny.glyphs")
+    let run = try runTool(
+        ["bake", tiny.path, "--out", out.path], limit: .seconds(60), cache: cache,
+        environment: ["REX_BLOCK": "block:test"])
+    #expect(run.status == 0, "\(run.stderr)")
+    #expect(!run.stderr.contains("\u{1B}]7501"), "\(run.stderr.debugDescription)")
+    let counts = cache.deletingLastPathComponent().appendingPathComponent("counts")
+    #expect(RexProgress.expected(folder: tiny, command: "bake", counts: counts) == 1)
 }
 
 /// The suite's own runs of the tool keep their glyph runs in the folder they are given, never in the user's cache.

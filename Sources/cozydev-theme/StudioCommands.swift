@@ -8,6 +8,7 @@ import ThemeKit
 /// The output printed as asked, its origin first (with what its glyph runs did), then the exit.
 func finish(_ output: StudioOutput, json: Bool) -> Never {
     let shown = withRuns(output).printout(json: json)
+    if output.exit == 0 { progressDone() } else { progressFailed() }
     if !shown.isEmpty { print(shown) }
     exit(output.exit)
 }
@@ -1134,11 +1135,17 @@ func runApp(_ arguments: [String]) -> Never {
     }
     do {
         if verb == "start" {
-            finish(
-                try AppCommands.start(
-                    theme: theme.map { URL(fileURLWithPath: $0) }, name: name, values: values, size: size, saving: saving,
-                    home: ToolHome.current, cut: cut, densities: densities, surface: surface),
-                json: json)
+            let folder = theme.map { URL(fileURLWithPath: $0) }
+            let command = progressCommand(
+                allDensities ? "app start --densities all" : "app start", forms: nil, densities: densities)
+            let started = try withProgress(folder: folder, command: command) {
+                Result {
+                    try AppCommands.start(
+                        theme: folder, name: name, values: values, size: size, saving: saving, home: ToolHome.current,
+                        cut: cut, densities: densities, surface: surface)
+                }
+            }.get()
+            finish(started, json: json)
         }
         finish(try AppCommands.stop(name: name), json: json)
     } catch let error as BakeError {

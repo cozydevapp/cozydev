@@ -48,6 +48,28 @@ import Testing
         #expect(written == report)
     }
 
+    /// A sitting tells Rex how far it has come after each run, against every case's runs on each side known from the
+    /// start; a disturbed run run again adds one, and the number never goes back.
+    @Test func aSittingTellsRexHowFarItHasComeAfterEachRun() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let written = RexProgressTests.Written()
+        let progress = try #require(
+            RexProgress(environment: RexProgressTests.rex, isTerminal: true, write: { written.add($0) }, expected: nil))
+        var calls = 0
+        _ = try RexProgress.$current.withValue(progress) {
+            try AppGates.sitting(
+                cases: [caseA, caseD0], this: this, against: other, runs: 1, anyway: false, quiet: quiet, out: dir,
+                idle: { 5 }
+            ) { _, _ in
+                calls += 1
+                return calls == 1 ? disturbed(gpu: 30) : calm
+            }
+        }
+        // Four runs known, the first disturbed and run again: five steps of five.
+        #expect(calls == 5)
+        #expect(written.numbers == [0, 25, 40, 60, 80, 99], "\(written.lines)")
+    }
+
     @Test func aSittingOnAMacThatIsNotQuietMeasuresNothing() throws {
         defer { try? FileManager.default.removeItem(at: dir) }
         var called = false

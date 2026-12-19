@@ -172,6 +172,42 @@ import Testing
         }
     }
 
+    /// A holder that waits is told once, before it waits, who holds the run, so the command line can say whom it
+    /// waits for; one that takes the lock at once is told nothing.
+    @Test func aWaitingHolderIsToldOnceWhoBakes() throws {
+        try Self.inFolder { folder in
+            let told = RexProgressTests.Written()
+            let waiting = GlyphRunCache(
+                folder: folder, engine: "test-engine", cap: 1 << 30,
+                waiting: { busy in told.add("\(busy.pid) \(busy.label ?? "-")") })
+            let entered = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
+            let thread = Thread {
+                _ = try? Self.cache(folder).locked("1c1d", label: "strip 2") {
+                    entered.signal()
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+                finished.signal()
+            }
+            thread.start()
+            entered.wait()
+            try waiting.locked("1c1d") {}
+            finished.wait()
+            #expect(told.lines == ["\(getpid()) strip 2"])
+            try waiting.locked("1c1d") {}
+            #expect(told.lines.count == 1)
+        }
+    }
+
+    /// The line a waiting command line writes names the holder and its run, or says "another process" when the lock
+    /// file gave no pid.
+    @Test func theWaitingLineNamesWhoBakes() {
+        #expect(GlyphRunCache.Busy(pid: 412, label: "screen 2").waitingLine
+            == "waiting for process 412 (screen 2), which bakes this run")
+        #expect(GlyphRunCache.Busy(pid: 412, label: nil).waitingLine == "waiting for process 412, which bakes this run")
+        #expect(
+            GlyphRunCache.Busy(pid: 0, label: nil).waitingLine == "waiting for another process, which bakes this run")
+    }
+
     @Test func theLeastRecentlyReadGoFirstOverTheCap() throws {
         try Self.inFolder { folder in
             let roomy = Self.cache(folder)
