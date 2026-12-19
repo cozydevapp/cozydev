@@ -245,10 +245,11 @@ public enum PixelText {
             + (transparent > 0 ? [". transparent \(transparent)"] : [])
     }
 
-    /// How a layer's own pixels are shown: as a grid, or as a picture with the line that says what it is.
+    /// How a layer's own pixels are shown: as a grid, or as a picture with the line that says what it is and its
+    /// magnification (1 when it is reduced).
     public enum LayerShown {
         case grid(rows: [String], legend: [Sign])
-        case picture(URL, line: String)
+        case picture(URL, line: String, scale: Int)
     }
 
     /// A layer's own pixels (straight, a blank pixel transparent) as a grid when it fits one: at most `largestBox` a
@@ -291,7 +292,8 @@ public enum PixelText {
         return .picture(
             path,
             line: "\(why), so no grid: the layer's own pixels as a \(w) × \(h) picture, \(how); "
-                + "a blank pixel is a grey checkerboard")
+                + "a blank pixel is a grey checkerboard",
+            scale: reduced > 1 ? 1 : scale)
     }
 
     /// The stats as lines: the visible pixels and colours, the lightest, the darkest and the mean luma.

@@ -899,10 +899,10 @@ extension GlyphStudio {
             output.rows = rows
             output.legend = legend.map { Legend(sign: String($0.sign), colour: $0.colour, alpha: $0.alpha, count: $0.count) }
             lines += PixelText.gridLines(rows: rows, legend: legend)
-        case .picture(let path, let line):
+        case .picture(let path, let line, let scale):
             output.noGrid = line
             pictures = [Picture(
-                path: path.path, kind: "whole", moment: moment, ticks: [tick], hiddenTicks: [], rect: box, scale: 1,
+                path: path.path, kind: "whole", moment: moment, ticks: [tick], hiddenTicks: [], rect: box, scale: scale,
                 staged: false, line: line)]
             output.pictures = pictures
             lines.append("\(path.path)  \(line)")

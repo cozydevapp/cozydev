@@ -410,11 +410,12 @@ public final class MCPServer {
             }
             if !["stage", "jobs", "check", "events"].contains(name) { _ = try arguments.required("moment") }
             let jobsFile = name == "jobs" ? try path(arguments.required("jobs"), "jobs") : nil
-            let pixels = try name == "what" && arguments.string("pixels") != nil
+            // A glyph layer's pixels may be drawn; format 1's man, items and carried are text alone.
+            let pixels = try name == "what" && arguments.string("pixels")?.hasPrefix("layer:") == true
             let pictureKind = pixels
                 ? "whole" : ["look": "whole", "jobs": "whole", "clip": "sheet", "diff": "pair", "what": "outline", "stage": "outline"][name]
             var out: URL?, made = false
-            // what draws only for a row, or for pixels too large for a grid; stage only with shots.
+            // what draws only for a row, or for a layer's pixels too large for a grid; stage only with shots.
             let draws = try name == "what"
                 ? arguments.string("row") != nil || pixels : name == "stage" ? !arguments.numbers("shots").isEmpty : true
             if pictureKind != nil, draws { (out, made) = try folder(arguments, name) }

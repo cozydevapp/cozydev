@@ -596,8 +596,8 @@ import Testing
         #expect(a == ["rock.w=8"] && b == ["rock.w=20"])
     }
 
-    /// A point asked of `what` draws nothing, so the server makes no folder for it; a row is answered with a picture,
-    /// and pixels may be, so they get one, and the command line carries the point and the row as the command reads them.
+    /// A point asked of `what` draws nothing, and nor do format 1's pixels, so the server makes no folder for them; a
+    /// row is answered with a picture, and a glyph layer's pixels may be, so they get one, and the command line carries the point and the row as the command reads them.
     @Test func whatGetsAFolderOnlyForARowOrPixels() throws {
         let root = try Stub.checkout(named: "root")
         defer { Stub.remove(root) }
@@ -613,6 +613,11 @@ import Testing
         let out = try #require(pixels.firstIndex(of: "--out"))
         #expect(Array(pixels[..<out]) == [
             "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "layer:lotus",
+        ])
+        // A format 1 thing's own pixels are text alone: no folder.
+        _ = try result(server.respond(to: Stub.call("what", ["scene": "Themes/t", "moment": "noon", "pixels": "carried", "tick": 30])))
+        #expect(try Stub.arguments(root) == [
+            "what", server.root.path + "/Themes/t", "--moment", "noon", "--tick", "30", "--pixels", "carried", "--no-wait", "--json",
         ])
     }
 
