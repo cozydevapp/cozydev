@@ -489,4 +489,20 @@ import Testing
         #expect(result.pictures.filter { $0.kind == "film" }.count == 3)
         #expect(result.pictures.filter { $0.kind == "film-region" }.count == 3)
     }
+
+    /// A film's region with a box on no tick (a misspelt layer) is refused, not written as a film without its crops.
+    @Test func aFilmWhoseRegionNeverShowsIsRefused() throws {
+        let body = """
+            g.still("b", (f) => { for (let r = 3; r <= 5; r++) f.put(16, r, {mark: "dot", ink: white}); });
+            """
+        let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: body)
+        let moment = Moment(name: "noon", at: "2026-12-21T12:00", steps: [])
+        let out = Self.out("film-misspelt")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url,
+            jobs: [GlyphJob(name: "cut", moment: .inline(moment), draw: .film(from: 0, to: 0.1, every: nil), region: "layer:bb")],
+            moments: nil, values: [:], out: out)
+        #expect(report.jobs[0].error != nil)
+    }
 }

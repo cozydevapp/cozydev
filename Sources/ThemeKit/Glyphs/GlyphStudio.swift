@@ -566,8 +566,14 @@ public enum GlyphStudio {
                     pictures += made
                     lines.append(verdict.line)
                 } catch let busy as GlyphRunCache.Busy {
-                    // Another process bakes the theme: the caller is told who, and tries again, as every tool answers.
-                    throw busy
+                    // Another process bakes the theme: this shot fails and says who bakes, and the play, its
+                    // expectations and the other shots are kept.
+                    shotFailed = true
+                    let line = "shot \(Moments.plain(shot.asked)) s: not compared: \(busy)"
+                    verdicts.append(Studio.ShotVerdict(
+                        asked: shot.asked, folder: shot.folder, index: nil, tick: nil, motion: nil, nothingNew: false,
+                        within: nil, meanDeltaE: nil, worstTileDeltaE: nil, regions: nil, line: line))
+                    lines.append(line)
                 } catch {
                     shotFailed = true
                     let line = "shot \(Moments.plain(shot.asked)) s: could not be compared: \(error) (was the app started "
