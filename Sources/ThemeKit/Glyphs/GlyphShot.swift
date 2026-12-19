@@ -416,6 +416,24 @@ public enum GlyphShot {
         return rect
     }
 
+    /// A map's boxes, and what has none on its tick, each with why.
+    struct Mapped { var boxes: [(name: String, box: PixelRect)], unboxed: [String] }
+
+    /// The map of `tick`: `layerBoxes`, and the stack's entries that got no box.
+    static func mapped(theme: GlyphTheme, options: ShotOptions, tick: Int) throws -> Mapped {
+        let boxes = try layerBoxes(theme: theme, options: options, tick: tick)
+        let boxed = Set(boxes.map(\.name))
+        let unboxed = theme.stack.compactMap { entry -> String? in
+            switch entry {
+            case .field(let name, _, _, _): return "\(Printable.name(name)) (a field: it has no box)"
+            case .layer(let layer) where !boxed.contains(layer.name):
+                return "\(Printable.name(layer.name)) (draws nothing in the window on this tick)"
+            case .layer: return nil
+            }
+        }
+        return Mapped(boxes: boxes, unboxed: unboxed)
+    }
+
     /// Each layer's own box on `tick`, front to back as the stack has them, in the window's pixels (two a point), as
     /// the region `layer:<name>` counts it: a cloud's is the canvas's. A layer that draws nothing on that tick, or
     /// only outside the window, has no box and is left out.

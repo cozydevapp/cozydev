@@ -77,4 +77,45 @@ import Testing
         let middle = (x: (bed.x + bed.w / 2) / 2, y: (bed.y + bed.h / 2) / 2)
         #expect(Self.rgb(map, middle.x, middle.y) == Self.rgb(whole, middle.x, middle.y))
     }
+
+    @Test func twoLayersAtOnePlaceKeepTheirLabelsApart() throws {
+        // Two layers drawn on the same cells, and a third whose box shares their corner: three labels at one spot.
+        let body = """
+            g.still("reed", (f) => { for (let r = 8; r <= 10; r++) f.put(12, r, {mark: "dot", ink: white}); });
+              g.still("reed-shadow", (f) => { for (let r = 8; r <= 10; r++) f.put(12, r, {mark: "dot", ink: white}); });
+              g.still("reed-tip", (f) => f.put(12, 10, {mark: "dot", ink: white}));
+            """
+        let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: body)
+        let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 0...0)
+        let options = Self.options()
+        let boxes = try GlyphShot.layerBoxes(theme: theme, options: options, tick: 0)
+        let size = GlyphStudio.mapLabelSize(halved: false)
+        let grounds = GlyphStudio.labelGrounds(
+            boxes.map { ($0.name, $0.box) }, width: options.width * 2, height: options.height * 2, size: size)
+        #expect(grounds.count == boxes.count)
+        for (i, a) in grounds.enumerated() {
+            #expect(a.x >= 0 && a.y >= 0 && a.maxX <= options.width * 2 && a.maxY <= options.height * 2, "\(boxes[i].name) \(a)")
+            for (j, b) in grounds.enumerated() where j > i {
+                let apart = a.maxX <= b.x || b.maxX <= a.x || a.maxY <= b.y || b.maxY <= a.y
+                #expect(apart, "\(boxes[i].name) \(a) and \(boxes[j].name) \(b)")
+            }
+        }
+    }
+
+    @Test func aLayerThatDrawsNothingIsNamedNotBoxed() throws {
+        // A loop that puts nothing in its first frame: on tick 0 it has no box, and the map's line says so.
+        let body = """
+            g.still("bed", (f) => f.put(4, 12, {mark: "dot", ink: white}));
+              g.loop("blink", {seconds: 1, every: 1}, (f, k) => { if (k > 0) f.put(6, 6, {mark: "dot", ink: white}); });
+            """
+        let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: body)
+        let out = Self.out("nothing")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let mapped = try GlyphShot.mapped(
+            theme: try GlyphBake.theme(folder: folder.url, loopTicks: 0...0), options: Self.options(), tick: 0)
+        #expect(!mapped.boxes.contains { $0.name == "blink" })
+        let output = try GlyphStudio.look(folder: folder.url, options: Self.options(), map: true, out: out)
+        let line = try #require(output.pictures.first { $0.kind == "map" }?.line)
+        #expect(line.contains("blink"), "\(line)")
+    }
 }

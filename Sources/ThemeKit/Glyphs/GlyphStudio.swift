@@ -58,7 +58,7 @@ public enum GlyphStudio {
         }
         let landed = "landed: tick \(tick) (\(Check.seconds(Double(tick) / 24)) s), the world at \(stamp(options)); "
             + GlyphShot.said(theme: theme, options: options)
-        let boxes = map ? try GlyphShot.layerBoxes(theme: theme, options: options, tick: tick) : nil
+        let boxes = map ? try GlyphShot.mapped(theme: theme, options: options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: "", landed: landed,
             map: boxes, out: out)
@@ -88,7 +88,7 @@ public enum GlyphStudio {
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
-        let boxes = map ? try GlyphShot.layerBoxes(theme: theme, options: run.options, tick: tick) : nil
+        let boxes = map ? try GlyphShot.mapped(theme: theme, options: run.options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
             landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, map: boxes, out: out)
@@ -124,7 +124,7 @@ public enum GlyphStudio {
     /// `form` drawn.
     static func looked(
         _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, form: GlyphForm, moment: String, landed: String,
-        zoom: (rect: PixelRect, scale: Int)? = nil, map: [(name: String, box: PixelRect)]? = nil, out: URL
+        zoom: (rect: PixelRect, scale: Int)? = nil, map: GlyphShot.Mapped? = nil, out: URL
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let frame = GlyphShot.raster(image)
@@ -168,11 +168,13 @@ public enum GlyphStudio {
                 "\(region) at \(rect) px of the frame (two a point), at half: one pixel a point; the rulers count the frame's pixels"))
         }
         if let map {
-            let drawn = Self.map(on: whole, boxes: map, halved: whole.width != frame.width)
+            let drawn = Self.map(on: whole, boxes: map.boxes, halved: whole.width != frame.width)
             try drawn.write(out.appendingPathComponent("map.png"))
+            let unboxed = map.unboxed.isEmpty ? "" : "; no box: " + map.unboxed.joined(separator: ", ")
             pictures.append(picture(
                 "map.png", "map", nil, 1,
-                "the map: each layer's box outlined and named over the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"))
+                "the map: each layer's box outlined and named over the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"
+                    + unboxed))
         }
         if let zoom {
             let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: zoom.rect, scale: zoom.scale), rect: zoom.rect, scale: zoom.scale)
@@ -630,31 +632,63 @@ public enum GlyphStudio {
         return formatter.string(from: options.at)
     }
 
-    /// Every second pixel of every second row: a picture drawn at two pixels a point, at one.
     /// The colours a map's boxes take in turn, front to back: bright beside one another, so neighbours read apart.
     static let mapColours: [SIMD3<Double>] = [
         SIMD3(90, 230, 120), SIMD3(255, 214, 64), SIMD3(90, 200, 255), SIMD3(230, 110, 230), SIMD3(255, 120, 80),
     ]
 
-    /// `whole` with each box outlined and its layer's name on a dark ground under it (over it at the frame's foot);
-    /// with `halved` the boxes, counted in the frame's pixels, are halved as the frame was.
+    /// The size of a map's labels: smaller on a frame halved to a pixel a point.
+    static func mapLabelSize(halved: Bool) -> Double { halved ? 9 : 12 }
+
+    /// `whole` with each box outlined in its colour and its layer's name, in the same colour, on a dark ground near
+    /// it (`labelGrounds`); with `halved` the boxes, counted in the frame's pixels, are halved as the frame was.
     static func map(on whole: Raster, boxes: [(name: String, box: PixelRect)], halved: Bool) -> Raster {
         var out = whole
-        var labels: [(String, Int, Int)] = []
-        let size = halved ? 9.0 : 12.0, labelHeight = Int(size * 1.45)
+        var drawn: [(name: String, rect: PixelRect, colour: SIMD3<Double>)] = []
         for (i, (name, box)) in boxes.enumerated() {
-            let drawn = halved
+            let half = halved
                 ? PixelRect(x: box.x / 2, y: box.y / 2, w: (box.maxX + 1) / 2 - box.x / 2, h: (box.maxY + 1) / 2 - box.y / 2)
                 : box
-            let r = drawn.clipped(out.width, out.height)
+            let r = half.clipped(out.width, out.height)
             guard !r.isEmpty else { continue }
+            drawn.append((Printable.name(name), r, mapColours[i % mapColours.count]))
             Pictures.outline(&out, r, mapColours[i % mapColours.count])
-            let under = r.maxY + 1
-            labels.append((Printable.name(name), r.x, under + labelHeight <= out.height ? under : max(r.y - labelHeight - 1, 0)))
         }
-        return Pictures.labelledOnGround(out, labels, size: size)
+        let size = mapLabelSize(halved: halved)
+        let grounds = labelGrounds(
+            drawn.map { ($0.name, $0.rect) }, width: out.width, height: out.height, size: size)
+        for ground in grounds { Pictures.fill(&out, ground, Pictures.ground) }
+        return CompareImages.drawLabels(
+            out, zip(drawn, grounds).map { ($0.name, $1.x, $1.y) }, size: size, colours: drawn.map(\.colour))
     }
 
+    /// Where each label's ground lies, in order: under its box (over it at the frame's foot), inside the frame, and
+    /// moved on by a label's height while it would cover an earlier label's ground.
+    static func labelGrounds(_ labels: [(name: String, box: PixelRect)], width: Int, height: Int, size: Double) -> [PixelRect] {
+        let h = Int(size * 1.45)
+        var placed: [PixelRect] = []
+        for (name, r) in labels {
+            let w = Int(Double(name.count) * size * 0.62) + 5
+            let x = max(min(r.x, width - w), 0)
+            func free(_ y: Int) -> Bool {
+                let ground = PixelRect(x: x, y: y, w: w, h: h)
+                return !placed.contains { $0.x < ground.maxX && ground.x < $0.maxX && $0.y < ground.maxY && ground.y < $0.maxY }
+            }
+            // Down from under the box while there is room; then up from over it; failing both, under it regardless.
+            let under = r.maxY + 1
+            var y = under
+            while y + h <= height, !free(y) { y += h }
+            if y + h > height {
+                y = r.y - h - 1
+                while y >= 0, !free(y) { y -= h }
+                if y < 0 { y = max(min(under, height - h), 0) }
+            }
+            placed.append(PixelRect(x: x, y: y, w: w, h: h))
+        }
+        return placed
+    }
+
+    /// Every second pixel of every second row: a picture drawn at two pixels a point, at one.
     static func halved(_ picture: Raster) -> Raster {
         var out = Raster(width: (picture.width + 1) / 2, height: (picture.height + 1) / 2)
         for y in 0..<out.height {

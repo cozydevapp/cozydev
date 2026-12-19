@@ -27,8 +27,10 @@ public enum CompareImages {
         return drawLabels(out, labels, size: Double(label) * 0.62)
     }
 
-    /// Text drawn onto the image, each at its top left.
-    static func drawLabels(_ image: Raster, _ labels: [(String, Int, Int)], size: Double) -> Raster {
+    /// Text drawn onto the image, each at its top left, in a light grey or in `colours`, one a label.
+    static func drawLabels(
+        _ image: Raster, _ labels: [(String, Int, Int)], size: Double, colours: [SIMD3<Double>]? = nil
+    ) -> Raster {
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let context = CGContext(
             data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -36,11 +38,12 @@ public enum CompareImages {
         else { return image }
         context.draw(image.cgImage(), in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         let font = CTFontCreateWithName("Menlo" as CFString, size, nil)
-        for (text, x, y) in labels {
+        for (i, (text, x, y)) in labels.enumerated() {
+            let colour = colours.flatMap { i < $0.count ? $0[i] / 255 : nil } ?? SIMD3(0.86, 0.87, 0.9)
             let attributes: [NSAttributedString.Key: Any] = [
                 NSAttributedString.Key(kCTFontAttributeName as String): font,
                 NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(
-                    colorSpace: space, components: [0.86, 0.87, 0.9, 1])!,
+                    colorSpace: space, components: [colour.x, colour.y, colour.z, 1])!,
             ]
             let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
             context.textPosition = CGPoint(x: Double(x) + 2, y: Double(image.height - y) - size * 1.15)
