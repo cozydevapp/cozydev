@@ -87,8 +87,8 @@ import Testing
             ])
     }
 
-    /// The next bake of the same sources by the same command expects the runs the last one made; another command,
-    /// other forms or densities, or a changed source expects nothing.
+    /// The next bake of the same theme folder by the same command expects the runs the last one made, a source edited
+    /// in between too (R10); another command, other forms or densities, or another folder expects nothing.
     @Test func theLastBakesCountIsExpectedByTheNext() throws {
         let theme = try GlyphBakeCacheTests.twoForms()
         let counts = theme.url.deletingLastPathComponent().appendingPathComponent("counts-\(UUID().uuidString)")
@@ -100,11 +100,14 @@ import Testing
         #expect(RexProgress.expected(folder: theme.url, command: "bake --forms strip", counts: counts) == nil)
         let source = theme.url.appendingPathComponent("t.js")
         try (String(contentsOf: source, encoding: .utf8) + "\n// changed\n").write(to: source, atomically: true, encoding: .utf8)
-        #expect(RexProgress.expected(folder: theme.url, command: "bake", counts: counts) == nil)
+        #expect(RexProgress.expected(folder: theme.url, command: "bake", counts: counts) == 4)
+        let other = try GlyphBakeCacheTests.twoForms()
+        #expect(RexProgress.expected(folder: other.url, command: "bake", counts: counts) == nil)
     }
 
     /// A bake under a progress steps once a run and learns its runs as it goes: two forms at two densities each
-    /// are four runs, the last write before `done` is the fourth, and nothing ever goes back.
+    /// are four runs. The screen form is guessed at the strip's two densities until its own run, so the progress
+    /// climbs a quarter a run and reaches 99 only at the fourth, not at the screen's first.
     @Test func aBakeStepsOnceARun() throws {
         let theme = try GlyphBakeCacheTests.twoForms()
         let (progress, written) = try Self.progress(expected: nil)
@@ -112,8 +115,7 @@ import Testing
         #expect(progress.steps == 4, "\(written.lines)")
         let numbers = written.numbers.compactMap { $0 }
         #expect(numbers == numbers.sorted(), "\(written.lines)")
-        // Once the last form's densities are known every run is: the fourth step is four of four, held at 99.
-        #expect(numbers.last == 99, "\(written.lines)")
+        #expect(written.numbers == [0, 25, 50, 75, 99], "\(written.lines)")
     }
 
     /// A first bake of a theme of one form at three densities knows its three runs once the first is made, before the

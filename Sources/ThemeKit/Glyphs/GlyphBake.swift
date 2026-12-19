@@ -204,6 +204,9 @@ public enum GlyphBake {
         func known(_ more: Int) {
             if let progress = RexProgress.current { progress.found(progress.steps + more) }
         }
+        // A form not yet run is guessed at the first form's count of densities kept: a guess over the truth only slows
+        // the climb, one under it would reach 99 with a form still ahead.
+        var guess = 1
         for (index, form) in order.enumerated() {
             let name = naming ? "the \(form.rawValue) form: " : ""
             do {
@@ -219,8 +222,9 @@ public enum GlyphBake {
                     densities.map { named in named + (shown.map { $0(theme.canvas, declared) } ?? []) },
                     of: list)
                 theme.canvas.densities = kept
-                // This form's further densities are known now, beside one run for each form after it.
-                known(kept.count - 1 + order[(index + 1)...].filter { $0 != firstForm }.count)
+                // This form's further densities are known now, beside the guess for each form after it.
+                if index == 0 { guess = max(1, kept.count) }
+                known(kept.count - 1 + order[(index + 1)...].filter { $0 != firstForm }.count * guess)
                 let area = GlyphCaps.area(of: theme.canvas)
                 var each = [theme]
                 for d in kept.dropFirst() {

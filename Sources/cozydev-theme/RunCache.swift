@@ -129,7 +129,7 @@ func progressCommand(_ name: String, forms: [GlyphForm]?, densities: [Double]?) 
 
 /// `body` telling Rex how far it has come, when the command runs in a Rex block and its stderr is a terminal (else
 /// nothing is told: in cozydev's own terminal a 7501 reads as an agent working). A glyph theme's `folder` is baked
-/// against the runs the last such command made of the same sources.
+/// against the runs the last such command made of the same folder.
 func withProgress<T>(folder: URL?, command: String, _ body: () -> T) -> T {
     let glyphs = folder.flatMap { GlyphBake.isGlyphs(folder: $0) ? $0 : nil }
     let counts = countsFolder()

@@ -7,8 +7,8 @@ import Foundation
 /// gave. Rex keeps state, app and progress; a title is not kept and a sequence with a `msg` was dropped whole (the
 /// trial of 2026-12-19), so the form and density are not sent.
 ///
-/// N counts the runs done against the runs expected: the count the last bake of the same sources by the same command
-/// made (`expected`), or else the runs known so far (`found`). It never goes back: when the known runs grow it
+/// N counts the runs done against the runs expected: the count the last bake of the same theme folder by the same
+/// command made (`expected`), or else the runs known so far (`found`). It never goes back: when the known runs grow it
 /// stands still until the steps catch up, and it stays at 99 at most until `done`.
 public final class RexProgress: @unchecked Sendable {
     /// The progress the bakes in this task tell; none unless the tool binds one.
@@ -77,28 +77,29 @@ public final class RexProgress: @unchecked Sendable {
         GlyphRunCache.defaultFolder.deletingLastPathComponent().appendingPathComponent("counts", isDirectory: true)
     }
 
-    /// The runs the last bake of the folder's sources by `command` made (the command with its forms and densities
-    /// flags, as `bake --forms screen`); nil for none, or a folder that is not a glyph theme.
+    /// The runs the last bake of the theme folder by `command` made (the command with its forms and densities flags,
+    /// as `bake --forms screen`), its sources edited since or not; nil for none.
     public static func expected(folder: URL, command: String, counts: URL = defaultCounts) -> Int? {
-        guard let file = try? file(folder: folder, command: command, counts: counts),
-            let text = try? String(contentsOf: file, encoding: .utf8)
-        else { return nil }
+        let file = file(folder: folder, command: command, counts: counts)
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
         return Int(text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0 > 0 ? $0 : nil }
     }
 
-    /// Keeps `runs` as the count the next bake of the folder's sources by `command` expects; a count that cannot be
-    /// kept is let go, as the progress is only a guide.
+    /// Keeps `runs` as the count the next bake of the theme folder by `command` expects; a count that cannot be kept
+    /// is let go, as the progress is only a guide.
     public static func remember(folder: URL, command: String, runs: Int, counts: URL = defaultCounts) {
-        guard runs > 0, let file = try? file(folder: folder, command: command, counts: counts) else { return }
+        guard runs > 0 else { return }
+        let file = file(folder: folder, command: command, counts: counts)
         try? FileManager.default.createDirectory(at: counts, withIntermediateDirectories: true)
         try? Data("\(runs)\n".utf8).write(to: file, options: .atomic)
     }
 
-    /// `<counts>/<sha>`, the SHA-256 of the sources' digest and the command, each with its length before it.
-    private static func file(folder: URL, command: String, counts: URL) throws -> URL {
-        let digest = try GlyphBake.sourcesDigest(folder: folder)
+    /// `<counts>/<sha>`, the SHA-256 of the folder's path and the command, each with its length before it. Keyed by
+    /// the folder, not its sources, so an edit between two bakes keeps the count (R10).
+    private static func file(folder: URL, command: String, counts: URL) -> URL {
+        let path = folder.standardizedFileURL.resolvingSymlinksInPath().path
         var hasher = SHA256()
-        for part in [digest, command] {
+        for part in [path, command] {
             let bytes = Data(part.utf8)
             withUnsafeBytes(of: UInt64(bytes.count).littleEndian) { hasher.update(bufferPointer: $0) }
             hasher.update(data: bytes)
