@@ -265,13 +265,15 @@ import Testing
         #expect(lines[1].contains("gone") && lines[1].contains("/elsewhere/gone.scene.json") && !lines[1].contains("bake"))
     }
 
-    /// A glyph theme of the strip and the screen at `Themes/t` under `dir`, baked whole or in the forms named, and a
-    /// case that launches on its file as the background on every screen.
-    func glyphTheme(forms: [GlyphForm]? = nil) throws -> (folder: URL, gate: GateCase) {
+    /// A glyph theme of the strip and the screen at `Themes/t` under `dir` (with `extra`, a second source `u.js`), baked
+    /// whole or in the forms named, and a case that launches on its file as the background on every screen.
+    func glyphTheme(forms: [GlyphForm]? = nil, extra: Bool = false) throws -> (folder: URL, gate: GateCase) {
         let folder = dir.appendingPathComponent("Themes/t", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(#"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#.utf8)
+        let sources = extra ? #""t.js", "u.js""# : #""t.js""#
+        try Data(#"{"name": "t", "kind": "glyphs", "sources": ["# .utf8 + Data(sources.utf8) + Data("]}".utf8))
             .write(to: folder.appendingPathComponent("manifest.json"))
+        if extra { try Data("// a second source\n".utf8).write(to: folder.appendingPathComponent("u.js")) }
         try Data(GlyphFormBakeTests.source(forms: GlyphFormBakeTests.strip + ", " + GlyphFormBakeTests.screen, body: "").utf8)
             .write(to: folder.appendingPathComponent("t.js"))
         _ = try GlyphBake.bake(folder: folder, forms: forms)
@@ -314,6 +316,62 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         let (_, gate) = try glyphTheme()
         #expect(AppGates.unfitThemes([gate, caseA], checkout: URL(fileURLWithPath: dir.path, isDirectory: true)) == [])
+    }
+
+    /// A file whose map is gone, or was written for other bytes, cannot say which sources it was baked from: refused.
+    @Test(arguments: ["gone", "other bytes"])
+    func aGlyphFileWithoutAMapOfItsOwnIsRefused(how: String) throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme()
+        let file = folder.appendingPathComponent("t.scene.bin")
+        if how == "gone" {
+            try FileManager.default.removeItem(at: SourceMap.url(forScene: file))
+        } else {
+            try (Data(contentsOf: file) + Data([0])).write(to: file)
+        }
+        let lines = AppGates.unfitThemes([gate], checkout: URL(fileURLWithPath: dir.path, isDirectory: true))
+        try #require(lines.count == 1, "\(how)")
+        #expect(lines[0].contains("has no map of its own") && lines[0].hasSuffix("scripts/theme bake \(folder.path)"),
+            "\(how): \(lines[0])")
+    }
+
+    /// A source the bake read that the manifest has since dropped: the file holds a theme the folder no longer makes.
+    @Test func aSourceDroppedSinceTheBakeIsRefused() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme(extra: true)
+        try Data(#"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        let lines = AppGates.unfitThemes([gate], checkout: URL(fileURLWithPath: dir.path, isDirectory: true))
+        try #require(lines.count == 1)
+        #expect(lines[0].contains("u.js") && lines[0].contains("other sources"), "\(lines[0])")
+    }
+
+    /// Under --against the other checkout's source would run on this checkout's engine, so its forms are not judged:
+    /// a file of the strip alone is taken there, and a file from other sources is still refused.
+    @Test func anotherCheckoutsFileIsJudgedByItsSourcesAlone() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme(forms: [.strip])
+        let checkout = URL(fileURLWithPath: dir.path, isDirectory: true)
+        #expect(AppGates.unfitThemes([gate], checkout: checkout, judgingForms: false) == [])
+        let source = folder.appendingPathComponent("t.js")
+        try (Data(contentsOf: source) + Data("\n// changed\n".utf8)).write(to: source)
+        let lines = AppGates.unfitThemes([gate], checkout: checkout, judgingForms: false)
+        #expect(lines.count == 1 && lines.first?.contains("t.js") == true, "\(lines)")
+    }
+
+    /// Learning a file's forms runs the theme's first run when no cache holds it, which can take minutes: the caller
+    /// is told first, once a folder, whatever the count of cases on it.
+    @Test func aFormsRunNotInTheCacheIsToldBeforeItRuns() throws {
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (folder, gate) = try glyphTheme()
+        var again = gate
+        again.name = "t-again"
+        var told: [URL] = []
+        let lines = AppGates.unfitThemes([gate, again], checkout: URL(fileURLWithPath: dir.path, isDirectory: true)) {
+            told.append($0)
+        }
+        #expect(lines == [])
+        #expect(told.map(\.path) == [folder.standardizedFileURL.path])
     }
 
     @Test func aSavingThatIsNeitherIsRefused() throws {

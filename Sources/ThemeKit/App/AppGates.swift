@@ -289,9 +289,13 @@ public enum AppGates {
     /// One line for each case whose glyph file, there as `launchSettings` resolves it against `checkout`, is not the
     /// whole of its folder as it is: a file that lacks a form the source declares (a case of the screen would measure
     /// the strip), or whose map was not written for it or names other sources than the folder's, by name and SHA-256.
-    /// The forms declared are the bake's first run's (`GlyphBake.declaredForms`), made once a folder. Each line names
-    /// the case, what is wrong and the bake that makes the file whole.
-    public static func unfitThemes(_ cases: [GateCase], checkout: URL) -> [String] {
+    /// The forms declared are the bake's first run's (`GlyphBake.declaredForms`), made once a folder; `running` is told
+    /// the folder before that run is made rather than fetched. Without `judgingForms` (another checkout's files, whose
+    /// source would run on this checkout's engine) a file is judged by its map and sources alone. Each line names the
+    /// case, what is wrong and the bake that makes the file whole.
+    public static func unfitThemes(
+        _ cases: [GateCase], checkout: URL, judgingForms: Bool = true, running: (URL) -> Void = { _ in }
+    ) -> [String] {
         var found: [URL: String?] = [:]
         return cases.compactMap { gate in
             guard let theme = gate.theme, theme.hasSuffix(".scene.bin") else { return nil }
@@ -302,7 +306,7 @@ public enum AppGates {
             if let known = found[file] {
                 why = known
             } else {
-                why = unfit(file, folder: folder)
+                why = unfit(file, folder: folder, judgingForms: judgingForms) { running(folder) }
                 found[file] = why
             }
             return why.map {
@@ -315,7 +319,7 @@ public enum AppGates {
     /// What makes `file` unfit for its folder, or nil when it is the whole of it. Its map is read first, so a file baked
     /// from other sources is refused without running the source; the forms are asked only of a file whose map is the
     /// folder's, whose bake's first run the run cache then holds when the file was baked with it.
-    private static func unfit(_ file: URL, folder: URL) -> String? {
+    private static func unfit(_ file: URL, folder: URL, judgingForms: Bool, running: () -> Void) -> String? {
         let map: SourceMap
         do {
             map = try SourceMap.read(forScene: file)
@@ -341,6 +345,7 @@ public enum AppGates {
         guard differ.isEmpty else {
             return "was baked from other sources than the folder's (" + differ.joined(separator: ", ") + " differ)"
         }
+        guard judgingForms else { return nil }
         let held: [GlyphForm]
         do {
             held = try GlyphFile.forms(of: Data(contentsOf: file))
@@ -349,7 +354,7 @@ public enum AppGates {
         }
         let declared: [String]
         do {
-            declared = try GlyphBake.declaredForms(folder: folder)
+            declared = try GlyphBake.declaredForms(folder: folder, unfetched: running)
         } catch {
             return "cannot be judged, as its source does not run: \(error)"
         }

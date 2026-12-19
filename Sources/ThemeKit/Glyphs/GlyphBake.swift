@@ -140,19 +140,20 @@ public enum GlyphBake {
         return (made.themes, made.declared)
     }
 
-    /// The forms the source declares, as the bake's first run lists them: the run `bake` makes first, in the strip (or
-    /// the first form the theme has) at density 1 with its characters, so a cache that holds the bake's runs gives it
-    /// without running the source again.
-    public static func declaredForms(folder: URL, values: [String: String] = [:]) throws -> [String] {
+    /// The forms the source declares, as the bake's first run lists them: the run `bake` makes first (`firstRun`), so a
+    /// cache that holds the bake's runs gives it without running the source again. `unfetched` is called once, before
+    /// a run that is made rather than fetched, so a caller can say why it waits; this says nothing itself.
+    public static func declaredForms(
+        folder: URL, values: [String: String] = [:], unfetched: () -> Void = {}
+    ) throws -> [String] {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValueNames(values)
-        let (run, _) = try asking(draw: GlyphCharDraw.images) { chars in
-            try first(form: nil, budget: .glyphs, density: 1, area: nil) { form, budget in
-                try self.run(
-                    folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1,
-                    form: form, chars: chars)
-            }
+        var told = false
+        let (run, _) = try firstRun(
+            folder: folder, manifest: manifest, budget: .glyphs, values: values, form: nil, draw: GlyphCharDraw.images
+        ) {
+            if !told { told = true; unfetched() }
         }
         return run.forms.map(\.rawValue)
     }
@@ -206,7 +207,8 @@ public enum GlyphBake {
                     form: form, chars: chars)
             }
         }
-        let (run, given) = try asking(draw: draw) { chars in try once(asked?.first, density: 1, area: nil, chars: chars) }
+        let (run, given) = try firstRun(
+            folder: folder, manifest: manifest, budget: budget, values: values, form: asked?.first, draw: draw)
         let declared = run.forms
         let firstForm = try formOf(run)
         let order = firstOnly ? [firstForm] : (asked ?? GlyphForm.allCases.filter { declared.contains($0) })
@@ -260,6 +262,22 @@ public enum GlyphBake {
             }
         }
         return Whole(run: run, order: order, themes: themes, listed: listed, naming: naming, declared: declared)
+    }
+
+    /// The bake's first run: in `form` (nil: the first form the theme has) at density 1, asked for its characters as
+    /// R5 has it. `whole` and `declaredForms` both make it here, so their runs, and their keys in the cache, are one.
+    /// `unfetched` is called before each run that is made rather than fetched.
+    private static func firstRun(
+        folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], form: GlyphForm?,
+        draw: (String, GlyphCellSize) throws -> Data, unfetched: () -> Void = {}
+    ) throws -> (run: Run, given: Given?) {
+        try asking(draw: draw) { chars in
+            try first(form: form, budget: budget, density: 1, area: nil) { form, budget in
+                try self.run(
+                    folder: folder, manifest: manifest, budget: budget, values: values, loopTicks: nil, wanted: 1,
+                    form: form, chars: chars, unfetched: unfetched)
+            }
+        }
     }
 
     /// A run of the source in `form` at density `d`, its budget `base` scaled by d² times the canvas's area: `area`
@@ -571,7 +589,7 @@ public enum GlyphBake {
     /// `COZY_GLYPH_CHARS` (`Given`), without it none.
     private static func run(
         folder: URL, manifest: Bake.Manifest, budget: JSBudget, values: [String: String], loopTicks: ClosedRange<Int>?,
-        wanted: Double, form: GlyphForm, chars: String?
+        wanted: Double, form: GlyphForm, chars: String?, unfetched: () -> Void = {}
     ) throws -> Run {
         guard let library = Bake.library else {
             throw BakeError.manifest("ThemeKit's cozy.js is missing from its resources")
@@ -629,10 +647,12 @@ public enum GlyphBake {
                         told(ticks: 0, fetched: true)
                         throw JSSandboxError.exception(message)
                     case nil:
+                        unfetched()
                         return try live(keeping: key, in: cache)
                     }
                 }
             } else {
+                unfetched()
                 result = try live(keeping: nil, in: nil)
             }
         } catch JSSandboxError.exception(let message) where message.contains(formMarker) {

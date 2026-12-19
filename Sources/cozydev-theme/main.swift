@@ -549,7 +549,19 @@ case "gates":
         // A glyph file that lacks a form its source declares, or was baked from other sources, would measure another
         // theme than the folder's: refused before any launch too. The forms come from the bake's first run, which the run
         // cache holds when the folder was baked.
-        let unfit = AppGates.unfitThemes(cases, checkout: this) + (against.map { AppGates.unfitThemes(cases.filter { $0.thisOnly != true }, checkout: $0) } ?? [])
+        func running(_ folder: URL) {
+            FileHandle.standardError.write(Data("gates: running \(folder.path)'s first run to learn its forms (not in the cache)\n".utf8))
+        }
+        var unfit = AppGates.unfitThemes(cases, checkout: this, running: running)
+        if let against {
+            // The other checkout's source would run on this checkout's engine, where a change to cozy.js could refuse a
+            // case for the engine and not the file: its files are judged by their map and sources alone.
+            let theirs = cases.filter { $0.thisOnly != true }
+            if theirs.contains(where: { $0.theme?.hasSuffix(".scene.bin") == true }) {
+                print("gates: \(against.path)'s glyph files are judged by their map and sources alone, not by the forms their sources declare")
+            }
+            unfit += AppGates.unfitThemes(theirs, checkout: against, judgingForms: false)
+        }
         guard unfit.isEmpty else { fail("gates: nothing was run:\n" + unfit.map { "  " + $0 }.joined(separator: "\n"), code: 2) }
         if let against, !FileManager.default.fileExists(atPath: against.appendingPathComponent("scripts/bundle.sh").path) {
             fail("gates: --against \(Printable.quoted(against.path)) is not a checkout of cozydev (no scripts/bundle.sh)", code: 2)

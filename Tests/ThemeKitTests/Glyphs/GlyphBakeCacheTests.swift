@@ -51,6 +51,25 @@ import Testing
 
     static func made(_ runs: [RunUse]) -> [RunUse] { runs.filter { !$0.fetched } }
 
+    /// The forms a baked folder declares come from the bake's own first run, fetched, and nothing is told; with a
+    /// cache that lacks it the run is made, and told once before it.
+    @Test func theFormsOfABakedFolderAreFetchedAndAMissIsToldOnce() throws {
+        let theme = try Self.twoForms()
+        let warm = try Cache(), cold = try Cache()
+        var told = 0
+        let fetched = try GlyphRunCache.$current.withValue(warm.cache) {
+            _ = try Self.baked(theme.url)
+            return try GlyphBake.declaredForms(folder: theme.url) { told += 1 }
+        }
+        #expect(fetched == ["strip", "screen"])
+        #expect(told == 0)
+        let made = try GlyphRunCache.$current.withValue(cold.cache) {
+            try GlyphBake.declaredForms(folder: theme.url) { told += 1 }
+        }
+        #expect(made == ["strip", "screen"])
+        #expect(told == 1)
+    }
+
     @Test func aWarmBakeWritesTheColdBakesBytes() throws {
         let theme = try Self.twoForms()
         let cache = try Cache()
