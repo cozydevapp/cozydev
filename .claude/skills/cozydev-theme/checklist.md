@@ -27,16 +27,39 @@ measures part of it and the rest is looked at. Frame numbers are the contact she
 
 ## A glyph theme and its window
 
-A glyph theme is seen at three sizes: 960 × 600, about 1 200 × 900, and full screen (`--size full`), each by day and by
-night. The question (`asking`, `urgent`, `done`) must read in each, and its place must stay in the core, not the
-margin: the grid grows with the window, and what read at one size can fall outside the strip or into the text at
-another. For each density the theme lists, `check --densities all` judges it in its own window; every density passes
-its lines, or the theme does not.
+A glyph theme with a screen form is seen first over the whole screen without text (`--size full --text-right none`),
+then in the five crops of it a screen shows: 1 920 × 1 080, 3 440 × 1 440, the halves of a 14-inch screen 756 × 982
+and 756 × 874, and the corner window 420 × 280 (`build.md`, "A glyph theme for the whole screen", has the commands).
+When it has a strip as well, the strip is seen at its three sizes: 960 × 600, about 1 200 × 900, and a terminal in
+full screen (`--size full`, which keeps the text and draws the strip). A theme of the strip alone is seen at those
+three. Each size by day and by night. The question (`asking`, `urgent`, `done`) must read in each; in the strip its
+place stays in the core, not the margin, since the grid grows with the window and what read at one size can fall
+outside the strip or into the text at another; on the screen it stays round the focus, clear of the desktop's bands.
+For each density the theme lists, `check --densities all` judges it in its own window; every density passes its
+lines, or the theme does not.
 
-A1–A3 read the window as drawn, in blocks of 3 pt over the core: a block counts when its mean colour moves by more
-than 24 in a channel, and 40 × density² blocks must move. Tone counts as cells do, but a question drawn in fine
-dithered dots or a lift of a few points may not move a block's mean enough: give it a body of whole tone, or a lit
-surface the glow reaches, and see A1 pass in every density.
+**Every line is told a form.** In a theme with a screen form `check` runs each rule once a form, and each line begins
+with the form it was found in (`screen: …`, `strip: …`); a theme of the strip alone is told as it always was.
+`check --forms screen` judges one form and says last which it passed over; only a check of every form counts.
+
+A1–A3 read the window as drawn, in blocks of 3 pt: a block counts when its mean colour moves by more than 24 in a
+channel, and 40 × density² blocks must move. In a terminal's window they count over the core; in a view without text
+over the whole view. A screen form's A1 to A3 (and F1) see the whole of a 1 512 × 982 view without text, in the
+density the view shows; for a theme with no strip, whose screen form a terminal shows, A1 to A3, R1 and R-strip see a
+960 × 600 window with the text to 720 as well. A view without text has no text to read, so R1 is never judged in
+one. A passing A1 over the whole screen says so in one line (`INFO A1: screen: 1512 × 982 pt without text: in density
+1, the question changes at least 138 blocks of the view and the urgency 74 from it, of 40`). Tone counts as cells do,
+but a question drawn in fine dithered dots or a lift of a few points may not move a block's mean enough: give it a
+body of whole tone, or a lit surface the glow reaches, and see A1 pass in every density.
+
+Two lines are a screen form's alone, and a healthy theme gets no line from either:
+- **A4** (fail): A1 in each of the five crops, the question and the urgency each moving 40 × density² blocks of the
+  crop, each view in the density it shows and at their weakest ticks in it, since what moves past a crop's edge is weakest there at another tick than over the whole screen. The corner
+  window draws the screen at 2/3, so a question that passes over the whole screen may fail there: give it a body
+  that still covers 40 blocks of 3 pt at that size.
+- **A5** (warn): of the blocks the question changes over the whole 1 512 × 982 view, at least A1's least must lie
+  clear of the desktop's bands (the icons' column 120 pt from the right, Stage Manager's strip 140 pt from the left,
+  the Dock 53 pt from the bottom, the menu bar 33 pt from the top); the line gives how many lie under each.
 
 ## A glyph theme of letters, a hard ground or a flap
 

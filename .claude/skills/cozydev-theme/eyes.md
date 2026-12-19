@@ -52,8 +52,8 @@ cozydev-theme look Themes/lighthouse --moment tea-break --out <folder>
 cozydev-theme clip Themes/lighthouse --moment tea-then-asking --out <folder>
 # any box of the window as the region, in its pixels as --zoom counts them: here the strip right of the text
 cozydev-theme clip Themes/lighthouse --moment tea-then-asking --region 710,0,250,600 --out <folder>
-# a glyph theme's regions: canvas, strip, core (the default), window, layer:<name> (the box a layer draws on the frames
-# shown, a tone layer's too, e.g. layer:visit) or a box in the window's pixels, two a point; man and place:<name> are
+# a glyph theme's regions: canvas, strip, core (the default), focus (a screen form's, its default without text),
+# window, layer:<name> (the box a layer draws on the frames shown, a tone layer's too, e.g. layer:visit) or a box in the window's pixels, two a point; man and place:<name> are
 # refused, its man being its own layer. Its landed line says what the moment pinned: number:<name>=<v> for each number its
 # own `number` steps set (not every number the scene reads), fired:<event>@<s>
 cozydev-theme clip Samples/crystal --moment visit --region layer:visit --out <folder>
@@ -142,7 +142,7 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   checked before anything is baked (an unknown moment, two sizes and no `size`, a tick past a run's ten minutes, a key it
   does not take, a name used twice, in any case), and a job that fails while it is drawn leaves the others drawn. Exit 1
   when a job failed or an expectation did not hold, 2 for a refusal. Through the MCP it is the tool `jobs` (`scene`, `jobs`,
-  `moments`, `values`, `out`); a file with several bake groups, or a theme with a long bake (the pond), runs from the command line,
+  `moments`, `values`, `out`); a file with several bake groups, or a theme with a long bake (a screen form with long loops), runs from the command line,
   `cozydev-theme jobs`, as a tool call is short. A region as wide as the window at full screen is drawn at half, its line
   saying so.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
@@ -174,19 +174,58 @@ in the app (`stage`).
 ## A scene outside the terminal
 
 A theme is shown with no text, too: in a window of its own (in a corner, on half the screen or the whole of it), as a
-panel beside another app's window, or as the desktop background. A tall narrow shape shows what a wide window hides
-(a motif cut at the top, a strip with nothing in it, a density that turns coarse), so a theme is looked at in
-`--size panel --text-right none` and `--size corner --text-right none` before it is called done, as in the terminal's
-own sizes. The shapes are names `--size` takes beside `full`: `corner` (420 × 280), `half` (half of `full`'s width by its
-height) and `panel` (320 × 876); `--text-right none` is a window with no text, where a shot without the flag gets the
-terminal's edge for its size. A shape does not take the text away by itself: say both.
+panel beside another app's window, or as the desktop background. A theme with a screen form is composed for those
+first (`build.md`, "A glyph theme for the whole screen"), so it is looked at over the whole screen without text before
+anything else, and a tall narrow shape shows what a wide window hides (a motif cut at the top, a strip with nothing
+in it, a density that turns coarse).
+
+**Which form a window shows.** A glyph theme with two forms draws one of them in each window: a window with text (a
+terminal's, at any size, `--size full` too) and the panel draw the strip, and any other window without text the screen
+form, each when the theme has it, else the form it has. `--form strip|screen` draws the form named instead (a theme
+that lacks it is refused, naming the forms it has), and a moment's `"form"` does the same; `--form` stands before the
+moment's form, and the moment's before the window's. Every picture's line says what it drew: `the screen form, scale
+1, density 1, no text`.
+
+**Only `--text-right none` takes the text away** from a window of the terminal's sizes, `960x600`, `full` or a size
+given as `<w>x<h>`. `--form screen` alone keeps a terminal's text and draws the screen form in its strip (`the screen
+form, scale 1.5, density 1.5, the text to 1000 pt`), and `--size full` alone is a terminal in full screen, which
+draws the strip. The shapes of a scene outside the terminal are windows without text by themselves: `corner`
+(420 × 280), `half` (half of `full`'s width by its height, 756 × 982 on a 14-inch screen) and `panel` (320 × 876, which
+draws the strip); `--text-right <pt>` gives one an edge. A moment says it with `"textRight": "none"`, and a job through
+its moment.
 
 ```bash
-cozydev-theme shot Themes/<name> --size panel --text-right none --out panel.png
-cozydev-theme shot Themes/<name> --size corner --text-right none --out corner.png
+cozydev-theme shot Themes/<name> --size full --text-right none --out screen.png
+cozydev-theme shot Themes/<name> --size corner --out corner.png
+cozydev-theme shot Themes/<name> --size panel --out panel.png
+cozydev-theme look Themes/<name> --moment <m> --size full --text-right none --out <folder>
 ```
 
-A moment says the same with `"textRight": "none"`.
+**The region `focus`** is a screen form's 480 × 320 of the theme's points round its focus, and the region `look` and
+`clip` zoom to by default for a screen form drawn without text, which has no core or strip (those two are refused
+there). The strip form has no focus: `look: focus is a screen form's region: the strip form has no focus; give core,
+strip or canvas`.
+
+**One form at a time.** `bake --forms strip|screen|all` bakes those forms (all by default; a theme of two forms is one
+file holding both), `check --forms strip|screen|all` judges those, passing over the moments drawn in the others and
+saying so last, and `events <theme> --form strip|screen` lists the theme's own events in that form (its first form by
+default), since an event may belong to one form alone:
+
+```bash
+cozydev-theme bake Themes/<name> --forms screen --densities 1
+cozydev-theme check Themes/<name> --forms screen --densities 1
+cozydev-theme events Themes/<name> --form screen --at 2026-06-21T13:00 --hours 2
+```
+
+**A large window's picture.** A still of `look` or `jobs` over 2000 px a side, which a window of 1 512 × 982 or more
+is at two pixels a point, is halved to one pixel a point, and its line says so (`the frame, one pixel a point`). A
+`shot` is not, nor a film's frames (`shot --film`, a job's `film`): a picture of the whole screen at two pixels a
+point comes from them, and frames are what to compare byte for byte.
+
+**A picture of a screen form can take two bakes.** Over a view without text the screen form is baked first in density
+1, and again when the view needs another of its densities: a 3 440 × 1 440 screen draws a canvas of 576 × 376 at scale 2
+in density 1.5, and a film there says `2 bakes`. For a theme whose bake is long, that is the time twice; a `jobs` file
+bakes once a form and density its windows show, so many pictures of one window cost one bake.
 
 ## The rules of a picture
 

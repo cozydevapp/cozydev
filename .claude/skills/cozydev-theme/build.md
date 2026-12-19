@@ -347,33 +347,201 @@ What the two point-cloud scenes (the tree and the path) taught, in `vocabulary.m
 - **Bake the light when the eye never turns.** Without normals the direction's light does not shape a point, and
   `back` has nothing to do; a drift along the line of sight needs neither.
 
+## A glyph theme for the whole screen
+
+**A theme is composed for the whole screen first.** cozydev shows a theme in a window of its own, in a corner, on half
+the screen, over the whole of it and as the desktop's background, and in none of them is there text: the scene has the
+whole view. That view is the theme's main composition, its **screen form**. The strip right of a terminal's text is a
+second composition, which a theme has when its maker chooses to make one (below). The keys and caps are in
+`vocabulary.md`, "A glyph theme's forms".
+
+**The screen form and its focus.** A screen form is a canvas of its own, `screen: {columns, rows, focus}` in
+`cozy.glyphs`, larger than the screens it covers: 576 × 376 cells of 3 pt (1 728 × 1 128 pt) covers a 14-inch
+MacBook Pro's 1 512 × 982 at scale 1, a 1 920 × 1 080 screen at 1.167 and a 3 440 × 1 440 one at 2. Its `focus`, two
+shares of the canvas from its top-left, is where the eye rests and where the question stands: lay it near the middle
+across, and above the middle down, so that the Dock never covers it and every crop shows it. Compose round it: a
+centre of weight there, still or open ground beside it, and the edges quieter. A screen of things strewn evenly, with
+no centre, is a wallpaper, not a scene.
+
+**Where the desktop's things stand.** As the background, the theme lies under the desktop's own things, which cover
+bands along its edges. On a 14-inch desktop of 1 512 × 982 pt: the icons' column, 120 pt in from the right edge; Stage
+Manager's strip, 140 pt in from the left; the Dock, 53 pt up from the bottom; the menu bar, 33 pt down from the top.
+The question stands clear of all four, and nothing that carries the scene lies under them. The menu bar and the Dock
+were measured; the icons' column is worked out from Finder's icon grid and Stage Manager's strip is an estimate, so
+keep a margin beyond both. `check`'s A5 holds the question to these bands (`checklist.md`).
+
+**Cropped by its focus, never squeezed.** A screen form is drawn as a background picture fills: the canvas is scaled,
+the same across and down, until it covers the view, and what is left over is cut away so that the focus stands at the
+same share of the view as of the canvas. A wide screen cuts the top and the bottom, a half of the screen cuts the
+sides, and the corner window draws the canvas at 2/3 and shows little more than the focus's surroundings. So what
+matters lies round the focus, and an edge of the canvas is where a crop may end: let ground, shores and growth run on
+past it rather than stop at it. Try the whole screen and the five crops `check`'s A4 judges, each with the question,
+by day and by night:
+
+```sh
+cozydev-theme shot Themes/<name> --size full --text-right none --signals asking --out shots/<name>/screen.png
+cozydev-theme shot Themes/<name> --size 1920x1080 --text-right none --signals asking --out shots/<name>/1920.png
+cozydev-theme shot Themes/<name> --size 3440x1440 --text-right none --signals asking --out shots/<name>/3440.png
+cozydev-theme shot Themes/<name> --size 756x982 --text-right none --signals asking --out shots/<name>/half.png
+cozydev-theme shot Themes/<name> --size 756x874 --text-right none --signals asking --out shots/<name>/half-visible.png
+cozydev-theme shot Themes/<name> --size corner --signals asking --out shots/<name>/corner.png
+```
+
+Each line says what it drew (`the screen form, scale 1, density 1, no text`). `--text-right none` is what takes the
+terminal's text away: `--size full` alone is a terminal in full screen, which draws the strip. The halves are a
+14-inch screen's, whole and within its visible area; the corner window is 420 × 280 and has no text by itself.
+
+**The corner and the half are not designed.** They show the screen form's crop, and nothing is composed for them
+alone; A4 holds the question in them, and the eye looks that the crop does not cut a motif in an ugly place.
+
+**The strip, a second composition.** A theme may have a strip beside its screen form, `canvas` beside `screen`: what a
+terminal shows right of its text, and the panel beside another app's window. It is a composition of its own, not the
+screen cut down or squeezed: its subject keeps to the core, the right 240 pt of the window and at most 260 pt from its
+right edge, under the text the scene is calm, and the next section speaks of it. Making one is the
+maker's choice; a theme without a strip shows its screen form in a terminal too, its focus in the middle of the core.
+
+**One source, two forms.** The bake runs the source once a form and, in each form, once a density; `g.form` says which
+form the run builds, `"strip"` or `"screen"`. Keep one set of drawing functions, each taking where a thing lies and
+its size in points, and a layout a form: its canvas, where its things lie and how many there are. A motif is the same
+size in points and the same inks in both forms, drawn by the same function; the forms differ in where their things
+stand and how many there are, never in how a thing is drawn. What the two must agree on, and what a value must do to
+be read in both, is in `vocabulary.md`. A layer may belong to one form alone (a small event of the whole screen, say),
+since each run makes its own stack; give the layers both forms have the same names, so that a moment's `shows:` and
+`playing:` read alike in either.
+
+A skeleton of both forms, which bakes and checks clean (`check` gives its budgets and one A1 line for the screen):
+two sources in the manifest, `{"name": "cove", "kind": "glyphs", "sources": ["layout.js", "main.js"]}`.
+
+```js
+// layout.js: where things lie, a layout a form, in the theme's points from the canvas's top-left (x right, y down).
+const LAYOUTS = {
+  // The strip: 384 × 1 200 pt; its core, where the subject and the question stand, is the right 240 pt of the top 600.
+  strip: {
+    canvas: {columns: 128, rows: 400, anchor: "top"},
+    lamp: [264, 300],
+    stones: [[200, 360, 16], [318, 420, 12], [170, 240, 10]],
+  },
+  // The screen: 1 728 × 1 128 pt, composed round its focus, where the eye rests: near the middle, above the Dock.
+  screen: {
+    canvas: {columns: 576, rows: 376, focus: [0.4, 0.45]},
+    lamp: null,  // at the focus
+    stones: [[560, 560, 22], [780, 600, 16], [640, 420, 12], [420, 640, 18], [900, 470, 10], [1180, 760, 20],
+      [300, 300, 14]],
+  },
+};
+```
+
+```js
+// main.js: one set of drawing functions, which both forms call; a form differs only in its layout.
+function disc(f, x, y, r, each) {
+  for (let row = f.row(y - r); row <= f.row(y + r); row++) {
+    for (let column = f.column(x - r); column <= f.column(x + r); column++) {
+      const d = Math.hypot(f.x(column) - x, f.y(row) - y);
+      if (d < r) each(column, row, d);
+    }
+  }
+}
+function stone(f, x, y, r, ink) {
+  disc(f, x, y, r, (c, w, d) => f.put(c, w, {mark: "dot", size: 0.4 + 0.5 * (1 - d / r), ink}));
+}
+function ring(f, x, y, r, ink, size) {
+  const half = f.cell.width / 2;
+  disc(f, x, y, r + half, (c, w, d) => { if (d > r - half) f.put(c, w, {mark: "dot", size, ink}); });
+}
+
+function generate() {
+  const g = cozy.glyphs({
+    name: "cove", title: "Cove", author: "YOUR NAME", version: "0.1.0", license: "MIT",
+    canvas: LAYOUTS.strip.canvas, screen: LAYOUTS.screen.canvas,
+  });
+  const L = LAYOUTS[g.form];  // the layout of the form this run builds
+  const width = g.columns * g.cell.width, height = g.rows * g.cell.height;
+  const lamp = L.lamp || [g.focus[0] * width, g.focus[1] * height];
+
+  g.rim([[-10, 0], [0, 0.6], [15, 0.9]]);
+  g.stops([
+    {elevation: -12, side: "both", light: "#5a6a9a"}, {elevation: -4, side: "both", light: "#c08a70"},
+    {elevation: 12, side: "both", light: "#ffffff"},
+  ]);
+  g.ink(["#0a0d16", "#2a2230", "#7fa6c8"]);  // ink 0, under everything
+  const deep = g.ink(["#0c1a26", "#24303a", "#2a5a78"]), middle = g.ink(["#14283a", "#34404a", "#3c7090"]);
+  const shallow = g.ink(["#1e3a4e", "#4a525a", "#5a90b0"]), glint = g.ink(["#8aa6c8", "#e0c0a0", "#f0f8ff"]);
+  const rock = g.ink(["#3a3a48", "#5a4a50", "#8a8a80"]), warm = g.ink("#ffb45a"), hot = g.ink("#ff5a3c");
+
+  g.waves({
+    name: "water",
+    waves: [{kx: 0.25, ky: 0.0625, speed: 0.625, slope: 0.5, phase: 0}, {kx: -0.125, ky: 0.125, speed: 0.375, slope: 0.375, phase: 1.25}],
+    caustic: [0.3, 0.45, 0.9, 1.3], live: 0.6, inks: {shallow, middle, deep, glint}, spark: 0.4, dashBelow: 0.5,
+  });
+  g.still("stones", (f) => { for (const [x, y, r] of L.stones) stone(f, x, y, r, rock); });
+  // The question and the urgency stand where the eye rests: the core's middle, or the screen's focus.
+  g.still("asking", (f) => {
+    disc(f, lamp[0], lamp[1], 20, (c, w, d) => f.put(c, w, {mark: "dot", size: 1 - 0.4 * d / 20, ink: warm}));
+  }).when("asking");
+  g.loop("urgent", {seconds: 1, every: 2}, (f, k, t) => {
+    for (const lead of [0, 0.5]) {
+      const u = (t + lead) % 1;
+      ring(f, lamp[0], lamp[1], 22 + 30 * u, hot, 0.9 - 0.6 * u);
+    }
+  }).when("urgent");
+  return g.doc();
+}
+```
+
+The question's disc has a radius of 20 pt in both forms because the corner window draws the screen at 2/3: a disc of
+15 pt did not move the 40 blocks of 3 pt A4 asks there, one of 18 did. A theme without a strip leaves out `canvas` and its layout; one of the
+strip alone leaves out `screen`, and its file is what a strip theme's always was.
+
+**What a screen form may hold:** cell layers (stills, loops, clips and parts), fields (waves and particles on the grid)
+and the theme's own events. Free layers, free grains, tone and point clouds are refused there for now, with the
+reader's line (`vocabulary.md`); a theme that needs them draws them in its strip alone. A loop may play 300 s in a screen
+form, where a strip's plays 120, so a slow thing goes once round a long path; a clip plays 30 s in either.
+
+**Its bake is long.** A large canvas and long loops make many cells: a screen of 576 × 376 with three fish on loops of
+up to 290 s took 254 s to bake in density 1, both forms in densities 1 and 1.5 took 1 412 s, and the whole `check`,
+which bakes again for its `pure` line, 1 592 s, on a 14-inch MacBook Pro. While you draw, bake and check the one form
+in the one density, and run the whole bake and check once a round, in the background under `caffeinate -i` (a
+command in the foreground is cut at ten minutes):
+
+```sh
+cozydev-theme bake Themes/<name> --forms screen --densities 1
+cozydev-theme check Themes/<name> --forms screen --densities 1
+caffeinate -i cozydev-theme check Themes/<name> --out shots/<name>/check.txt
+```
+
+A check of one form says so last (`only the screen form judged: the strip form passed over, and 4 moments drawn in
+it`); only the whole check counts.
+
 ## A glyph theme grows with its window
 
-A glyph theme is drawn in **the theme's points**. Its core is 240 × 600 of them, the strip right of the text: draw for
-the core, and put nothing that matters outside it. What lies beyond is margin for a window of another shape, which
-shows more of the canvas as it grows (down from the anchor, left of the strip). Look at the theme at 960 × 600 and in
-full screen (`--size full`): at full screen nothing that carries the question or the subject may be in the margin.
+This section speaks of the strip's form, the composition a terminal shows. A glyph theme is drawn in **the theme's
+points**. The strip's core is 240 × 600 of them, the strip right of the text: draw for the core, and put nothing that
+matters outside it. What lies beyond is margin for a window of another shape, which shows more of the canvas as it
+grows (down from the anchor, left of the strip). Look at the strip at 960 × 600 and in a terminal in full screen
+(`--size full`, which keeps the text): there nothing that carries the question or the subject may be in the margin. A
+theme with a screen form is looked at over the whole screen without text as well, and in its crops (above):
+`--size full` alone never shows its screen form.
 
 - **What grows without loss:** clouds, free marks and fields. They count in points (or, for a field, its two units,
   `vocabulary.md`, "A glyph theme's cell and densities"), so a larger window draws them larger and as fine.
 - **What needs densities:** cells. A cell is one mark, so on a larger screen it is a larger mark; a theme whose cells
   make fine shapes lists a finer grid in `canvas.densities` and the engine draws the densest the window can show.
 - **A source counts in points.** Write the shapes in points and turn them to cells by `g.cell` and `g.column`/`g.row`;
-  a number of cells in the source is right in one density only. The pond (`Themes/pond/pond.js`) is the model:
-  `setGrid(g.cell.width, g.columns, g.rows)` sets the cell, the columns and the rows its helpers count in, and they
-  (`X`, `Y`, `colOf`, `rowOf`) turn points and cells into one another; what is the grain (a mark's size in its cell, a
-  stem one cell wide) stays in the density's cells.
-- **A theme with densities makes all its inks before drawing.** The bake runs the source once a density and refuses
-  runs whose ink lists differ, so ink 5 is the same colour in each. The pond's `makeEveryInk` makes every ink it will
-  use, in each density's grid, into a frame that keeps nothing, and then seals the list; an ink asked for after that
-  throws.
+  a number of cells in the source is right in one density only. Set the cell, the columns and the rows once a run
+  (`g.cell.width`, `g.columns`, `g.rows`) in a few helpers that turn points and cells into one another, as the
+  skeleton's `disc` does through `f.column`, `f.row`, `f.x` and `f.y`, and count everything else in points; what is
+  the grain (a mark's size in its cell, a stem one cell wide) stays in the density's cells.
+- **A theme with densities makes all its inks before drawing.** The bake runs the source once a form and density and
+  refuses runs whose ink lists differ, so ink 5 is the same colour in each. Make every ink the theme will use, in each
+  density's grid, before anything is drawn (a function that makes them all into a frame that keeps nothing, then seals
+  the list, so that an ink asked for after that throws).
 - **A shape in cells, drawn denser, is filled at the denser grid.** The same marks stretched over a larger box read as
-  a spindly sketch (the pond's dragonfly, at 1.5, was dashes apart); draw it again at the density's own cells, as the
-  pond does at 2 steps a cell.
+  a spindly sketch (a dragonfly of cells, at 1.5, was dashes apart); draw it again at the density's own cells, at 2
+  steps a cell.
 - **What a density costs.** Cells, file, memory and bake time grow by *d*² (density 2 is four times density 1's cells),
   and the caps rise with it (the frame's 8 000 cells are 8 000 × *d*²; the file's 6 MiB is that times the sum of the
-  densities' *d*²). What weighs is a long baked loop: the pond's 1.5 is about two and a quarter times its density 1 to
-  bake. A still, a short clip or a light costs little. Add a density only where the look is worth that, and give the
+  densities' *d*²). What weighs is a long baked loop: a theme of three long-looped fish took about two and a quarter
+  times as long to bake in 1.5 as in density 1. A still, a short clip or a light costs little. Add a density only where the look is worth that, and give the
   theme only the densities it needs.
 - **The cell's size.** 3 pt is the default; a finer cell (down to 2 pt) draws finer shapes at density 1 and costs the
   engine more glow work (a 2 pt cell in density 4 is half a point, and takes six times the taps of a 3 pt cell in

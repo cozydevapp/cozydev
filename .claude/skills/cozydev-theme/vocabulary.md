@@ -693,7 +693,8 @@ over 100 × 100 cells, 0...200; `life` of a ring 0.2...4 s; `speed` 1...40 cells
 `strength` 0...8, its slope added to the waves'. A rate or a strength of 0 is no rings. One place of the water holds at
 most 4 rings at once, life × rate × (the larger of 8 and speed × life + wavelength)² / 10 000, or the bake refuses.
 
-The caps, as the reader holds them:
+The caps, as the reader holds them for a strip (a screen form's that count cells grow with its canvas, and its
+canvas and loops are larger: "A glyph theme's forms"):
 
 | | cap | | cap |
 |---|---|---|---|
@@ -739,6 +740,70 @@ is built. Its measures (a tone's length, a grain's `velocity`, `sway`'s amount, 
 wavelength) are in **units of 3 of the theme's points**, so a 2 pt cell does not make a grain slower. A particle field's `velocity: [0, 4]` moves its
 grains 12 of the theme's points a second downward in every density and every cell. `g.cell` is the
 way to turn either into the density's own cells.
+
+## A glyph theme's forms
+
+A glyph theme has a screen form, a strip, or both (`build.md`, "A glyph theme for the whole screen", says why the
+screen comes first): `cozy.glyphs({..., canvas: {...}, screen: {...}})`, where `canvas` is the strip's canvas and
+`screen` the screen's. One of them at least, or the bake refuses: "a glyph theme gives its strip's canvas (canvas), its
+screen's (screen) or both".
+
+**The screen's keys:**
+- `columns` 1...768 and `rows` 1...512, in density 1's cells.
+- `focus: [x, y]`, required: where the eye rests, each a share 0...1 of the canvas from its top-left. A view is
+  covered by the canvas and cut so that the focus stands at the same share of the view as of the canvas; in a
+  terminal's strip it stands in the middle of the core.
+- `cell`, `densities` and `ground`, as the canvas's ("A glyph theme's cell and densities"); a screen that gives no
+  `cell` or `ground` of its own takes the strip's. Its densities are its own.
+- No `anchor`, which is the strip's ("unknown key "anchor"; the screen has columns, rows, focus, cell, densities,
+  ground, tone"), and no `tone`: the key is known, and refused ("cozy.glyphs, the screen's tone: a screen form holds
+  cell layers, fields and particles; free marks, tone and clouds come to it in a later version").
+
+**A run builds one form.** The bake runs the source once a form and density, and `g` is that run's form: `g.form` is
+`"strip"` or `"screen"`, and `g.focus` the screen's `[x, y]` (null in the strip's run); `g.columns`, `g.rows` and the
+rest are the form's canvas in the run's density. The file holds both forms, each in its densities; a theme of the
+strip alone gets the file a strip theme always had. A field's places in density 1's cells are the form's own canvas's.
+
+**What the forms must agree on:** the name, title, author, license and version, the inks' stops (their elevations and
+sides), the rim, the cell and the ground. A run that differs is refused naming it: "the screen's form differs from
+the strip's in rim". Everything else (the layers, the inks, the fields, the theme's own events) is each form's own,
+though a theme gains by sharing its drawing and its inks (`build.md`).
+
+**A value is read at a source's top level.** `cozy.value(name, default)` is read by the run that calls it, and a run
+given a value that no call of its own read is refused, the strip's too: a value read only inside `if (g.form ===
+"screen")` stops the strip's bake with "no cozy.value call reads many; the theme's values are none". Read every value
+outside `generate` or before any branch on the form, and let the form decide what is done with it.
+
+**A screen form's caps.** The caps that count cells grow with the canvas's **area factor**, `max(1, columns × rows /
+65 536)` in density 1's cells, at most 6 (768 × 512): cells and free marks a frame, the bytes of the file, of its head
+and unpacked, and the particles a field. A canvas of 576 × 376 has a factor of 3.30: 26 437 cells a frame in density
+1 where a strip has 8 000, and 1 692 particles a field where a strip has 512. A loop may play 300 s in a screen form
+(120 s in a strip); a clip 30 s in both. `check`'s budget lines say each with the form first (`screen: cells a frame
+179 of 26437`).
+
+**What a screen form refuses yet:** a free layer, free grains, a tone layer, a cloud and the canvas's tone, each with
+the reader's line: "g.freeStill("motes"): a screen form holds cell layers, fields and particles; free marks, tone and
+clouds come to it in a later version". It holds cell layers (still, loop, clip and parts), fields (waves, and particles
+on the grid) and the theme's own events.
+
+**Which form a view shows.** In the app the terminal and the panel show the strip, and a window of its own (a corner,
+a half, the whole screen) and the desktop's background the screen form, each when the theme has it, else the form it
+has. The studio picks the same way: a window with text, and the panel, draws the strip, and any other window the
+screen form (`eyes.md`, "A scene outside the terminal").
+
+**A moment's form and text.** A moment in `moments.json` takes `"form": "strip"` or `"screen"`, the form it is drawn
+and judged in, and `"textRight"`, the text's right edge in points, or `"none"` for a window without text. Without a
+form a moment is drawn in the form its window shows; a command's `--form` stands before the moment's. A screen form
+over the whole screen is a moment with both, since a form alone keeps a terminal's text:
+
+```json
+{"name": "screen-asks", "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"],
+ "steps": [{"at": 2, "do": "signal asking"}], "watch": {"from": 1.5, "to": 5.5}}
+```
+
+A job (below) takes `"form"` too, before its moment's, and `rim` for a text's edge in points; a job without text is a
+job whose moment, named or written in the job, says `"textRight": "none"`, or one of the sizes without text
+(`corner`, `half`, `panel`).
 
 ## A glyph theme's point clouds
 
@@ -1095,7 +1160,8 @@ the last, and a clip is none; a cap on a frame counts the largest member, the fi
 The file `cozydev-theme jobs` takes is a JSON list of jobs. Each has a `name` (its folder under `--out`), a `moment`
 (a name from `moments.json` or `--moments`, or a moment written in the job in `moments.json`'s form), a `draw`, and
 optionally `size` (`960x600` or `full`, before the moment's `sizes`), `rim` (the text's right edge in points),
-`region` (as `look` takes it) and `values` (over the call's, key by key). A key the job does not know or its `draw`
+`form` (`strip` or `screen`, before the moment's `form`), `region` (as `look` takes it) and `values` (over the call's,
+key by key). Jobs are baked once a form and density their windows show. A key the job does not know or its `draw`
 does not take is refused by name. One of each `draw`:
 
 ```json
@@ -1103,7 +1169,9 @@ does not take is refused by name. One of each `draw`:
   {"name": "noon", "moment": "workday", "draw": "still", "ticks": [24, 240], "values": {"worked": "6"}},
   {"name": "eye", "moment": "workday", "draw": "zoom", "time": 10, "zoom": "1500,300,200,120@4"},
   {"name": "visit", "moment": "visit", "draw": "sheet", "from": 0, "to": 6, "every": 6, "region": "layer:visit"},
-  {"name": "dusk", "moment": {"name": "dusk", "at": "2026-12-21T15:30"}, "draw": "film", "from": 0, "to": 5}
+  {"name": "dusk", "moment": {"name": "dusk", "at": "2026-12-21T15:30"}, "draw": "film", "from": 0, "to": 5},
+  {"name": "screen", "moment": {"name": "screen", "at": "2026-06-21T13:00", "form": "screen", "textRight": "none",
+    "sizes": ["1512x982"]}, "draw": "still", "times": [2]}
 ]
 ```
 
