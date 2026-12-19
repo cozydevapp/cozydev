@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts a long job (the full suite, gates, a whole check) in a Rex block of its own under a label, once: when a live
-# block with the same label already runs, it refuses and names that block, so two sessions never run the same job at
-# once on one machine.
+# block with the same label already runs, it refuses and names that block, so within the current Rex session one job
+# does not run twice at once (two starts in the same instant can both pass the lookup).
 #
 #   scripts/job <label> [--wait] -- <command> [arguments…]
 #
@@ -12,7 +12,8 @@
 #
 # The job starts in this directory, in a new window that does not take the focus and stays open after the command, and
 # this prints Rex's creation result as JSON: the window's id, to close it with `rex window close <id>`, and the block's.
-# With --wait it then waits and exits with the command's own code. A refusal exits 4. Needs rex and jq.
+# With --wait it then waits and exits with the command's own code. A refusal exits 4. When the blocks cannot be listed
+# (rex fails, or its answer has no list of blocks) it starts nothing and exits 1. Needs rex and jq.
 set -eu
 
 usage() {
@@ -32,7 +33,15 @@ fi
 shift
 [ $# -ge 1 ] || usage
 
-for block in $(rex block ls --json | jq -r --arg label "$label" '.blocks[] | select(.label == $label) | .block_id'); do
+# The list is read before the loop: a failure inside the loop's word list would pass unseen.
+if ! listing=$(rex block ls --json) ||
+    ! blocks=$(printf '%s\n' "$listing" |
+        jq -er --arg label "$label" '.blocks | if type == "array" then (.[] | select(.label == $label) | .block_id), "" else error end'); then
+    echo "job: cannot list Rex blocks" >&2
+    exit 1
+fi
+
+for block in $blocks; do
     if rex block call -b "$block" process | jq -e '.last_exit == null' >/dev/null; then
         echo "job: $label already runs in $block; wait for it or close its window" >&2
         exit 4
