@@ -802,8 +802,8 @@ over the whole screen is a moment with both, since a form alone keeps a terminal
 ```
 
 A job (below) takes `"form"` too, before its moment's, and `rim` for a text's edge in points; a job without text is a
-job whose moment, named or written in the job, says `"textRight": "none"`, or one of the sizes without text
-(`corner`, `half`, `panel`).
+job whose moment, named or written in the job, says `"textRight": "none"`, or a moment whose `sizes` is one of `corner`, `half`,
+`panel`, which have no text by themselves (a job's own `size` takes only `960x600` or `full`).
 
 ## A glyph theme's point clouds
 

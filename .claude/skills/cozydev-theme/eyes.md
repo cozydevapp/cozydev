@@ -217,8 +217,8 @@ cozydev-theme check Themes/<name> --forms screen --densities 1
 cozydev-theme events Themes/<name> --form screen --at 2026-06-21T13:00 --hours 2
 ```
 
-**A large window's picture.** A still of `look` or `jobs` over 2000 px a side, which a window of 1 512 × 982 or more
-is at two pixels a point, is halved to one pixel a point, and its line says so (`the frame, one pixel a point`). A
+**A large window's picture.** A still of `look` or `jobs` over 2000 px a side, which any window over 1 000 pt on a side
+is at two pixels a point (1 512 × 982 among them), is halved to one pixel a point, and its line says so (`the frame, one pixel a point`). A
 `shot` is not, nor a film's frames (`shot --film`, a job's `film`): a picture of the whole screen at two pixels a
 point comes from them, and frames are what to compare byte for byte.
 
@@ -229,8 +229,9 @@ bakes once a form and density its windows show, so many pictures of one window c
 
 ## The rules of a picture
 
-- PNG, at most 2000 px on its longest side, so nothing scales it on the way to you. A frame over that gives no whole
-  picture and says so; give a smaller `--size`.
+- PNG, at most 2000 px on its longest side, so nothing scales it on the way to you. In a theme of format 1 a frame
+  over that gives no whole picture and says so; give a smaller `--size`. A glyph theme's still is halved instead
+  ("A large window's picture", above).
 - Magnified by a whole number, nearest neighbour, never smoothed.
 - Rulers and labels outside the picture: a tick every 10 of the window's pixels, numbered from the frame's left edge
   and its top, the same numbers `--zoom` and a box take. A place's `fromRight` and a height over the horizon are

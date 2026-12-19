@@ -370,8 +370,10 @@ The question stands clear of all four, and nothing that carries the scene lies u
 were measured; the icons' column is worked out from Finder's icon grid and Stage Manager's strip is an estimate, so
 keep a margin beyond both. `check`'s A5 holds the question to these bands (`checklist.md`).
 
-**Cropped by its focus, never squeezed.** A screen form is drawn as a background picture fills: the canvas is scaled,
-the same across and down, until it covers the view, and what is left over is cut away so that the focus stands at the
+**Cropped by its focus, never squeezed.** A screen form is drawn as a background picture fills: the canvas is scaled
+the same across and down, never stretched. The scale rises in steps, so that the cells land on whole pixels, to the
+least step at which the canvas covers the view, and never falls under a floor where the cell's shorter side is 2 pt on
+the screen (2/3 for a 3 pt cell); what is left over is cut away so that the focus stands at the
 same share of the view as of the canvas. A wide screen cuts the top and the bottom, a half of the screen cuts the
 sides, and the corner window draws the canvas at 2/3 and shows little more than the focus's surroundings. So what
 matters lies round the focus, and an edge of the canvas is where a crop may end: let ground, shores and growth run on
@@ -497,9 +499,8 @@ and the theme's own events. Free layers, free grains, tone and point clouds are 
 reader's line (`vocabulary.md`); a theme that needs them draws them in its strip alone. A loop may play 300 s in a screen
 form, where a strip's plays 120, so a slow thing goes once round a long path; a clip plays 30 s in either.
 
-**Its bake is long.** A large canvas and long loops make many cells: a screen of 576 × 376 with three fish on loops of
-up to 290 s took 254 s to bake in density 1, both forms in densities 1 and 1.5 took 1 412 s, and the whole `check`,
-which bakes again for its `pure` line, 1 592 s, on a 14-inch MacBook Pro. While you draw, bake and check the one form
+**Its bake is long.** A large canvas and long loops make many cells, so a whole bake of a large screen form and its
+whole `check` (which bakes again for its `pure` line) take tens of minutes. While you draw, bake and check the one form
 in the one density, and run the whole bake and check once a round, in the background under `caffeinate -i` (a
 command in the foreground is cut at ten minutes):
 
