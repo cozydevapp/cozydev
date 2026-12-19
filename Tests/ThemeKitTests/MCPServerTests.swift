@@ -115,6 +115,18 @@ import Testing
         #expect(try Stub.arguments(root) == ["events", server.root.path + "/Themes/t", "--form", "screen", "--no-wait", "--json"])
     }
 
+    /// An events call lists the span it is asked for: from its time, for its hours, not only the studio's day.
+    @Test func anEventsCallCarriesItsTimeAndHours() throws {
+        let root = try Stub.checkout(named: "root")
+        defer { Stub.remove(root) }
+        let server = MCPServer(root: root)
+        let (text, isError) = try result(server.respond(to: Stub.call("events", ["scene": "Themes/t", "at": "2026-12-21T22:00", "hours": 48])))
+        try #require(!isError, "\(text)")
+        #expect(try Stub.arguments(root) == [
+            "events", server.root.path + "/Themes/t", "--at", "2026-12-21T22:00", "--hours", "48", "--no-wait", "--json",
+        ])
+    }
+
     @Test func aLookAnswersWithOnePictureAndItsText() throws {
         let root = try Stub.checkout(named: "root")
         defer { Stub.remove(root) }

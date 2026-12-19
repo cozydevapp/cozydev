@@ -320,7 +320,7 @@ case "check":
             switch flag {
             case "--rules":
                 guard rules == nil else { fail("check: --rules is given twice; name them as a,b", code: 2) }
-                // An empty list is schema and budget alone, as the MCP gives an empty list of rules.
+                // An empty list is schema, budget and layers alone, as the MCP gives an empty list of rules.
                 if value.isEmpty {
                     rules = []
                     continue
@@ -353,7 +353,7 @@ case "check":
             default: fail("check: takes --moment, --moments, --rules, --value, --densities, --forms, --out and --json, not \(flag)", code: 2)
             }
         }
-        // A glyph theme's rules are GlyphCheck's: --rules names which run (schema and budget always), and --moment and
+        // A glyph theme's rules are GlyphCheck's: --rules names which run (schema, budget and layers always), and --moment and
         // --moments choose which of its moments the `moments` rule runs.
         let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
         if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }

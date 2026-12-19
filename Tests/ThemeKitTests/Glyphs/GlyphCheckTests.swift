@@ -449,7 +449,7 @@ import Testing
         #expect(!fails.contains { $0.detail.hasPrefix("density 1:") }, "\(fails)")
     }
 
-    /// `check --rules` judges a glyph theme by the rules named alone (schema and budget always): a seam that jumps,
+    /// `check --rules` judges a glyph theme by the rules named alone (schema, budget and layers always): a seam that jumps,
     /// which a whole check fails as G1, is not judged by a check of schema.
     @Test func aCheckGivenRulesJudgesOnlyThose() throws {
         let folder = try Self.edited([

@@ -277,7 +277,7 @@ public final class MCPServer {
                 "scene": scene,
                 "rules": [
                     "type": "array", "items": ["type": "string"],
-                    "description": "The rules to judge by (schema and budget always run): pure, G1, F1, A1 to A5, R1, R-strip, layers, moments; an empty list runs schema and budget alone; by default every one, and a note names those passed over",
+                    "description": "The rules to judge by (schema, budget and layers always run): pure, G1, F1, A1 to A5, R1, R-strip, moments; an empty list runs schema, budget and layers alone; by default every one, and a note names those passed over",
                 ] as [String: Any],
                 "forms": string("strip, screen or all: the forms baked and judged; by default all the theme declares, and a note names those passed over"),
                 "densities": string("all, or densities split by commas like 1,1.5: the densities judged, 1 always among them; by default every one the theme lists"),
@@ -286,9 +286,11 @@ public final class MCPServer {
             required: ["scene"]),
         Tool(
             name: "events",
-            description: "A glyph theme's own timed events (g.event) over the 24 hours from 2026-10-26 13:00 in Stockholm (the studio's day, as `cozydev-theme events` takes it without --at), in one form: each with its Stockholm clock time and the scene second it comes at, as JSON. It draws no picture.",
+            description: "A glyph theme's own timed events (g.event) over hours hours from at, in one form: each with its Stockholm clock time and the scene second it comes at, as JSON. It draws no picture.",
             properties: [
                 "scene": scene,
+                "at": string("The Stockholm time the span starts at, like 2026-10-26T13:00; by default the studio's day, as `cozydev-theme events` takes it without --at"),
+                "hours": number("How many hours the span lasts, more than 0 and at most 336; 24 by default"),
                 "form": string("strip or screen: the form whose events are listed; by default the theme's first"),
                 "values": valuesObject,
             ],

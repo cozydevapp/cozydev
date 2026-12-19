@@ -101,7 +101,7 @@ extension MCPServer {
             if arguments.values["rules"] != nil { line += ["--rules", try arguments.strings("rules").joined(separator: ",")] }
             try value("forms"); try value("densities"); try values("values", "value")
         case "events":
-            try value("form"); try values("values", "value")
+            try value("at"); try number("hours"); try value("form"); try values("values", "value")
         case "stage":
             line.append(try arguments.required("moment"))
             // A window by its number or its kind: an integer or a word.
