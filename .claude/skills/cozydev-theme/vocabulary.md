@@ -802,8 +802,8 @@ over the whole screen is a moment with both, since a form alone keeps a terminal
 ```
 
 A job (below) takes `"form"` too, before its moment's, and `rim` for a text's edge in points; a job without text is a
-job whose moment, named or written in the job, says `"textRight": "none"`, or a moment whose `sizes` is one of `corner`, `half`,
-`panel`, which have no text by themselves (a job's own `size` takes only `960x600` or `full`).
+job whose moment, named or written in the job, says `"textRight": "none"`, or one whose window is `corner`, `half` or
+`panel` (the job's own `size` or its moment's `sizes`), which have no text by themselves.
 
 ## A glyph theme's point clouds
 
@@ -1159,7 +1159,8 @@ the last, and a clip is none; a cap on a frame counts the largest member, the fi
 
 The file `cozydev-theme jobs` takes is a JSON list of jobs. Each has a `name` (its folder under `--out`), a `moment`
 (a name from `moments.json` or `--moments`, or a moment written in the job in `moments.json`'s form), a `draw`, and
-optionally `size` (`960x600` or `full`, before the moment's `sizes`), `rim` (the text's right edge in points),
+optionally `size` (a window as a moment's `sizes` gives one: `<w>x<h>`, `full` or a named shape such as `half`, before
+the moment's `sizes`), `rim` (the text's right edge in points),
 `form` (`strip` or `screen`, before the moment's `form`), `region` (as `look` takes it) and `values` (over the call's,
 key by key). Jobs are baked once a form and density their windows show. A key the job does not know or its `draw`
 does not take is refused by name. One of each `draw`:

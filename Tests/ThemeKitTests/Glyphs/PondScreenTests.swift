@@ -185,6 +185,8 @@ import Testing
         let theme = Self.screen, clip = try Self.layer(Self.event, in: theme)
         let drawn = (0..<Self.frames(of: clip)).filter { !Self.points(of: clip, frame: $0, in: theme).isEmpty }
         try #require(drawn.count * 2 >= Self.frames(of: clip), "the clip draws in fewer than half its frames")
+        // A frame left empty inside the clip is the event blinking out in the open: the drawn frames run unbroken.
+        #expect(drawn.last! - drawn.first! + 1 == drawn.count, "an empty frame inside the clip")
         for frame in [drawn.first!, drawn.last!] {
             #expect(Self.points(of: clip, frame: frame, in: theme).allSatisfy {
                 Self.isNearAnEdge($0, of: theme, within: 12) || Self.isCovered($0, in: theme)
@@ -202,8 +204,9 @@ import Testing
     /// A question asked while the event crosses still moves A1's blocks over the whole screen: the event does not hide it.
     @Test func theQuestionStillShowsWhileTheEventCrosses() throws {
         // Two runs of the screen form at 1 512 × 982 without text, the event fired at 1 s in both, the question at 3 s in
-        // one; the frames two seconds after the question, at the same tick, differ in at least A1's blocks.
-        let differing = try Self.blocksThatDiffer(asking: "asks-during-the-event", calm: "screen-\(Self.event)", atSecond: 5)
+        // one; the frames about two seconds after the question, at the same tick, differ in at least A1's blocks. The
+        // tick is 119, the last the screen bake holds whole (0...119), so the loops are drawn too.
+        let differing = try Self.blocksThatDiffer(asking: "asks-during-the-event", calm: "screen-\(Self.event)", atSecond: 4.96)
         #expect(differing >= GlyphCheck.cellsThatShow(at: 1))
     }
 }

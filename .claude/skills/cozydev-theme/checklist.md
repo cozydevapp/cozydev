@@ -35,8 +35,10 @@ full screen (`--size full`, which keeps the text and draws the strip). A theme o
 three. Each size by day and by night. The question (`asking`, `urgent`, `done`) must read in each; in the strip its
 place stays in the core, not the margin, since the grid grows with the window and what read at one size can fall
 outside the strip or into the text at another; on the screen it stays round the focus, clear of the desktop's bands.
-For each density the theme lists, `check --densities all` judges it in its own window; every density passes its
-lines, or the theme does not.
+For each density the strip lists, `check --densities all` judges it in its own window; a screen form is judged in the
+views `check` draws (the whole screen and its crops), each at the density it shows, so a density none of them shows
+is baked but not judged: try it with `look` at a window that shows it. Every density judged passes its lines, or the
+theme does not.
 
 **Every line is told a form.** In a theme with a screen form `check` runs each rule once a form, and each line begins
 with the form it was found in (`screen: …`, `strip: …`); a theme of the strip alone is told as it always was.
