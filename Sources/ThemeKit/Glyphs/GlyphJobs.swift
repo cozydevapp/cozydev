@@ -475,9 +475,11 @@ public enum GlyphJobs {
         func rect(_ tick: Int) throws -> PixelRect {
             try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         }
+        // A glyph region is always read in the window's pixels, never in points; a line that read one says so.
+        let unit = "; region \(region) in window pixels (two a point)"
         func look(_ tick: Int, zoom: (rect: PixelRect, scale: Int)?, into: URL) throws {
             let image = try run.frame(tick, renderer: renderer)
-            let landed = GlyphStudio.landed(run, tick: tick, moment: moment, theme: theme)
+            let landed = GlyphStudio.landed(run, tick: tick, moment: moment, theme: theme) + unit
             let output = try GlyphStudio.looked(
                 image, rect: try rect(tick), tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
                 landed: landed, zoom: zoom, out: into)
@@ -494,7 +496,7 @@ public enum GlyphJobs {
         case .sheet(let from, let to, let every, let sheets):
             let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
             let head = { "the moment \(Printable.name(moment.name)) from \(Check.seconds(from)) s; "
-                + GlyphStudio.pinnedText(run) + GlyphShot.said(theme: theme, options: run.options) }
+                + GlyphStudio.pinnedText(run) + GlyphShot.said(theme: theme, options: run.options) + unit }
             let output = try GlyphStudio.contactSheets(
                 region: region, rect: try rect(first), first: first, last: last, every: every, sheets: sheets,
                 form: theme.canvas.form, moment: moment.name, head: head(), out: folder
@@ -510,10 +512,21 @@ public enum GlyphJobs {
                 do {
                     let image = try run.frame(tick, renderer: renderer)
                     let file = folder.appendingPathComponent("tick-\(tick).png")
-                    try GlyphShot.raster(image).write(file)
+                    let whole = GlyphShot.raster(image)
+                    try whole.write(file)
                     result.pictures.append(Picture(
                         path: file.path, kind: "film", moment: moment.name, ticks: [tick], hiddenTicks: [], rect: nil,
                         scale: 1, staged: false, line: "tick \(tick) of the film, two pixels a point"))
+                    // With a region the film is also cut to it, tick by tick (a loop's layer box moves with its frame).
+                    if job.region != nil {
+                        let box = try rect(tick)
+                        let cut = folder.appendingPathComponent("region/tick-\(tick).png")
+                        try whole.cropped(box).write(cut)
+                        result.pictures.append(Picture(
+                            path: cut.path, kind: "film", moment: moment.name, ticks: [tick], hiddenTicks: [], rect: box,
+                            scale: 1, staged: false,
+                            line: "tick \(tick) of the film, the region \(region) at \(box), two pixels a point"))
+                    }
                 } catch {
                     throw StudioError("film: tick \(tick) failed after \(written) frame\(written == 1 ? "" : "s") written: \(error)")
                 }
@@ -521,7 +534,8 @@ public enum GlyphJobs {
             }
             result.landed.append(
                 "the moment \(Printable.name(moment.name)) filmed from \(Check.seconds(from)) s to \(Check.seconds(to)) s; "
-                    + GlyphStudio.pinnedText(run) + GlyphShot.said(theme: theme, options: run.options))
+                    + GlyphStudio.pinnedText(run) + GlyphShot.said(theme: theme, options: run.options)
+                    + (job.region != nil ? unit : ""))
         }
         if !(moment.expect ?? []).isEmpty {
             try run.advance(to: Expectations.seconds(moment))
