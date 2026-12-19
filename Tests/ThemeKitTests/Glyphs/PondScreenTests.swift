@@ -56,6 +56,16 @@ import Testing
         #expect(abs((wide.bottom - wide.top) - (strip.bottom - strip.top)) <= 3)
     }
 
+    /// The same answer to the question: the lit lotus with its halo covers as much of the water in points on the screen
+    /// as in the strip, to a cell, so its light reaches as far.
+    @Test func thePondsLitLotusIsTheStripsSizeOnTheScreen() throws {
+        let wide = try #require(PondTests.box(of: try Self.layer("lotus-lit", in: Self.screen), frame: 0, in: Self.screen))
+        let strip = try #require(
+            PondTests.box(of: try Self.layer("lotus-lit", in: PondTests.baked), frame: 0, in: PondTests.baked))
+        #expect(abs((wide.right - wide.left) - (strip.right - strip.left)) <= 3, "the screen's \(wide), the strip's \(strip)")
+        #expect(abs((wide.bottom - wide.top) - (strip.bottom - strip.top)) <= 3, "the screen's \(wide), the strip's \(strip)")
+    }
+
     /// Both forms show at once when a terminal stands over the background: they answer over the same ticks, through
     /// the same clips.
     @Test func theTwoFormsAnswerTheQuestionInStep() throws {
@@ -93,7 +103,9 @@ import Testing
 
     /// The question moves A1's blocks, the urgency outweighs it and the question lies clear of the desktop's things over
     /// the whole 1 512 × 982 screen; and the question still moves its blocks in the corner, the smallest crop, and at
-    /// 3 440 × 1 440, which is drawn from the 1.5.
+    /// 3 440 × 1 440, which is drawn from the 1.5. A lotus low on the canvas fails it on the urgency, over the whole
+    /// screen and in the corner, and one under the icons' column on A5; the halo's reach is
+    /// `thePondsLitLotusIsTheStripsSizeOnTheScreen`'s to guard, since the corner's lit petals clear A1 without it.
     @Test func thePondsQuestionShowsOnTheWholeScreenInTheCornerAndOnTheWidestScreen() throws {
         let themes = [Self.screen, Self.dense]
         let whole = try GlyphCheck.screen(themes: themes, rules: ["A1", "A2", "A5"], inTerminal: false)

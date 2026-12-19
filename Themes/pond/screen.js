@@ -6,32 +6,13 @@
 // canvas's left edge (origin "left") and y down from its top, in strip widths of 240 pt as everywhere in the pond. The
 // focus is the lotus's centre, so a view of any size keeps the lotus at the same share of itself as of the canvas.
 
-// A bed of pads grown from its root toward its tip: `count` pads at seeded places along the way, each within the bed's
-// half width at that share of the way (`halfWidth(t)`, t 0 at the root and 1 at the tip), smaller toward the tip, and
-// none lying more than a little over another, so the bed's edges are ragged and water shows between its pads; no pad
-// lies over the water `open` keeps clear ({x, y, r} each). Root first, the order they are drawn in. A bed that cannot
-// hold its count stops the bake rather than come out thinner than asked.
-function bed(seed, root, tip, count, halfWidth, open = []) {
-  const r = mulberry(seed), out = [];
-  const dx = tip[0] - root[0], dy = tip[1] - root[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-  for (let tries = 0; out.length < count && tries < 4000; tries++) {
-    const t = Math.pow(out.length / (count - 1), 0.85) * (0.9 + 0.1 * r()), side = (r() * 2 - 1) * halfWidth(t);
-    const pad = { x: root[0] + dx * t - uy * side, y: root[1] + dy * t + ux * side,
-      r: Math.round((0.08 + (0.1 - 0.04 * t) * r()) * 1000) / 1000, n: Math.round(r() * TAU * 10) / 10 };
-    if (out.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < 0.82 * (o.r + pad.r))) continue;
-    if (open.some((o) => Math.hypot(o.x - pad.x, o.y - pad.y) < o.r + 0.6 * pad.r)) continue;
-    out.push(pad);
-  }
-  if (out.length < count) throw new Error("pond: a bed of " + count + " pads found room for " + out.length);
-  return out;
-}
-
 // A shore's margin of pads round a centre, between the angles a0 and a1 (radians, y down, so a quarter turn points
 // down the screen): `count` pads at seeded places, each between the inner edge `inner(a)` and the outer `outer(a)`, the
 // outer cut where the canvas ends a little beyond its edge, so that the margin runs on out of sight. They lie thickest
-// toward the outer edge, the shore, and are larger there, thinning and growing smaller toward the open water; as in
-// bed(), no pad lies over another by more than the margin lets it (more at the shore, less toward the water) and
-// none over the water `open` keeps clear. A margin that cannot hold its count stops the bake.
+// toward the outer edge, the shore, and are larger there, thinning and growing smaller toward the open water; no
+// pad lies over another by more than the margin lets it (more at the shore, less toward the water), so its edges are
+// ragged and water shows between its pads, and none lies over the water `open` keeps clear ({x, y, r} each). A margin
+// that cannot hold its count stops the bake.
 function marginBed(seed, centre, a0, a1, count, inner, outer, open = []) {
   const r = mulberry(seed), out = [], W = 7.2, H = 4.7;
   // How far from the centre the canvas ends along an angle, and a little more.
