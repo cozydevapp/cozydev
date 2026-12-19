@@ -58,7 +58,9 @@ checkpoints), from its plan and its write-up of those days.
   reached is refused at the next frame, colour or shape, in the middle of a task. No line means none is near. `check`'s
   `budget` note lists all of them, and the three largest flipbooks' bytes.
 - **A refactor is proven byte for byte**: bake, then `cmp` the scene file with the one before. A cleanup that changes
-  no pixel but the file (an ink removed shifts every ink's index) is not a cleanup.
+  no pixel but the file (an ink removed shifts every ink's index) is not a cleanup. A glyph bake fetches the runs it
+  kept (`eyes.md`, "A bake is kept"); a bake held against a file the cache did not make, or one whose time you
+  write down, runs with `--fresh`.
 - **A report** with the measured numbers, each tool's line as it printed it, the pictures' paths, and a list of what
   changed that the person whose theme it is has already seen, for the next checkpoint's before and after.
 
@@ -500,9 +502,11 @@ reader's line (`vocabulary.md`); a theme that needs them draws them in its strip
 form, where a strip's plays 120, so a slow thing goes once round a long path; a clip plays 30 s in either.
 
 **Its bake is long.** A large canvas and long loops make many cells, so a whole bake of a large screen form and its
-whole `check` (which bakes again for its `pure` line) take tens of minutes. While you draw, bake and check the one form
+whole `check` (which bakes again for its `pure` line) take tens of minutes the first time after a change. The runs are
+kept (`eyes.md`, "A bake is kept"), so a bake or check of the same sources after it fetches them and is quick; a
+change to one source runs every form and density again. While you draw, bake and check the one form
 in the one density, and run the whole bake and check once a round, in the background under `caffeinate -i` (a
-command in the foreground is cut at ten minutes):
+command in the foreground is cut at ten minutes, and an MCP call that answers nothing at thirty):
 
 ```sh
 cozydev-theme bake Themes/<name> --forms screen --densities 1
@@ -511,7 +515,9 @@ caffeinate -i cozydev-theme check Themes/<name> --out shots/<name>/check.txt
 ```
 
 A check of one form says so last (`only the screen form judged: the strip form passed over, and 4 moments drawn in
-it`); only the whole check counts.
+it`); only the whole check counts. `check --rules A1,A2` judges only those rules (schema, budget and layers always
+run) and names the ones passed over; it still bakes every form and density it judges, so it saves the judging, not
+the bake. `--json` gives the findings as one object, each with its rule, severity and detail.
 
 ## A glyph theme grows with its window
 

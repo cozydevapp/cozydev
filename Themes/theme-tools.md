@@ -332,6 +332,43 @@ again from the current shader and then fails, so a recording is never a green ru
 baseline: the strip then shows whatever drew it, no longer the screens before the seam, so do it only for a change
 to what the strip is meant to hold.
 
+### The glyph run cache
+
+A glyph theme is baked by running its source in the sandbox, once a form and density, and `check`'s `pure` runs its
+ticks as runs of their own. The tool keeps each run by its whole input and fetches it the next time instead of running
+it again (`GlyphRunCache`, bound only by `Sources/cozydev-theme`; ThemeKit alone keeps nothing, and a theme of format 1
+is never kept). A fetched run gives the same scene file and map, byte for byte, as a run made anew.
+
+- **The key** is SHA-256 over every script's name and bytes in the order the bake hands them over, the call, its
+  argument and what else it is given, every field of the sandbox's budget, the SHA-256 of the tool's own executable,
+  the macOS build (`kern.osversion`) and the machine (`hw.machine`), each part with its length before it. A tool
+  whose own bytes cannot be read keeps nothing and says so.
+- **Where:** `~/Library/Caches/cozydev-theme/runs/<first two hex>/<key>`, or the folder `COZYDEV_THEME_CACHE` names;
+  `COZYDEV_THEME_CACHE=off` keeps none. Each entry is LZFSE-packed with its SHA-256; one that does not read back whole
+  is a miss, is removed and the run is made again. A run that throws is not kept, but one that asks for characters
+  (`COZY_WANTS_CHARS`), which is kept as the ask.
+- **The cap** is 4 GiB for a tool built from cozydev's repository and 1 GiB for the tool inside an app bundle; over it,
+  the entries read least recently go first. `cache` says how full it is and `cache clear` empties it (below).
+- **`--fresh`** on any command that bakes a glyph theme (`bake`, `check`, `app start`, `jobs`, `look`, `clip`, `what`,
+  `shot`, `moments`, `events`, `stage`; `measure` and `diff` take it and ignore it) makes every run anew, fetches
+  none, and keeps them again: for a bake whose time is measured, and one held byte for byte against a file the cache
+  did not make.
+- **The origin line** ends with what the runs did, `runs: 7, from the cache 7, run 0 (3 s)` (the command's seconds),
+  and says `wrote <file> from the run cache` for a scene file a bake wrote now whose every run was fetched. With
+  `--json` the line is the origin's `glyph`.
+- **One process a run:** a command that needs a run another process is making waits for it and says so on stderr,
+  `waiting for process <pid>, which bakes this run`. With `--no-wait` it does not wait: it says `being baked by
+  process <pid>; try again when it is done` and exits 3. The MCP face gives every call `--no-wait`.
+
+### Progress in Rex
+
+`bake`, `check`, `app start` and `gates` tell the Rex terminal how far they have come, as OSC 7501 on stderr
+(`state=working:app=cozydev-theme:progress=<N>`, then `done` or `error`), only when `REX_BLOCK` is set and stderr is
+a terminal: in cozydev's own terminal a 7501 `working` would read as an agent working, so nothing is written there or
+into a pipe. A glyph bake counts its runs against the runs the last command of the same kind made of the same folder,
+remembered in `counts` beside the cache's folder; without one it counts against the runs known so far. N never goes
+back and stays at 99 at most until the end.
+
 ## The studio's commands
 
 The commands that see a theme the way the skill's `eyes.md` orders it. Each is a public function in ThemeKit
@@ -441,9 +478,11 @@ and `crosses` (the clock time) when it leaves. The
 times are the engine's own: each schedule is asked alone, `SkyEvents.active` at steps of half its event's length, and
 its month is the day's, so a schedule of `months` lists only those; no showing is listed twice. A
 schedule no sky can hold says `never`; one with no showing in the days says `none`. The engine's own schedules
-(`balloon`, `plane`, …) are not listed. It draws nothing, and has no MCP tool.
+(`balloon`, `plane`, …) are not listed. It draws nothing. A glyph theme's `events` lists its own
+`g.event` times over `--hours` from `--at` in one `--form`, each with the scene second it comes at; that one is the MCP
+tool `events`.
 
-### `check <theme or scene> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>]`
+### `check <theme or scene> [--moment <name>[,<name>…] [--moments <file>]] [--value <name>=<value>]… [--out <file>] [--json]`
 
 The rules a theme passes before review, one line a finding (`FAIL`, `WARN` or `INFO`, the rule, what it saw), then
 `clean` when none is a fail or a warn; exit 1 on a fail. A theme folder's own moments are run and held to their
@@ -463,6 +502,12 @@ The `budget` note lists every counted cap of the reader, each as `<name> <used> 
 container's name in brackets where a cap is held by each of many (`frames in a flipbook 64 of 64 (wash)`), and ends
 with the three largest flipbooks by the bytes they take in the scene file (`largest flipbooks in the file: wash 98211
 bytes, …`). `bake` and `watch` print only the caps at 90 % or more; this is the whole list.
+
+`--json` gives one object, `{"origin": …, "findings": [{"rule", "severity", "detail"}, …]}`. A glyph theme folder is
+baked whole in memory and takes `--forms strip|screen|all`, `--densities all|1,1.5` and `--rules <rule>[,<rule>…]`:
+`schema`, `budget` and `layers` always run, the others (`pure`, `G1`, `F1`, `A1` to `A5`, `R1`, `R-strip`, `moments`)
+only when named, and a note names those passed over. The bake is the same whatever the rules, so `--rules` saves the
+judging and not the bake; fewer forms or densities save both.
 
 ### `measure <theme or scene> --moment <name> [--size …] [--pops] [--pixels <layer>]… [--drift] [--sizes] [--contact] [--from <s> --to <s>] [--findings]`
 
@@ -521,7 +566,9 @@ The moment run to `--time` (else its watch's `to`, else what its `expect` needs)
 after it, ⌈24 t⌉, as an expectation's `at` is judged; or with `--tick` to that tick outright (the two are refused
 together). Then `whole.png`, the frame at a pixel a point, first; a ruled zoom of each of the watch's regions and of
 `--zoom`, magnified by a whole number, its rulers numbered in the window's pixels from the left edge and the top, the
-same numbers `--zoom` takes; and with `--map` the map, every place, item and the horizon boxed over the frame. Its
+same numbers `--zoom` takes; and with `--map` the map, every place, item and the horizon boxed over the frame (for a
+glyph theme `map.png`, each layer's box as `layer:<name>` counts it outlined and named in its colour, the labels kept
+apart, and the text naming the layers and fields that have no box). Its
 text is `landed: tick <t> (<s> s), …`, a line a picture and the tick's state as JSON (with the conditions that hold,
 `flags`); with `--json` the landing is `landed`. A frame over 2000 px a side gives no whole picture and no map, and
 says so.
@@ -568,6 +615,11 @@ faces), the pixel a carried thing's grip is laid on; `carried` is only what he c
 first at or after `--time`, or `--tick` outright. `--moments <file>` finds the moment among that file's, as `diff` has
 it, for a moment kept apart from the theme. A source changed since the bake is said first. The MCP tool `what` takes
 `rests`, `pixels`, `tick` and `moments` too, and returns `row.png`.
+
+A glyph theme's `what` takes `--at` in the window's pixels (the layers and fields that draw there, front to back) and
+`--pixels layer:<name>`: the layer's own pixels in its box as a grid, or, over 64 a side or 66 colours, as
+`pixels.png` in `--out` (a fresh temporary folder without it), magnified or reduced to fit 2000 px, and the line says
+by how much. The MCP tool returns that picture.
 
 ### `pixels <png> (--at <x>,<y> [--at <x>,<y>]… | --box <x>,<y>,<w>,<h> [--grid | --stats] | --count <#rrggbb> | --stats) [--json]`
 
@@ -914,6 +966,15 @@ again: every run after it would stand still too, so the command ends there, writ
 (a build running, a cozydev of the checkout, another `cozydev-theme` working, more than 60 s since input) and with
 `--anyway` runs and marks the result as guiding. It holds the display awake itself. `powermetrics` needs root and is run by hand.
 
+**A glyph case's file is judged first.** Before anything is built or launched, each case whose `theme` is a glyph file
+(`.scene.bin`) is held to its folder: a file without its own map, one whose map names other sources than the folder's
+(by name and SHA-256), or one that lacks a form its source declares (a case of the screen form would measure the strip)
+refuses the whole command with exit 2, `gates: nothing was run:` and a line a case naming what is wrong and the bake
+that makes it whole (`scripts/theme bake <folder>`). The forms declared are asked of the source's first run, fetched
+from the run cache when it is there; when it is not, the command says so before it runs it (`gates: running <folder>'s
+first run to learn its forms (not in the cache)`). Under `--against` the other checkout's files are judged by their
+map and sources alone, since their source would run on this checkout's engine, and a line says so.
+
 ### `sitting <theme> --moments <a>,<b> [--against <checkout>] [--file <cases.json>] [--runs 3] --out <folder>`
 
 The sitting that counts, as one command: `gates` (every built-in case and those of `--file`, this checkout's app
@@ -944,6 +1005,12 @@ which the cost sitting does silently. The first line is the origin's, then each 
 a line a gate: each gate case's median app GPU on both sides, each moment's median ratio to Lighthouse, the machine and its
 power. Exit 1 when the gates stopped on a Mac nobody touched; the cost is then not run.
 
+### `cache [clear]`
+
+The glyph run cache (above, "The glyph run cache"): `cache: <n> entries, <MiB> MiB of <cap> MiB in <folder>`, and
+with `clear` every entry removed (`cache: emptied <folder>`). With `COZYDEV_THEME_CACHE=off` it says the cache is off
+and exits 1. It reads no theme and draws nothing.
+
 ### `moment save <theme or scene> <name> [--window <n>] [--app <name>]`
 
 What the app shows in its window now, from `state`: its day, weather and place, the signals that are on as steps at
@@ -958,9 +1025,13 @@ own layout, so its other moments keep their content but not their spacing. It dr
 
 The same commands as an MCP server on stdio, for an agent: the project's `.mcp.json` runs `scripts/theme mcp`
 (`alwaysLoad`), so a Claude Code session started in the repository has the tools `look`, `clip`, `measure`, `diff`,
-`stage` and `state`. Each takes its command's flags as an object without the `--`, and answers with the command's
+`what`, `jobs`, `check`, `events`, `stage` and `state`. Each takes its command's flags as an object without the `--`, and answers with the command's
 JSON, after its origin's line (whose engine drew, and whether it baked) as the text's first line, and, for `look`,
-`clip` and `diff`, the first picture as an image: the whole frame, the first sheet, the first pair. `state` sends the remote's word and returns the app's line. `stage` and `state` reach the app
+`clip`, `jobs` and `diff`, the first picture as an image: the whole frame, the first sheet, the first pair; `what`
+gives its picture for a row and for a glyph layer's pixels too large for a grid. `check` (`scene`, `rules`, `forms`,
+`densities`, `values`, `fresh`) and `events` (`scene`, `at`, `hours`, `form`, `values`) are a glyph theme's and draw
+nothing. The tools that may bake a glyph theme take `fresh`, which is `--fresh`; every call is run with `--no-wait`,
+so a run another process is baking is answered at once with who bakes it rather than waited for. `state` sends the remote's word and returns the app's line. `stage` and `state` reach the app
 named by their `app` argument (one started by `app start --app <name>`), else the one whose state folder the
 server's environment names (`COZYDEV_STATE_DIR`), else the one `app start` started under `main` while it runs, else the default one, looked up at each call; `stage` also takes `shots` and `anyway`. A path is read under the project's root
 (`CLAUDE_PROJECT_DIR`, else the folder it runs in), links and `..` resolved, and refused when it leaves it; an `out`
@@ -989,7 +1060,9 @@ minutes; Claude
 Code gives a server 30 s to start, so the project's `.claude/settings.json` keeps `MCP_TIMEOUT` at 300000 (5 minutes)
 for that case. A call's own wait is Claude Code's `MCP_TOOL_TIMEOUT`, about 28 hours by default, and its idle limit
 for a stdio server is 30 minutes (code.claude.com/docs/en/env-vars.md and mcp.md, read 2026-11-16), so a call that
-waits for a build is not cut off. The server's tool descriptions are read once a session: a change to them needs the
+waits for a build is not cut off, but one that works longer than that without answering is. A `check` bakes every form
+and density it judges whatever its rules, so a whole check of a theme with a long bake whose runs are not in the cache
+(the first after a change, or with `fresh`) can pass the limit: run it from the command line instead. The server's tool descriptions are read once a session: a change to them needs the
 session restarted, or `/mcp`.
 
 A command that exits 1 (a `measure` with a fail, an `expect` that does not hold in `stage`) comes back as a normal

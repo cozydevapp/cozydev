@@ -167,14 +167,19 @@ cozydev-theme stage Themes/<name> <m>                              # the moment 
 cozydev-theme moment save Themes/<name> <m>                        # what the live app shows, saved as a moment
 cozydev-theme values Themes/<name>                                 # the theme's cozy.value names, defaults and rows
 cozydev-theme value keep Themes/<name> <n>=<v>                     # a chosen variant made the theme's own default
+cozydev-theme cache [clear]                                        # a glyph theme's kept runs, or emptied
 ```
 
 Every command that takes a theme takes `--value <name>=<value>`: a variant is the theme with `cozy.value` set, baked
 outside the folder, never a copy of the theme (`build.md`).
 
 In a Claude Code session started in the folder that holds `Themes/`, the folder's MCP server (`.mcp.json`,
-`cozydev-theme mcp`) gives `look`, `clip`, `measure`, `diff`, `what`, `stage` and `state` as tools (with `values` on
-the drawing ones), with the picture straight in the conversation.
+`cozydev-theme mcp`) gives `look`, `clip`, `measure`, `diff`, `what`, `jobs`, `stage` and `state` as tools (with `values` on
+the drawing ones), with the picture straight in the conversation, and for a glyph theme `check` and `events`.
+
+A glyph theme's bake keeps its runs, and the next bake of the same sources fetches them, the same bytes, so only the
+first bake after a change takes its time; `--fresh` makes every run anew, and `cozydev-theme cache clear` frees the
+space (the app's tool keeps up to 1 GiB). `eyes.md`, "A bake is kept".
 
 - `check` exits 0 when nothing FAILs; that is the gate. It prints `clean` only with no WARN either, and every theme
   so far, Lighthouse too, has R1 warnings for Claude Code's grey `#999999`, so expect them and name them in your report.

@@ -42,7 +42,8 @@ theme does not.
 
 **Every line is told a form.** In a theme with a screen form `check` runs each rule once a form, and each line begins
 with the form it was found in (`screen: …`, `strip: …`); a theme of the strip alone is told as it always was.
-`check --forms screen` judges one form and says last which it passed over; only a check of every form counts.
+`check --forms screen` judges one form and says last which it passed over, and `check --rules <rule>,…` some rules
+and names the others; only a check of every form and every rule counts.
 
 A1–A3 read the window as drawn, in blocks of 3 pt: a block counts when its mean colour moves by more than 24 in a
 channel, and 40 × density² blocks must move. In a terminal's window they count over the core; in a view without text

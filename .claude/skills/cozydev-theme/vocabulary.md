@@ -1178,7 +1178,8 @@ does not take is refused by name. One of each `draw`:
 
 `still` takes `ticks` or `times` (a look each), `zoom` takes `tick` or `time` and a `zoom` box (a look with a second
 ruled picture), `sheet` takes `from`, `to`, `every` and `sheets` (as `clip`), and `film` takes `from`, `to` and
-`every` (one PNG a tick, as `shot --film`). Seconds are from 0; ticks are 24 a second.
+`every` (one PNG a tick, as `shot --film`; with a `region`, also `region/tick-<n>.png`, one box over the whole film).
+Seconds are from 0; ticks are 24 a second.
 
 ## The man's poses
 

@@ -46,7 +46,8 @@ cozydev-theme check Themes/lighthouse --moment tea-break,tea-then-asking --out <
 cozydev-theme measure Themes/lighthouse --moment tea-then-asking --pops
 # a long moment's pops, pixels or contact read only from --from to --to; the route stays the whole moment's
 cozydev-theme measure Themes/sea-railway --moment round-b --pops --from 100 --to 120
-# whole.png, a ruled zoom a region, --map for the map
+# whole.png, a ruled zoom a region, --map for the map; a glyph theme's map.png outlines each layer's box (as layer:<name>
+# counts it) and names it in the box's colour, and the text names the layers and fields that have no box
 cozydev-theme look Themes/lighthouse --moment tea-break --out <folder>
 # numbered sheets, a slice, a moving PNG (an mp4 over 30 s); --around <tick> for a strip
 cozydev-theme clip Themes/lighthouse --moment tea-then-asking --out <folder>
@@ -59,6 +60,7 @@ cozydev-theme clip Themes/lighthouse --moment tea-then-asking --region 710,0,250
 cozydev-theme clip Samples/crystal --moment visit --region layer:visit --out <folder>
 # many pictures of a glyph theme from a list of jobs, one bake per window's density: stills, a ruled zoom, sheets, a film
 # (the file's form is in vocabulary.md, "A glyph theme's jobs"); a line a picture, then "jobs: <n> pictures, <m> failed, <b> bakes"
+# a film with a region also writes region/tick-<n>.png: one box over the whole film, so the crops stack into a film
 cozydev-theme jobs Samples/crystal <jobs.json> --out <folder>
 # which thing lies at a pixel, front to back, with the rows that made it; --row <file>:<line> for what a row draws
 cozydev-theme what Themes/lighthouse --moment noon --at 640,420
@@ -100,6 +102,9 @@ cozydev-theme stage Themes/lighthouse tea-break --compare --shots 2,6.5 --out <f
 cozydev-theme remote frames 48 && cozydev-theme frames <folder the reply names> --out <folder>
 # what the app shows now, written as a moment
 cozydev-theme moment save Themes/lighthouse balcony-evening
+# the glyph runs kept from earlier bakes: how many, how large, of the cap; clear empties them
+cozydev-theme cache
+cozydev-theme cache clear
 ```
 
 - `stage` needs a cozydev started with `app start` (`COZYDEV_DEV=1`); `--app <name>` picks one of several. After `app start`, `cozydev-theme stage` reaches that app without `--app`. It refuses a moment that stands him (`start`), which exists
@@ -145,7 +150,10 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   when a job failed or an expectation did not hold, 2 for a refusal. Through the MCP it is the tool `jobs` (`scene`, `jobs`,
   `moments`, `values`, `out`); a file with several bake groups, or a theme with a long bake (a screen form with long loops), runs from the command line,
   `cozydev-theme jobs`, as a tool call is short. A region as wide as the window at full screen is drawn at half, its line
-  saying so.
+  saying so. A glyph region is read in the window's pixels (two a point): a still's, zoom's or sheet's line ends by
+  naming its region so, the default one too when the job named none, and a film's when it has a region. A `film` with a `region` writes its whole frames and, beside them,
+  `region/tick-<n>.png`: one box for the whole film, the region's box over every tick shown, so what moves stays
+  inside it and the crops can be compared or played as a film.
 - `moment save` writes what the live app shows (its day, weather, place, signals, and where he stands as `start`), so
   the saved moment is for the tool only and `stage` refuses it. It refuses a name or a recipe that `moments --lint`
   refuses, and rewrites `moments.json` with its keys sorted and its own layout: keep a copy of the file before
@@ -154,14 +162,22 @@ cozydev-theme moment save Themes/lighthouse balcony-evening
   `stage` uses both. A `caption` with a control or format character in it is refused.
 
 In a Claude Code session started in the folder that holds `Themes/`, its MCP server `cozydev-theme` (`.mcp.json`) gives
-`look`, `clip`, `measure`, `diff`, `stage` and `state` as tools that take the same flags as an object, without the
-`--` (`{"scene": "Themes/lighthouse", "moment": "tea-break"}`). They return the command's JSON and, for `look`, `clip` and
-`diff`, the first picture straight into the conversation: the whole frame, the first sheet, the first pair. The
+`look`, `clip`, `measure`, `diff`, `what`, `jobs`, `stage` and `state` as tools that take the same flags as an object, without the
+`--` (`{"scene": "Themes/lighthouse", "moment": "tea-break"}`), and for a glyph theme `check` (`scene`, `rules`,
+`forms`, `densities`, `values`, `fresh`: schema, budget and layers always run, the other rules only those named) and
+`events` (`scene`, `at`, `hours`, `form`, `values`), which draw nothing. They return the command's JSON and, for `look`, `clip`,
+`jobs` and `diff`, the first picture straight into the conversation: the whole frame, the first sheet, the first pair;
+`what` returns its picture for a row, and for a layer's pixels too large for a grid. The
 tools `stage` (with `shots`) and `state` take `app`, the name of an app started with `app start --app <name>`, and
 reach the default one without it. The
 other pictures are named by their paths. A path is read under the project's root; one that leaves it is refused.
 Without an `out` the pictures go to a fresh folder in the system's temporary directory, and the text says where; an
 `out` may lie there too. The answer's first line names the engine that drew, and whether the call baked.
+
+A tool call is cut off when it answers nothing for 30 minutes (Claude Code's idle limit for an MCP server). A check
+bakes the theme in every form and density it judges whatever its rules, so a whole `check` of a theme whose bake is
+long, with its runs not yet kept (below), can pass that: run it from the command line in the background instead
+(`build.md`, "Its bake is long"). Fewer forms or densities make a call shorter; fewer rules hardly.
 
 Which door to take: in the main session and for a judge, `look` and `diff` through the tools, since the picture
 comes straight into the conversation. An answer over 32 kB (a `clip` of many cells, a `measure` of a long moment) is a
@@ -171,6 +187,26 @@ then the whole report only for what they point at. A relative `scene` or `out` i
 was started in. A page's moving clip is a moving PNG up to 30 s and an
 mp4 up to 300 s, at most 256 MB; one it could not make, the page says so at its cell. A ride is still seen best whole
 in the app (`stage`).
+
+## A bake is kept
+
+A glyph theme's bake is runs of its source in the sandbox, one a form and density (and `check`'s `pure` its own,
+a tick at a time). Every run is kept by its whole input (the sources, what the run is asked, the tool's own bytes, the
+macOS build and the machine) in `~/Library/Caches/cozydev-theme/runs/`, and the next bake whose input is the same fetches it instead of
+running it again: the same bytes as a run would give, checked as they are read back (an entry that does not read back
+whole is removed and the run made again). So only the first bake after a change takes its time, and a `look`, `clip`,
+`jobs` or `check` after a `bake` of unchanged sources is quick. A theme of format 1 is never kept.
+
+- The origin line says what the runs did: `runs: 7, from the cache 7, run 0 (3 s)`, and `wrote <file> from the run
+  cache` for a scene file whose every run was fetched.
+- `--fresh` (the MCP's `fresh`) makes every run anew, fetches none, and keeps them again: for a bake whose time is
+  measured, and for one to hold byte for byte against a file the cache did not make.
+- `cozydev-theme cache` says how many runs are kept and how large they are, of the cap; `cozydev-theme cache clear`
+  empties it. The tool inside the app keeps up to 1 GiB, and the runs read least recently go first.
+  `COZYDEV_THEME_CACHE=<folder>` keeps them in another folder, and `COZYDEV_THEME_CACHE=off` keeps none.
+- Two commands that bake the same run do it once: the second waits and says so (`waiting for process <pid>, which
+  bakes this run`). An MCP call never waits: it is answered at once, `being baked by process <pid>; try again when
+  it is done`, and exits 3.
 
 ## A scene outside the terminal
 
