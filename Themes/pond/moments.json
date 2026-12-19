@@ -71,7 +71,7 @@
     },
     {
       "name": "screen-calm",
-      "about": "The diagonal pond over a whole screen with no text, a summer noon and nothing asked.",
+      "about": "The still cove over a whole screen with no text, a summer noon and nothing asked: the lotus stays dark and no rings show.",
       "at": "2026-06-21T13:00",
       "form": "screen",
       "textRight": "none",
@@ -81,7 +81,7 @@
     },
     {
       "name": "screen-asks",
-      "about": "The question at 2 s on a summer noon over a whole screen: the lotus lights, and the dragonfly lands on it.",
+      "about": "The question at 2 s on a summer noon over the whole screen: the cove's lotus lights, and the dragonfly lands on it.",
       "at": "2026-06-21T13:00",
       "form": "screen",
       "textRight": "none",
@@ -94,8 +94,33 @@
       ]
     },
     {
+      "name": "screen-asks-at-night",
+      "about": "The question at 2 s on a winter night over the whole screen: the cove's lotus lights, and the dragonfly lands on it.",
+      "at": "2026-12-21T22:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 5.5},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
+      ]
+    },
+    {
+      "name": "screen-answered",
+      "about": "The question at 2 s, answered at 3 s, on a winter night over the whole screen: the cove's lotus closes and stays dark.",
+      "at": "2026-12-21T22:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["1512x982"],
+      "steps": [{"at": 2, "do": "signal asking"}, {"at": 3, "do": "signal off"}],
+      "watch": {"from": 2.5, "to": 4.5},
+      "expect": [{"after": 1, "within": 0.1, "holds": ["playing:lotus-closes"]}, {"never": true, "from": 3.6, "holds": ["shows:lotus-lit"]}]
+    },
+    {
       "name": "screen-urgent",
-      "about": "A question asked 121 s ago on a winter night over a whole screen, so urgent from the first: the rings show.",
+      "about": "A question asked 121 s ago on a winter night over the whole screen, so urgent from the first: the rings leave the cove's lotus.",
       "at": "2026-12-21T22:00",
       "form": "screen",
       "textRight": "none",
@@ -106,7 +131,7 @@
     },
     {
       "name": "screen-rain",
-      "about": "Rain (weather code 63) on a summer noon over a whole screen: the rain falls and rings the water.",
+      "about": "Rain (weather code 63) on a summer noon over the whole screen: the rain falls over the whole cove and rings the water.",
       "at": "2026-06-21T13:00",
       "form": "screen",
       "textRight": "none",
@@ -114,6 +139,20 @@
       "weather": "63 4 100",
       "watch": {"from": 0.5, "to": 3},
       "expect": [{"at": 1, "holds": ["shows:rain"]}]
+    },
+    {
+      "name": "screen-on-a-wide-screen",
+      "about": "The question at 2 s on a summer noon over a 2 560 × 1 440 screen, which draws the cove in its density 1.5: the lotus lights, and the dragonfly lands on it.",
+      "at": "2026-06-21T13:00",
+      "form": "screen",
+      "textRight": "none",
+      "sizes": ["2560x1440"],
+      "steps": [{"at": 2, "do": "signal asking"}],
+      "watch": {"from": 1.5, "to": 5.5},
+      "expect": [
+        {"after": 0, "within": 1, "holds": ["asking", "shows:lotus-lit"]},
+        {"after": 0, "within": 3, "holds": ["shows:dragonfly"]}
+      ]
     }
   ]
 }
