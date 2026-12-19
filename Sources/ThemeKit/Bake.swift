@@ -12,6 +12,8 @@ public struct BakeReport: Sendable {
     /// A glyph theme's densities the file holds, and those its source lists; empty for a scene.
     public var densities: [Double] = []
     public var listed: [Double] = []
+    /// A glyph bake's runs, made or fetched from the run cache, in the order it asked for them; empty for a scene.
+    public var runs: [RunUse] = []
 }
 
 public enum BakeError: Error {

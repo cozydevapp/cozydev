@@ -6,6 +6,13 @@ import Foundation
 /// theme's sources once in the locked sandbox, calls generate({seed: 1}), whose result is what `g.doc()` returns (the
 /// head, and each layer's cells as bytes), judges it as the reader does, writes the file, and reads it back.
 public enum GlyphBake {
+    /// Where the runs of glyph bakes and pictures in this task are told, for a caller that is not `bake` (whose report
+    /// has its own); none unless the caller binds one.
+    @TaskLocal public static var tally: RunTally?
+
+    /// The runs told so far to the tally bound, none when there is none.
+    public static var runs: [RunUse] { tally?.uses ?? [] }
+
     /// The densities a form is baked in beside density 1, told from its canvas (its form, size and the densities it
     /// lists) once the form's run at density 1 has made it, and from the forms the source declares.
     public typealias Shown = (GlyphCanvas, [GlyphForm]) -> [Double]
@@ -42,9 +49,14 @@ public enum GlyphBake {
         let folder = folder.standardizedFileURL.resolvingSymlinksInPath()
         let manifest = try glyphManifest(in: folder)
         try Bake.checkValues(values, out: out, folder: folder)
-        let made = try whole(
-            folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: forms,
-            shown: shown, draw: draw)
+        // The bake's own tally for its report; what it told is told on to a tally the caller bound.
+        let outer = tally, mine = RunTally()
+        defer { outer?.add(mine.uses) }
+        let made = try $tally.withValue(mine) {
+            try whole(
+                folder: folder, manifest: manifest, budget: budget, values: values, densities: densities, forms: forms,
+                shown: shown, draw: draw)
+        }
         let data: Data
         var parts: [GlyphForm: Data] = [:]
         do {
@@ -85,7 +97,7 @@ public enum GlyphBake {
         let first = made.themes[made.order[0]] ?? []
         return BakeReport(
             outputPath: output.path, ticks: made.run.ticks, heapPeak: made.run.heapPeak, bytes: data.count, caps: caps,
-            densities: first.first?.canvas.densities ?? [], listed: made.listed)
+            densities: first.first?.canvas.densities ?? [], listed: made.listed, runs: mine.uses)
     }
 
     /// The theme whole in its first form, every frame of it, once a density it keeps (R4), density 1 first: what
@@ -405,7 +417,9 @@ public enum GlyphBake {
             "asked": set.map { $0 as Any } ?? NSNull(), "set": drawn, "cell": [cell.width, cell.height],
             "shapes": chars.shapes(cell: cell), "covers": chars.covers(cell: cell),
         ]
-        let constant = String(decoding: try JSONSerialization.data(withJSONObject: fields), as: UTF8.self)
+        // Sorted, so the constant's bytes, and with them the run cache's key, are the same in every bake.
+        let constant = String(
+            decoding: try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]), as: UTF8.self)
         let given = Given(chars: chars, constant: constant)
         return (try knowing(given, attempt), given)
     }
@@ -546,12 +560,52 @@ public enum GlyphBake {
         let built = (name: "form.js", source: Bake.constantScript("COZY_GLYPH_FORM", "\"\(form.rawValue)\""))
         let known = chars.map { [(name: "chars.js", source: Bake.constantScript("COZY_GLYPH_CHARS", $0))] } ?? []
 
-        let result: (json: String, ticks: Int, heapPeak: Int, also: String?, bytes: [Data])
+        let scripts = [library[0], given, ticks, scale, built] + known + [library[1]] + sources
+        let call = "generate", argument = #"{"seed": 1}"#, also = "cozy.rows"
+        func told(ticks: Int, fetched: Bool) {
+            tally?.add(
+                RunUse(form: form, density: wanted, ticks: ticks, budgetTicks: budget.interruptTicks, fetched: fetched))
+        }
+        /// The run made in the sandbox; an ask for characters is told as a run and, with a cache, kept as one. A form
+        /// refused is no run, and nothing that throws besides an ask is kept.
+        func live(keeping key: String?, in cache: GlyphRunCache?) throws -> GlyphRunCache.Output {
+            do {
+                let made = try JSSandbox(budget: budget).run(scripts: scripts, call: call, argument: argument, also: also)
+                let output = GlyphRunCache.Output(
+                    json: made.json, ticks: made.ticks, heapPeak: made.heapPeak, also: made.also, bytes: made.bytes)
+                // A store that fails leaves the run's result as good as before: it is used, only not kept.
+                if let key, let cache { try? cache.store(key, .run(output)) }
+                told(ticks: output.ticks, fetched: false)
+                return output
+            } catch JSSandboxError.exception(let message)
+                where !message.contains(formMarker) && asked(in: message) != nil
+            {
+                if let key, let cache { try? cache.store(key, .ask(message)) }
+                told(ticks: 0, fetched: false)
+                throw JSSandboxError.exception(message)
+            }
+        }
+
+        let result: GlyphRunCache.Output
         do {
-            result = try JSSandbox(budget: budget).run(
-                scripts: [library[0], given, ticks, scale, built] + known + [library[1]] + sources, call: "generate",
-                argument: #"{"seed": 1}"#,
-                also: "cozy.rows")
+            if let cache = GlyphRunCache.current {
+                let key = cache.key(scripts: scripts, call: call, argument: argument, also: also, budget: budget)
+                result = try cache.locked(key, label: "\(form.rawValue) \(GlyphFile.word(wanted))") {
+                    switch cache.fetch(key) {
+                    case .run(let output)?:
+                        told(ticks: output.ticks, fetched: true)
+                        return output
+                    case .ask(let message)?:
+                        // Thrown as the run threw it, so `asking` takes it as it takes a live one.
+                        told(ticks: 0, fetched: true)
+                        throw JSSandboxError.exception(message)
+                    case nil:
+                        return try live(keeping: key, in: cache)
+                    }
+                }
+            } else {
+                result = try live(keeping: nil, in: nil)
+            }
         } catch JSSandboxError.exception(let message) where message.contains(formMarker) {
             throw refusedForm(message)
         } catch let error as JSSandboxError {
@@ -604,4 +658,38 @@ public enum GlyphBake {
         }
         return theme
     }
+}
+
+/// One run of a glyph theme's source a bake or a picture asked for: its form, the density it was made for, the
+/// ticks it spent (0 for a run that asked for characters) and its budget's, and whether the run cache gave it.
+public struct RunUse: Sendable, Equatable {
+    public var form: GlyphForm
+    public var density: Double
+    public var ticks: Int
+    public var budgetTicks: Int
+    public var fetched: Bool
+
+    public init(form: GlyphForm, density: Double, ticks: Int, budgetTicks: Int, fetched: Bool) {
+        self.form = form
+        self.density = density
+        self.ticks = ticks
+        self.budgetTicks = budgetTicks
+        self.fetched = fetched
+    }
+}
+
+/// The runs told while it is bound as `GlyphBake.tally`, in order; safe to tell from several threads.
+public final class RunTally: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [RunUse] = []
+
+    public init() {}
+
+    public var uses: [RunUse] {
+        get { lock.withLock { kept } }
+        set { lock.withLock { kept = newValue } }
+    }
+
+    func add(_ use: RunUse) { lock.withLock { kept.append(use) } }
+    func add(_ uses: [RunUse]) { lock.withLock { kept += uses } }
 }
