@@ -68,6 +68,36 @@ import CozyCore
     /// The point a quarter tilt lifts to stand straight over the origin, a third of a tone cell right of the middle.
     static let lifted = Dots.point(1.0 / 60, 0, -(2 + 1.0 / 60), ink: Tone.whiteInk)
 
+    /// `entry` named `name`, riding `rides`, shown while `when` holds and a member of the group `either`.
+    static func named(
+        _ entry: GlyphEntry, _ name: String, rides: String? = nil, when: [String] = [], either: String? = nil
+    ) -> GlyphEntry {
+        guard case .layer(var layer) = entry else { return entry }
+        layer.name = name
+        layer.when = when
+        layer.either = either
+        layer.cloud?.rides = rides
+        return .layer(layer)
+    }
+
+    /// The ridden: a block turned by `moonBearing`, not shown (its `when` asks for a question none of these frames
+    /// has) unless `shown`.
+    static func ridden(shown: Bool = false, either: String? = nil) -> GlyphEntry {
+        named(
+            posed(Cloud.cloud(block, light: [1, 0.5, -1], ambient: 0.3), turn: true), "globe",
+            when: shown ? [] : ["asking"], either: either)
+    }
+
+    /// The rider: the block riding the globe and, when `turns`, turned by `moonElevation` of its own.
+    static func rider(turns: Bool = true) -> GlyphEntry {
+        var entry = Cloud.cloud(block, light: [1, 0.5, -1], ambient: 0.3)
+        if turns { entry = Follow.following(entry, .turn, .number(.moonElevation), same) }
+        return named(entry, "mark", rides: "globe")
+    }
+
+    /// The block alone, turned by `moonBearing`.
+    static var lone: GlyphEntry { posed(Cloud.cloud(block, light: [1, 0.5, -1], ambient: 0.3), turn: true) }
+
     func render(_ scene: GlyphScene, tick: Int = 0, signals: SceneSignals) throws -> RGBAImage {
         try OffscreenRender.render(
             glyphs: scene, frame: Scene.frame(960, 600, textRight: 720, tick: tick, signals: signals), scale: 2,
@@ -205,5 +235,73 @@ import CozyCore
         let shown = try render(chars, signals: Self.signals(elevation: 90))
         #expect(Chars.shows(shown, over: charsBare, 30, 35).character == 4)
         #expect(Chars.lit(shown, rows: Array(0..<100)) == [[30, 35]])
+    }
+
+    // MARK: Riders (R4)
+
+    @Test func aRiderStandsWhereItsPointStandsAtTheSumOfTheTurns() throws {
+        let riding = try render(
+            Self.red([Self.ridden(), Self.rider()]), signals: Self.signals(bearing: 40, elevation: 25))
+        let lone = try render(Self.red([Self.lone]), signals: Self.signals(bearing: 65))
+        #expect(riding.pixels == lone.pixels)
+        #expect(lone.pixels != (try render(Self.red([Self.lone]), signals: Self.signals(bearing: 25))).pixels)
+    }
+
+    @Test func aRiderWithoutATurnOfItsOwnGoesWithItsRidden() throws {
+        let riding = try render(Self.red([Self.ridden(), Self.rider(turns: false)]), signals: Self.signals(bearing: 40))
+        let lone = try render(Self.red([Self.lone]), signals: Self.signals(bearing: 40))
+        #expect(riding.pixels == lone.pixels)
+    }
+
+    @Test func aRiderNearlyInStepWithItsRiddenStandsStill() throws {
+        // The ridden's number passes a step of its own, 10.03 (step 160) to 10.05 (161), while the sum stays at step
+        // 0 (0.03, then 0.02): stepped apart and added, the rider would move a sixteenth of a degree.
+        let theme = Self.red([Self.ridden(), Self.rider()])
+        let first = try render(theme, signals: Self.signals(bearing: 10.03, elevation: -10))
+        let second = try render(theme, signals: Self.signals(bearing: 10.05, elevation: -10.03))
+        #expect(first.pixels == second.pixels)
+        #expect(first.pixels == (try render(Self.red([Self.lone]), signals: Self.signals(bearing: 0))).pixels)
+        let scene = GlyphScene(theme: theme, world: { WorldInputs() })
+        _ = try render(scene, signals: Self.signals(bearing: 10.03, elevation: -10))
+        var tick = 0
+        func revision(_ bearing: Double, _ elevation: Double) -> Int? {
+            tick += 1
+            return scene.revision(
+                layer: 0,
+                frame: Scene.frame(
+                    960, 600, textRight: 720, tick: tick, still: true,
+                    signals: Self.signals(bearing: bearing, elevation: elevation)))
+        }
+        let before = revision(10.03, -10)
+        #expect(revision(10.05, -10.03) == before)
+        #expect(revision(10.05, -10) != before, "a step of the sum is a new revision")
+    }
+
+    @Test func aRiderOnATurningCameraGoesRoundWithIt() throws {
+        // A quarter turn of the camera's motion at tick 180 and 25 of the rider's own: (1.5, 0.4, 0) turned 115 stands
+        // at (−0.634, 0.4, 1.359) and lands at (103.25, 289.44) pt.
+        let motion = GlyphCloudMotion.turn(ticks: 720, pivot: [0, 0], reverse: false)
+        let point = Dots.point(1.5, 0.4, 0, ink: Tone.whiteInk)
+        let ridden = Self.named(Cloud.cloud([], when: ["asking"], motion: motion), "globe")
+        let rider = Self.named(
+            Follow.following(Cloud.cloud([point], motion: motion), .turn, .number(.moonElevation), Self.same), "mark",
+            rides: "globe")
+        let bare = try render(Self.red([]))
+        let riding = Self.cells(
+            try render(Self.red([ridden, rider]), tick: 180, signals: Self.signals(elevation: 25)), over: bare)
+        let lone = Self.cells(
+            try render(Self.red([Self.posed(Cloud.cloud([point]), turn: true)]), signals: Self.signals(bearing: 115)),
+            over: bare)
+        #expect(lone == [[103, 289]])
+        #expect(riding == lone)
+    }
+
+    @Test func aRiderOfAnEitherMemberNotShownStillTurns() throws {
+        // The group shows its member whose `when` holds: the empty "day", not the globe.
+        let day = Self.named(Cloud.cloud([]), "day", either: "sky")
+        let theme = Self.red([Self.ridden(either: "sky"), day, Self.rider()])
+        let riding = try render(theme, signals: Self.signals(bearing: 40, elevation: 25))
+        let lone = try render(Self.red([Self.lone]), signals: Self.signals(bearing: 65))
+        #expect(riding.pixels == lone.pixels)
     }
 }

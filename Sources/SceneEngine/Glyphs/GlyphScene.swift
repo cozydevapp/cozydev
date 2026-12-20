@@ -114,6 +114,8 @@ public final class GlyphScene: SceneSelfDrawing {
     public let theme: GlyphTheme
     /// What the theme uses that is drawn only for a theme that uses it, read from its cells before they are stripped.
     public let traits: GlyphTraits
+    /// The stack index of the cloud each riding cloud rides, by the rider's index.
+    let ridden: [Int: Int]
     public let layers = [SceneLayerSpec(name: "glyphs", cadence: .everyTicks(1), coarsens: false)]
     /// Marks are drawn sharp at a Retina screen's pixels; the view gives no more than the screen has.
     public var pixelsPerPoint: Double { 2 }
@@ -454,6 +456,7 @@ public final class GlyphScene: SceneSelfDrawing {
         self.pinnedDate = pinnedDate
         rim = theme.rim.sorted { $0.elevation < $1.elevation }
         traits = GlyphTraits(of: theme)
+        ridden = Self.ridden(in: theme)
         let density = theme.density.isFinite ? min(max(theme.density, 1), GlyphCaps.densest) : 1
         self.density = density
         densities = GlyphDensities(given: density, reader: denser, log: Self.log)
@@ -805,6 +808,19 @@ public final class GlyphScene: SceneSelfDrawing {
         }
     }
 
+    /// The stack index of the cloud each riding cloud of `theme` rides, by the rider's index: the first layer of the
+    /// name it rides that is a cloud.
+    static func ridden(in theme: GlyphTheme) -> [Int: Int] {
+        var found: [Int: Int] = [:]
+        for (i, entry) in theme.stack.enumerated() {
+            guard case .layer(let layer) = entry, let rides = layer.cloud?.rides else { continue }
+            found[i] = theme.stack.firstIndex {
+                if case .layer(let other) = $0 { other.name == rides && other.cloud != nil } else { false }
+            }
+        }
+        return found
+    }
+
     /// The step a followed value stands at (R25).
     static func step(_ value: Double, of what: GlyphFollowTarget) -> Int {
         guard value.isFinite else { return 0 }
@@ -860,6 +876,7 @@ public final class GlyphScene: SceneSelfDrawing {
             switch theme.stack[draw.entry] {
             case .layer(let layer):
                 var held: [GlyphFollowTarget: Double] = [:]
+                var ownTurn: Double?
                 for follow in layer.follows where follow.what != .count && follow.what != .pick {
                     // A target twice, which the reader refuses, is asked once: its first follow.
                     guard held[follow.what] == nil else { continue }
@@ -867,6 +884,20 @@ public final class GlyphScene: SceneSelfDrawing {
                         follow.follow, key: GlyphFollowing.key(entry: draw.entry, follow.what), conditions: conditions,
                         seconds: seconds)
                     held[follow.what] = Self.held(value, follow.what, canvas: theme.canvas)
+                    if follow.what == .turn { ownTurn = value }
+                    asked += 1
+                }
+                // A rider of a cloud that turns by a number turns by the step of the sum of the two numbers as they
+                // are asked, so that the two cannot pass their steps apart (R4). The ridden's follow is asked by its
+                // own key whether or not it shows. A ridden that turns by its camera's motion leaves the rider's own
+                // turn stepped alone: the motion's angle is added unstepped when the cloud is seen.
+                if let ridden = ridden[draw.entry], case .layer(let other) = theme.stack[ridden],
+                    let turn = other.follows.first(where: { $0.what == .turn })
+                {
+                    let value = following.value(
+                        turn.follow, key: GlyphFollowing.key(entry: ridden, .turn), conditions: conditions,
+                        seconds: seconds)
+                    held[.turn] = Self.held((ownTurn ?? 0) + value, .turn, canvas: theme.canvas)
                     asked += 1
                 }
                 guard !held.isEmpty else { continue }
