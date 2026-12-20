@@ -110,6 +110,27 @@ import Testing
         #expect(cloud.heldPivot == SIMD3(GlyphCaps.cloudReach, 0, 0))
     }
 
+    /// R3: an angle is drawn at its step of a sixteenth of a degree, the same step for the same direction however many
+    /// turns or which way round it is written.
+    @Test func anAngleFoldsIntoOneTurnOfSteps() {
+        #expect(GlyphAngle.step(180) == GlyphAngle.step(-180))
+        #expect(GlyphAngle.step(540) == GlyphAngle.step(180))
+        #expect(GlyphAngle.step(0.03) == 0)
+        #expect(GlyphAngle.step(0.04) == 1)
+        #expect(GlyphAngle.step(-0.04) == 5759)
+    }
+
+    /// R3: a value that is not finite stands at the step of no turn, and one too large for a whole number of steps is
+    /// folded before it is rounded, so neither traps.
+    @Test func aNumberThatIsNoAngleTrapsNowhere() {
+        #expect(GlyphAngle.step(.nan) == 0)
+        #expect(GlyphAngle.step(.infinity) == 0)
+        #expect(GlyphAngle.step(-.infinity) == 0)
+        for huge in [1e300, -1e300, 1e20, -1e20] { #expect((0..<5760).contains(GlyphAngle.step(huge)), "\(huge)") }
+        let far = GlyphAngle.step(360_000_000.03), near = GlyphAngle.step(0.03)
+        #expect(abs(far - near) <= 1 || abs(far - near) == 5759, "\(far) against \(near)")
+    }
+
     @Test func aNormalComesBackWithinTwoDegrees() {
         var directions: [SIMD3<Double>] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
         for x in [-1.0, 1] { for y in [-1.0, 1] { for z in [-1.0, 1] { directions.append([x, y, z]) } } }

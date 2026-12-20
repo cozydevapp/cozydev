@@ -297,12 +297,14 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// How a cloud is drawn in a view: the share of its points drawn, its front's strength, and what its points' light
     /// and its surfaces' gloss are multiplied by. Each is 1 until a number follows it (R24); a cloud not in tone has
-    /// only the share and the light.
+    /// only the share and the light. Its pose is the turn and tilt its numbers give, at their steps, none until one
+    /// follows.
     struct CloudDrawn: Equatable {
         var share = 1.0
         var front = 1.0
         var light = 1.0
         var gloss = 1.0
+        var pose = GlyphCloudPose()
     }
 
     /// One view's cells at one size and fit: the grid, its three textures, and each still layer's plate by stack index.
@@ -810,7 +812,8 @@ public final class GlyphScene: SceneSelfDrawing {
         case .count, .pick, .column, .row: return Int(value.rounded())
         case .points: return Int((value * 256).rounded(.down))
         case .cover, .lift, .emit, .light, .gloss, .front: return Int((value * 255).rounded(.down))
-        case .turn, .tilt, .lightElevation: return 0
+        case .turn, .tilt: return GlyphAngle.step(value)
+        case .lightElevation: return 0
         }
     }
 
@@ -820,7 +823,8 @@ public final class GlyphScene: SceneSelfDrawing {
     /// A layer follow's value held to its target's values (R24): a share 0…1 for `cover`, `lift`, `front` and `points`,
     /// a strength 0…4 for `emit`, `light` and `gloss`, for `count` and `pick` a strip canvas's cells times the canvas's
     /// area, and for `column` and `row` a whole number of the theme's cells within its columns or rows, held to its
-    /// form's cap; a value that is not finite is its lowest.
+    /// form's cap; a value that is not finite is its lowest. A `turn` and a `tilt` are drawn at their step (R3, R5): the
+    /// degrees of the sixteenth of a degree they stand at within one turn, 0 for a value that is not finite.
     static func held(_ value: Double, _ what: GlyphFollowTarget, canvas: GlyphCanvas) -> Double {
         func bounded(_ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
@@ -836,7 +840,8 @@ public final class GlyphScene: SceneSelfDrawing {
         case .row:
             let most = Double(min(max(canvas.rows, 0), GlyphCaps.canvas(for: canvas.form).rows))
             return value.isFinite ? min(max(value, -most), most).rounded() : 0
-        case .turn, .tilt, .lightElevation: return value
+        case .turn, .tilt: return GlyphAngle.degrees(step: GlyphAngle.step(value))
+        case .lightElevation: return value
         }
     }
 
@@ -869,7 +874,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 if layer.cloud != nil {
                     drawn[draw.entry] = CloudDrawn(
                         share: held[.points] ?? 1, front: held[.front] ?? 1, light: held[.light] ?? 1,
-                        gloss: held[.gloss] ?? 1)
+                        gloss: held[.gloss] ?? 1, pose: GlyphCloudPose(turn: held[.turn], tilt: held[.tilt] ?? 0))
                 }
             case .field(_, let field, _, let follows):
                 var out: [String: Double] = [:]
@@ -1201,7 +1206,8 @@ public final class GlyphScene: SceneSelfDrawing {
                 else { continue }
                 if first == nil { first = draw.entry }
                 let view = GlyphClouds.view(
-                    of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still)
+                    of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still,
+                    pose: state.drawn[draw.entry]?.pose ?? GlyphCloudPose())
                 showing.append(GlyphGather.Cloud(view: view, first: start, count: count))
             }
             if let first, gather.encode(
@@ -1231,7 +1237,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 let front = min(max(cloud.front?.points ?? 0, 0), drawn)
                 let strength = shown.front.isFinite ? min(max(shown.front, 0), 1) : 0
                 let view = GlyphClouds.view(
-                    of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still)
+                    of: cloud, canvas: theme.canvas, first: start, tick: cloudTick, still: frame.still, pose: shown.pose)
                 let gathered = GlyphToneGather.Cloud(
                     view: view, first: start, drawn: drawn, front: front,
                     lift: (cloud.front?.lift ?? 0) * strength, light: shown.light, gloss: shown.gloss)
@@ -1617,7 +1623,9 @@ public final class GlyphScene: SceneSelfDrawing {
                 let cloud = layer.cloud
             {
                 let held = Self.gridFrame(grid)
-                let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
+                let view = GlyphClouds.view(
+                    of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still,
+                    pose: state.drawn[draw.entry]?.pose ?? GlyphCloudPose())
                 // Its shining points among the share of its points drawn.
                 let drawnPoints = GlyphToneGather.share(clouds.count[draw.entry] ?? 0, state.drawn[draw.entry]?.share ?? 1)
                 emitter.cloud(
@@ -2017,8 +2025,9 @@ public final class GlyphScene: SceneSelfDrawing {
                 uniforms.salt.y = before(draw.entry)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
-                let view = GlyphClouds.view(of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still)
                 let shown = drawn[draw.entry] ?? CloudDrawn()
+                let view = GlyphClouds.view(
+                    of: cloud, canvas: theme.canvas, first: first, tick: tick, still: frame.still, pose: shown.pose)
                 clouds.encode(
                     entry: draw.entry, view: view, lit: lit != nil, litPipeline: cloudsLit,
                     salt: UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, share: shown.share,

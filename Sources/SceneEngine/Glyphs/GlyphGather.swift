@@ -33,9 +33,11 @@ final class GlyphGather {
 
     /// The reach a point's depth is counted over: no point of a cloud can stand farther along its view. With r
     /// `GlyphCaps.cloudReach` (512), a point is within r of the origin on each axis (32 768 steps of the largest
-    /// unit) and a turn about a pivot as far out swings it to within r + 2√2 r across, under 2 820 from the origin;
-    /// `look` is within r√3 and the eye within 2 r√3 of it, a sway or a levelling keeping that distance and a drift
-    /// adding a tenth of it, under 2 840 from the origin. So no point is 5 700 from the eye, and 16 r is room enough.
+    /// unit), so within r√3 of it, and its pivot, three numbers each held within r, is within r√3 too: the point is
+    /// within 2 r√3 of its pivot, and a tilt and a turn about the pivot keep that distance, so the posed point stays
+    /// within 3 r√3 of the origin, under 2 670. `look` is within r√3 and the eye within 2 r√3 of it, a sway or a
+    /// levelling keeping that distance and a drift adding a tenth of it, under 2 840 from the origin. So no point is
+    /// 5 600 from the eye, and 16 r is room enough.
     static let far = 16 * GlyphCaps.cloudReach
 
     /// `inks` is how many inks the theme has: a material's ground outside them is no ground.

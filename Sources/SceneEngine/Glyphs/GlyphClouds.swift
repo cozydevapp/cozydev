@@ -2,7 +2,7 @@ import Foundation
 import Metal
 import CozyCore
 
-/// The uniforms a cloud's shaders read, ten rows of four floats, in this order and with no padding between them
+/// The uniforms a cloud's shaders read, eleven rows of four floats, in this order and with no padding between them
 /// (`GlyphCloudView` in the cloud's Metal source mirrors it row for row):
 ///
 /// 0. `right`: the camera's right, x y z, then 0.
@@ -15,6 +15,7 @@ import CozyCore
 /// 7. `light`: the unit direction toward the light, x y z, then 1 when the cloud has a light and 0 when not.
 /// 8. `turn`: the turn's cosine and sine, the pivot's x and z.
 /// 9. `look`: `lit`, `emitters`, what the draw multiplies a point's light by (set by `GlyphClouds.encode`), 0.
+/// 10. `tilt`: the tilt's cosine and sine, the pivot's y, 0; (1, 0, 0, 0) for a cloud without a tilt.
 struct GlyphCloudView: Equatable {
     var right: SIMD4<Float> = .zero
     var up: SIMD4<Float> = .zero
@@ -26,9 +27,19 @@ struct GlyphCloudView: Equatable {
     var light: SIMD4<Float> = .zero
     var turn: SIMD4<Float> = .zero
     var look: SIMD4<Float> = .zero
+    var tilt: SIMD4<Float> = SIMD4(1, 0, 0, 0)
 
     /// The rows in their order, for a test to read each.
-    var rows: [SIMD4<Float>] { [right, up, forward, eye, lens, canvas, fog, light, turn, look] }
+    var rows: [SIMD4<Float>] { [right, up, forward, eye, lens, canvas, fog, light, turn, look, tilt] }
+}
+
+/// How a cloud is posed by the numbers it follows, in degrees: its turn about the vertical axis through its pivot (nil
+/// leaves the turn to its camera's motion), its tilt about the x axis through it, and its light's elevation (nil keeps
+/// the light as written).
+struct GlyphCloudPose: Equatable {
+    var turn: Double? = nil
+    var tilt: Double = 0
+    var elevation: Double? = nil
 }
 
 /// A theme's clouds' points, every cloud's end to end in stack order in one buffer, made only for a theme with a cloud
@@ -170,7 +181,16 @@ final class GlyphClouds {
     /// pivot. A still frame, or a camera without a motion, has the camera as written. `degrees` is held to
     /// `0...GlyphCaps.swayDegrees` and `along` to `GlyphCaps.driftShare` of the distance to `look`, as the reader
     /// holds them.
-    static func view(of cloud: GlyphCloud, canvas: GlyphCanvas, first: Int, tick: Int, still: Bool) -> GlyphCloudView {
+    ///
+    /// `pose` is what the cloud's numbers make of it (R2): the shader tilts each point and its normal about the x axis
+    /// through the cloud's `heldPivot` by `pose.tilt`, then turns it about the vertical axis through it by `pose.turn`
+    /// added to the camera's turn at the tick, or by the camera's turn alone when `pose.turn` is nil. Its cosines and
+    /// sines are taken with `__cospi` and `__sinpi` of degrees / 180, as the motion's are of its phase, so a quarter
+    /// turn by a number is a motion's quarter turn to the bit; a pose that is not finite stands at no turn or tilt.
+    static func view(
+        of cloud: GlyphCloud, canvas: GlyphCanvas, first: Int, tick: Int, still: Bool,
+        pose: GlyphCloudPose = GlyphCloudPose()
+    ) -> GlyphCloudView {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
         }
@@ -208,10 +228,13 @@ final class GlyphClouds {
         // The motion, on the camera already held to its bounds; a sway and a drift keep its distance and steepness.
         let p = still ? 0 : phase(of: camera.motion, tick: tick)
         var turn = (cos: 1.0, sin: 0.0)
+        // The turn a number gives, in half turns, added to the motion's below.
+        let posed = pose.turn.map { $0.isFinite ? $0 / 180 : 0 }
+        if let posed { turn = (__cospi(posed), __sinpi(posed)) }
         switch camera.motion {
         case nil: break
         case .turn:
-            turn = (__cospi(2 * p), __sinpi(2 * p))
+            turn = (__cospi(2 * p + (posed ?? 0)), __sinpi(2 * p + (posed ?? 0)))
         case .sway(_, let degrees):
             let angle = bounded(degrees, 0...GlyphCaps.swayDegrees) * __sinpi(2 * p) * .pi / 180
             let d = eye - look, c = cos(angle), s = sin(angle)
@@ -262,8 +285,8 @@ final class GlyphClouds {
             let length = (direction * direction).sum().squareRoot()
             if length >= GlyphCaps.cloudLightLength { light = float3(direction / length, 1) }
         }
-        var pivot = [0.0, 0.0]
-        if case .turn(_, let given, _)? = camera.motion { pivot = vector(given, 2, reach) }
+        let pivot = cloud.heldPivot
+        let tilted = pose.tilt.isFinite ? pose.tilt / 180 : 0
 
         var view = GlyphCloudView()
         view.right = float3(right)
@@ -275,7 +298,8 @@ final class GlyphClouds {
         view.fog = SIMD4(
             Float(fog[0]), Float(fog[1]), Float(bounded(cloud.ambient, 0...1)), Float(bounded(cloud.back, 0...1)))
         view.light = light
-        view.turn = SIMD4(Float(turn.cos), Float(turn.sin), Float(pivot[0]), Float(pivot[1]))
+        view.turn = SIMD4(Float(turn.cos), Float(turn.sin), Float(pivot.x), Float(pivot.z))
+        view.tilt = SIMD4(Float(__cospi(tilted)), Float(__sinpi(tilted)), Float(pivot.y), 0)
         let emitters = Double(min(max(cloud.emitters, 0), GlyphCaps.cloudPoints))
         view.look = SIMD4(Float(bounded(cloud.lit, 0...1)), Float(emitters), 0, 0)
         return view
