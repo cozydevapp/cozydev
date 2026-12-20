@@ -6,7 +6,8 @@ import CozyCore
 
 /// A scene that moves with what it follows (R24, R25): a cloud draws more of its points as its number rises, a tone
 /// layer's cover, a lift and what feeds the glow follow a number, a moved layer's dots go with it, an event's pulse
-/// lifts a cloud's gloss for a moment, a still scene is drawn again when a followed value passes a step, and a view
+/// lifts a cloud's gloss for a moment, a still scene is drawn again when a followed value passes a step (a cloud that
+/// grows at every whole point), and a view
 /// asks only the follows of what shows.
 ///
 /// On the suites' common canvas (`GlyphToneTests`): 120 × 300 cells of 2 × 2 pt with a tone of 2, its left edge at
@@ -310,6 +311,32 @@ import CozyCore
         let one = counted(12)
         #expect(counted(13) == one)
         #expect(counted(18) != one)
+    }
+
+    @Test func aCloudGrowsOnePointAtATimeInAStillScene() throws {
+        // A thousand points, one a tone cell, 20 columns of 50 drawn a column at a time from the left.
+        let cloud = Self.following(
+            Cloud.cloud(Cloud.patch(columns: 100..<120, rows: 100..<150)), .points, .number(.worked), [(0, 0), (1, 1)])
+        let scene = GlyphScene(theme: Cloud.theme([cloud], surfaces: [Tone.blackAndWhite()]), world: { WorldInputs() })
+        func drawn(_ image: RGBAImage) -> Int {
+            (100..<120).reduce(0) { sum, c in
+                sum + (100..<150).filter { r in
+                    Cloud.pixels(image, columns: c..<c + 1, rows: r..<r + 1).allSatisfy(Tone.isWhite)
+                }.count
+            }
+        }
+        var tick = 0
+        func revision(_ worked: Double) -> Int? {
+            tick += 1
+            return scene.revision(
+                layer: 0,
+                frame: Scene.frame(
+                    960, 600, textRight: 720, tick: tick, still: true, signals: Self.pinned([.worked: worked])))
+        }
+        #expect(drawn(try render(scene, signals: Self.pinned([.worked: 0.5])).image) == 500)
+        let half = revision(0.5)
+        #expect(drawn(try render(scene, tick: 1, signals: Self.pinned([.worked: 0.501])).image) == 501)
+        #expect(revision(0.501) != half)
     }
 
     @Test func aSceneAsksOnlyForTheFollowsOfWhatShows() throws {

@@ -299,8 +299,8 @@ public final class GlyphScene: SceneSelfDrawing {
 
     /// How a cloud is drawn in a view: the share of its points drawn, its front's strength, and what its points' light
     /// and its surfaces' gloss are multiplied by. Each is 1 until a number follows it (R24); a cloud not in tone has
-    /// only the share and the light. Its pose is the turn and tilt its numbers give, at their steps, none until one
-    /// follows.
+    /// only the share and the light. Its pose is the turn, tilt and light's elevation its numbers give, at their steps,
+    /// none until one follows.
     struct CloudDrawn: Equatable {
         var share = 1.0
         var front = 1.0
@@ -784,19 +784,20 @@ public final class GlyphScene: SceneSelfDrawing {
         hasher.combine(state.player.revision)
         hasher.combine(moment.colours)
         hasher.combine(moment.followed)
-        if traits.follows { Self.combine(followed: state, into: &hasher) }
+        if traits.follows { Self.combine(followed: state, counts: clouds?.count ?? [:], into: &hasher) }
         return hasher.finalize()
     }
 
     /// A view's followed values into a still frame's revision, each in its steps (R25): a 255th for a strength, a whole
-    /// one for a place, a 256th of the cloud for its points, and a field's number as the moment's are.
-    private static func combine(followed state: ViewState, into hasher: inout Hasher) {
+    /// one for a place, a whole point of the `counts` its cloud holds for its points, a sixteenth of a degree for an
+    /// angle, and a field's number as the moment's are.
+    private static func combine(followed state: ViewState, counts: [Int: Int], into hasher: inout Hasher) {
         for (entry, held) in state.values.sorted(by: { $0.key < $1.key }) {
             hasher.combine(entry)
             for what in GlyphFollowTarget.allCases {
                 guard let value = held[what] else { continue }
                 hasher.combine(what)
-                hasher.combine(step(value, of: what))
+                hasher.combine(step(value, of: what, points: counts[entry] ?? 0))
             }
         }
         for (entry, numbers) in state.fieldNumbers.sorted(by: { $0.key < $1.key }) {
@@ -821,15 +822,17 @@ public final class GlyphScene: SceneSelfDrawing {
         return found
     }
 
-    /// The step a followed value stands at (R25).
-    static func step(_ value: Double, of what: GlyphFollowTarget) -> Int {
+    /// The step a followed value stands at (R25): for `points` the whole points drawn of the `points` its cloud holds,
+    /// for `turn` and `tilt` the sixteenth of a degree within one turn, and for `lightElevation` the sixteenth of a
+    /// degree within −90…90 (R6).
+    static func step(_ value: Double, of what: GlyphFollowTarget, points: Int = 0) -> Int {
         guard value.isFinite else { return 0 }
         switch what {
         case .count, .pick, .column, .row: return Int(value.rounded())
-        case .points: return Int((value * 256).rounded(.down))
+        case .points: return GlyphToneGather.share(points, value)
         case .cover, .lift, .emit, .light, .gloss, .front: return Int((value * 255).rounded(.down))
         case .turn, .tilt: return GlyphAngle.step(value)
-        case .lightElevation: return 0
+        case .lightElevation: return Int((min(max(value, -90), 90) * Double(GlyphAngle.stepsADegree)).rounded())
         }
     }
 
@@ -840,7 +843,8 @@ public final class GlyphScene: SceneSelfDrawing {
     /// a strength 0…4 for `emit`, `light` and `gloss`, for `count` and `pick` a strip canvas's cells times the canvas's
     /// area, and for `column` and `row` a whole number of the theme's cells within its columns or rows, held to its
     /// form's cap; a value that is not finite is its lowest. A `turn` and a `tilt` are drawn at their step (R3, R5): the
-    /// degrees of the sixteenth of a degree they stand at within one turn, 0 for a value that is not finite.
+    /// degrees of the sixteenth of a degree they stand at within one turn, 0 for a value that is not finite; and a
+    /// `lightElevation` at the sixteenth of a degree it stands at within −90…90 (R6), 0 for one that is not finite.
     static func held(_ value: Double, _ what: GlyphFollowTarget, canvas: GlyphCanvas) -> Double {
         func bounded(_ range: ClosedRange<Double>) -> Double {
             value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound
@@ -857,7 +861,7 @@ public final class GlyphScene: SceneSelfDrawing {
             let most = Double(min(max(canvas.rows, 0), GlyphCaps.canvas(for: canvas.form).rows))
             return value.isFinite ? min(max(value, -most), most).rounded() : 0
         case .turn, .tilt: return GlyphAngle.degrees(step: GlyphAngle.step(value))
-        case .lightElevation: return value
+        case .lightElevation: return GlyphAngle.degrees(step: step(value, of: .lightElevation))
         }
     }
 
@@ -905,7 +909,8 @@ public final class GlyphScene: SceneSelfDrawing {
                 if layer.cloud != nil {
                     drawn[draw.entry] = CloudDrawn(
                         share: held[.points] ?? 1, front: held[.front] ?? 1, light: held[.light] ?? 1,
-                        gloss: held[.gloss] ?? 1, pose: GlyphCloudPose(turn: held[.turn], tilt: held[.tilt] ?? 0))
+                        gloss: held[.gloss] ?? 1, pose: GlyphCloudPose(
+                            turn: held[.turn], tilt: held[.tilt] ?? 0, elevation: held[.lightElevation]))
                 }
             case .field(_, let field, _, let follows):
                 var out: [String: Double] = [:]

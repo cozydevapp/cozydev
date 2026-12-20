@@ -187,6 +187,8 @@ final class GlyphClouds {
     /// added to the camera's turn at the tick, or by the camera's turn alone when `pose.turn` is nil. Its cosines and
     /// sines are taken with `__cospi` and `__sinpi` of degrees / 180, as the motion's are of its phase, so a quarter
     /// turn by a number is a motion's quarter turn to the bit; a pose that is not finite stands at no turn or tilt.
+    /// `pose.elevation` raises the written light to that elevation on its own bearing (R6), with the same cosine and
+    /// sine, so that 90 is straight up to the bit; the light is not tilted or turned with the cloud.
     static func view(
         of cloud: GlyphCloud, canvas: GlyphCanvas, first: Int, tick: Int, still: Bool,
         pose: GlyphCloudPose = GlyphCloudPose()
@@ -283,7 +285,18 @@ final class GlyphClouds {
             let v = vector(given, 3, lightReach)
             let direction = SIMD3(v[0], v[1], v[2])
             let length = (direction * direction).sum().squareRoot()
-            if length >= GlyphCaps.cloudLightLength { light = float3(direction / length, 1) }
+            if length >= GlyphCaps.cloudLightLength {
+                light = float3(direction / length, 1)
+                // A light raised by a number keeps its written bearing and stands at the number's elevation (R6): the
+                // horizontal part's unit times the cosine, the sine straight up. A light whose horizontal part is
+                // under a thousandth of its length, which the reader refuses, stays as written.
+                let flat = (direction.x * direction.x + direction.z * direction.z).squareRoot()
+                if let elevation = pose.elevation, flat >= length / 1000 {
+                    let e = elevation.isFinite ? min(max(elevation, -90), 90) / 180 : 0
+                    let c = __cospi(e)
+                    light = float3(SIMD3(direction.x / flat * c, __sinpi(e), direction.z / flat * c), 1)
+                }
+            }
         }
         let pivot = cloud.heldPivot
         let tilted = pose.tilt.isFinite ? pose.tilt / 180 : 0

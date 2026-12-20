@@ -8,7 +8,8 @@ import CozyCore
 /// camera's turn stands at the same phase, a number that wraps at half a turn draws the same picture, the tilt lifts a
 /// point about the x axis before the turn swings it about the vertical one, a pivot of its own swings a point from
 /// behind the eye into view, the picture moves only at a sixteenth of a degree, the light does not tilt with the cloud,
-/// and dots, written cells and tone cells tilt alike.
+/// and dots, written cells and tone cells tilt alike. A light's elevation follows a number on its written bearing (R6),
+/// straight up at 90 to the bit, and may come through an inertia.
 ///
 /// On the suites' common canvas (`GlyphToneCloudTests`): the camera at (0, 0, −10) looking at the origin, its focal
 /// length 300 pt and the origin landing at (120, 300) pt of a 240 × 600 pt canvas at the window's right edge, so a
@@ -235,6 +236,53 @@ import CozyCore
         let shown = try render(chars, signals: Self.signals(elevation: 90))
         #expect(Chars.shows(shown, over: charsBare, 30, 35).character == 4)
         #expect(Chars.lit(shown, rows: Array(0..<100)) == [[30, 35]])
+    }
+
+    // MARK: The light's elevation (R6)
+
+    /// Three patches of a cloud lit by `[1, 0, −1]` with no ambient, its light's elevation following `moonElevation`
+    /// with `inertia`: normals up in columns 100–119, along −x in 140–159 and along +x in 60–79, rows 280–299.
+    static func raised(inertia: Double = 0) -> GlyphTheme {
+        let points = Cloud.patch(columns: 100..<120, rows: 280..<300, normal: SIMD3(0, 1, 0))
+            + Cloud.patch(columns: 140..<160, rows: 280..<300, normal: SIMD3(-1, 0, 0))
+            + Cloud.patch(columns: 60..<80, rows: 280..<300, normal: SIMD3(1, 0, 0))
+        let cloud = Follow.following(
+            Cloud.cloud(points, light: [1, 0, -1], ambient: 0), .lightElevation, .number(.moonElevation), same,
+            inertia: inertia)
+        return Cloud.theme([cloud], surfaces: [Tone.blackAndWhite()])
+    }
+
+    @Test func aLightsElevationFollowsANumberAndKeepsItsBearing() throws {
+        let theme = Self.raised()
+        let low = try render(theme, signals: Self.signals(elevation: 10))
+        let high = try render(theme, signals: Self.signals(elevation: 60))
+        let up = (Cloud.white(low, columns: 100..<120, rows: 280..<300),
+            Cloud.white(high, columns: 100..<120, rows: 280..<300))
+        #expect(up.0 < up.1, "up-facing at 10: \(up.0), at 60: \(up.1)")
+        #expect(Cloud.white(low, columns: 140..<160, rows: 280..<300) == 0)
+        #expect(Cloud.white(high, columns: 140..<160, rows: 280..<300) == 0)
+        #expect(Cloud.white(low, columns: 60..<80, rows: 280..<300) > 0)
+    }
+
+    @Test func aLightStraightUpAtNinetyDegrees() throws {
+        let patch = Cloud.patch(columns: 100..<140, rows: 280..<320, normal: SIMD3(0.6, 0.8, 0))
+            + Cloud.patch(columns: 60..<80, rows: 280..<320, normal: SIMD3(-0.6, 0.8, 0))
+        let raised = Follow.following(
+            Cloud.cloud(patch, light: [1, 0, -1], ambient: 0), .lightElevation, .number(.moonElevation), Self.same)
+        let written = Cloud.cloud(patch, light: [0, 1, 0], ambient: 0)
+        let followed = try render(
+            Cloud.theme([raised], surfaces: [Tone.blackAndWhite()]), signals: Self.signals(elevation: 90))
+        let still = try render(Cloud.theme([written], surfaces: [Tone.blackAndWhite()]))
+        #expect(followed.pixels == still.pixels)
+    }
+
+    @Test func aLightsElevationMayComeThroughAnInertia() throws {
+        func up(_ image: RGBAImage) -> Double { Cloud.white(image, columns: 100..<120, rows: 280..<300) }
+        let scene = GlyphScene(theme: Self.raised(inertia: 4), world: { WorldInputs() })
+        let atNothing = up(try render(scene, tick: 0, signals: Self.signals(elevation: 0)))
+        let aSecondOn = up(try render(scene, tick: 24, signals: Self.signals(elevation: 60)))
+        let at60 = up(try render(Self.raised(), signals: Self.signals(elevation: 60)))
+        #expect(atNothing < aSecondOn && aSecondOn < at60, "at 0 \(atNothing), a second on \(aSecondOn), at 60 \(at60)")
     }
 
     // MARK: Riders (R4)
