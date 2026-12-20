@@ -1152,6 +1152,17 @@ import Testing
         #expect(said(try GlyphFile.write(leaning)) == nil)
     }
 
+    /// A file whose cloud's light is not three numbers and whose light's elevation follows is refused for its light, as
+    /// any cloud's light is, and does not trap the reader (a bug the review found).
+    @Test func aLightOfTwoNumbersBesideALightsElevationIsRefused() throws {
+        for light in [[0.3, 0.8], [0.3], []] as [[Double]] {
+            try refuses(riding { globe, globeFollows, _, _ in
+                globe.light = light
+                globeFollows.append(follows(.lightElevation, [(0, 0), (40, 90)]))
+            }, naming: "globe", "light is \(light.count) numbers")
+        }
+    }
+
     @Test func aPivotBesideAnotherMotionPivotIsRefused() throws {
         func turning(pivot: [Double]?) -> GlyphTheme {
             riding { globe, globeFollows, moon, _ in

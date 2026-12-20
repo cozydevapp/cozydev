@@ -1306,7 +1306,6 @@ public enum GlyphFile {
                     "\(at): a cloud's drift goes \(length), it may go at most \(GlyphCaps.driftShare) of the \(distance) to what it looks at")
             }
         }
-        try judgeTurning(layer, cloud, at: at, theme: theme)
         try within(cloud.fog[0], GlyphCaps.cloudFogStart, "\(at): a cloud's fog start")
         try within(cloud.fog[1], GlyphCaps.cloudFogLength, "\(at): a cloud's fog length")
         try within(cloud.sizeAt, GlyphCaps.cloudSizeAt, "\(at): a cloud's sizeAt")
@@ -1317,6 +1316,8 @@ public enum GlyphFile {
                 throw GlyphFileError("\(at): a cloud's light is shorter than \(GlyphCaps.cloudLightLength), it has no direction")
             }
         }
+        // After the light is held to three finite numbers, which the light's elevation reads.
+        try judgeTurning(layer, cloud, at: at, theme: theme)
         try within(cloud.ambient, 0...1, "\(at): a cloud's ambient")
         try within(cloud.back, 0...1, "\(at): a cloud's back")
         try within(cloud.lit, 0...1, "\(at): a cloud's lit")
