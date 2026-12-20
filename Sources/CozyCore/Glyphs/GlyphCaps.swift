@@ -50,7 +50,7 @@ public enum GlyphCaps {
     public static let rampSteps = 8
     /// A theme's characters (`GlyphChars`), each distinct.
     public static let chars = 64
-    /// A theme's materials, which the five bits of a cloud point name.
+    /// A theme's materials, which the five bits of a point of a cloud in characters name.
     public static let materials = 32
     /// The grains a free particles field may have, its count as the world may move it too, and a theme's in all.
     public static let grains = 4096
@@ -68,7 +68,7 @@ public enum GlyphCaps {
     /// magnified by its nearness. A cloud's shining points, in either kind, are at most `cloudPoints`.
     public static let cloudPoints = 32_768
     public static let cloudPointsATheme = 65_536
-    public static let charCloudPoints = 262_144
+    public static let charCloudPoints = 524_288
     public static let cloudArea = 576_000.0
     public static let cloudScale = 4.0
     /// A point's step in world units, and the camera's bounds: every coordinate of `eye`, `look` and a turn's `pivot`
@@ -111,8 +111,8 @@ public enum GlyphCaps {
     public static let toneTakes: ClosedRange<Double> = 0...4
     public static let glossStrength: ClosedRange<Double> = 0...4
     public static let glossTightness: ClosedRange<Double> = 1...64
-    /// A theme's surfaces, which the five bits of a tone cell and of a cloud point in tone name (R15).
-    public static let surfaces = 32
+    /// A theme's surfaces, which the six bits of a tone cell and of a cloud point in tone name (R15, R9).
+    public static let surfaces = 64
     /// Tone cells drawn a frame as points: the sum of each tone loop's and clip's largest frame, in density 1 (R15).
     /// A tone still and a tone part are laid from their plates and do not count.
     public static let toneCellsAFrame = 32_000

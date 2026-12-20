@@ -1183,4 +1183,58 @@ import Testing
             moon.pivot = globe.pivot
         }, naming: "globe", "pivot")
     }
+
+    // MARK: Sixty-four surfaces and 524 288 gathered points
+
+    /// The toned theme of `GlyphToneFileTests` with `count` surfaces, a tone cell and a point of its cloud in tone in
+    /// the last of the first 64.
+    private func surfaced(_ count: Int) -> GlyphTheme {
+        typealias T = GlyphToneFileTests
+        var theme = T.fitting
+        theme.surfaces += (theme.surfaces.count..<count).map { k in
+            GlyphSurface(ramp: [k % 4, (k + 1) % 4])
+        }
+        let last = min(count, 64) - 1
+        theme = T.holding(theme, "sand", [
+            GlyphToneCell(column: 3, row: 4, tone: 90, surface: 0),
+            GlyphToneCell(column: 5, row: 4, tone: 200, surface: last, coverage: 7),
+        ])
+        theme.stack[theme.stack.count - 1] = T.cloud([
+            T.point(0, surface: 0), T.point(1, surface: last), T.point(2, surface: 0), T.point(3, surface: last),
+        ])
+        return theme
+    }
+
+    @Test func aThemeOfSixtyFourSurfacesIsRead() throws {
+        let theme = surfaced(64)
+        let file = try GlyphFile.write(theme)
+        #expect(said(file) == nil)
+        #expect((try? GlyphFile.read(file)) == theme)
+    }
+
+    @Test func aSixtyFifthSurfaceIsRefused() throws {
+        let line = try refusal(surfaced(65))
+        #expect(line?.contains("surfaces: 65, over the 64") == true, "\(line ?? "read")")
+    }
+
+    @Test func gatheredPointsAreReadToTheNewCapAndRefusedPastIt() throws {
+        // Two clouds in tone of points all alike, so that the file packs under its cap of bytes.
+        func theme(_ counts: [Int]) -> GlyphTheme {
+            var theme = GlyphToneFileTests.base()
+            var model = GlyphCloudTests.plain
+            model.tone = true
+            let point = GlyphToneFileTests.point(1, surface: 2)
+            theme.stack += counts.enumerated().map { k, count in
+                .layer(GlyphLayer(
+                    name: "crystal\(k)", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: count)],
+                    cells: GlyphCloudTests.records(point, count: count), cloud: model))
+            }
+            return theme
+        }
+        let full = theme([262_144, 262_144])
+        let file = try GlyphFile.write(full)
+        #expect(said(file) == nil)
+        let line = try refusal(theme([262_144, 262_145]))
+        #expect(line?.contains("over the 524288") == true, "\(line ?? "read")")
+    }
 }

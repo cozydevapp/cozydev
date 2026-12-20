@@ -2821,7 +2821,7 @@
   // 12 s, a sway is at most 8 degrees to each side, a drift at most a tenth of the distance to what it looks at), a
   // light's reach and least length, the fog's start and length, `sizeAt`, and a point's size in points (an eighth to
   // 31.875, kept to the nearest eighth).
-  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CHAR_CLOUDS_THEME = 262144;
+  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CHAR_CLOUDS_THEME = 524288;
   const GLYPH_CLOUD_UNIT = [1 / 4096, 1 / 64];
   const GLYPH_CLOUD_REACH = 512, GLYPH_CLOUD_LOOK = 0.25, GLYPH_CLOUD_STEEP = 0.98, GLYPH_CLOUD_FOV = [10, 100];
   const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
@@ -2847,7 +2847,7 @@
   // Tone (R1, R2, R15), as GlyphCaps holds it: the tone cells a side of the canvas's cell may hold (GlyphCaps.tones),
   // a tone layer's steps in tone cells (.toneSteps); a surface's bounds, the inks of its ramp (.toneRamp), its grains in
   // points (.toneGrains), its takes (.toneTakes), its gloss's strength and tightness (.glossStrength, .glossTightness)
-  // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's five bits name
+  // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's six bits name
   // (.surfaces); the tone cells a tone loop's or clip's frame may draw in density 1 (.toneCellsAFrame), d² times that in
   // density d (each layer's here, and the reader's over the stack, an either group's largest member); the ticks a clip
   // in tone plays (.toneClipTicks); and the bytes the plates of a theme's tone stills and parts may take in density 1
@@ -2855,7 +2855,7 @@
   // counted, since each is held.
   const GLYPH_TONES = [1, 2, 4], GLYPH_TONE_STEPS = [1, 2, 4], GLYPH_TONE_RAMP = [2, 8], GLYPH_TONE_GRAINS = [0.5, 1, 2];
   const GLYPH_TONE_TAKES = 4, GLYPH_GLOSS_STRENGTH = 4, GLYPH_GLOSS_TIGHTNESS = [1, 64], GLYPH_THRESHOLDS = ["bayer", "blue"];
-  const GLYPH_SURFACES = 32, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
+  const GLYPH_SURFACES = 64, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
   const GLYPH_TONE_PLATE_BYTES = 64 * 1048576;
   // Numbers and events (R23, R24, R26), as the engine knows them: the numbers a follow or an `in:` atom may name
   // (GlyphNumber) and those of them that are the world's alone, the same in every window (GlyphNumber.isWorlds); the
@@ -3921,9 +3921,11 @@
                 fail(at, "column " + column + ", row " + row + " lies outside the " + across + " × " + down
                   + " tone cells of the layer's steps of " + step);
               }
-              // R1's 48 bits: column 11, row 13, tone 8, surface 5, coverage 4, the rest clear.
-              const lo = (column | row << 11 | value << 24) >>> 0;
-              placed.set(row * across + column, (surface | coverage << 5) * TWO_32 + lo);
+              // R1's 48 bits: the column's low 11, row 13, tone 8, the surface's low 5, coverage 4, the surface's sixth
+              // bit (41) and the column's high 3 (42–44, R9, R10), the rest clear.
+              const lo = ((column & 0x7ff) | row << 11 | value << 24) >>> 0;
+              const hi = (surface & 31) | coverage << 5 | (surface >> 5) << 9 | (column >> 11) << 10;
+              placed.set(row * across + column, hi * TWO_32 + lo);
             },
             put: refuse("put"), shade: refuse("shade"), light: refuse("light"),
           });
@@ -3933,7 +3935,10 @@
             open = false;
             for (const record of placed.values()) {
               bytes.push(record);
-              if (!lift) laid.add(Math.floor(record / TWO_32) & 31);
+              if (!lift) {
+                const hi = Math.floor(record / TWO_32);
+                laid.add((hi & 31) | (hi >> 9 & 1) << 5);
+              }
             }
             frames.push([0, placed.size]);
           }
@@ -4170,7 +4175,8 @@
             if (!(sum > 0) || !Number.isFinite(sum)) fail(here, "a normal has a length over 0, not [" + given.normal.join(", ") + "]");
             rest = cloudCode(nx, ny, nz) * 262144;
           }
-          // The five bits name the point's material in a cloud in characters and its surface in a cloud in tone.
+          // The five bits name the point's material in a cloud in characters and its surface in a cloud in tone; a
+          // surface's sixth bit stands in bit 11, the ink's highest, free since a point in tone has ink 0 (R9).
           let named = surface === undefined ? material : surface;
           if (given.tone !== undefined) {
             if (!surfaceIndex.has(given.tone)) fail(here, "tone is a surface made with g.surface, not " + show(given.tone));
@@ -4185,7 +4191,7 @@
             }
             named = materialIndex.get(given.chars);
           }
-          if (named !== undefined) rest += named * 8192;
+          if (named !== undefined) rest += (named & 31) * 8192 + (named >> 5) * 2048;
           const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
           if (shines && emitters >= GLYPH_CLOUD_POINTS) {
             fail(here, "a cloud has at most " + GLYPH_CLOUD_POINTS + " shining points, and this would be the "

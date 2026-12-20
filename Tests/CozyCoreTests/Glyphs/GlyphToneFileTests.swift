@@ -421,4 +421,48 @@ import Testing
         let use = GlyphCaps.use(of: back, fileBytes: 0).first { $0.name == "points gathered" }
         #expect(use?.used == GlyphCaps.charCloudPoints)
     }
+
+    // MARK: Sixty-four surfaces and a wider column (R9, R10)
+
+    @Test func aToneCellOfTheFirstThirtyTwoSurfacesIsWrittenAsBefore() {
+        // The six bytes main writes for this cell: a file of today's surfaces is written byte for byte as before.
+        var data = Data()
+        GlyphToneCell(column: 5, row: 7, tone: 200, surface: 31, coverage: 15).append(to: &data)
+        #expect(Array(data) == [0x05, 0x38, 0x00, 0xc8, 0xff, 0x01])
+    }
+
+    @Test func aToneCellNamesItsSixtyFourthSurface() {
+        let cell = GlyphToneCell(column: 2047, row: 7, tone: 200, surface: 63, coverage: 15)
+        var data = Data()
+        cell.append(to: &data)
+        // The sixth bit of its surface is bit 41, the second of the sixth byte.
+        #expect(data[data.startIndex + 5] & 0x02 != 0)
+        let back = GlyphToneCell.at(0, in: data)
+        #expect(back == cell && !back.hasSpareBits, "\(back)")
+    }
+
+    @Test func aToneCellStandsInColumnTwelveThousand() {
+        // A screen canvas at its cap in tone 4 and density 4 is 12 288 tone cells across.
+        let cell = GlyphToneCell(column: 12_287, row: 511, tone: 9, surface: 2, coverage: 7)
+        var data = Data()
+        cell.append(to: &data)
+        let back = GlyphToneCell.at(0, in: data)
+        #expect(back == cell && !back.hasSpareBits, "\(back)")
+    }
+
+    @Test func aToneCellWithABitPastItsColumnIsRefused() throws {
+        var data = Data()
+        GlyphToneCell(column: 1, row: 1, tone: 9, surface: 0).append(to: &data)
+        // Bit 44 is the column's highest; bit 45 is past it.
+        var highest = data
+        highest[highest.startIndex + 5] |= 0x10
+        let wide = GlyphToneCell.at(0, in: highest)
+        #expect(!wide.hasSpareBits && wide.column == 1 + 8192, "\(wide)")
+        var past = data
+        past[past.startIndex + 5] |= 0x20
+        #expect(GlyphToneCell.at(0, in: past).hasSpareBits)
+        let theme = Self.changing(Self.fitting, "sand") { $0.cells[$0.cells.startIndex + 5] |= 0x20 }
+        let line = try refusal(theme)
+        #expect(line?.contains("spare") == true, "\(line ?? "read")")
+    }
 }

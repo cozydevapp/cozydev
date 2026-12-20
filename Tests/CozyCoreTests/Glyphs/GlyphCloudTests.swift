@@ -505,4 +505,32 @@ import Testing
         traits = GlyphTraits(of: plain)
         #expect(traits.emitters == [index] && traits.clouds == [index])
     }
+
+    // MARK: Sixty-four surfaces (R9)
+
+    @Test func aPointOfTheFirstThirtyTwoIsWrittenAsBefore() {
+        // The twelve bytes main writes for this point: a file of today's materials and surfaces is written as before.
+        var data = Data()
+        GlyphCloudPoint(x: 1, y: -2, z: 3, light: 200, size: 12, ink: 5, normal: 0x1234, material: 31).append(to: &data)
+        #expect(Array(data) == [0x01, 0x00, 0xfe, 0xff, 0x03, 0x00, 0xc8, 0x0c, 0x05, 0xe0, 0xd3, 0x48])
+    }
+
+    @Test func aPointInToneNamesItsSixtyFourthSurface() {
+        let point = GlyphCloudPoint(x: 1, y: -2, z: 3, light: 200, size: 8, ink: 0, normal: 0x1234, material: 63)
+        var data = Data()
+        point.append(to: &data)
+        let back = GlyphCloudPoint(record: data, inTone: true)
+        #expect(back == point, "\(back)")
+        // Read as a point of another kind, the sixth bit is its ink's highest.
+        let other = GlyphCloudPoint(record: data, inTone: false)
+        #expect(other.material == 31 && other.ink == 2048, "\(other)")
+    }
+
+    @Test func aCloudInCharactersKeepsThirtyTwoMaterials() throws {
+        // A point that names material 32 stands, in characters, as material 0 in an ink of 2 048, which no theme has.
+        let named = GlyphCloudPoint(x: 0, y: 0, z: 0, light: 200, size: 8, ink: 0, material: 32)
+        let theme = Self.letteredTheme([Self.lettered(1, of: named)])
+        let line = try refusal(theme)
+        #expect(line?.contains("ink 2048") == true, "\(line ?? "read")")
+    }
 }

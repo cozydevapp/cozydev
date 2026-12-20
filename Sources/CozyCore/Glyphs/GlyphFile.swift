@@ -1361,7 +1361,9 @@ public enum GlyphFile {
 
         var cover = 0.0
         for i in 0..<count {
-            let point = GlyphCloudPoint.at(i, in: layer.cells)
+            // A point in tone reads bit 11 as its surface's sixth bit; in characters it is the ink's, and a material is
+            // one of the 32 its five bits name.
+            let point = GlyphCloudPoint.at(i, in: layer.cells, inTone: cloud.tone)
             let place = "\(at): a cloud's point \(i)"
             guard point.size > 0 else { throw GlyphFileError("\(place) has size 0; a point's size is over 0") }
             try ink(point.ink, place)

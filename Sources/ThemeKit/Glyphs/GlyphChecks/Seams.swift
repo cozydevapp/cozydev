@@ -69,7 +69,8 @@ extension GlyphCheck {
         guard start < end else { return cells }
         for i in start..<end {
             let cell = GlyphToneCell.at(i, in: layer.cells)
-            cells[cell.row << 11 | cell.column] = cell
+            // A column takes 14 bits (R10), so the row stands above them.
+            cells[cell.row << 14 | cell.column] = cell
         }
         return cells
     }

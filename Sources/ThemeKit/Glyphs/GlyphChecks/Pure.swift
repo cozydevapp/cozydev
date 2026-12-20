@@ -105,15 +105,18 @@ extension GlyphCheck {
     /// How many of a cloud's points differ between two bakes, by their number, and one more if its head (camera, light,
     /// fog, emitters) does. A cloud is held whole: its points move, so no cell or place stands for one.
     static func cloudChanged(_ a: GlyphLayer, _ b: GlyphLayer, themes: (GlyphTheme, GlyphTheme)) -> Int {
-        func points(_ layer: GlyphLayer, _ theme: GlyphTheme) -> [Int: CloudDrawn] {
-            var out: [Int: CloudDrawn] = [:]
-            let chars = layer.cloud?.chars ?? false, toned = layer.cloud?.tone ?? false
-            for i in 0..<(layer.cells.count / GlyphCloudPoint.bytes) {
-                out[i] = drawn(GlyphCloudPoint.at(i, in: layer.cells), chars: chars, toned: toned, theme: theme)
-            }
-            return out
+        changed(cloudDrawn(a, theme: themes.0), cloudDrawn(b, theme: themes.1)) + (a.cloud == b.cloud ? 0 : 1)
+    }
+
+    /// What each of a cloud's points draws, by its number; a point in tone read with its surface's sixth bit (R9).
+    static func cloudDrawn(_ layer: GlyphLayer, theme: GlyphTheme) -> [Int: CloudDrawn] {
+        var out: [Int: CloudDrawn] = [:]
+        let chars = layer.cloud?.chars ?? false, toned = layer.cloud?.tone ?? false
+        for i in 0..<(layer.cells.count / GlyphCloudPoint.bytes) {
+            let point = GlyphCloudPoint.at(i, in: layer.cells, inTone: toned)
+            out[i] = drawn(point, chars: chars, toned: toned, theme: theme)
         }
-        return changed(points(a, themes.0), points(b, themes.1)) + (a.cloud == b.cloud ? 0 : 1)
+        return out
     }
 
     /// The first, middle and last frame of a layer.

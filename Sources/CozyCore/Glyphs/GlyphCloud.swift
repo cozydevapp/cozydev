@@ -132,12 +132,15 @@ public struct GlyphMaterial: Equatable, Sendable {
 /// One point of a cloud, 12 bytes (three little-endian `UInt32`). Word 0: `x | y << 16`. Word 1: `z | light << 16 |
 /// size << 24`. Word 2: `ink` 12 bits, a `flat` bit (12), the point's material among the theme's in five bits
 /// (13–17; 0 in a cloud of dots) and the normal's 14 bits (18–31). `x`, `y` and `z` are `Int16` steps of the cloud's `unit`; `size` is in eighths of a point. Whether a
-/// point shines is its place in the cloud, not a bit.
+/// point shines is its place in the cloud, not a bit. A point of a cloud in tone has no ink, and its surface's sixth bit
+/// stands in the ink's highest (11), so that it names one of 64 surfaces (R9); in a cloud in characters or of dots
+/// that bit is the ink's, and a material is one of 32.
 public struct GlyphCloudPoint: Equatable, Sendable {
     public static let bytes = 12
 
     public var x: Int, y: Int, z: Int, light: Int, size: Int, ink: Int
-    /// The index of the theme's material the point is drawn in, 0 to 31 (R1).
+    /// The index of the theme's material the point is drawn in, 0 to 31 (R1), or in a cloud in tone of its surface,
+    /// 0 to 63 (R9).
     public var material: Int
     /// The 14-bit octahedral code of the point's normal; nil is a flat point, which has none.
     public var normal: Int?
@@ -150,7 +153,8 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         precondition((0...255).contains(light) && (0...255).contains(size), "a cloud point's light or size out of range")
         precondition((0...4095).contains(ink), "a cloud point's ink out of range")
         precondition(normal.map { (0..<(1 << 14)).contains($0) } ?? true, "a cloud point's normal out of range")
-        precondition((0...31).contains(material), "a cloud point's material out of range")
+        precondition((0...63).contains(material), "a cloud point's material out of range")
+        precondition(material < 32 || ink == 0, "a cloud point's surface past 31 takes its ink's highest bit")
         self.x = x
         self.y = y
         self.z = z
@@ -167,19 +171,27 @@ public struct GlyphCloudPoint: Equatable, Sendable {
     public var area: Double { points * points }
 
     /// The point at `index` of a cloud's records. The caller keeps `index` inside `data.count / bytes`.
-    public static func at(_ index: Int, in data: Data) -> GlyphCloudPoint {
+    public static func at(_ index: Int, in data: Data, inTone: Bool = false) -> GlyphCloudPoint {
         let start = data.startIndex + index * bytes
+        return GlyphCloudPoint(record: data[start..<(start + bytes)], inTone: inTone)
+    }
+
+    /// The point a record of twelve bytes holds: in a cloud in tone (`inTone`) bit 11 is its surface's sixth bit and
+    /// its ink 0, in any other its ink's highest bit.
+    public init(record: Data, inTone: Bool) {
+        let start = record.startIndex
         func word(_ n: Int) -> UInt32 {
-            (0..<4).reduce(UInt32(0)) { $0 | UInt32(data[start + 4 * n + $1]) << (8 * UInt32($1)) }
+            (0..<4).reduce(UInt32(0)) { $0 | UInt32(record[start + 4 * n + $1]) << (8 * UInt32($1)) }
         }
         let w0 = word(0), w1 = word(1), w2 = word(2)
         func signed(_ bits: UInt32) -> Int { Int(Int16(bitPattern: UInt16(truncatingIfNeeded: bits))) }
         let flat = w2 >> 12 & 1 == 1, code = Int(w2 >> 18)
-        var point = GlyphCloudPoint(
+        let sixth = inTone ? w2 >> 11 & 1 : 0
+        self.init(
             x: signed(w0), y: signed(w0 >> 16), z: signed(w1), light: Int(w1 >> 16 & 0xff), size: Int(w1 >> 24),
-            ink: Int(w2 & 0xfff), normal: flat ? nil : code, material: Int(w2 >> 13 & 0x1f))
-        point.flatHasNormal = flat && code != 0
-        return point
+            ink: Int(w2 & (inTone ? 0x7ff : 0xfff)), normal: flat ? nil : code,
+            material: Int(w2 >> 13 & 0x1f | sixth << 5))
+        flatHasNormal = flat && code != 0
     }
 
     /// Appends the point's twelve bytes, lowest first.
@@ -187,7 +199,8 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         func u16(_ value: Int) -> UInt32 { UInt32(UInt16(bitPattern: Int16(value))) }
         let w0 = u16(x) | u16(y) << 16
         let w1 = u16(z) | UInt32(light) << 16 | UInt32(size) << 24
-        let w2 = UInt32(ink) | UInt32(material) << 13 | (normal == nil ? 1 << 12 : UInt32(normal ?? 0) << 18)
+        let w2 = UInt32(ink) | UInt32(material & 31) << 13 | UInt32(material >> 5) << 11
+            | (normal == nil ? 1 << 12 : UInt32(normal ?? 0) << 18)
         for word in [w0, w1, w2] { for i in 0..<4 { data.append(UInt8(truncatingIfNeeded: word >> (8 * UInt32(i)))) } }
     }
 

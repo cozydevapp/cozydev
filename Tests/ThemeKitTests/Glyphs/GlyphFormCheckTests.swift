@@ -112,7 +112,7 @@ import Testing
     }
 
     /// `cozydev-theme check Samples/caps-1` on main (b764c75), a theme of the strip alone; the file cap since said in
-    /// bytes and MiB (fix pass 4).
+    /// bytes and MiB (fix pass 4), and the caps on points gathered and on surfaces since raised (the earth's engine).
     static let capsOneOnMain = """
         INFO budget: file bytes 182 492 B (0.2 MiB) of 6 291 456 B (6.0 MiB)
         INFO budget: head bytes 3817 of 1048576
@@ -123,7 +123,7 @@ import Testing
         INFO budget: free marks' area a frame 565968 of 576000
         INFO budget: free grains 8192 of 8192
         INFO budget: cloud points 0 of 65536
-        INFO budget: points gathered 0 of 262144
+        INFO budget: points gathered 0 of 524288
         INFO budget: cloud area 0 of 576000
         INFO budget: canvas columns 128 of 128
         INFO budget: canvas rows 200 of 512
@@ -132,7 +132,7 @@ import Testing
         INFO budget: ink stops 3 of 8
         INFO budget: characters 0 of 64
         INFO budget: materials 0 of 32
-        INFO budget: surfaces 0 of 32
+        INFO budget: surfaces 0 of 64
         INFO budget: ticks a loop plays 48 of 2880 (marks-loop)
         INFO budget: ticks a clip plays 0 of 720
         INFO budget: ticks a clip in tone plays 0 of 1440

@@ -123,6 +123,35 @@ import Testing
         #expect(theme.places.count == theme.stack.count - 1)
     }
 
+    @Test func aSourceWithFortySurfacesBakesAndReadsBack() throws {
+        // `stone` is surface 0; the loop makes 1 to 39, and the cell and the cloud name the last two.
+        let body = """
+            \(Self.inks)
+              const made = [stone];
+              for (let k = 1; k < 40; k++) made.push(g.surface({ramp: [0, white], takes: k / 100}));
+              g.toneStill("deep", {}, (f) => f.tone(1, 1, {surface: made[39], tone: 1}));
+              const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("drift", {camera, sizeAt: 10, light: [0, 0, -1], tone: made[39]}, (c) => {
+                c.point(0, 0, 0, {});
+                c.point(1, 0, 0, {tone: made[38], normal: [0, 0, -1]});
+              });
+            """
+        let folder = try Self.folder(body)
+        let baked: GlyphTheme?
+        do { baked = try GlyphBake.theme(folder: folder.url) } catch {
+            baked = nil
+            Issue.record("the source did not bake: \(Bake.messages(for: error, budget: .glyphs).joined(separator: "\n"))")
+        }
+        guard let theme = baked else { return }
+        #expect(theme.surfaces.count == 40)
+        #expect(Self.cells(try Self.layer("deep", in: theme), frame: 0).map(\.surface) == [39])
+        let drift = try Self.layer("drift", in: theme)
+        let points = (0..<drift.cells.count / GlyphCloudPoint.bytes).map {
+            GlyphCloudPoint.at($0, in: drift.cells, inTone: true)
+        }
+        #expect(points.map(\.material) == [39, 38] && points.map(\.ink) == [0, 0], "\(points)")
+    }
+
     /// A source's body and a word the refusal's line holds.
     static let refusals: [(String, String, String)] = [
         ("noTone", #"g.toneStill("s", {}, (f) => {});"#, "canvas"),
