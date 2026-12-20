@@ -1,5 +1,6 @@
 import CozyCore
 import Foundation
+import SceneEngine
 import Testing
 @testable import ThemeKit
 
@@ -42,6 +43,20 @@ import Testing
     static func cells(of layer: GlyphLayer, frame index: Int) -> Set<UInt64> {
         let frame = layer.frames[index]
         return Set((0..<(frame.shades + frame.puts)).map { GlyphCell.at(frame.first + $0, in: layer.cells).raw })
+    }
+
+    /// The pond moves by the clock everywhere (its loops and its water), so it never rests (R8): its moving frame's
+    /// revision is the tick, in the strip form in a terminal's window and in the screen form over a whole screen.
+    @Test func thePondIsDrawnEveryTick() {
+        for (theme, textRight) in [(Self.baked, 720.0 as Double?), (PondScreenTests.screen, nil)] {
+            let scene = GlyphScene(theme: theme, world: { WorldInputs() })
+            let revisions = (0...47).map { tick in
+                scene.revision(layer: 0, frame: SceneFrame(
+                    width: 960, height: 600, time: Double(tick) / 24, date: Date(timeIntervalSince1970: 1_797_073_200),
+                    still: false, light: false, view: 1, textRight: textRight, inStrip: textRight != nil))
+            }
+            #expect(revisions == (0...47).map { $0 }, "\(theme.canvas.form): \(revisions)")
+        }
     }
 
     @Test func thePondFitsItsCaps() throws {

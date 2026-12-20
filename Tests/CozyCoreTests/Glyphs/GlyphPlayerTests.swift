@@ -217,6 +217,35 @@ import Testing
         #expect(!revisions.contains(p.revision))
     }
 
+    /// A scene rests only when no layer it shows chooses its frame by the tick (R8): a still, a loop of one frame and
+    /// a clip that has played to its end leave the player unclocked; a loop of several frames, and a clip while it
+    /// plays, clock it.
+    @Test func aLoopOfSeveralFramesAndAClipInPlayAreClocked() {
+        func theme(_ stack: [GlyphEntry]) -> GlyphTheme {
+            var theme = Self.theme
+            theme.stack = stack
+            return theme
+        }
+        var calmOnly = GlyphPlayer(theme: theme([Self.layer("lit", .still, frames: 1), Self.layer("one", .loop, frames: 1)]))
+        _ = calmOnly.step(tick: 0, conditions: calm, still: false)
+        #expect(!calmOnly.clocked, "a still and a loop of one frame")
+        _ = calmOnly.step(tick: 1, conditions: calm, still: false)
+        #expect(!calmOnly.clocked)
+
+        var looping = GlyphPlayer(theme: theme([Self.layer("lit", .still, frames: 1), Self.layer("fish", .loop, frames: 3)]))
+        _ = looping.step(tick: 0, conditions: calm, still: false)
+        #expect(looping.clocked, "a loop of three frames")
+
+        // The splash of three frames plays on ticks 2...4 and has ended on tick 5.
+        var splashing = GlyphPlayer(theme: theme([Self.layer("lit", .still, frames: 1), Self.layer("splash", .clip, frames: 3, on: "commit")]))
+        var clocked: [Bool] = []
+        for t in 0...6 {
+            _ = splashing.step(tick: t, conditions: committed(at: t < 2 ? nil : Self.now), still: false)
+            clocked.append(splashing.clocked)
+        }
+        #expect(clocked == [false, false, true, true, true, false, false])
+    }
+
     @Test func aCountShowsThatManyParts() {
         // commits 2 → flowers frames 0..<2; commits 9 → 0..<4
         var p = GlyphPlayer(theme: Self.theme)

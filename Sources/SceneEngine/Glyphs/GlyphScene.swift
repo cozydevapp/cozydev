@@ -298,6 +298,10 @@ public final class GlyphScene: SceneSelfDrawing {
         var fieldNumbers: [Int: [String: Double]] = [:]
         /// How many follows the frame asked.
         var followsAsked = 0
+        /// Whether a follow of the view's last frame is still on its way (R8): one with an inertia farther from its
+        /// target than half its target's step, or one of a pulse whose source reads over 0, a field's follows among
+        /// them. A view on its way is drawn every tick.
+        var onTheWay = false
 
         init(player: GlyphPlayer) { self.player = player }
     }
@@ -770,7 +774,8 @@ public final class GlyphScene: SceneSelfDrawing {
     /// the particles (`encodeFrame`). Still, what the frame shows: the player's revision (which steps it for the frame
     /// first; the frame's own step after is the same tick with the same input, and changes nothing), the inks' colours
     /// and the fields' followed numbers, so a still scene is drawn again when the question comes, when the sun has moved the
-    /// inks and when the wind or the cover has moved a field.
+    /// inks and when the wind or the cover has moved a field. A moving frame in which nothing moves by the clock rests
+    /// (R8, `rests`): its revision is the still frame's, so it too is drawn again only when something changed.
     public func revision(layer: Int, frame: SceneFrame) -> Int? {
         let moment = moment(for: frame)
         let state = viewState(frame.view)
@@ -783,7 +788,9 @@ public final class GlyphScene: SceneSelfDrawing {
         densities.drain()
         let pixels = state.pixels ?? pixelsPerPoint
         let drawn = choose(frame, pixelsPerPoint: pixels)
-        guard frame.still else { return frame.coarse ? moment.tick >> 1 : moment.tick }
+        guard frame.still || rests(state, draws: draws, frame: frame) else {
+            return frame.coarse ? moment.tick >> 1 : moment.tick
+        }
         // A still frame is drawn again when a resize passes a step of the scale, as its cells are laid anew, and when
         // the density its window wants lands.
         let fit = grid(for: frame, pixelsPerPoint: pixels, drawn: drawn).fit
@@ -845,6 +852,46 @@ public final class GlyphScene: SceneSelfDrawing {
         }
     }
 
+    /// The size of a target's step, in its value's own units (R25): a 255th for a strength, 1 for a place, a sixteenth
+    /// of a degree for an angle and `1 / points` for `points`, as `step(_:of:points:)` steps them.
+    static func stepSize(of what: GlyphFollowTarget, points: Int) -> Double {
+        switch what {
+        case .count, .pick, .column, .row: return 1
+        case .points: return points > 0 ? 1 / Double(points) : 1
+        case .cover, .lift, .emit, .light, .gloss, .front: return 1.0 / 255
+        case .turn, .tilt, .lightElevation: return 1 / Double(GlyphAngle.stepsADegree)
+        }
+    }
+
+    /// The step of a field's followed number: the hundredth `GlyphFields.rounded` holds it to.
+    static let fieldStep = 0.01
+
+    /// Whether a follow whose value is `value` this frame is still on its way (R8): it has an inertia and stands
+    /// farther from its target than half of `step`, or it reads a pulse that is over 0.
+    static func onTheWay(_ follow: GlyphFollow, value: Double, step: Double, conditions: GlyphConditions) -> Bool {
+        if case .pulse = follow.of, conditions.value(of: follow.of) > 0 { return true }
+        guard follow.heldInertia > 0 else { return false }
+        let target = follow.target(conditions.value(of: follow.of))
+        return !(abs(value - target) <= step / 2)
+    }
+
+    /// Whether a view's frame rests (R8): nothing it shows moves by the clock, so its revision may be the still frame's.
+    /// It moves when its player shows a loop of more than one frame or a clip in play, when a follow is on its way,
+    /// and when it shows a waves or a particles field or a cloud whose camera has a motion (a rider's camera carries the
+    /// motion of the cloud it rides). A tone field is a ramp and does not move. Light mode and the guard's levels change
+    /// nothing in the rule: a particles field that light mode drops still counts as moving.
+    private func rests(_ state: ViewState, draws: [GlyphDraw], frame: SceneFrame) -> Bool {
+        guard !state.player.clocked, !state.onTheWay else { return false }
+        return !draws.contains { draw in
+            guard theme.stack.indices.contains(draw.entry) else { return false }
+            switch theme.stack[draw.entry] {
+            case .field(_, .waves, _, _), .field(_, .particles, _, _): return true
+            case .field(_, .tone, _, _): return false
+            case .layer(let layer): return layer.cloud?.camera.motion != nil
+            }
+        }
+    }
+
     /// The key of a field's follow, the `index`th of its follows, apart from every layer follow's (which are 0 or more).
     static func fieldKey(entry: Int, _ index: Int) -> Int { -1 - (entry << 8 | min(max(index, 0), 255)) }
 
@@ -880,11 +927,12 @@ public final class GlyphScene: SceneSelfDrawing {
     /// a waves field's `live`, which the moment works out with the flow (F7). A theme that follows no number asks none
     /// and keeps nothing.
     private func follow(_ state: ViewState, draws: [GlyphDraw], conditions: GlyphConditions, tick: Int) {
+        state.onTheWay = false
         guard traits.follows else { return }
         var following = state.following ?? GlyphFollowing()
         let seconds = Double(tick) / Double(GlyphCaps.ticksASecond)
         var values: [Int: [GlyphFollowTarget: Double]] = [:], numbers: [Int: [String: Double]] = [:]
-        var drawn: [Int: CloudDrawn] = [:], asked = 0
+        var drawn: [Int: CloudDrawn] = [:], asked = 0, onTheWay = false
         for draw in draws where theme.stack.indices.contains(draw.entry) {
             switch theme.stack[draw.entry] {
             case .layer(let layer):
@@ -899,6 +947,15 @@ public final class GlyphScene: SceneSelfDrawing {
                     held[follow.what] = Self.held(value, follow.what, canvas: theme.canvas)
                     if follow.what == .turn { ownTurn = value }
                     asked += 1
+                    if !onTheWay {
+                        let step = Self.stepSize(of: follow.what, points: clouds?.count[draw.entry] ?? 0)
+                        onTheWay = Self.onTheWay(follow.follow, value: value, step: step, conditions: conditions)
+                    }
+                }
+                // A parts layer's `count` and `pick` are asked by its player, whose revision changes with the parts
+                // they show; a pulse among them still keeps the view going while it is over 0.
+                for follow in layer.follows where follow.what == .count || follow.what == .pick {
+                    if case .pulse = follow.follow.of, conditions.value(of: follow.follow.of) > 0 { onTheWay = true }
                 }
                 // A rider of a cloud that turns by a number turns by the step of the sum of the two numbers as they
                 // are asked, so that the two cannot pass their steps apart (R4). The ridden's follow is asked by its
@@ -930,6 +987,10 @@ public final class GlyphScene: SceneSelfDrawing {
                         seconds: seconds)
                     out[follow.param] = GlyphFields.rounded(value)
                     asked += 1
+                    if !onTheWay {
+                        onTheWay = Self.onTheWay(
+                            follow.effective, value: value, step: Self.fieldStep, conditions: conditions)
+                    }
                 }
                 if !out.isEmpty { numbers[draw.entry] = out }
             }
@@ -939,6 +1000,7 @@ public final class GlyphScene: SceneSelfDrawing {
         state.fieldNumbers = numbers
         state.drawn = drawn
         state.followsAsked = asked
+        state.onTheWay = onTheWay
     }
 
     /// While the question in the view's last frame is younger than `Director.sweep`, the time a wait keeps a man's
