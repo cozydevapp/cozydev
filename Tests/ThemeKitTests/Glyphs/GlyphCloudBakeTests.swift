@@ -180,6 +180,110 @@ import Testing
         #expect(line.contains("grove"), "\(line)")
         #expect(line.contains(said), "\(line)")
     }
+    // MARK: A pivot, a rider and an angle's follow
+
+    static let grove = #"g.cloud("grove", {camera, sizeAt: 12,"#
+    static let drift = #"g.cloud("drift", {camera, sizeAt: 12}"#
+    static let driftEnds = #"}).when("asking");"#
+
+    /// The fixture's grove given a pivot over its turn's and a light whose elevation follows, and its drift riding it
+    /// about the same pivot, turned and tilted by follows of its own.
+    static let riding: [(String, String)] = [
+        (grove, #"const grove = g.cloud("grove", {camera, sizeAt: 12, pivot: [0, 5, 0],"#),
+        (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "lightElevation", of: "waited", line: [[0, -10], [40, 60]], inertia: 2});"#),
+        (drift, #"g.cloud("drift", {camera, sizeAt: 12, pivot: [0, 5, 0], rides: grove}"#),
+        (driftEnds, #"}).when("asking").follows({what: "turn", of: "waited", line: [[0, 0], [40, 360]]}).follows({what: "tilt", of: "waited", line: [[0, 0], [40, 20]]});"#),
+    ]
+
+    /// The theme the file of the fixture with `edits` reads to, or nil, with an issue, when the bake refuses it.
+    static func baked(_ edits: [(String, String)]) throws -> (theme: GlyphTheme, file: Data)? {
+        let folder = try GlyphCheckTests.edited(edits, fixture: "cloud")
+        do {
+            let report = try GlyphBake.bake(folder: folder.url)
+            let file = try Data(contentsOf: URL(fileURLWithPath: report.outputPath))
+            return (try GlyphFile.read(file), file)
+        } catch {
+            Issue.record("the bake refused: \(Bake.messages(for: error, budget: .glyphs).joined(separator: "\n"))")
+            return nil
+        }
+    }
+
+    @Test func aSourceWritesAPivotARiderAndAnAngleFollow() throws {
+        let baked = try Self.baked(Self.riding)
+        let theme = try #require(baked?.theme)
+        let grove = try Self.layer("grove", in: theme), drift = try Self.layer("drift", in: theme)
+        #expect(grove.cloud?.pivot == [0, 5, 0] && grove.cloud?.rides == nil)
+        #expect(drift.cloud?.pivot == [0, 5, 0] && drift.cloud?.rides == "grove")
+        #expect(grove.follows == [GlyphLayerFollow(what: .lightElevation, follow: GlyphFollow(
+            of: .number(.waited), line: [.init(at: 0, value: -10), .init(at: 40, value: 60)], inertia: 2))])
+        #expect(drift.follows == [
+            GlyphLayerFollow(what: .turn, follow: GlyphFollow(
+                of: .number(.waited), line: [.init(at: 0, value: 0), .init(at: 40, value: 360)])),
+            GlyphLayerFollow(what: .tilt, follow: GlyphFollow(
+                of: .number(.waited), line: [.init(at: 0, value: 0), .init(at: 40, value: 20)])),
+        ])
+        // The fixture as it was writes neither key.
+        let plain = try #require(try Self.baked([])?.theme)
+        #expect(try Self.layer("drift", in: plain).cloud?.rides == nil)
+        #expect(try Self.layer("grove", in: plain).cloud?.pivot == nil)
+    }
+
+    /// Each of the reader's refusals of a pivot, a rider or an angle's follow, made in the source: the line the bake
+    /// says, which begins with the call that made it.
+    static let refused: [(edits: [(String, String)], call: String, says: String)] = {
+        let named = (grove, #"const grove = g.cloud("grove", {camera, sizeAt: 12,"#)
+        func driftFollows(_ follow: String) -> (String, String) { (driftEnds, #"}).when("asking").follows("# + follow + ");") }
+        let turn = #"{what: "turn", of: "waited", line: [[0, 0], [40, 90]]}"#
+        return [
+            // An angle's follow on a layer of cells.
+            ([(#"}).when("urgent");"#, #"}).when("urgent").follows("# + turn + ");")], #"still "hot".follows"#, "turn"),
+            // An inertia on a turn and on a tilt.
+            (riding.dropLast() + [driftFollows(#"{what: "turn", of: "waited", line: [[0, 0], [40, 90]], inertia: 2}"#)],
+             #"cloud "drift".follows"#, "inertia"),
+            (riding.dropLast() + [driftFollows(#"{what: "tilt", of: "waited", line: [[0, 0], [40, 90]], inertia: 2}"#)],
+             #"cloud "drift".follows"#, "inertia"),
+            // A turn follow beside the camera's turn, on a cloud that rides nothing.
+            ([driftFollows(turn)], #"cloud "drift".follows"#, "turn"),
+            // Riding what is no cloud's handle.
+            ([(drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: "grove"}"#)], #"g.cloud("drift")"#, "rides"),
+            // Riding a rider.
+            ([named, (drift, #"const drift = g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#),
+              ("return g.doc();", #"g.cloud("star", {camera, sizeAt: 12, rides: drift}, (c) => { c.point(0, 0, 0, {ink: leaf, size: 0.5}); });"#
+                + "\n  return g.doc();")],
+             #"g.cloud("star")"#, "rides"),
+            // Riding a tilted cloud.
+            ([named, (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "tilt", of: "waited", line: [[0, 0], [40, 20]]});"#),
+              (drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "tilt"),
+            // Riding a cloud that does not turn: the camera sways.
+            ([(camera, "motion: {sway: {degrees: 4, period: 12}}"), named, (drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "turn"),
+            // A rider of another camera, and of another pivot.
+            ([named, (drift, #"g.cloud("drift", {camera: g.camera({eye: [0, 2, -11], look: [0, 2, 0], fov: 40, centre: [60, 60], "#
+                + #"motion: {turn: {period: 30}}}), sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "camera"),
+            ([named, (drift, #"g.cloud("drift", {camera, sizeAt: 12, pivot: [0, 1, 0], rides: grove}"#)], #"g.cloud("drift")"#, "pivot"),
+            // The light's elevation on a cloud without a light, and on one whose light stands straight up.
+            ([driftFollows(#"{what: "lightElevation", of: "waited", line: [[0, 0], [40, 90]]}"#)], #"cloud "drift".follows"#, "light"),
+            ([("light: [1, 2, -1]", "light: [0, 2, 0]"),
+              (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "lightElevation", of: "waited", line: [[0, 0], [40, 90]]});"#)],
+             #"cloud "grove".follows"#, "light"),
+            // A pivot beside the turn's other pivot, and one past the reach.
+            ([(grove, #"g.cloud("grove", {camera, sizeAt: 12, pivot: [1, 0, 0],"#)], #"g.cloud("grove")"#, "pivot"),
+            ([(grove, #"g.cloud("grove", {camera, sizeAt: 12, pivot: [0, 600, 0],"#)], #"g.cloud("grove")"#, "pivot"),
+        ]
+    }()
+
+    @Test func theBuilderRefusesWhatTheReaderRefuses() throws {
+        for (k, refusal) in Self.refused.enumerated() {
+            let line = try Self.refusal(refusal.edits)
+            var said = Substring(line)
+            for word in ["bake: ", "Error: "] where said.hasPrefix(word) { said = said.dropFirst(word.count) }
+            #expect(said.hasPrefix(refusal.call), "refusal \(k): \(line)")
+            #expect(said.contains(refusal.says), "refusal \(k): \(line)")
+        }
+    }
+
     // MARK: The check and the studio
 
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aCloudThemePassesItsCheck() throws {

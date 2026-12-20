@@ -568,8 +568,8 @@ public enum GlyphFile {
                 }
                 if let cloud = layer.cloud {
                     let held = try judgeCloud(
-                        layer, cloud, at: at, canvas: canvas, chars: theme.chars, materials: theme.materials.count,
-                        surfaces: theme.surfaces.count, ink: ink, glows: glows)
+                        layer, cloud, at: at, theme: theme, canvas: canvas, chars: theme.chars,
+                        materials: theme.materials.count, surfaces: theme.surfaces.count, ink: ink, glows: glows)
                     // Gathered points, in characters or in tone, count together (R15, F2).
                     if cloud.chars || cloud.tone { here.gathered += held.points } else { here.cloudPoints += held.points }
                     here.cloudCover += held.cover
@@ -942,8 +942,15 @@ public enum GlyphFile {
             case .row:
                 has = toneLayer && layer.tone?.step == 1
                 span = -Double(theme.canvas.rows)...Double(theme.canvas.rows)
+            case .turn, .tilt, .lightElevation:
+                // An angle in degrees: any finite value, which the engine folds (R3, R6).
+                has = cloud != nil
+                span = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
             }
             guard has else { throw GlyphFileError("\(place), and \(kind(of: layer)) has none of it") }
+            if what == .turn || what == .tilt, follow.follow.inertia != 0 {
+                throw GlyphFileError("\(place) with an inertia of \(follow.follow.inertia) s; a cloud's \(what.rawValue) has none")
+            }
             try judgeFollow(follow.follow, span: span, at: place, events: events)
         }
         if seen.contains(.pick), seen.contains(.count) {
@@ -1213,11 +1220,11 @@ public enum GlyphFile {
     /// model's; a cloud in characters in a theme with characters and materials, each of its points naming one of the
     /// `materials` the theme has; a cloud in tone in a theme with a tone cell, each of its points naming one of the
     /// `surfaces` it has, and its front within its points, its lift within 0…1 and its emit within its bounds to a reach
-    /// the glow has; and a cloud of dots with points that name none. Gives the cloud's points and what they cover at
-    /// their own size, in square points.
+    /// the glow has; and a cloud of dots with points that name none. Its pivot, its rider and its angles' follows are
+    /// `judgeTurning`'s. Gives the cloud's points and what they cover at their own size, in square points.
     private static func judgeCloud(
-        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, canvas: GlyphCanvas, chars: GlyphChars?, materials: Int,
-        surfaces: Int, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
+        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, theme: GlyphTheme, canvas: GlyphCanvas, chars: GlyphChars?,
+        materials: Int, surfaces: Int, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
     ) throws -> (points: Int, cover: Double) {
         guard !(cloud.chars && cloud.tone) else {
             throw GlyphFileError("\(at): a cloud both in characters and in tone; it is gathered to one of them")
@@ -1299,6 +1306,7 @@ public enum GlyphFile {
                     "\(at): a cloud's drift goes \(length), it may go at most \(GlyphCaps.driftShare) of the \(distance) to what it looks at")
             }
         }
+        try judgeTurning(layer, cloud, at: at, theme: theme)
         try within(cloud.fog[0], GlyphCaps.cloudFogStart, "\(at): a cloud's fog start")
         try within(cloud.fog[1], GlyphCaps.cloudFogLength, "\(at): a cloud's fog length")
         try within(cloud.sizeAt, GlyphCaps.cloudSizeAt, "\(at): a cloud's sizeAt")
@@ -1372,6 +1380,64 @@ public enum GlyphFile {
             if i < cloud.emitters { cover += point.area * 9 } else if !cloud.chars && !cloud.tone { cover += point.area }
         }
         return (count, cover)
+    }
+
+    /// A cloud's pivot, its rider and its angles' follows: the pivot three numbers within the reach that agree with a
+    /// turn motion's in x and z (R1); a `turn` follow beside no turn motion of the camera unless the cloud rides, whose
+    /// camera's motion is then the ridden's, counted once; a ridden cloud one of the stack other than itself that rides
+    /// nothing, follows no `tilt` and turns, by a follow or its camera, seen through the rider's camera and turning
+    /// about its pivot; and a `lightElevation` follow on a cloud whose light has a bearing (R6).
+    private static func judgeTurning(_ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, theme: GlyphTheme) throws {
+        let reach = -GlyphCaps.cloudReach...GlyphCaps.cloudReach
+        if let pivot = cloud.pivot {
+            guard pivot.count == 3 else { throw GlyphFileError("\(at): a cloud's pivot is \(pivot.count) numbers, it must be 3") }
+            for (i, value) in pivot.enumerated() { try within(value, reach, "\(at): a cloud's pivot[\(i)]") }
+            if case .turn(_, let turn, _)? = cloud.camera.motion, turn != [pivot[0], pivot[2]] {
+                throw GlyphFileError(
+                    "\(at): a cloud's pivot \(pivot) is not over its turn's pivot \(turn); the two agree in x and z")
+            }
+        }
+        let targets = Set(layer.follows.map(\.what))
+        if targets.contains(.turn), case .turn? = cloud.camera.motion, cloud.rides == nil {
+            throw GlyphFileError(
+                "\(at): follows turn, and its camera turns by its motion; a cloud turns by one or the other unless it rides")
+        }
+        if targets.contains(.lightElevation) {
+            guard let light = cloud.light else {
+                throw GlyphFileError("\(at): follows lightElevation, and the cloud has no light to raise")
+            }
+            let length = light.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            let across = (light[0] * light[0] + light[2] * light[2]).squareRoot()
+            guard across >= length / 1000 else {
+                throw GlyphFileError(
+                    "\(at): follows lightElevation, and its light \(light) stands straight up or down; it has no bearing "
+                        + "to raise it over")
+            }
+        }
+        guard let rides = cloud.rides else { return }
+        let place = "\(at): rides \(rides)"
+        guard rides != layer.name else { throw GlyphFileError("\(place), itself; a cloud rides another") }
+        guard let ridden = theme.layers.first(where: { $0.name == rides }), let other = ridden.cloud else {
+            throw GlyphFileError("\(place), which is no cloud of the stack")
+        }
+        if let further = other.rides {
+            throw GlyphFileError("\(place), which rides \(further); a cloud rides one that rides nothing")
+        }
+        if ridden.follows.contains(where: { $0.what == .tilt }) {
+            throw GlyphFileError("\(place), which follows tilt; a cloud rides one that does not tilt")
+        }
+        guard other.turns(follows: ridden.follows) else {
+            throw GlyphFileError("\(place), which does not turn: it has neither a follow of turn nor a turn motion")
+        }
+        guard cloud.camera == other.camera else {
+            throw GlyphFileError("\(place), whose camera is not this cloud's; a rider is seen through the ridden's camera")
+        }
+        guard cloud.heldPivot == other.heldPivot else {
+            func shown(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }
+            throw GlyphFileError(
+                "\(place), whose pivot \(shown(other.heldPivot)) is not this cloud's \(shown(cloud.heldPivot)); a rider "
+                    + "turns about the ridden's")
+        }
     }
 
     private static func within(_ value: Double, _ range: ClosedRange<Double>, _ at: String) throws {
@@ -1625,6 +1691,9 @@ public enum GlyphFile {
                         }
                         head["front"] = object
                     }
+                    // A pivot and a ridden cloud are written only when the cloud has them.
+                    if let pivot = cloud.pivot { head["pivot"] = pivot }
+                    if let rides = cloud.rides { head["rides"] = rides }
                     switch cloud.camera.motion {
                     case nil: break
                     case .turn(let ticks, let pivot, let reverse)?:
@@ -2082,7 +2151,8 @@ private struct GlyphShape {
                         let e = try f.object("emit", keys: ["strength", "reach"])
                         return GlyphEmit(strength: try e.double("strength"), reach: try e.choice("reach", GlyphReach.self))
                     }() : nil)
-            }() : nil)
+            }() : nil,
+            pivot: c.has("pivot") ? try c.doubles("pivot") : nil, rides: try c.optionalString("rides"))
     }
 
     /// A file's head (`run` false), which lists every density and names none, or a run's, which may name the one
@@ -2207,7 +2277,7 @@ private struct GlyphShape {
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
-                    "emitters", "chars", "tone", "front",
+                    "emitters", "chars", "tone", "front", "pivot", "rides",
                 ])) : nil
                 let free = entry.has("free") ? try entry.bool("free") : false
                 var tone: GlyphToneLayer?

@@ -97,6 +97,19 @@ import Testing
         #expect(try read(dark) == dark)
     }
 
+    /// R1: a cloud turns and tilts about its own pivot, else about its turn motion's at height 0, else about the origin,
+    /// and a pivot past the reach or not finite is held where the engine can draw it.
+    @Test func aCloudsPivotIsItsOwnElseItsTurnsElseTheOrigin() {
+        var cloud = Self.plain
+        #expect(cloud.heldPivot == SIMD3(0, 0, 0))
+        cloud.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [4, -5], reverse: false)
+        #expect(cloud.heldPivot == SIMD3(4, 0, -5))
+        cloud.pivot = [4, 7, -5]
+        #expect(cloud.heldPivot == SIMD3(4, 7, -5))
+        cloud.pivot = [GlyphCaps.cloudReach * 2, -.infinity, .nan]
+        #expect(cloud.heldPivot == SIMD3(GlyphCaps.cloudReach, 0, 0))
+    }
+
     @Test func aNormalComesBackWithinTwoDegrees() {
         var directions: [SIMD3<Double>] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
         for x in [-1.0, 1] { for y in [-1.0, 1] { for z in [-1.0, 1] { directions.append([x, y, z]) } } }

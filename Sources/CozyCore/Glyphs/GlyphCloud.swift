@@ -52,10 +52,16 @@ public struct GlyphCloud: Equatable, Sendable {
     public var chars: Bool
     public var tone: Bool
     public var front: GlyphFront?
+    /// The point a `turn` and a `tilt` follow turn the cloud about, three world coordinates; nil for the one
+    /// `heldPivot` gives.
+    public var pivot: [Double]?
+    /// The name of the cloud of the same form this one rides: it turns with that cloud's turn as well as its own.
+    public var rides: String?
 
     public init(
         camera: GlyphCamera, unit: Double, fog: [Double], sizeAt: Double, light: [Double]? = nil, ambient: Double,
-        back: Double, lit: Double, emitters: Int, chars: Bool = false, tone: Bool = false, front: GlyphFront? = nil
+        back: Double, lit: Double, emitters: Int, chars: Bool = false, tone: Bool = false, front: GlyphFront? = nil,
+        pivot: [Double]? = nil, rides: String? = nil
     ) {
         self.camera = camera
         self.unit = unit
@@ -69,6 +75,25 @@ public struct GlyphCloud: Equatable, Sendable {
         self.chars = chars
         self.tone = tone
         self.front = front
+        self.pivot = pivot
+        self.rides = rides
+    }
+
+    /// The pivot the engine turns and tilts about (R1): the cloud's own, else a turn motion's x and z at height 0, else
+    /// the origin; each number held within `±GlyphCaps.cloudReach`, and one that is not finite 0.
+    public var heldPivot: SIMD3<Double> {
+        func held(_ value: Double) -> Double {
+            value.isFinite ? min(max(value, -GlyphCaps.cloudReach), GlyphCaps.cloudReach) : 0
+        }
+        if let pivot, pivot.count == 3 { return SIMD3(held(pivot[0]), held(pivot[1]), held(pivot[2])) }
+        if case .turn(_, let pivot, _)? = camera.motion, pivot.count == 2 { return SIMD3(held(pivot[0]), 0, held(pivot[1])) }
+        return SIMD3(0, 0, 0)
+    }
+
+    /// Whether the cloud turns: by its camera's turn motion, or by a follow of `turn` among `follows`, its layer's.
+    func turns(follows: [GlyphLayerFollow]) -> Bool {
+        if case .turn? = camera.motion { return true }
+        return follows.contains { $0.what == .turn }
     }
 }
 

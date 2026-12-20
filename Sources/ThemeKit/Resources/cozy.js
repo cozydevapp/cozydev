@@ -2872,7 +2872,10 @@
     "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
     "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps"];
   const GLYPH_EVENT_EVERY = [30, 86400];
-  const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row"];
+  const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row",
+    "turn", "tilt", "lightElevation"];
+  // The targets a cloud follows in degrees, any finite value, which the engine folds.
+  const GLYPH_ANGLE_TARGETS = ["turn", "tilt", "lightElevation"];
   const GLYPH_FOLLOW_POINTS = [2, 8], GLYPH_FOLLOW_INERTIA = [0, 600], GLYPH_PULSE_SECONDS = [0.1, 600];
   const GLYPH_MOVED_TONE_LAYERS = 15;
   // A density's cells lie in tiles of 128 × 512 (GlyphTiles), a cell's column and row its place within its tile.
@@ -3279,6 +3282,8 @@
     // The cameras g.camera made, which a cloud takes. What each cloud holds and covers is kept on its entry, and the
     // theme's sums are counted in g.doc(), when its either groups are known.
     const cameras = new Set();
+    // Each cloud's entry by the handle g.cloud gave, so that a cloud may ride another by its handle.
+    const cloudEntries = new Map();
     // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
     // index, and each handle by its numbers, so that two calls that say the same give the same handle.
     const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
@@ -3630,11 +3635,33 @@
         // surfaces' gloss times 0...4 and `front` its front's strength 0...1 (a cloud in tone, the latter with a front);
         // `count` the first so many parts (0...parts) and `pick` that one alone (0...parts − 1), not both and not beside
         // the layer's own count; `column` and `row` a tone layer of step 1 moved by so many of the theme's cells (within
-        // ± its columns or rows), at most 15 such layers a theme. g.doc() holds the target to the layer.
+        // ± its columns or rows), at most 15 such layers a theme; and a cloud's `turn` about the vertical axis and `tilt`
+        // about the horizontal one through its pivot, with no inertia, and `lightElevation` its light's elevation over
+        // the light's own bearing (a light not straight up or down), each in degrees, any finite value. A cloud whose
+        // camera turns follows no turn unless it rides. g.doc() holds the target to the layer.
         follows(given) {
           const at = owner + ".follows";
           fields(given, ["what", "of", "line", "inertia"], at, "a follow");
           const what = oneOf(given.what, GLYPH_FOLLOW_TARGETS, at, "what a layer follows");
+          if (GLYPH_ANGLE_TARGETS.includes(what)) {
+            const made = entry.head.cloud;
+            if (made === undefined) fail(at, "follows " + what + ", which only a cloud has; this is no cloud");
+            if (what !== "lightElevation" && given.inertia !== undefined && given.inertia !== 0) {
+              fail(at, "follows " + what + " with an inertia of " + show(given.inertia) + " s; a cloud's " + what + " has none");
+            }
+            if (what === "turn" && made.motion !== undefined && made.motion.kind === "turn" && made.rides === undefined) {
+              fail(at, "follows turn, and its camera turns by its motion; a cloud turns by one or the other unless it rides");
+            }
+            if (what === "lightElevation") {
+              const light = made.light;
+              if (light === undefined) fail(at, "follows lightElevation, and the cloud has no light to raise");
+              const length = Math.hypot(light[0], light[1], light[2]), across = Math.hypot(light[0], light[2]);
+              if (!(across >= length / 1000)) {
+                fail(at, "follows lightElevation, and its light [" + light.join(", ") + "] stands straight up or down; "
+                  + "it has no bearing to raise it over");
+              }
+            }
+          }
           const follows = entry.head.follows || [];
           if (follows.some((follow) => follow.what === what)) fail(at, "follows " + what + " twice");
           follows.push(Object.assign({what}, followMade(given, at)));
@@ -3926,7 +3953,15 @@
     }
 
     // What a cloud may give, and what a cloud's point.
-    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars", "tone", "front", "gloss"];
+    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars", "tone", "front", "gloss",
+      "pivot", "rides"];
+
+    // The pivot a cloud turns and tilts about (R1): its own, else its camera's turn's [x, z] at height 0, else the
+    // origin; as a string, so that two may be compared.
+    function heldPivot(pivot, camera) {
+      const turn = camera.motion !== undefined && camera.motion.kind === "turn" ? camera.motion.pivot : undefined;
+      return JSON.stringify(pivot !== undefined ? pivot : turn !== undefined ? [turn[0], 0, turn[1]] : [0, 0, 0]);
+    }
     const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit", "chars"];
     // A point of a cloud in tone: its colour is its surface's ramp at its tone (F3), and it is one tone cell whatever
     // its size, so it takes no ink, size, emit or material.
@@ -4015,6 +4050,35 @@
       const ambient = options.ambient === undefined ? 0 : within(options.ambient, 0, 1, at, "ambient");
       const back = options.back === undefined ? 1 : within(options.back, 0, 1, at, "back");
       const lit = options.lit === undefined ? 0 : within(options.lit, 0, 1, at, "lit");
+      // The point a turn and a tilt follow turn the cloud about, [x, y, z] within ±512, over the camera's turn's pivot
+      // when it turns (R1); and the cloud it rides, a handle from g.cloud of an earlier cloud on the same camera and
+      // pivot that rides nothing. Whether the ridden tilts or turns at all is held in g.doc().
+      let pivot, ridden;
+      if (options.pivot !== undefined) {
+        pivot = numbersWithin(options.pivot, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "pivot");
+        const turn = camera.motion !== undefined && camera.motion.kind === "turn" ? camera.motion.pivot : undefined;
+        if (turn !== undefined && (pivot[0] !== turn[0] || pivot[2] !== turn[1])) {
+          fail(at, "pivot [" + pivot.join(", ") + "] is not over the camera's turn's pivot [" + turn.join(", ")
+            + "]; the two agree in x and z");
+        }
+      }
+      if (options.rides !== undefined) {
+        ridden = cloudEntries.get(options.rides);
+        if (ridden === undefined) fail(at, "rides a cloud's handle, made with g.cloud, not " + show(options.rides));
+        const riddenName = show(ridden.head.layer);
+        if (ridden.head.cloud.rides !== undefined) {
+          fail(at, "rides " + riddenName + ", which rides " + show(ridden.head.cloud.rides) + "; a cloud rides one that "
+            + "rides nothing");
+        }
+        const view = (c) => JSON.stringify([c.eye, c.look, c.fov, c.centre, c.motion === undefined ? null : c.motion]);
+        if (view(camera) !== view(ridden.camera)) {
+          fail(at, "rides " + riddenName + ", whose camera is not this cloud's; a rider is seen through the ridden's camera");
+        }
+        if (heldPivot(pivot, camera) !== heldPivot(ridden.pivot, ridden.camera)) {
+          fail(at, "rides " + riddenName + ", whose pivot " + heldPivot(ridden.pivot, ridden.camera) + " is not this "
+            + "cloud's " + heldPivot(pivot, camera) + "; a rider turns about the ridden's");
+        }
+      }
       // The material its points are drawn in when they name none (R1): a handle from g.material, or {among, gain, dim,
       // ground} written here, which makes one. Without it the cloud is drawn as dots.
       let material;
@@ -4162,17 +4226,21 @@
       if (material !== undefined) head.chars = true;
       if (surface !== undefined) head.tone = true;
       if (front !== undefined) head.front = front;
+      if (pivot !== undefined) head.pivot = pivot.slice();
+      if (ridden !== undefined) head.rides = ridden.head.layer;
       if (camera.motion !== undefined) {
         head.motion = Object.assign({}, camera.motion);
         for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
       }
       const entry = {
         head: {layer: layerName, kind: "still", every: 1, frames: [[0, count]], cloud: head}, bytes: bytes.buffer, owner,
-        feeding: {reaches: new Set(), emits: false},
+        feeding: {reaches: new Set(), emits: false}, at, camera, pivot, ridden,
         // What the cloud holds against the theme's caps on points and area, which g.doc() sums by the stack's places.
         points: {dots: gathered ? 0 : count, gathered: gathered ? count : 0, cover},
       };
-      return layerHandle(entry, layerName, owner, chain, true, true, surface !== undefined);
+      const handle = layerHandle(entry, layerName, owner, chain, true, true, surface !== undefined);
+      cloudEntries.set(handle, entry);
+      return handle;
     }
 
     // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
@@ -4836,7 +4904,9 @@
       // `light` the direction toward the light (none), `ambient` what a point facing away from it keeps (0), `back`
       // what a point facing away from the eye keeps (1), `lit` how much of the glow a point that does not shine
       // takes (0), `chars` the material its points are drawn in when they name none, a handle from g.material or
-      // {among, gain, dim, ground} as g.material takes it (none: it is drawn as dots). The handle has when and emits.
+      // {among, gain, dim, ground} as g.material takes it (none: it is drawn as dots), `pivot` [x, y, z] the point its
+      // turn and tilt follows turn it about (its camera's turn's [x, 0, z], else the origin) and `rides` the handle of
+      // an earlier cloud it turns with, on the same camera and pivot. The handle has when, emits and follows.
       // A material a cloud in characters and its points are drawn in, {among, gain, dim, ground}: `among` a string of
       // the theme's characters, the darkest first, each once; `gain` 0.01...64 (1) what a point's light is multiplied
       // by before it picks one; `dim` 0...1 (0.4) the ink a dark point keeps; `ground` an ink laid under the written
@@ -4992,6 +5062,10 @@
               case "points": has = cloud !== undefined && cloud.chars !== true; break;
               case "column": has = toneLayer && head.tone.step === 1; span = [-columns, columns]; break;
               case "row": has = toneLayer && head.tone.step === 1; span = [-rowCount, rowCount]; break;
+              case "turn": case "tilt": case "lightElevation":
+                has = cloud !== undefined;
+                span = [-Number.MAX_VALUE, Number.MAX_VALUE];
+                break;
             }
             if (!has) fail(at, "follows " + what + ", and " + kind + " has none of it");
             follow.line.forEach((point, k) => {
@@ -5018,6 +5092,22 @@
               }
               scaled.set(surface, entry.owner);
             }
+          }
+        }
+        // What a rider asks of the cloud it rides, which only the whole theme settles: that it is of this theme, follows
+        // no tilt and turns, by a follow or by its camera.
+        for (const entry of stack) {
+          const ridden = entry.ridden;
+          if (ridden === undefined) continue;
+          const riddenName = show(ridden.head.layer);
+          if (!stack.includes(ridden)) fail(entry.at, "rides " + riddenName + ", which is no cloud of this theme");
+          const targets = (ridden.head.follows || []).map((follow) => follow.what);
+          if (targets.includes("tilt")) {
+            fail(entry.at, "rides " + riddenName + ", which follows tilt; a cloud rides one that does not tilt");
+          }
+          const motion = ridden.head.cloud.motion;
+          if (!targets.includes("turn") && !(motion !== undefined && motion.kind === "turn")) {
+            fail(entry.at, "rides " + riddenName + ", which does not turn: it has neither a follow of turn nor a turn motion");
           }
         }
         // The theme's clouds against their caps, a place counting its largest member: the points of its clouds of

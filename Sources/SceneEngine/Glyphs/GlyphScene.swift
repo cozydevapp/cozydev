@@ -810,6 +810,7 @@ public final class GlyphScene: SceneSelfDrawing {
         case .count, .pick, .column, .row: return Int(value.rounded())
         case .points: return Int((value * 256).rounded(.down))
         case .cover, .lift, .emit, .light, .gloss, .front: return Int((value * 255).rounded(.down))
+        case .turn, .tilt, .lightElevation: return 0
         }
     }
 
@@ -835,6 +836,7 @@ public final class GlyphScene: SceneSelfDrawing {
         case .row:
             let most = Double(min(max(canvas.rows, 0), GlyphCaps.canvas(for: canvas.form).rows))
             return value.isFinite ? min(max(value, -most), most).rounded() : 0
+        case .turn, .tilt, .lightElevation: return value
         }
     }
 
