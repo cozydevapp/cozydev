@@ -236,4 +236,148 @@ import CozyCore
         #expect(!still.toneGatherTextures)
         #expect(still.toneTextures)
     }
+
+    // MARK: The gather's memory (R7)
+
+    typealias Pose = GlyphCloudPoseTests
+    typealias Follow = GlyphFollowSceneTests
+
+    /// A still patch in tone, and a scene of it.
+    static var patch: GlyphEntry { cloud(patch(columns: 100..<110, rows: 100..<110)) }
+
+    static func scene(_ stack: [GlyphEntry], surfaces: [GlyphSurface] = [Tone.blackAndWhite()], glow: GlyphGlow? = nil)
+        -> GlyphScene
+    {
+        GlyphScene(theme: theme(stack, surfaces: surfaces, glow: glow), world: { WorldInputs() })
+    }
+
+    func render(
+        _ scene: GlyphScene, tick: Int, view: Int, width: Int = 960, height: Int = 600, textRight: Double = 720,
+        signals: SceneSignals = SceneSignals()
+    ) throws -> (image: RGBAImage, stats: GlyphFrameStats) {
+        let image = try OffscreenRender.render(
+            glyphs: scene,
+            frame: Scene.frame(width, height, textRight: textRight, tick: tick, signals: signals, view: view),
+            scale: 2, renderer: renderer)
+        return (image, try #require(scene.stats(view: view)))
+    }
+
+    @Test func twoFramesWithNothingChangedGatherOnce() throws {
+        let scene = Self.scene([Self.patch])
+        let (first, firstStats) = try render(scene, tick: 0)
+        let (second, secondStats) = try render(scene, tick: 1)
+        #expect(firstStats.toneGathered)
+        #expect(!secondStats.toneGathered)
+        #expect(first.pixels == second.pixels)
+        #expect(Self.pixels(second, columns: 100..<110, rows: 100..<110).allSatisfy(Tone.isWhite))
+    }
+
+    @Test func theRememberedPictureIsTheOneAFreshSceneGathers() throws {
+        // A cloud with normals, a light and a front, so the remembered texture holds tones of many values and two
+        // surfaces' codes, not only white.
+        var glossy = Tone.blackAndWhite()
+        glossy.gloss = GlyphSurface.Gloss(strength: 1, tightness: 8)
+        let sheet = Self.patch(columns: 32..<96, rows: 100..<140, light: 96, normal: SIMD3(0.4, 0.3, -1))
+            + Self.patch(columns: 120..<160, rows: 200..<230, light: 160, surface: 1, normal: SIMD3(-0.5, 0, -1))
+        let stack = [Self.cloud(sheet, light: [1, 0.5, -1], ambient: 0.4, front: GlyphFront(points: 300, lift: 0.3))]
+        let surfaces = [glossy, GlyphSurface(ramp: [Tone.black, Tone.red, Tone.whiteInk])]
+        let kept = Self.scene(stack, surfaces: surfaces)
+        _ = try render(kept, tick: 0)
+        let (remembered, stats) = try render(kept, tick: 1)
+        #expect(!stats.toneGathered)
+        let (fresh, freshStats) = try render(Self.scene(stack, surfaces: surfaces), tick: 1)
+        #expect(freshStats.toneGathered)
+        #expect(remembered.pixels == fresh.pixels)
+    }
+
+    @Test func aStepInTurnGathersAgain() throws {
+        let scene = Self.scene([Pose.posed(Self.cloud(Pose.block, light: [1, 0.5, -1], ambient: 0.3), turn: true)])
+        let gathered = try [10.00, 10.03, 10.07].enumerated().map { tick, bearing in
+            try render(scene, tick: tick, signals: Pose.signals(bearing: bearing)).stats.toneGathered
+        }
+        #expect(gathered == [true, false, true])
+    }
+
+    @Test func aCloudThatLeavesIsGoneAndIsGatheredWhenItComesBack() throws {
+        let scene = Self.scene([Self.cloud(Self.patch(columns: 100..<110, rows: 100..<110), when: ["asking"])])
+        let cells = (columns: 100..<110, rows: 100..<110)
+        let (_, shown) = try render(scene, tick: 0, signals: Scene.asking)
+        let (_, kept) = try render(scene, tick: 1, signals: Scene.asking)
+        #expect(shown.toneGathered)
+        #expect(!kept.toneGathered)
+        let (gone, goneStats) = try render(scene, tick: 2)
+        #expect(!goneStats.toneGathered)
+        #expect(Self.pixels(gone, columns: cells.columns, rows: cells.rows).allSatisfy { $0 == Scene.black })
+        let (back, backStats) = try render(scene, tick: 3, signals: Scene.asking)
+        #expect(backStats.toneGathered)
+        #expect(Self.pixels(back, columns: cells.columns, rows: cells.rows).allSatisfy(Tone.isWhite))
+    }
+
+    /// Three frames of `entry`'s scene with the worked hours at each of `hours`: whether each gathered.
+    func gathered(_ entry: GlyphEntry, hours: [Double], surfaces: [GlyphSurface] = [Tone.blackAndWhite()]) throws
+        -> [Bool]
+    {
+        let scene = Self.scene([entry], surfaces: surfaces)
+        return try hours.enumerated().map { tick, worked in
+            try render(scene, tick: tick, signals: Follow.pinned([.worked: worked])).stats.toneGathered
+        }
+    }
+
+    @Test func aShareThatGrowsGathersAgain() throws {
+        let growing = Follow.following(Self.patch, .points, .number(.worked), [(0, 0), (1, 1)])
+        #expect(try gathered(growing, hours: [0.5, 0.5, 0.6]) == [true, false, true])
+    }
+
+    @Test func aGlossThatMovesGathersAgain() throws {
+        var glossy = Tone.blackAndWhite()
+        glossy.gloss = GlyphSurface.Gloss(strength: 1, tightness: 8)
+        let points = Self.patch(columns: 100..<110, rows: 100..<110, light: 64, normal: SIMD3(1, 0, -1))
+        let shining = Follow.following(
+            Self.cloud(points, light: [1, 0, 0], ambient: 0), .gloss, .number(.worked), [(0, 0), (4, 4)])
+        #expect(try gathered(shining, hours: [1, 1, 2], surfaces: [glossy]) == [true, false, true])
+    }
+
+    @Test func aCameraThatSwaysGathersEveryFrame() throws {
+        let swaying = Self.cloud(
+            Self.patch(columns: 100..<110, rows: 100..<110), motion: .sway(ticks: 96, degrees: 6))
+        let scene = Self.scene([swaying])
+        let gathered = try (0..<3).map { try render(scene, tick: $0).stats.toneGathered }
+        #expect(gathered == [true, true, true])
+    }
+
+    @Test func aFrontsGlowIsDrawnInAFrameThatDoesNotGather() throws {
+        // The front's sheet and a block that takes the glow beside it, as in `theFrontIsLighterAndFeedsTheGlow`.
+        let sheet = Self.patch(columns: 32..<224, rows: 100..<132, light: 64)
+        var taking = Tone.blackAndWhite()
+        taking.takes = 2
+        let blocks = Tone.toneStill("taking", Tone.block(tone: 64, surface: 1, column: 176, row: 140, side: 32))
+        let scene = Self.scene(
+            [Self.cloud(sheet, front: GlyphFront(points: sheet.count / 4, lift: 0.5, emit: GlyphEmit(strength: 1, reach: .near))),
+             blocks],
+            surfaces: [Tone.blackAndWhite(), taking], glow: GlyphGlow(near: .init(reach: 16, gain: 4)))
+        let (first, firstStats) = try render(scene, tick: 0)
+        let (second, secondStats) = try render(scene, tick: 1)
+        #expect(firstStats.toneGathered)
+        #expect(!secondStats.toneGathered)
+        #expect(firstStats.glowPasses > 0)
+        #expect(secondStats.glowPasses == firstStats.glowPasses)
+        let near = (columns: 176..<208, rows: 140..<172)
+        #expect(Self.white(first, columns: near.columns, rows: near.rows) > 0)
+        #expect(
+            Self.pixels(second, columns: near.columns, rows: near.rows)
+                == Self.pixels(first, columns: near.columns, rows: near.rows))
+    }
+
+    @Test func aSecondViewOfAnotherSizeGathersItsOwn() throws {
+        let scene = Self.scene([Self.patch])
+        let one = try render(scene, tick: 0, view: 1)
+        let two = try render(scene, tick: 0, view: 2, width: 700, height: 500, textRight: 460)
+        let oneAgain = try render(scene, tick: 1, view: 1)
+        let twoAgain = try render(scene, tick: 1, view: 2, width: 700, height: 500, textRight: 460)
+        #expect(one.stats.toneGathered && two.stats.toneGathered)
+        #expect(!oneAgain.stats.toneGathered && !twoAgain.stats.toneGathered)
+        #expect(oneAgain.image.pixels == one.image.pixels)
+        #expect(twoAgain.image.pixels == two.image.pixels)
+        #expect(Tone.pixels(twoAgain.image, x: 0..<1400, y: 0..<1000).contains(where: Tone.isWhite))
+    }
 }

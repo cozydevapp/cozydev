@@ -44,8 +44,12 @@ public struct GlyphFrameStats: Equatable, Sendable {
     /// Whether the view holds the texture that says, a cell, before or after the toned image: only a view drawn by a
     /// density whose cells can stand after it (`GlyphTraits.cellsOverTone`) does, and only its cells' pipelines write it.
     public var afterTexture: Bool
-    /// The gathers to tone the frame encoded, 0 or 1: one in a frame where a cloud in tone shows (R10).
+    /// The gathered tone pictures the frame laid, 0 or 1: one in a frame where a cloud in tone shows (R10), whether
+    /// its gather ran in this frame or was kept from an earlier one.
     public var toneGathers: Int
+    /// Whether the frame encoded the gather to tone's pass: only when what it gathers differs from what the view's
+    /// textures hold (R7).
+    public var toneGathered: Bool
     /// Whether the view holds the gather to tone's textures after the frame: only a view of a toned theme with a
     /// cloud in tone that holds a point does.
     public var toneGatherTextures: Bool
@@ -61,8 +65,9 @@ public struct GlyphFrameStats: Equatable, Sendable {
         cloudDraws: Int = 0, scale: Double = 1, density: Double = 1, cellDraws: Int = 0, cellsDrawn: Int = 0,
         characters: Bool = false, gathers: Int = 0, tonePasses: Int = 0, toneCells: Int = 0, toneTextures: Bool = false,
         toneEmits: Int = 0, marksAfter: Int = 0, afterTexture: Bool = false, toneGathers: Int = 0,
-        toneGatherTextures: Bool = false, follows: Int = 0, particles: Int = 0
+        toneGatherTextures: Bool = false, toneGathered: Bool = false, follows: Int = 0, particles: Int = 0
     ) {
+        self.toneGathered = toneGathered
         self.follows = follows
         self.particles = particles
         self.passes = passes
@@ -327,6 +332,10 @@ public final class GlyphScene: SceneSelfDrawing {
         let tone: GlyphTones.Textures?
         /// The gather to tone's textures, made with the others only for a scene that gathers to tone.
         let toneGather: GlyphToneGather.Textures?
+        /// What the gather to tone's texture holds (R7): the key of the last gather written into it, nil when it holds
+        /// none, and forgotten in a frame where no cloud in tone shows. New textures, as at a new size or density, hold
+        /// none.
+        var toneGatherKey: GlyphToneGather.Key?
         /// Whether what a cell holds stands after the toned image (R8), one texel a cell: made the first frame drawn by
         /// a density whose cells can stand after it.
         var after: MTLTexture?
@@ -1259,6 +1268,7 @@ public final class GlyphScene: SceneSelfDrawing {
         // R10); the first of them is laid in the tone grid's pass at its place in the stack. Each holds its own drawn
         // share and front's strength in this view.
         var toneGathered: (first: Int, texture: MTLTexture)?
+        var toneGatherEncoded = false
         var fronts: [(entry: Int, first: Int, count: Int, strength: Double, cloud: GlyphToneGather.Cloud)] = []
         if let toneGather, let tones, let clouds, let gatherTextures = textures.toneGather {
             var showing: [GlyphToneGather.Cloud] = [], first: Int?
@@ -1282,13 +1292,28 @@ public final class GlyphScene: SceneSelfDrawing {
                     fronts.append((draw.entry, start + drawn - front, front, strength, gathered))
                 }
             }
-            if let first, toneGather.encode(
-                showing, points: clouds.buffer, frame: Self.toneFrame(grid, tone: theme.canvas.drawnTone),
-                surfaces: tones.surfaces, count: tones.surfaceCount, drawn: tones.drawnSurfaces,
-                textures: gatherTextures, timing: timing, into: buffer)
-            {
-                passes += 1
-                toneGathered = (first, gatherTextures.written)
+            // The gather runs only when what it would gather differs from what its texture holds; otherwise the
+            // texture's picture is laid as it stands, the same a fresh gather would write.
+            let toneFrame = Self.toneFrame(grid, tone: theme.canvas.drawnTone)
+            if let first {
+                let key = GlyphToneGather.Key(
+                    showing, frame: toneFrame, count: tones.surfaceCount, drawn: tones.drawnSurfaces)
+                if textures.toneGatherKey == key {
+                    toneGathered = (first, gatherTextures.written)
+                } else if toneGather.encode(
+                    showing, points: clouds.buffer, frame: toneFrame, surfaces: tones.surfaces,
+                    count: tones.surfaceCount, drawn: tones.drawnSurfaces, textures: gatherTextures, timing: timing,
+                    into: buffer)
+                {
+                    passes += 1
+                    toneGatherEncoded = true
+                    toneGathered = (first, gatherTextures.written)
+                    textures.toneGatherKey = key
+                } else {
+                    textures.toneGatherKey = nil
+                }
+            } else {
+                textures.toneGatherKey = nil
             }
         }
 
@@ -1536,7 +1561,7 @@ public final class GlyphScene: SceneSelfDrawing {
             toneCells: toned.cells, toneTextures: textures.tone != nil, toneEmits: toneEmits,
             marksAfter: marked.after ? 1 : 0, afterTexture: textures.after != nil,
             toneGathers: toneGathered == nil ? 0 : 1, toneGatherTextures: textures.toneGather != nil,
-            follows: state.followsAsked, particles: particlesWalked)
+            toneGathered: toneGatherEncoded, follows: state.followsAsked, particles: particlesWalked)
         return buffer
     }
 
