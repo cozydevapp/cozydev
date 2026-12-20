@@ -1212,6 +1212,25 @@ import Testing
         #expect((try? GlyphFile.read(file)) == theme)
     }
 
+    @Test func aPointInTonePastSurfaceThirtyOneWithAnInkIsRefusedWithALine() throws {
+        // Word 2 flat (bit 12), bit 11 the surface's sixth and bit 0 an ink: surface 32 beside ink 1, which no writer
+        // makes; the reader refuses it with a line rather than stopping.
+        var theme = surfaced(64)
+        var record = Data()
+        GlyphToneFileTests.point(0, surface: 0).append(to: &record)
+        let w2 = UInt32(0x1000 | 0x800 | 0x1)
+        for k in 0..<4 { record[record.startIndex + 8 + k] = UInt8(truncatingIfNeeded: w2 >> (8 * UInt32(k))) }
+        let last = theme.stack.count - 1
+        guard case .layer(var crystal) = theme.stack[last] else { Issue.record("no cloud"); return }
+        crystal.cells = record
+        crystal.frames = [GlyphFrame(first: 0, shades: 0, puts: 1)]
+        crystal.cloud?.front = nil
+        theme.stack[last] = .layer(crystal)
+        let line = try refusal(theme)
+        #expect(line?.contains("crystal") == true && line?.contains("point 0 names surface 32 and ink 1") == true,
+            "\(line ?? "read")")
+    }
+
     @Test func aSixtyFifthSurfaceIsRefused() throws {
         let line = try refusal(surfaced(65))
         #expect(line?.contains("surfaces: 65, over the 64") == true, "\(line ?? "read")")

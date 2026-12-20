@@ -187,10 +187,16 @@ public struct GlyphCloudPoint: Equatable, Sendable {
         func signed(_ bits: UInt32) -> Int { Int(Int16(bitPattern: UInt16(truncatingIfNeeded: bits))) }
         let flat = w2 >> 12 & 1 == 1, code = Int(w2 >> 18)
         let sixth = inTone ? w2 >> 11 & 1 : 0
-        self.init(
-            x: signed(w0), y: signed(w0 >> 16), z: signed(w1), light: Int(w1 >> 16 & 0xff), size: Int(w1 >> 24),
-            ink: Int(w2 & (inTone ? 0x7ff : 0xfff)), normal: flat ? nil : code,
-            material: Int(w2 >> 13 & 0x1f | sixth << 5))
+        // The fields are set directly, not through the initialiser's preconditions: a file's bytes may hold what no
+        // point of the model has (a surface past 31 beside an ink), which the reader refuses with a line.
+        x = signed(w0)
+        y = signed(w0 >> 16)
+        z = signed(w1)
+        light = Int(w1 >> 16 & 0xff)
+        size = Int(w1 >> 24)
+        ink = Int(w2 & (inTone ? 0x7ff : 0xfff))
+        normal = flat ? nil : code
+        material = Int(w2 >> 13 & 0x1f | sixth << 5)
         flatHasNormal = flat && code != 0
     }
 

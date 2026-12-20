@@ -188,15 +188,22 @@ import Testing
         #expect(told("points gathered", "7 of \(GlyphCaps.charCloudPoints)"), "\(budget)")
     }
 
-    @Test func checkCountsSurfacesAndGatheredPointsAgainstTheNewCaps() throws {
+    @Test func aThemeOfFortySurfacesAndMoreGatheredPointsThanBeforePassesTheCaps() throws {
+        // Forty surfaces and a cloud in tone of 262 145 points all alike, so that the file packs under its cap: past
+        // both of the caps that stood before, within the ones that stand now.
         let folder = try Self.toned(#"""
-            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
-              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => { for (let i = 0; i < 7; i++) c.point(i / 4, 0, 0, {}); });
+            for (let k = 1; k < 40; k++) g.surface({ramp: [0, white], takes: k / 100});
+              const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => { for (let i = 0; i < 262145; i++) c.point(0, 0, 0, {}); });
             """#)
-        let budget = try GlyphCheck.run(folder: folder.url, only: []).filter { $0.rule == "budget" }
-        func told(_ row: String, _ use: String) -> Bool { budget.contains { $0.detail.hasPrefix(row) && $0.detail.contains(use) } }
-        #expect(told("surfaces", "1 of 64"), "\(budget)")
-        #expect(told("points gathered", "7 of 524288"), "\(budget)")
+        let found = try GlyphCheck.run(folder: folder.url, only: [])
+        let budget = found.filter { $0.rule == "budget" }
+        #expect(!found.contains { $0.severity == .fail }, "\(found.filter { $0.severity == .fail })")
+        func told(_ row: String, _ use: String) -> Bool {
+            budget.contains { $0.severity == .info && $0.detail.hasPrefix(row) && $0.detail.contains(use) }
+        }
+        #expect(told("surfaces", "40 of \(GlyphCaps.surfaces)"), "\(budget)")
+        #expect(told("points gathered", "262145 of \(GlyphCaps.charCloudPoints)"), "\(budget)")
     }
 
     @Test func checkReadsAPointInTheFortiethSurfaceAsItsSurface() throws {

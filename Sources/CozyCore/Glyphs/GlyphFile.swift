@@ -1375,6 +1375,13 @@ public enum GlyphFile {
                 guard point.material < surfaces else {
                     throw GlyphFileError("\(place) names surface \(point.material), the theme has \(surfaces)")
                 }
+                // Past surface 31 the ink's bits are the surface's own neighbours and hold nothing (R9); in the first 32
+                // a point in tone is read as before, its ink not looked at past the inks' range.
+                guard point.material < 32 || point.ink == 0 else {
+                    throw GlyphFileError(
+                        "\(place) names surface \(point.material) and ink \(point.ink); a point in tone past surface 31 "
+                            + "has no ink")
+                }
             } else if point.material != 0 {
                 throw GlyphFileError("\(place) names material \(point.material); a point of a cloud of dots has none")
             }
