@@ -235,9 +235,12 @@ static inline float3 glyphCloudNormal(uint code) {
 }
 
 // A direction of the cloud, a point's normal, as its pose turns it (R2): tilted about the x axis, then turned about the
-// vertical one, as `glyphCloudSee` moves a point about the pivot. Without a tilt its sums give the turn alone.
+// vertical one, as `glyphCloudSee` moves a point about the pivot.
 static inline float3 glyphCloudPosed(float3 n, constant GlyphCloudView &c) {
-    n.yz = float2(n.y * c.tilt.x - n.z * c.tilt.y, n.y * c.tilt.y + n.z * c.tilt.x);
+    // A cloud without a tilt skips the tilt's sums: they give the normal back in exact arithmetic, but the fast maths
+    // the shaders are built with may round them otherwise, and a theme without a tilt is drawn to the bit as before.
+    if (c.tilt.x != 1.0 || c.tilt.y != 0.0)
+        n.yz = float2(n.y * c.tilt.x - n.z * c.tilt.y, n.y * c.tilt.y + n.z * c.tilt.x);
     n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
     return n;
 }
@@ -270,13 +273,16 @@ static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant Gl
                       float(as_type<int>(w1 << 16u) >> 16)) * c.canvas.z;
     // The pose about the pivot (R2): first the tilt about the x axis, a positive one lifting a point that stands
     // between the pivot and a camera looking along +z; then the turn about the vertical axis, counter-clockwise seen
-    // from above (+x toward +z). Its normal is posed with it below, the light's direction is not. Without a tilt the
-    // tilt's sums give back the point's own y and z, so the turn is today's to the bit.
+    // from above (+x toward +z). Its normal is posed with it below, the light's direction is not.
     float2 off = p.xz - c.turn.zw;
-    float rise = p.y - c.tilt.z;
-    float2 tilted = float2(rise * c.tilt.x - off.y * c.tilt.y, rise * c.tilt.y + off.y * c.tilt.x);
-    p.y = c.tilt.z + tilted.x;
-    off.y = tilted.y;
+    // A cloud without a tilt skips its sums (as `glyphCloudPosed` does), so the turn is today's to the bit; the
+    // branch is the same for every point of a draw.
+    if (c.tilt.x != 1.0 || c.tilt.y != 0.0) {
+        float rise = p.y - c.tilt.z;
+        float2 tilted = float2(rise * c.tilt.x - off.y * c.tilt.y, rise * c.tilt.y + off.y * c.tilt.x);
+        p.y = c.tilt.z + tilted.x;
+        off.y = tilted.y;
+    }
     p.xz = c.turn.zw + float2(c.turn.x * off.x - c.turn.y * off.y, c.turn.y * off.x + c.turn.x * off.y);
 
     // Seen from the eye: behind it, or nearer than a sixteenth of `sizeAt`, it is not drawn.
