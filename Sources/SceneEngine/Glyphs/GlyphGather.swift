@@ -245,10 +245,10 @@ final class GlyphToneGather {
     /// gather the same texture, and a view whose textures hold a key equal to its frame's need not gather again.
     struct Key: Equatable {
         let clouds: [Cloud]
-        let count: Int, drawn: UInt32
+        let count: Int, drawn: UInt64
         let canvas: SIMD2<Float>, target: SIMD4<Float>, cell: SIMD2<Float>
 
-        init(_ clouds: [Cloud], frame: GlyphFreeFrame, count: Int, drawn: UInt32) {
+        init(_ clouds: [Cloud], frame: GlyphFreeFrame, count: Int, drawn: UInt64) {
             self.clouds = clouds
             self.count = count
             self.drawn = drawn
@@ -301,8 +301,9 @@ final class GlyphToneGather {
     }
 
     /// The draw `cloud` is gathered by, and its front fed to the glow by (F3): `count` the tone's surfaces and `drawn` a
-    /// bit for each that can be drawn; every number bounded.
-    static func draw(_ cloud: Cloud, count: Int, drawn: UInt32) -> Draw {
+    /// bit for each that can be drawn, surface k at bit k of 64, its low word in `points.z` and its high one in
+    /// `points.w`; every number bounded.
+    static func draw(_ cloud: Cloud, count: Int, drawn: UInt64) -> Draw {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
             Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
         }
@@ -311,7 +312,9 @@ final class GlyphToneGather {
         return Draw(
             gather: SIMD4(
                 Float(min(max(count, 0), GlyphCaps.surfaces)), Float(GlyphGather.far), bounded(cloud.lift, 0...1), 0),
-            points: SIMD4(drawnPoints, drawnPoints - front, drawn, 0),
+            points: SIMD4(
+                drawnPoints, drawnPoints - front, UInt32(truncatingIfNeeded: drawn),
+                UInt32(truncatingIfNeeded: drawn >> 32)),
             look: SIMD4(bounded(cloud.light, 0...4), bounded(cloud.gloss, 0...4), 0, 0))
     }
 
@@ -328,7 +331,7 @@ final class GlyphToneGather {
     /// `LayerTimer.toneGather`, its own row (R13). Whether a pass was encoded.
     func encode(
         _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, surfaces: MTLBuffer, count: Int,
-        drawn: UInt32, textures: Textures, timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
+        drawn: UInt64, textures: Textures, timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
     ) -> Bool {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = textures.written

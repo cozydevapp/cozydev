@@ -214,12 +214,14 @@ struct GlyphCloudView {
     float4 fog;     // x: its start; y: its length; z: `ambient`; w: `back`
     float4 light;   // xyz: the unit direction toward the light; w: 1 when the cloud has a light
     float4 turn;    // x, y: the turn's cosine and sine; z, w: the pivot's x and z
-    float4 look;    // x: `lit`; y: `emitters`; z: what a drawn point's light is multiplied by (R24), set by the draw
+    float4 look;    // x: `lit`; y: `emitters`; z: what a drawn point's light is multiplied by (R24), set by the draw;
+                    // w: 1 for a cloud in tone, whose points' ink is eleven bits (R9), 0 for any other
     float4 tilt;    // x, y: the tilt's cosine and sine; z: the pivot's y; (1, 0, 0, 0) without a tilt
 };
 
 // A point's 12 bytes as GlyphCloudPoint (CozyCore) packs them: word 0 x | y << 16, word 1 z | light << 16 | size << 24
-// (eighths of a point), word 2 ink 12 | flat 1 | five spare | normal 14. Three words, not a uint3, which strides 16.
+// (eighths of a point), word 2 ink 12 | flat 1 | material 5 | normal 14. In a cloud in tone the ink's highest bit,
+// bit 11, is the surface's sixth (R9) and the ink is eleven bits. Three words, not a uint3, which strides 16.
 struct GlyphCloudPoint {
     uint w0, w1, w2;
 };
@@ -301,7 +303,7 @@ static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant Gl
         if (!s.shines && c.light.w > 0.5) light *= c.fog.z + (1.0 - c.fog.z) * max(dot(n, c.light.xyz), 0.0);
     }
     s.light = light;
-    s.ink = w2 & 0xfffu;
+    s.ink = w2 & (c.look.w > 0.5 ? 0x7ffu : 0xfffu);
     s.size = float(w1 >> 24u) / 8.0 * min(sizeAt / depth, 4.0);
     return true;
 }
@@ -320,20 +322,25 @@ struct GlyphToneSurface {
 
 // A cloud in tone's draw, the gather's (GlyphToneGather.Draw) and its front's glow's alike: `gather` x the surfaces the
 // buffer holds; y the reach a point's depth is counted over; z the front's lift times its strength. `points` x how many
-// of the cloud's points are drawn; y the first of its front; z a bit for each surface that can be drawn. `look` x what
-// the points' light is multiplied by; y what their surfaces' gloss is.
+// of the cloud's points are drawn; y the first of its front; z a bit for each of the first 32 surfaces that can be
+// drawn and w for each of surfaces 32–63, surface 32 at bit 0. `look` x what the points' light is multiplied by; y what
+// their surfaces' gloss is.
 struct GlyphToneGatherDraw {
     float4 gather;
     uint4 points;
     float4 look;
 };
 
-// A point's surface, bits 13–17 of its third word.
-static inline uint glyphTonePointSurface(GlyphCloudPoint point) { return (point.w2 >> 13u) & 31u; }
+// A point's surface, 0–63: its low five bits are bits 13–17 of its third word and its sixth bit 11, the ink's highest,
+// which a point in tone does not set otherwise (R9).
+static inline uint glyphTonePointSurface(GlyphCloudPoint point) {
+    return ((point.w2 >> 13u) & 31u) | (((point.w2 >> 11u) & 1u) << 5u);
+}
 
 // Whether point `number` of a cloud in tone is drawn, in a surface the theme has and can draw.
 static inline bool glyphTonePointHeld(uint surface, uint number, constant GlyphToneGatherDraw &g) {
-    return number < g.points.x && surface < uint(g.gather.x) && ((g.points.z >> surface) & 1u) != 0u;
+    uint drawn = surface < 32u ? g.points.z : g.points.w;
+    return number < g.points.x && surface < uint(g.gather.x) && ((drawn >> (surface & 31u)) & 1u) != 0u;
 }
 
 // A seen point's tone (R10): its light times the draw's `light`, plus its surface's gloss times the draw's `gloss`,

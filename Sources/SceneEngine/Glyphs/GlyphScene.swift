@@ -1677,7 +1677,7 @@ public final class GlyphScene: SceneSelfDrawing {
         for draw in draws {
             guard let times = state.values[draw.entry]?[.emit], let layer = layers.layers[draw.entry] else { continue }
             var words = records ?? tones.records
-            for k in 0..<min(tones.surfaceCount, GlyphCaps.surfaces) where layer.surfaces >> UInt32(k) & 1 == 1 {
+            for k in 0..<min(tones.surfaceCount, GlyphCaps.surfaces) where layer.surfaces >> UInt64(k) & 1 == 1 {
                 let at = k * GlyphTones.recordWords + 7
                 guard at < words.count else { continue }
                 let strength = Double(Float(bitPattern: words[at])) * times

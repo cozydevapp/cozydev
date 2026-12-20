@@ -29,8 +29,9 @@ final class GlyphTones {
     let surfaces: MTLBuffer
     let records: [UInt32]
     let surfaceCount: Int
-    /// A bit for each of the surfaces whose ramp can be drawn: a cell of any other is not laid.
-    let drawnSurfaces: UInt32
+    /// A bit for each of the surfaces whose ramp can be drawn, surface k at bit k of 64: a cell of any other is not
+    /// laid.
+    let drawnSurfaces: UInt64
     /// The thresholds as textures of their ranks: the blue one always (R6, `threshold₃`), Bayer's only for a theme
     /// whose surfaces name it.
     let blue: MTLTexture
@@ -49,8 +50,9 @@ final class GlyphTones {
             let lift: Bool
             /// Each frame's records in the buffer, bounded to those the layer holds.
             let frames: [(first: Int, count: Int)]
-            /// A bit for each surface its cells name: those an `emit` follow on it scales (F4).
-            var surfaces: UInt32 = 0
+            /// A bit for each surface its cells name, surface k at bit k of 64: those an `emit` follow on it scales
+            /// (F4).
+            var surfaces: UInt64 = 0
         }
 
         let records: MTLBuffer
@@ -72,15 +74,9 @@ final class GlyphTones {
                 return (base + first, min(max(frame.cells, 0), held - first))
             }
             let records = layer.cells.prefix(held * GlyphToneCell.recordBytes)
-            // The surface is bits 32–36 of a record, the low five of its fifth byte.
-            var named: UInt32 = 0
-            records.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                var at = 4
-                while at < bytes.count {
-                    named |= 1 << UInt32(bytes[at] & 0x1f)
-                    at += GlyphToneCell.recordBytes
-                }
-            }
+            // Each cell's surface as the record names it, its sixth bit too.
+            var named: UInt64 = 0
+            for k in 0..<held { named |= 1 << UInt64(GlyphToneCell.at(k, in: records).surface) }
             layers[i] = Layers.Layer(
                 kind: layer.kind, step: tone.step, lift: tone.lift, frames: frames, surfaces: named)
             all.append(records)
@@ -98,11 +94,11 @@ final class GlyphTones {
     /// `light` is the theme's glow, made before its tone: its reaches are what the toned image reads.
     init(theme: GlyphTheme, traits: GlyphTraits, light: GlyphLight?, device: MTLDevice, library: MTLLibrary) throws {
         let held = theme.surfaces.prefix(GlyphCaps.surfaces)
-        var records = [UInt32](), drawn: UInt32 = 0, takes = false
+        var records = [UInt32](), drawn: UInt64 = 0, takes = false
         for (k, surface) in held.enumerated() {
             let record = Self.record(surface, inks: theme.inks.count)
             if record[0] != 0 {
-                drawn |= 1 << UInt32(k)
+                drawn |= 1 << UInt64(k)
                 if Float(bitPattern: record[6]) > 0 { takes = true }
             }
             records += record
@@ -111,7 +107,7 @@ final class GlyphTones {
         var fields: [Int: (field: GlyphTone, named: UInt32)] = [:]
         for i in traits.tonedFields where theme.stack.indices.contains(i) {
             guard case .field(_, .tone(let field), _, _) = theme.stack[i], let toned = field.toned,
-                (0..<held.count).contains(toned.surface), drawn >> UInt32(toned.surface) & 1 == 1,
+                (0..<held.count).contains(toned.surface), drawn >> UInt64(toned.surface) & 1 == 1,
                 GlyphFields.lays(field)
             else { continue }
             // The surface plus one, of a step of 1.
@@ -360,6 +356,7 @@ final class GlyphTones {
         var layer: SIMD4<UInt32>
         var canvas: SIMD4<Int32>
         var follow: SIMD4<Float>
+        var more: SIMD4<UInt32>
     }
 
     /// How a tone layer is laid this frame by the numbers it follows (R24): its cells' coverage and a lift's tone
@@ -371,7 +368,7 @@ final class GlyphTones {
         var mover: UInt32 = 0
     }
 
-    /// A step's code in a texel's high two bits of g: 0, 1 and 2 for a step of 1, 2 and 4.
+    /// A step's code in a texel's g, which is `code × 65 + surface + 1` (R9): 0, 1 and 2 for a step of 1, 2 and 4.
     static func stepCode(_ step: Int) -> UInt32 { step >= 4 ? 2 : step >= 2 ? 1 : 0 }
 
     /// What the tone grid's pass encoded: its render passes, the plates' among them; whether the grid was laid, which
@@ -476,9 +473,11 @@ final class GlyphTones {
             let move = layer.step == 1 ? follow.move : .zero
             let mover = layer.step == 1 && !layer.lift ? min(follow.mover, UInt32(GlyphCaps.movedToneLayers)) : 0
             var lay = Lay(
-                layer: SIMD4(Self.stepCode(layer.step), UInt32(surfaceCount), drawnSurfaces, mover),
+                layer: SIMD4(
+                    Self.stepCode(layer.step), UInt32(surfaceCount), UInt32(truncatingIfNeeded: drawnSurfaces), mover),
                 canvas: SIMD4(place.canvas.x, place.canvas.y, move.x, move.y),
-                follow: SIMD4(held(follow.cover), held(follow.lift), 0, 0))
+                follow: SIMD4(held(follow.cover), held(follow.lift), 0, 0),
+                more: SIMD4(UInt32(truncatingIfNeeded: drawnSurfaces >> 32), 0, 0, 0))
             encoder.setFragmentBytes(&lay, length: MemoryLayout<Lay>.stride, index: 0)
             if let plates = textures.plates[draw.entry] {
                 encoder.setRenderPipelineState(layer.lift ? liftPlate : layPlate)

@@ -14,7 +14,8 @@ import CozyCore
 /// 6. `fog`: its start, its length, `ambient`, `back`.
 /// 7. `light`: the unit direction toward the light, x y z, then 1 when the cloud has a light and 0 when not.
 /// 8. `turn`: the turn's cosine and sine, the pivot's x and z.
-/// 9. `look`: `lit`, `emitters`, what the draw multiplies a point's light by (set by `GlyphClouds.encode`), 0.
+/// 9. `look`: `lit`, `emitters`, what the draw multiplies a point's light by (set by `GlyphClouds.encode`), and 1 for a
+///    cloud in tone, whose points' ink the shaders read as eleven bits (its twelfth is the surface's sixth, R9), else 0.
 /// 10. `tilt`: the tilt's cosine and sine, the pivot's y, 0; (1, 0, 0, 0) for a cloud without a tilt.
 struct GlyphCloudView: Equatable {
     var right: SIMD4<Float> = .zero
@@ -314,7 +315,7 @@ final class GlyphClouds {
         view.turn = SIMD4(Float(turn.cos), Float(turn.sin), Float(pivot.x), Float(pivot.z))
         view.tilt = SIMD4(Float(__cospi(tilted)), Float(__sinpi(tilted)), Float(pivot.y), 0)
         let emitters = Double(min(max(cloud.emitters, 0), GlyphCaps.cloudPoints))
-        view.look = SIMD4(Float(bounded(cloud.lit, 0...1)), Float(emitters), 0, 0)
+        view.look = SIMD4(Float(bounded(cloud.lit, 0...1)), Float(emitters), 0, cloud.tone ? 1 : 0)
         return view
     }
 

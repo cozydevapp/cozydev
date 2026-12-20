@@ -8,12 +8,11 @@ using namespace metal;
 //   2. the tone grid's pass: every showing tone layer laid in stack order into three textures of one texel a tone cell
 //      (R3), a still and a part from its plate, a loop's and a clip's frame as points, and the clouds in tone gathered
 //      (R10) at the first one's place and each tone field that writes tone at its own, as full cells of step 1:
-//      `base` (r the tone, g the
-//      surface plus one in its low six bits and the step's code in its high two, b the layer's mover in its high four
-//      bits), `veil` (a sinking cell over it, its coverage in b's low four bits) and `lift` (r the tone a lift adds, g
-//      the step's code in its high two bits). Each attachment is blended by an alpha the fragment gives it, 1 to
-//      replace and 0 to leave, and a lift's r by adding, so nothing reads the target and the stored bytes come through
-//      whole;
+//      `base` (r the tone, g the step's code times 65 plus the surface plus one (R9), so 0 where no cell lies and at
+//      most 194, b the layer's mover in its high four bits), `veil` (a sinking cell over it, its coverage in b's low
+//      four bits) and `lift` (r the tone a lift adds, g the step's code times 65). Each attachment is blended by an
+//      alpha the fragment gives it, 1 to replace and 0 to leave, and a lift's r by adding, so nothing reads the target
+//      and the stored bytes come through whole;
 //   3. the toned image: one draw over the scene's area in the target, where each pixel finds its tone cell, reads it
 //      soft by its step (R4), adds the glow's light its surface takes, and is given the ink its tone has against a
 //      threshold fixed to the canvas, from its `lit` ramp where its tone is mostly the glow's (R5, R6), with the haze
@@ -30,6 +29,12 @@ struct GlyphTonePlace {
     uint4 layer;   // x: the layer's step in tone cells, 1, 2 or 4
 };
 
+// A tone cell's column, 0–16 383: its low eleven bits in `lo` and its high three in bits 10–12 of `hi` (R10).
+static inline uint glyphToneCellColumn(uint lo, uint hi) { return (lo & 0x7ffu) | (((hi >> 10u) & 7u) << 11u); }
+
+// A tone cell's surface, 0–63: its low five bits in bits 0–4 of `hi` and its sixth in bit 9 (R9).
+static inline uint glyphToneCellSurface(uint hi) { return (hi & 0x1fu) | (((hi >> 9u) & 1u) << 5u); }
+
 struct GlyphTonePointOut {
     float4 position [[position]];
     float size [[point_size]];
@@ -37,16 +42,16 @@ struct GlyphTonePointOut {
     uint hi [[flat]];
 };
 
-// One tone cell as one point of its step's side: its 48 bits as GlyphToneCell packs them, `lo` bits 0–31 (column
-// 0–10, row 11–23, tone 24–31) and `hi` bits 32–47 (surface 0–4, coverage 5–8). A cell off the grid lands outside the
-// target and is clipped.
+// One tone cell as one point of its step's side: its 48 bits as GlyphToneCell packs them, `lo` bits 0–31 (column's
+// low eleven 0–10, row 11–23, tone 24–31) and `hi` bits 32–47 (surface's low five 0–4, coverage 5–8, surface's sixth
+// 9, column's high three 10–12; R9, R10). A cell off the grid lands outside the target and is clipped.
 vertex GlyphTonePointOut glyph_tone_point_vertex(uint vid [[vertex_id]], const device ushort *cells [[buffer(0)]],
                                                  constant GlyphTonePlace &place [[buffer(1)]]) {
     uint lo = uint(cells[vid * 3u]) | (uint(cells[vid * 3u + 1u]) << 16u);
     uint hi = uint(cells[vid * 3u + 2u]);
     float step = float(place.layer.x);
-    float2 at = (float2(float(lo & 0x7ffu), float((lo >> 11u) & 0x1fffu)) + 0.5) * step + float2(place.canvas.xy)
-        + float2(place.canvas.zw);
+    float2 at = (float2(float(glyphToneCellColumn(lo, hi)), float((lo >> 11u) & 0x1fffu)) + 0.5) * step
+        + float2(place.canvas.xy) + float2(place.canvas.zw);
     float2 clip = at / place.grid.xy * 2.0 - 1.0;
     GlyphTonePointOut out;
     out.position = float4(clip.x, -clip.y, 0.0, 1.0);
@@ -70,14 +75,16 @@ struct GlyphToneGridOut {
 };
 
 // One layer's lay into the tone grid (GlyphTones.Lay): x the step's code (0, 1 and 2 for a step of 1, 2 and 4), y the
-// surfaces the theme has, z a bit for each surface the theme can draw (one whose ramp is whole), w the layer's mover,
-// 0 for a layer no number moves (R3, R6); `canvas` x, y the canvas's top-left in the tone grid's texels, where a plate,
-// the canvas's size, begins, and z, w the layer's move in them; `follow` x what its cells' coverage is multiplied by and
-// y what a lift's tone is, each 1 until a number follows it (R24).
+// surfaces the theme has, z a bit for each of the first 32 surfaces the theme can draw (one whose ramp is whole), w
+// the layer's mover, 0 for a layer no number moves (R3, R6); `canvas` x, y the canvas's top-left in the tone grid's
+// texels, where a plate, the canvas's size, begins, and z, w the layer's move in them; `follow` x what its cells'
+// coverage is multiplied by and y what a lift's tone is, each 1 until a number follows it (R24); `more` x the bit of
+// each of surfaces 32–63 the theme can draw, surface 32 at bit 0.
 struct GlyphToneLay {
     uint4 layer;
     int4 canvas;
     float4 follow;
+    uint4 more;
 };
 
 // The plate's cell under a tone grid texel: the plate is the canvas's, laid at its place in the grid; a texel off it
@@ -92,11 +99,13 @@ static inline uint2 glyphTonePlateCell(float2 position, constant GlyphToneLay &l
 // A tone cell laid by its own coverage, times the layer's followed cover and rounded to a whole fifteenth: a full cell
 // replaces `base` and clears `veil` and `lift`; a sinking cell replaces `veil` and leaves the others (one level of
 // under); a cell whose coverage comes to nothing is not laid. Each attachment's alpha says which: 1 replaces, 0 leaves.
-// A cell naming a surface the theme cannot draw is not laid, so what lies under it shows. The layer's mover goes in b's
-// high four bits, the coverage in its low four.
+// A cell naming a surface the theme cannot draw is not laid, so what lies under it shows. g names the cell by its
+// step's code times 65 plus its surface plus one (R9). The layer's mover goes in b's high four bits, the coverage in
+// its low four.
 static inline GlyphToneGridOut glyphToneLayCell(uint lo, uint hi, constant GlyphToneLay &lay) {
-    uint surface = hi & 0x1fu, coverage = (hi >> 5u) & 0xfu;
-    if (surface >= lay.layer.y || ((lay.layer.z >> surface) & 1u) == 0u) discard_fragment();
+    uint surface = glyphToneCellSurface(hi), coverage = (hi >> 5u) & 0xfu;
+    uint drawn = surface < 32u ? lay.layer.z : lay.more.x;
+    if (surface >= lay.layer.y || ((drawn >> (surface & 31u)) & 1u) == 0u) discard_fragment();
     // A cell a cover brings to nothing is not laid; one laid with no cover lies as it was written.
     float cover = lay.follow.x;
     if (cover < 1.0) {
@@ -104,7 +113,7 @@ static inline GlyphToneGridOut glyphToneLayCell(uint lo, uint hi, constant Glyph
         if (coverage == 0u) discard_fragment();
     }
     float tone = float(lo >> 24u) / 255.0;
-    float named = float((surface + 1u) | (lay.layer.x << 6u)) / 255.0;
+    float named = float(lay.layer.x * 65u + surface + 1u) / 255.0;
     uint mover = min(lay.layer.w, 15u) << 4u;
     GlyphToneGridOut out;
     if (coverage >= 15u) {
@@ -119,15 +128,16 @@ static inline GlyphToneGridOut glyphToneLayCell(uint lo, uint hi, constant Glyph
     return out;
 }
 
-// A lift cell: its tone, times the layer's followed lift, added to `lift`'s r and its step's code put in g's high two
-// bits, by the lift's blend (r adds, g and b replace); `base` and `veil` are masked off in that pipeline. A lift names
-// no surface and carries no mover: a moved lift is laid at its move, and the dots it lifts keep their own threshold.
+// A lift cell: its tone, times the layer's followed lift, added to `lift`'s r and its step's code times 65 put in g,
+// as a cell of no surface is named (R9), by the lift's blend (r adds, g and b replace); `base` and `veil` are masked
+// off in that pipeline. A lift names no surface and carries no mover: a moved lift is laid at its move, and the dots
+// it lifts keep their own threshold.
 static inline GlyphToneGridOut glyphToneLayLift(uint lo, constant GlyphToneLay &lay) {
     GlyphToneGridOut out;
     out.base = float4(0.0);
     out.veil = float4(0.0);
     float tone = float(lo >> 24u) / 255.0 * clamp(lay.follow.y, 0.0, 1.0);
-    out.lift = float4(tone, float(lay.layer.x << 6u) / 255.0, 0.0, 1.0);
+    out.lift = float4(tone, float(lay.layer.x * 65u) / 255.0, 0.0, 1.0);
     return out;
 }
 
@@ -148,7 +158,8 @@ fragment GlyphToneGridOut glyph_tone_point_lay_fragment(GlyphTonePointOut in [[s
 
 // The clouds in tone gathered (GlyphGather.metal, R10), laid as full cells of step 1: a tone cell a point won
 // replaces `base` with its tone and surface and clears `veil` and `lift`; any other is left as it lies. The gather
-// wrote only points of a surface the theme can draw.
+// wrote only points of a surface the theme can draw, and its g as the surface plus one over 255, which is the tone
+// grid's g of a cell of step code 0 (R9), so it is laid as it stands.
 fragment GlyphToneGridOut glyph_tone_gathered_lay_fragment(GlyphFullOut in [[stage_in]],
                                                            texture2d<float, access::read> gathered [[texture(0)]]) {
     float4 won = gathered.read(uint2(in.position.xy));
@@ -189,6 +200,7 @@ fragment GlyphToneGridOut glyph_tone_field_lay_fragment(GlyphFullOut in [[stage_
         }
     }
     GlyphToneGridOut out;
+    // The surface plus one over 255 is the tone grid's g of a cell of step code 0 (R9).
     out.base = float4(tone, t.place.w, 0.0, 1.0);
     out.veil = float4(0.0, 0.0, 0.0, 1.0);
     out.lift = float4(0.0, 0.0, 0.0, 1.0);
@@ -262,7 +274,10 @@ static inline float glyphToneThreshold(uint kind, float2 pixel, int2 origin, flo
 static inline uint glyphToneInk(constant GlyphToneSurface &s, uint k) { return s.ramp[k >> 2u][k & 3u]; }
 static inline uint glyphToneLitInk(constant GlyphToneSurface &s, uint k) { return s.lit[k >> 2u][k & 3u]; }
 
+// A texel's g as a whole number, `code × 65 + surface + 1` (R9): 0 where no cell lies. Its step's code is it over 65
+// and its surface plus one the rest (`glyphToneNamedSurface`), 0 for none.
 static inline uint glyphToneNamed(float4 texel) { return uint(texel.g * 255.0 + 0.5); }
+static inline uint glyphToneNamedSurface(uint named) { return named % 65u; }
 
 // A texel's tone read soft by its step (R4). A cell of step s fills s × s texels with one value; the pixel at `p` (in
 // texels) blends its own cell bilinearly with the three other cells of its step around it on the step's lattice from
@@ -271,7 +286,7 @@ static inline uint glyphToneNamed(float4 texel) { return uint(texel.g * 255.0 + 
 // goes to the pixel's own cell. A step of 1 is read hard: its cell is the tone cell, and nothing lies between.
 static inline float glyphToneSoft(texture2d<float, access::read> grid, float2 p, float2 corner, float4 own,
                                   bool whole) {
-    uint named = glyphToneNamed(own), code = named >> 6u;
+    uint named = glyphToneNamed(own), code = named / 65u;
     if (code == 0u) return own.r;
     float side = float(1u << min(code, 2u));
     float2 q = (p - corner) / side;
@@ -289,7 +304,7 @@ static inline float glyphToneSoft(texture2d<float, access::read> grid, float2 p,
             if (any(at < 0.0) || any(at >= size)) { kept += w; continue; }
             float4 other = grid.read(uint2(at));
             uint by = glyphToneNamed(other);
-            if (whole ? by != named : (by >> 6u) != code) { kept += w; continue; }
+            if (whole ? by != named : by / 65u != code) { kept += w; continue; }
             tone += w * other.r;
         }
     }
@@ -324,7 +339,7 @@ fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant
 
     // The veil's cell where its coverage is over the pixel's own coverage threshold.
     float4 over = veil.read(uint2(g));
-    uint sunk = glyphToneNamed(over) & 63u, surface = 0u;
+    uint sunk = glyphToneNamedSurface(glyphToneNamed(over)), surface = 0u;
     float tone = 0.0;
     int2 origin = u.origin.xy;
     if (sunk != 0u && sunk <= u.count.x) {
@@ -339,7 +354,7 @@ fragment float4 glyph_tone_image_fragment(GlyphFullOut in [[stage_in]], constant
     }
     if (surface == 0u) {
         float4 cell = base.read(uint2(g));
-        surface = glyphToneNamed(cell) & 63u;
+        surface = glyphToneNamedSurface(glyphToneNamed(cell));
         if (surface == 0u || surface > u.count.x) return float4(0.0);
         tone = glyphToneSoft(base, p, corner, cell, true);
         origin = glyphToneOrigin(u.origin.xy, cell, movers);
@@ -404,7 +419,7 @@ struct GlyphToneEmit {
 // ramp's ink at that tone, in linear light; nothing for a surface that does not emit to that reach.
 static inline float3 glyphToneEmittedBy(float4 texel, constant GlyphToneEmit &e,
                                         constant GlyphToneSurface *surfaces, texture2d<float, access::read> inks) {
-    uint surface = glyphToneNamed(texel) & 63u;
+    uint surface = glyphToneNamedSurface(glyphToneNamed(texel));
     if (surface == 0u || surface > e.head.y) return float3(0.0);
     constant GlyphToneSurface &s = surfaces[surface - 1u];
     uint n = s.head.x;
@@ -431,7 +446,7 @@ static inline float3 glyphToneEmitted(float2 position, constant GlyphToneEmit &e
             if (any(at >= size)) continue;
             float3 full = glyphToneEmittedBy(base.read(at), e, surfaces, inks);
             float4 over = veil.read(at);
-            if ((glyphToneNamed(over) & 63u) != 0u) {
+            if (glyphToneNamedSurface(glyphToneNamed(over)) != 0u) {
                 float coverage = float(uint(over.b * 255.0 + 0.5) & 15u) / 15.0;
                 full = mix(full, glyphToneEmittedBy(over, e, surfaces, inks), coverage);
             }
