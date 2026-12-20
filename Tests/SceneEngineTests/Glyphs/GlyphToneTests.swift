@@ -573,4 +573,15 @@ import CozyCore
         #expect(a == [inks[39]], "\(a.prefix(4))")
         #expect(b == [inks[7]], "\(b.prefix(4))")
     }
+
+    @Test func aCoarseStillInTheLastSurfaceShowsItsOwnInk() throws {
+        // A still of step 2 in surface 63 of 64: eight × eight of its cells at its cell (64, 64), tone cells 128…143.
+        let cells = (64..<72).flatMap { r in
+            (64..<72).map { c in GlyphToneCell(column: c, row: r, tone: 255, surface: 63) }
+        }
+        let (image, _) = try render(Self.ownSurfaces([Self.toneStill("coarse", cells, step: 2)], count: 64))
+        let region = Self.region(left: 1440, side: 16)
+        let shown = Set(Self.pixels(image, x: region.x, y: region.y))
+        #expect(shown == [Self.ownInks(64)[63]], "\(shown.prefix(4))")
+    }
 }

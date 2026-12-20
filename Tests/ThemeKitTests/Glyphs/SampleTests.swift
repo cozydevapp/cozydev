@@ -144,17 +144,19 @@ import Testing
 
     static let capsChars = repo.appendingPathComponent("Samples/caps-chars")
 
-    /// The scene the gather's own time is read on stands at the gather's cap: its points in clouds in characters at
-    /// 95 % of the cap or over, nothing over a cap, and its check passes in density 1 (its 1.5 is baked and checked
-    /// whole from the command line, R12), the question and the urgency in its own moments included.
-    @Test func theSceneAtTheGatherCapStandsAtIt() throws {
+    /// The scene the gather in characters' own time is read on stands at half the gather's cap, which clouds in
+    /// characters and in tone share: its points in clouds in characters at 95 % of half the cap or over, nothing over
+    /// a cap, and its check passes in density 1 (its 1.5 is baked and checked whole from the command line, R12), the
+    /// question and the urgency in its own moments included. `caps-tone` carries the whole shared cap.
+    @Test func theSceneOfTheGatherInCharactersStandsAtHalfTheSharedCap() throws {
         let theme = try GlyphBake.theme(folder: Self.capsChars)
         let file = try GlyphFile.write(theme)
         let uses = GlyphCaps.use(of: theme, fileBytes: file.count)
         let over = uses.filter { $0.used > $0.cap }
         #expect(over.isEmpty, "over: \(over.map { "\($0.name) \($0.used)/\($0.cap)" })")
         let use = try #require(uses.first { $0.name == "points gathered" })
-        #expect(Double(use.used) >= 0.95 * Double(use.cap), "\(use.used)/\(use.cap)")
+        #expect(use.cap == GlyphCaps.charCloudPoints)
+        #expect(Double(use.used) >= 0.95 * Double(use.cap / 2), "\(use.used)/\(use.cap)")
         let fails = try GlyphCheck.run(folder: Self.capsChars, densities: [1]).filter { $0.severity == .fail }
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
