@@ -151,6 +151,34 @@ import CozyCore
         #expect(densities == [1, 1.5])
     }
 
+    /// The mean of red, green and blue over the rows `rows` (shares of the image's height) of `image`.
+    static func meanLight(_ image: RGBAImage, rows: ClosedRange<Double>) -> Double {
+        let y0 = Int(rows.lowerBound * Double(image.height)), y1 = Int(rows.upperBound * Double(image.height))
+        var sum = 0.0
+        for y in y0..<y1 {
+            for x in 0..<image.width {
+                let i = (y * image.width + x) * 4
+                sum += Double(image.pixels[i]) + Double(image.pixels[i + 1]) + Double(image.pixels[i + 2])
+            }
+        }
+        return sum / Double(3 * (y1 - y0) * image.width)
+    }
+
+    /// The same as `theScreensWaterReachesItsDeepestOnlyAtTheCanvassBottom`, in the water the shader draws: on a
+    /// screen canvas 1 200 pt high, filling its window, the water two thirds of the way down is still lighter than at
+    /// the bottom. Before 2026-12-20 both lay past the depth's end, 590 pt down, and were equally deep and dark.
+    @Test func theScreensDrawnWaterStillLightensTwoThirdsDownTheCanvas() throws {
+        let canvas = GlyphCanvas(columns: 160, rows: 400, anchor: .top, form: .screen, focus: GlyphFocus(x: 0.5, y: 0.5))
+        var theme = Self.theme()
+        theme.canvas = canvas
+        let frame = SceneFrame(
+            width: 480, height: 1200, time: 0, date: Self.noon, still: false, light: false, view: 1, textRight: nil,
+            inStrip: false)
+        let image = try render(GlyphScene(theme: theme, world: { WorldInputs() }), frame)
+        let twoThirds = Self.meanLight(image, rows: 0.6...0.7), bottom = Self.meanLight(image, rows: 0.88...0.98)
+        #expect(twoThirds > bottom * 1.1, "two thirds down \(twoThirds), at the bottom \(bottom)")
+    }
+
     /// A screen canvas without rows has no height to deepen over; its water deepens as a strip's does.
     @Test func aScreenCanvasWithoutRowsKeepsTodaysWater() {
         let (u, _) = Self.uniforms(Self.screenCanvas(rows: 0), 1512, 982)

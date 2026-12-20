@@ -72,11 +72,11 @@ struct GlyphWavesField {
     float4 rings2;     // x: its wavelength in units, y: its strength, 0 for no drops; z: the seconds into the slots'
                        // period, w: the whole periods before it, folded to 24 bits
     float4 cells;      // x: strip widths a row, y: strip widths a unit (3 of the theme's points), z: the depth's
-                       // slope factor (GlyphFields.waves), 1 on a strip
+                       // slope factor (GlyphFields.waves), 1 on a strip canvas and a screen canvas without rows
 };
 
 // The water's depth at `p`, 0 shallow and 1 deep: it deepens down the canvas, by `slope` times a strip's slope, so a
-// screen canvas is deepest at its bottom edge. A slope of 1 is a strip's depth, the same float as before the factor.
+// screen canvas is deepest at its bottom edge. A slope of 1 is a strip canvas's depth, the same float as before the factor.
 static inline float glyphWaterDepth(float2 p, float slope) {
     return clamp(0.12 + 0.36 * slope * p.y + 0.12 * sin(p.x * 3.1 + 1.2) * sin(p.y * 2.3 + 0.4), 0.0, 1.0);
 }

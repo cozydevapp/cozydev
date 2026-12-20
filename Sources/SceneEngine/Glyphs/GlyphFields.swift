@@ -124,8 +124,9 @@ public enum GlyphFields {
         (u[base + 4], u[base + 5]) = rings(field.drops, tick: tick)
         // The water deepens down the canvas: on a strip it is deepest 0.88 / 0.36 strip widths down, about 590 pt, and on
         // a screen canvas at its bottom edge, so the light fades over the whole screen and not in a line at the lotus.
-        // The factor scales the depth's slope (`glyphWaterDepth`); it is exactly 1 on a strip and on a screen canvas
-        // with no height, so they deepen as before.
+        // The factor scales the depth's slope (`glyphWaterDepth`); it is exactly 1 on a strip canvas and on a screen
+        // canvas with no height, so they deepen as before. A screen canvas shown in a strip (a theme with no strip form)
+        // keeps its canvas's slope, as its water keeps the canvas's place (`x0`): the strip shows a part of that canvas.
         let height = screen ? Double(canvas.map { $0.rows(at: grid.fit.density) } ?? 0) * grid.cellHeight / strip : 0
         let slope = height.isFinite && height > 0 ? (0.88 / 0.36) / height : 1
         // A row's height in strip widths, which a cell that is not square has of its own, the drops' unit, 3 of the
