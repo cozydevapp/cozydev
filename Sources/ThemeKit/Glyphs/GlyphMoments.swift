@@ -795,7 +795,7 @@ extension GlyphMoments {
         let (said, guiding) = try Stage.untouched(moment, first: first, options: options)
         notes += said
         let arranged = try Stage.arrangeSurface(moment, judged: judged, first: first)
-            ?? Stage.arrange(moment, transport: transport, judged: judged, first: first, poll: poll)
+            ?? Stage.arrange(moment, transport: transport, judged: judged, first: first, poll: poll, glyphs: true)
         sent += arranged.words
         let reloads = first.reloads
 

@@ -523,12 +523,12 @@ public enum Stage {
     static let frontWait = 2.0
 
     /// The judged window made ready before the play's first word: brought front when it draws nothing (hidden behind
-    /// another app) or, in `saver`, is held still (behind another app, unless the recipe asks for still), and sized to the moment's size when it has another (a moment of size `full`, or of a surface's shape, is not sized: staging in the panel is `stage --window panel`). The
+    /// another app) or, in `saver`, is held still (behind another app, unless the recipe asks for still), and sized to the moment's size when it has another (a moment of size `full`, or a glyph moment of a surface's shape, is not sized: staging in the panel is `stage --window panel`). The
     /// words sent, and the window's line from the size the app then names, never from the one asked for. A window
     /// still hidden after `front` (a locked screen, a display asleep) is refused; one the app could not size is said
     /// in the line and played.
     static func arrange(
-        _ moment: Moment, transport: StageTransport, judged: Int, first: AppState, poll: Double
+        _ moment: Moment, transport: StageTransport, judged: Int, first: AppState, poll: Double, glyphs: Bool = false
     ) throws -> (words: [String], line: String) {
         var words: [String] = []
         var shown = try window(judged, in: first)
@@ -577,8 +577,9 @@ public enum Stage {
         guard let parsed = try? ShotOptions.parse(["--size", wanted]) else {
             throw StageError("sizes: \(Printable.quoted(wanted)) is neither full nor points like 960x600")
         }
-        // Full and a surface's shape (the panel, a corner, half) are not a terminal's size: the window is left alone.
-        let full = wanted == "full" || ShotOptions.surfaces.contains(wanted)
+        // Full is not a terminal's size, nor for a glyph theme a surface's shape (the panel, a corner, half): the
+        // window is left alone. A format-1 moment's shape sizes the terminal as it always did (Codex, 2026-12-21).
+        let full = wanted == "full" || (glyphs && ShotOptions.surfaces.contains(wanted))
         var unsized: String?
         if !full, shown.width != parsed.width || shown.height != parsed.height {
             // `size` without a number sizes the lowest-numbered window.

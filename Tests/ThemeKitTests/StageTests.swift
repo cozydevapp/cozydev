@@ -441,9 +441,20 @@ extension StageOptions {
         for shape in ["panel", "corner", "half"] {
             let app = FakeApp(scene: Self.sitsThenRuns)
             let moment = Moment(name: "m", sizes: [shape])
-            let arranged = try Stage.arrange(moment, transport: app, judged: 1, first: try app.appState(), poll: 0.1)
+            let arranged = try Stage.arrange(moment, transport: app, judged: 1, first: try app.appState(), poll: 0.1, glyphs: true)
             #expect(!arranged.words.contains { $0.hasPrefix("size") }, "\(shape): \(arranged.words)")
             #expect(!app.sent.contains { $0.hasPrefix("size") }, "\(shape): \(app.sent)")
+        }
+    }
+
+    /// A format-1 moment of a surface's shape sizes the terminal to that shape as it did before the panel: the glyph
+    /// rule above does not reach the man's themes (Codex, 2026-12-21).
+    @Test func aFormatOneMomentOfAShapeStillSizesTheTerminal() throws {
+        for shape in ["corner", "half"] {
+            let app = FakeApp(scene: Self.sitsThenRuns)
+            let moment = Moment(name: "m", sizes: [shape])
+            let arranged = try Stage.arrange(moment, transport: app, judged: 1, first: try app.appState(), poll: 0.1)
+            #expect(arranged.words.contains { $0.hasPrefix("size ") }, "\(shape): \(arranged.words)")
         }
     }
 
