@@ -424,6 +424,8 @@ import Testing
         let clip = try GlyphStudio.clip(
             folder: Self.tiny, moment: "day", moments: file, out: folder.appendingPathComponent("clip"))
         #expect(clip.text.contains("lapse 4320"), "\(clip.text)")
+        // The MCP reads the JSON alone, so the lapse is said there too (Codex, 2026-12-21).
+        #expect(clip.json.contains("lapse 4320"), "\(clip.json)")
         let given = try GlyphStudio.look(
             folder: Self.tiny, moment: "day", moments: file, tick: 12, lapse: 43200,
             out: folder.appendingPathComponent("given"))

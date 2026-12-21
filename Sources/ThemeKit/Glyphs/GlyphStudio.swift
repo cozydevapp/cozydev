@@ -363,11 +363,13 @@ public enum GlyphStudio {
                 line: "\(region), ticks \(on.first!.tick)–\(on.last!.tick) every \(step), "
                     + "\(halve ? "one pixel" : "two pixels") a point"))
         }
-        struct Output: Encodable { var ticks: [Int], every: Int, form: GlyphForm, pictures: [Picture] }
-        let lines = [head()] + pictures.map { "\($0.path)  \($0.line)" }
+        // The head goes into the JSON too: the MCP asks for JSON alone, and the head is where a lapse is said.
+        struct Output: Encodable { var head: String, ticks: [Int], every: Int, form: GlyphForm, pictures: [Picture] }
+        let said = head()
+        let lines = [said] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
             text: lines.joined(separator: "\n"),
-            json: try Studio.json(Output(ticks: ticks, every: step, form: form, pictures: pictures)),
+            json: try Studio.json(Output(head: said, ticks: ticks, every: step, form: form, pictures: pictures)),
             pictures: pictures, origin: Origin(scenes: []))
     }
 
