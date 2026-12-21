@@ -292,8 +292,10 @@ public enum GlyphStudio {
     /// is drawn in: the form it names, else the form the judged window shows when `window` names its kind (a terminal
     /// and the panel the strip, any other surface the screen, as the app routes them), else the form `moments --lint`
     /// picks by its window.
-    static func stagedMoment(_ name: String, folder: URL, window: ViewPick? = nil) throws -> Moment {
-        let themes = try GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
+    static func stagedMoment(
+        _ name: String, folder: URL, window: ViewPick? = nil, themes baked: [GlyphForm: GlyphTheme]? = nil
+    ) throws -> Moment {
+        let themes = try baked ?? GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
         let moment = try GlyphMoments.find(name, folder: folder, agents: true)
         let has = GlyphForm.allCases.filter { themes[$0] != nil }
         func refused(_ lines: [String]) -> StudioError {
@@ -494,7 +496,8 @@ public enum GlyphStudio {
         } else {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
-        let moment = try stagedMoment(name, folder: folder, window: window)
+        let themes = try GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
+        let moment = try stagedMoment(name, folder: folder, window: window, themes: themes)
         // Before the app is waited for: a lapse is never played there, and a moment with the station needs an app
         // that has the satellites.
         if let refusal = Stage.lapseRefusal(moment) { throw StudioError(refusal) }
@@ -518,6 +521,7 @@ public enum GlyphStudio {
             options.end = end
             options.anyway = anyway
             options.idle = idle
+            options.judges = judging(name, folder: folder, window: window, themes: themes)
             // The player runs on the wall clock, so the window must stay on screen for the whole play.
             let awake = moment.isAgents ? DisplayAwake("cozydev-theme stage of an agent's moment") : nil
             defer { awake?.release() }
@@ -654,6 +658,20 @@ public enum GlyphStudio {
             return "the theme changed since app start: run app start again"
         }
         return nil
+    }
+
+    /// The lint `stage` runs once the judged view's kind is known: a moment that names no form, staged without
+    /// `--window` naming a kind, is linted again against the form that view shows (a terminal and the panel the strip,
+    /// any other the screen), so a moment the default window put on the screen is not played and judged in a strip
+    /// (Codex, 2026-12-21).
+    static func judging(
+        _ name: String, folder: URL, window: ViewPick?, themes: [GlyphForm: GlyphTheme]
+    ) -> (SurfaceKind?) throws -> Void {
+        { kind in
+            guard let kind else { return }
+            if case .kind? = window { return }
+            _ = try stagedMoment(name, folder: folder, window: .kind(kind), themes: themes)
+        }
     }
 
     /// A moment with the station (`"iss": true`) staged in an app started without the studio's satellites: the app

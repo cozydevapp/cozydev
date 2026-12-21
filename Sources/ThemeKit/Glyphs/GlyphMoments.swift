@@ -784,7 +784,9 @@ extension GlyphMoments {
         try Stage.checkAgent(moment, options: options)
         try Stage.checkShots(options.shots)
         let first = try Stage.state(transport)
-        let judged = try Stage.judgedView(first, options.window).number
+        let view = try Stage.judgedView(first, options.window)
+        let judged = view.number
+        try options.judges?(view.kind.flatMap(SurfaceKind.init(rawValue:)))
         if let digest = options.digest, first.digest != digest {
             throw StageError(
                 first.digest == nil

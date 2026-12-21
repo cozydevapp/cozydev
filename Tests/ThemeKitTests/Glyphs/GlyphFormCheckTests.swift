@@ -303,7 +303,8 @@ import Testing
             {"moments": [
               {"name": "named", "at": "2026-06-21T13:00", "form": "screen", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
               {"name": "half", "at": "2026-06-21T13:00", "sizes": ["half"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
-              {"name": "terminal", "at": "2026-06-21T13:00", "sizes": ["960x600"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]}
+              {"name": "terminal", "at": "2026-06-21T13:00", "sizes": ["960x600"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
+              {"name": "unsized", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]}
             ]}
             """
         return try Self.bench(
@@ -341,6 +342,18 @@ import Testing
         #expect(throws: StudioError.self) {
             try GlyphStudio.stagedMoment("terminal", folder: folder.url, window: .kind(.terminal))
         }
+    }
+
+    /// A moment with no size or form is linted against the screen until stage knows which view it judges; a terminal
+    /// judged by number, or as the lowest-numbered view, shows the strip, where it is refused (Codex, 2026-12-21).
+    @Test func stageLintsAnUnsizedMomentAgainstTheViewItJudges() throws {
+        let folder = try Self.wide()
+        let themes = try GlyphBake.eachForm(folder: folder.url, loopTicks: 0...0)
+        #expect(try GlyphStudio.stagedMoment("unsized", folder: folder.url, themes: themes).name == "unsized")
+        let judge = GlyphStudio.judging("unsized", folder: folder.url, window: nil, themes: themes)
+        #expect(throws: StudioError.self) { try judge(.terminal) }
+        try judge(.background)
+        try GlyphStudio.judging("unsized", folder: folder.url, window: .kind(.background), themes: themes)(.terminal)
     }
 
     @Test func aMomentNamingAFormTheThemeLacksFails() throws {

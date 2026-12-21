@@ -115,6 +115,9 @@ public struct StageOptions {
     public var idle: () -> Double = { Quiet.idleSeconds() }
     /// Play on a Mac nobody has touched for longer than the app's limit, and mark the record as guiding.
     public var anyway = false
+    /// Given the judged view's kind once the app's state names it, before anything is sent: a glyph stage lints its
+    /// moment against the form that view shows, which `--window 1` or the lowest-numbered view does not say up front.
+    public var judges: ((SurfaceKind?) throws -> Void)? = nil
     public init() {}
 }
 
