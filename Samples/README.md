@@ -91,12 +91,15 @@ scene belongs to its step; a later step redraws its own.
   `gates.json` give the gather's own time a scene to be read on.
 - `caps-tone/`: the scene at the tone's caps, made for measuring and not for looking at: four tone loops in step 1
   that together lay the tone cells a frame may hold (32 000 in density 1, 72 000 in 1.5), each changing every tick,
-  one sinking into what lies under it, one lifting it and one feeding the near reach, over a toned ground in step 2
-  that covers the whole tone grid and takes the glow; a canvas of 4 × 4 pt cells with a tone of 4, so its tone cell is
-  1 pt and its tone grid fills the strip of a full screen, in densities 1 and 1.5; and one cloud in tone of 262 144
-  points, every point a theme's gathered clouds may hold, turning slowly with a gloss, whose points follow `worked`
-  (none at 0 hours, all at 6) and whose front feeds the near reach. The question and the urgency lay stills of glowing
-  tone cells that feed the wide reach. `SampleTests` holds it at its caps and to its check in density 1; its cases in
+  one sweeping through surfaces past the 32nd, one sinking into what lies under it, one lifting it and one feeding the
+  near reach, over a toned ground in step 2 that covers the whole tone grid and takes the glow; a canvas of 4 × 4 pt
+  cells with a tone of 4, so its tone cell is 1 pt and its tone grid fills the strip of a full screen, in densities 1
+  and 1.5; and one cloud in tone of 524 288 points, every point a theme's gathered clouds may hold, turning slowly
+  with a gloss, whose points follow `worked` (none at 0 hours, all at 6) and whose front feeds the near reach. Its
+  theme holds all 64 surfaces, 59 of them bands up the cloud's shell. Since the earth's engine raised the caps its
+  points lie on a lattice, laid column by column, so that they pack well enough for the file's 6 MiB to hold all of
+  them; points at random, as before, would pass it. The question and the urgency lay stills of glowing tone cells
+  that feed the wide reach. `SampleTests` holds it at its caps and to its check in density 1; its cases in
   `gates.json` give the tone grid's pass, the gather to tone and the toned image a scene to be read on, the full
   screen's with `worked=6` so the whole cloud is gathered.
 
@@ -145,6 +148,25 @@ scene belongs to its step; a later step redraws its own.
   rains as dense in points in either form (240 drops and 1 015), and the question as a warm disc where the eye rests
   (in the strip, in the core) with rings spreading from it when urgent. `GlyphFormBakeTests` bakes it into one file of
   both forms.
+
+- `globe/`: the earth's engine's test case, not a theme (plan B draws the theme): a globe of points in tone that
+  turns by the sun, carries riders and rests, in a strip form (128 × 150 cells of 4 pt with a tone of 4, anchored at
+  the bottom) and a screen form (480 × 270 cells, its focus on the globe's centre), both drawn by the same functions.
+  A sphere of 100 pt radius seen from 8 of its radii at 25° north: its sea a Fibonacci lattice of 280 000 points that
+  fills every tone cell of the disc to the limb, its graticule every 15° in lines of points just over the sea, the
+  prime meridian and the equator wider and warm. It turns by `sunLongitude` so that the meridian where it is five in
+  the afternoon faces the eye, and its light's elevation follows `sunLatitude`, so the terminator tips with the
+  season. The place rides it (`placeLatitude`, `placeLongitude`) and so does the station at its height
+  (`issLatitude`, `issLongitude`, while `iss` holds). A still ring in tone and four free marks stand round it; the
+  question is a ring of light cells beside it whose head goes round, the urgency a red one twice as fast with a
+  second ring, and a meteor seen from above (`meteorBelow`) a short streak over its face. Each moment is written
+  for both forms, the screen's as a background (`full` and `960x600` without text) and the strip's in the panel
+  (`-panel`): the solstices and the equinox at noon UTC, the station, the question, the urgency, the meteor, a day
+  in twenty seconds (`lapse` 4 320) and a month in a minute (43 200). A moment's world has no satellites, so the
+  station shows only in a shot with `--signals iss` or in the app with `COZYDEV_SCENE_SATELLITES=1`. `SampleTests`
+  holds it to its caps and its check in both forms, to resting while nothing asks, to drawing every tick while the
+  question plays, to turning once in a day and to its place riding where `g.project` puts it; its cases are in
+  `gates-globe.json`, each as the background, a full-screen window and a panel.
 
 `gates.json` holds the step's cost cases, for `scripts/theme gates --file Samples/gates.json`: the lighthouse and the
 pond as yardsticks, and the sample scenes, whose cases are `thisOnly` since `main` has none of them.
