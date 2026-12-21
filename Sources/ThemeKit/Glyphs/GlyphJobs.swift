@@ -417,6 +417,7 @@ public enum GlyphJobs {
                 _ = try StudioRun.parse(step.do, calendar: Moments.calendar)
             }
             for word in Moments.header(moment) { _ = try StudioRun.parse(word, calendar: Moments.calendar) }
+            if moment.lapse == 1 { throw StudioError(ShotOptions.wallClockLapse) }
             if let problem = moment.lapse.flatMap(GlyphMoments.lapseProblem) { throw StudioError(problem) }
         } catch let error as StudioError {
             throw refuse(error.message)

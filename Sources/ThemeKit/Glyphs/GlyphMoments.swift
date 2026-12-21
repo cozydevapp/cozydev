@@ -149,7 +149,8 @@ public enum GlyphMoments {
         return numbers
     }
 
-    /// Why a lapse cannot be run, as the flag's refusal says it; nil for one from 1 to 86 400 (R18).
+    /// Why a lapse cannot be run, as the flag's refusal says it; nil for one from 1 to 86 400 (R18). A run takes 1,
+    /// its wall clock's pace; a lapse a person gives is refused at 1 where it is given (`ShotOptions.wallClockLapse`).
     static func lapseProblem(_ lapse: Double) -> String? {
         guard !ShotOptions.lapses.contains(lapse) else { return nil }
         return "lapse: \(Moments.plain(lapse)) is not the world's seconds a scene second, from 1 to "
@@ -191,6 +192,7 @@ public enum GlyphMoments {
         if let speed = moment.speed, !agent { _ = word("speed \(Moments.plain(speed))") }
         if let motion = moment.motion { _ = word("motion \(motion)") }
         if let lapse = moment.lapse {
+            if lapse == 1 { found.append(ShotOptions.wallClockLapse) }
             if let problem = lapseProblem(lapse) { found.append(problem) }
             if agent { found.append("lapse: an agent's moment is played on the wall clock, which has no lapse") }
         }
@@ -579,11 +581,19 @@ final class GlyphMomentRun {
         var real = StudioRun.wallStart
         var engine: TimeInterval = 0
         var moment: RemoteMoment { RemoteMoment(real: real, live: real, engine: engine) }
+        /// The satellites' elements the world has: the studio's when the moment sees them, else none.
+        var satellites: [Satellite: OrbitElements] = [:]
         var day: Date { overrides.clock.date(real: real, live: real) }
-        var inputs: WorldInputs { overrides.inputs(over: WorldInputs(), day: day) }
+        var inputs: WorldInputs {
+            var feed = WorldInputs()
+            feed.satellites = satellites
+            return overrides.inputs(over: feed, day: day)
+        }
     }
 
     let scene: GlyphScene
+    /// The world's seconds a scene second the run plays, 1 when it has no lapse.
+    let lapse: Double
     let width: Int, height: Int
     let textRight: Double?
     /// Whether the window is a terminal's or the panel's, in a strip: as given (a staged window's kind), else by
@@ -630,6 +640,9 @@ final class GlyphMomentRun {
             let speed = plumbing.overrides.clock.speed
             plumbing.overrides.clock.set(speed: speed * lapse, real: plumbing.real, live: plumbing.real)
         }
+        self.lapse = lapse
+        // A moment that sees the satellites has the studio's elements in its world, as a shot with --iss has them.
+        if moment.iss == true { plumbing.satellites = ShotOptions.satelliteElements }
         self.plumbing = plumbing
         steps = moment.steps ?? []
         for (i, step) in steps.enumerated() where (step.at == nil) == (step.when == nil) {

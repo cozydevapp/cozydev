@@ -16,6 +16,10 @@ public struct Moment: Codable, Equatable {
     /// A glyph theme's time-lapse, the world's seconds a scene second (`ShotOptions.lapse`), which `look`, `clip` and a
     /// job take and a `--lapse` given stands over; `stage` refuses it, as the app plays its own clock.
     public var lapse: Double?
+    /// Whether a glyph theme's world has the satellites, the studio's elements for the station, Hubble and Tiangong
+    /// (`ShotOptions.satelliteElements`), as a shot with `--iss` has them; without it the world has none. A format-1
+    /// moment refuses it.
+    public var iss: Bool?
     /// "full", "light" or "still".
     public var motion: String?
     /// "960x600" or "full".
@@ -47,7 +51,7 @@ public struct Moment: Codable, Equatable {
 
     public init(
         name: String, about: String? = nil, at: String? = nil, weather: String? = nil, place: String? = nil,
-        speed: Double? = nil, lapse: Double? = nil, motion: String? = nil, sizes: [String]? = nil, textRight: TextRight? = nil,
+        speed: Double? = nil, lapse: Double? = nil, iss: Bool? = nil, motion: String? = nil, sizes: [String]? = nil, textRight: TextRight? = nil,
         form: GlyphForm? = nil, start: Start? = nil, steps: [Step]? = nil, watch: Watch? = nil, watches: [Watch]? = nil,
         expect: [Expectation]? = nil, reads: [String]? = nil, sets: [String]? = nil, siblings: [String]? = nil,
         agent: [AgentStep]? = nil, hours: String? = nil, pending: String? = nil
@@ -59,6 +63,7 @@ public struct Moment: Codable, Equatable {
         self.place = place
         self.speed = speed
         self.lapse = lapse
+        self.iss = iss
         self.motion = motion
         self.sizes = sizes
         self.textRight = textRight
@@ -78,7 +83,7 @@ public struct Moment: Codable, Equatable {
 
     /// Every field of a moment, which is all `moments.json` may hold in one.
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case name, about, at, weather, place, speed, lapse, motion, sizes, textRight, form, start, steps, watch, watches, expect
+        case name, about, at, weather, place, speed, lapse, iss, motion, sizes, textRight, form, start, steps, watch, watches, expect
         case reads, sets, siblings, agent, hours, pending
     }
 
@@ -137,6 +142,7 @@ public struct Moment: Codable, Equatable {
         place = try c.decodeIfPresent(String.self, forKey: .place)
         speed = try c.decodeIfPresent(Double.self, forKey: .speed)
         lapse = try c.decodeIfPresent(Double.self, forKey: .lapse)
+        iss = try c.decodeIfPresent(Bool.self, forKey: .iss)
         motion = try c.decodeIfPresent(String.self, forKey: .motion)
         sizes = try c.decodeIfPresent([String].self, forKey: .sizes)
         textRight = try c.decodeIfPresent(TextRight.self, forKey: .textRight)

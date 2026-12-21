@@ -159,7 +159,7 @@ public final class MCPServer {
     static let formatOneSize = string("The window in points like 960x600 (at most 3840x2160), or full (the built-in screen, with the terminal's text); by default the moment's own or 960x600")
     static let form = string("A glyph theme's form to draw, strip or screen; by default the moment's own, else the form the window shows (a window with text and the panel the strip, any other the screen); one the theme lacks is refused, naming the forms it has")
     static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text; by default the moment's own, else the app's edge for a terminal's size (720 at 960x600) and none for full and the shapes outside the terminal")
-    static let lapse = number("A glyph theme's time-lapse: the world's seconds a scene second, 1 to 86400 (a day in twenty seconds is 4320, a month in a minute 43200), the scene's own loops and clips keeping their pace; by default the moment's own lapse, else none")
+    static let lapse = number("A glyph theme's time-lapse: the world's seconds a scene second, above 1 and up to 86400 (a day in twenty seconds is 4320, a month in a minute 43200), the scene's own loops and clips keeping their pace; by default the moment's own lapse, else none")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
     static let fresh = flag("A glyph theme's runs made anew, none fetched from the run cache, and kept there again: for a bake whose cost is measured, or one to check the cache against")
     static let valuesObject: [String: Any] = [

@@ -105,10 +105,12 @@ public enum GlyphStudio {
             + "; " + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options)
     }
 
-    /// "pinned number:worked=300, fired:visit@1; ", or nothing when the moment pinned nothing.
+    /// "lapse 4320; pinned number:worked=300, fired:visit@1; ": the run's lapse when it has one, then what the moment
+    /// pinned; nothing when it has neither.
     static func pinnedText(_ run: GlyphMomentRun) -> String {
         let pinned = GlyphMoments.pinned(run)
-        return pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; "
+        let lapse = run.lapse == 1 ? "" : "lapse \(Moments.plain(run.lapse)); "
+        return lapse + (pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; ")
     }
 
     /// A `--zoom` as `<x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point), or the refusal that says so.

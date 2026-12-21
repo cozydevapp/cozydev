@@ -79,6 +79,10 @@ public struct ShotOptions: Equatable {
     public var lapse: Double = 1
 
     public static let longest: Double = 3600
+    /// What a lapse of 1 given by a person is refused with, as a flag, a moment's field, a job's or `app start`'s: 1
+    /// is the pace a run without a lapse keeps, so giving it says nothing but looks like a lapse.
+    public static let wallClockLapse = "lapse: 1 is the wall clock's pace; leave the lapse out (an --at alone pins the day)"
+
     /// The lapses a shot, a moment and the developer's app take: from none to a day a second (R18).
     public static let lapses: ClosedRange<Double> = 1...86400
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
@@ -286,6 +290,7 @@ public struct ShotOptions: Equatable {
                 throw ShotOptionsError(
                     "--lapse: \(text) is not the world's seconds a scene second, from 1 to \(Int(lapses.upperBound))")
             }
+            if lapse == 1 { throw ShotOptionsError("--" + wallClockLapse) }
             options.lapse = lapse
         }
         options.everyday = switches.contains("--everyday")

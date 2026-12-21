@@ -81,6 +81,7 @@ public enum AppCommands {
         if let at, ISO8601DateFormatter().date(from: at) == nil {
             throw StudioError("app start: --at \(Printable.quoted(at)) is not an ISO 8601 moment like 2026-12-21T00:00:00Z")
         }
+        if lapse == 1 { throw StudioError("app start: " + ShotOptions.wallClockLapse) }
         if let lapse, !SceneClockPin.lapses.contains(lapse) {
             throw StudioError(
                 "app start: --lapse \(Moments.plain(lapse)) is not the world's seconds a wall second, from 1 to "

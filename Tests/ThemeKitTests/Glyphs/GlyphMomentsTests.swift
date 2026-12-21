@@ -365,6 +365,56 @@ import Testing
         #expect(GlyphShotTests.apart(given.0, given.1) < 0.1, "\(given)")
     }
 
+    /// A moment that sees the satellites has the station where the world puts it: its subpoint is the one a shot with
+    /// --iss gives at the same moment. A moment without them has no station. The day is the studio's elements' own
+    /// (`ShotOptions.issElements`, 2026-10-24), which `ISSOrbit` takes for three days either side.
+    @Test func aMomentWithTheStationSeesItWhereTheWorldPutsIt() throws {
+        var moment = Moment(name: "station", at: "2026-10-24T13:00", iss: true)
+        func state(_ moment: Moment) throws -> [String] {
+            let run = try GlyphMomentRun(moment: moment, theme: Self.theme, forms: [.strip])
+            try run.advance(to: 0)
+            return try #require(run.samples.last).state
+        }
+        var options = try ShotOptions.parse(["--iss", "--at", "2026-10-24T13:00", "--size", "200x200"])
+        options.seconds = 0
+        let shot = try GlyphShotRun(theme: Self.theme, options: options, signalsAt: 0)
+        let frame = shot.frame(0)
+        _ = shot.scene.revision(layer: 0, frame: frame)
+        let world = shot.scene.state(view: GlyphShotRun.view, frame: frame)
+        let seen = try state(moment)
+        for name in ["issLatitude", "issLongitude"] {
+            let put = try GlyphShotTests.number(name, in: world)
+            #expect(put != 0, "\(name) in the shot: \(put)")
+            #expect(abs(try GlyphShotTests.number(name, in: seen) - put) < 0.001, "\(name): \(seen)")
+        }
+        moment.iss = nil
+        let unseen = try state(moment)
+        for name in ["issLatitude", "issLongitude"] {
+            #expect(try GlyphShotTests.number(name, in: unseen) == 0, "\(name): \(unseen)")
+        }
+    }
+
+    /// A lapse is said in the line look and clip write, whether the moment's own or one given over it, so a picture of
+    /// a lapsed day is never read as a still one; on the fixture `tiny`.
+    @Test func lookAndClipSayTheLapse() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-lapse-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("moments.json")
+        try Data(#"{"moments": [{"name": "day", "at": "2026-12-21T17:30", "lapse": 4320, "watch": {"from": 0, "to": 1}}]}"#.utf8)
+            .write(to: file)
+        let look = try GlyphStudio.look(
+            folder: Self.tiny, moment: "day", moments: file, tick: 12, out: folder.appendingPathComponent("look"))
+        #expect(look.text.contains("lapse 4320"), "\(look.text)")
+        let clip = try GlyphStudio.clip(
+            folder: Self.tiny, moment: "day", moments: file, out: folder.appendingPathComponent("clip"))
+        #expect(clip.text.contains("lapse 4320"), "\(clip.text)")
+        let given = try GlyphStudio.look(
+            folder: Self.tiny, moment: "day", moments: file, tick: 12, lapse: 43200,
+            out: folder.appendingPathComponent("given"))
+        #expect(given.text.contains("lapse 43200"), "\(given.text)")
+    }
+
     @Test func anAgentsMomentIsStagedOnlyWithAnApp() throws {
         let app = GlyphApp()
         let error = #expect(throws: StageError.self) {

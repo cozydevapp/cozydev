@@ -383,13 +383,12 @@ import Testing
         #expect(zip(seasons, seasons.dropFirst()).contains { $0 > 359 && $1 < 1 }, "\(seasons)")
     }
 
-    /// A lapse outside 1 to 86 400, or no number, is refused naming the flag; a moment's is refused naming its field.
+    /// A lapse outside 1 to 86 400, or no number, is refused naming the flag (1 itself: `aLapseOfOneIsRefusedWhereverALapseIsTaken`); a moment's is refused naming its field.
     @Test func aLapseOutsideItsSpanIsRefusedByName() throws {
         for text in ["0", "86401", "abc"] {
             let error = #expect(throws: ShotOptionsError.self, "\(text)") { try ShotOptions.parse(["--lapse", text]) }
             #expect(error?.message.hasPrefix("--lapse: \(text)") == true, "\(String(describing: error))")
         }
-        #expect(try ShotOptions.parse(["--lapse", "1"]).lapse == 1)
         #expect(try ShotOptions.parse(["--lapse", "86400"]).lapse == 86400)
         let theme = try GlyphBake.theme(folder: Self.tiny, loopTicks: 0...0)
         for lapse in [0, 86401] as [Double] {
