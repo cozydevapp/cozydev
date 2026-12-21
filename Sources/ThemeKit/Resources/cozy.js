@@ -2874,11 +2874,12 @@
     "hubbleLongitude", "tiangongLatitude", "tiangongLongitude", "mercuryLatitude", "mercuryLongitude", "venusLatitude",
     "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude", "saturnLatitude",
     "saturnLongitude"];
-  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
+  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "meteorBelow", "newDay", "interrupted",
+    "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
-    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
-    "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps", "iss", "hubble",
-    "tiangong"];
+    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "meteorBelow", "commits",
+    "failed", "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps", "iss",
+    "hubble", "tiangong"];
   const GLYPH_EVENT_EVERY = [30, 86400];
   const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row",
     "turn", "tilt", "lightElevation"];
@@ -3614,9 +3615,9 @@
         when(...given) { set("when", atoms(given, owner + ".when"), "when"); return handle; },
         enter(clip) { set("enter", name(clip, owner + ".enter", "a clip's name"), "enter"); return handle; },
         exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
-        // The event a clip plays on (R23): one the engine gives (commit, tenth, welcome, typed, meteor, newDay) or one
-        // of the theme's own (g.event), held in g.doc(). With {finishes: true} a clip begins only while its when holds
-        // and then plays to its end though the when stops holding.
+        // The event a clip plays on (R23): one the engine gives (commit, tenth, welcome, typed, meteor, meteorBelow,
+        // newDay) or one of the theme's own (g.event), held in g.doc(). With {finishes: true} a clip begins only while
+        // its when holds and then plays to its end though the when stops holding.
         on(event, options) {
           const at = owner + ".on";
           set("on", name(event, at, "an event"), "on");

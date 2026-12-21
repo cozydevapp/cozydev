@@ -102,6 +102,39 @@ private func clearRate(at date: Date, nightness: Double = 1, moonlight: Double =
         #expect((30...90).contains(meteors.count), "\(meteors.count)")
     }
 
+    /// Seen from above, a shower at its maximum gives the theme its whole ZHR times the share of the sky it sees,
+    /// whatever the night or the radiant's height at any place, and the sporadic floor on top.
+    @Test func atAShowersPeakTheRateIsAtLeastItsZHRTimesTheShare() {
+        let perseids = shower("Perseids")
+        let rate = Meteors.rateBelow(at: Meteors.peak(of: perseids, year: 2026), sky: 0.25)
+        #expect(rate >= perseids.zhr * 0.25, "\(rate)")
+    }
+
+    /// Far from every shower's maximum only the sporadic meteors fall from above, thinned by the theme's share:
+    /// at the start of March, seeing half the sky, three an hour.
+    @Test func farFromEveryShowerItIsTheSporadicFloorTimesTheShare() {
+        #expect(Meteors.rateBelow(at: utc("2026-03-01T00:00:00Z"), sky: 0.5) == 3)
+    }
+
+    /// The meteors seen from above are the date's too: asked each second of an hour at the Perseids' peak, the same
+    /// moments come on a second asking, some come, and each lies within the last forty seconds of its asking.
+    @Test func theSameDateGivesTheSameFalls() {
+        let start = Meteors.peak(of: shower("Perseids"), year: 2026)
+        func ask() -> [Date?] {
+            (0..<3600).map {
+                Meteors.latest(at: start.addingTimeInterval(Double($0)), within: 40) { Meteors.rateBelow(at: $0, sky: 1) }
+            }
+        }
+        let first = ask()
+        #expect(first == ask())
+        #expect(!first.compactMap { $0 }.isEmpty)
+        for (second, moment) in first.enumerated() {
+            guard let moment else { continue }
+            let asked = start.addingTimeInterval(Double(second))
+            #expect(moment <= asked && asked.timeIntervalSince(moment) <= 40, "at \(second): \(moment)")
+        }
+    }
+
     /// A theme's own event comes once in each of its slots, at a moment the date and its name settle: asked each
     /// second of an hour, an event every 240 s gives one stamp a slot, the same on a second asking and none after its
     /// asking; an event of another name comes at other moments.

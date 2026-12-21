@@ -123,6 +123,23 @@ import Testing
         #expect(meteors(sky: 0).isEmpty)
     }
 
+    /// A globe seen from space sees the showers whatever the hour and the weather at the place: at Stockholm's noon on
+    /// the Perseids' peak under a full cover, `meteorBelow` falls within ten minutes and the place's own `meteor` never.
+    @Test func meteorsFromAboveFallAtNoonUnderCloud() {
+        let noon = ISO8601DateFormatter().date(from: "2026-08-13T10:50:00Z")!
+        var day = world(sky: .cloudy)
+        day.nightness = 0
+        day.cover = 1
+        func stamps(_ name: String) -> Set<Date> {
+            Set((0..<600).compactMap { s in
+                let date = noon.addingTimeInterval(Double(s))
+                return GlyphConditions(world: day, signals: SceneSignals(), at: date, sky: 1).stamp(named: name)
+            })
+        }
+        #expect(!stamps("meteorBelow").isEmpty)
+        #expect(stamps("meteor").isEmpty)
+    }
+
     /// A failed turn is a finish too: a theme without the word `failed` shows it as one, and a theme that draws the
     /// failure itself keeps its calm finish to `done,!failed`.
     @Test func aFailureIsDoneTooSoAThemeWithoutTheWordShowsItAsAFinish() {

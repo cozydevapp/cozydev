@@ -62,6 +62,20 @@ import Testing
         #expect(tick >= first.tick && tick <= first.tick + 1, "listed at tick \(first.tick), the scene showed it at \(tick)")
     }
 
+    /// The engine's events include the meteors seen from above: a clip may play on `meteorBelow`, and the baked theme
+    /// keeps it as the event the clip plays on.
+    @Test func eventsListsMeteorBelow() throws {
+        let folder = try GlyphToneBakeTests.folder("""
+              g.clip("streak", {seconds: 0.5, every: 4}, (f) => f.put(2, 2, {mark: "dot", ink: white})).on("meteorBelow");
+            """)
+        do {
+            let theme = try GlyphBake.theme(folder: folder.url)
+            #expect(try GlyphToneBakeTests.layer("streak", in: theme).on == "meteorBelow")
+        } catch {
+            Issue.record("refused: \(Bake.messages(for: error, budget: .glyphs).joined(separator: "\n"))")
+        }
+    }
+
     /// Fixture: the same theme. A span too short to hold the owl says so by its name, and no hours are refused.
     @Test func aSpanThatHoldsNoSlotSaysSoAndNoHoursIsRefused() throws {
         let folder = try Self.owlFolder()
