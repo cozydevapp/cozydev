@@ -351,6 +351,24 @@ import Testing
         #expect(error?.message.contains("the moment x has no field \"size\"") == true, "\(error?.message ?? "")")
     }
 
+    /// A job with no size of a two-form theme is drawn over the whole screen, as look draws it: its forms are found by
+    /// running the screen form first, so a strip that fails does not send it to the panel (Neon and Codex, 2026-12-21).
+    @Test func anUnsizedJobOfATwoFormThemeIsDrawnOnTheScreenEvenWhenItsStripFails() throws {
+        let folder = try GlyphFormCheckTests.bench([("  // One small disc once round", """
+              if (g.form === "strip") throw new Error("the strip is broken");
+              // One small disc once round
+            """)])
+        let out = Self.out("screen-first")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let job = GlyphJob(
+            name: "noon", moment: .inline(Moment(name: "noon", at: "2026-06-21T13:00", steps: [])), draw: .still(ticks: [0]))
+        let report = try GlyphJobs.run(folder: folder.url, jobs: [job], moments: nil, values: [:], out: out)
+        let result = try #require(report.jobs.first)
+        #expect(result.error == nil, "\(result.error ?? "")")
+        let path = try #require(result.pictures.first { $0.kind == "whole" }?.path, "\(result)")
+        #expect(try Self.width(path) == ShotOptions.fullSize.width)
+    }
+
     @Test func aJobWhoseThemeThrowsSaysTheSandboxsLineNotTheErrorsDump() throws {
         // A bake that throws in the theme's script: every job of its group says what `bake` would, not a Swift dump.
         let folder = try ThemeFolder(

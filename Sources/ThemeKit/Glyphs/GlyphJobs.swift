@@ -248,15 +248,21 @@ public enum GlyphJobs {
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL,
         bake: (URL, [String: String], ClosedRange<Int>, Double, Double?, [GlyphForm]) throws -> GlyphTheme
     ) throws -> Report {
-        // The theme's forms, asked once a set of values and only by a job that gives no size (`plan`). A run that
-        // fails gives none: its group's bake fails the same way, and every job of it says so.
+        // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
+        var seen = Set<String>()
+        for job in jobs where !seen.insert(job.name.lowercased()).inserted {
+            throw StudioError("two jobs are called \(Printable.name(job.name)): a job's name is its folder, and case does not tell two apart")
+        }
+        // The theme's forms, asked once a set of values and only by a job that gives no size (`plan`), the screen form
+        // tried first as look's bake tries it, so a two-form theme is not run in its strip to find its screen. A run
+        // that fails gives none: its group's bake fails the same way, and every job of it says so.
         var declared: [[String: String]: [GlyphForm]] = [:]
         let planned = try jobs.map { job in
             try plan(job, folder: folder, moments: moments, values: values) { merged in
                 if let known = declared[merged] { return known }
                 let forms: [GlyphForm]
                 do {
-                    forms = try GlyphBake.declaring(folder: folder, values: merged, loopTicks: 0...0).forms
+                    forms = try GlyphBake.declaring(folder: folder, values: merged, loopTicks: 0...0, order: [.screen, .strip]).forms
                 } catch let busy as GlyphRunCache.Busy {
                     throw busy
                 } catch {
@@ -265,11 +271,6 @@ public enum GlyphJobs {
                 declared[merged] = forms
                 return forms
             }
-        }
-        // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
-        var seen = Set<String>()
-        for job in jobs where !seen.insert(job.name.lowercased()).inserted {
-            throw StudioError("two jobs are called \(Printable.name(job.name)): a job's name is its folder, and case does not tell two apart")
         }
         var results = Dictionary(uniqueKeysWithValues: jobs.map { ($0.name, JobResult(name: $0.name)) })
         var bakes = 0
