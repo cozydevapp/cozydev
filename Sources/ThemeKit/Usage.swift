@@ -99,7 +99,9 @@ public enum Usage {
                           strip|screen draws that form of the theme, by default the form the window shows (a window with text and the
                           panel the strip's, any other the screen's, each when the theme has it); it takes
                           --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
-                          tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
+                          tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from;
+                          a glyph theme's baked .scene.bin is shot and filmed as its folder is, read from the file in the forms and
+                          densities it holds, without --value (its values are baked in)
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>

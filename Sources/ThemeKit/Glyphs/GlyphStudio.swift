@@ -38,8 +38,8 @@ public enum GlyphStudio {
         FileManager.default.temporaryDirectory.appendingPathComponent("cozydev-theme-\(command)-\(UUID().uuidString)")
     }
 
-    /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, and a
-    /// ruled zoom of `region` (by default the core, or the focus for a screen form drawn without text) at the largest
+    /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, beside it
+    /// whole-lowpass.png (the frame low-passed, to judge tone from), and a ruled zoom of `region` (by default the core, or the focus for a screen form drawn without text) at the largest
     /// whole scale that fits a picture. The rulers count the frame's pixels, two a point. A frame over
     /// `Pictures.longestSide` a side is written at one pixel a point. The window is drawn as the app draws it
     /// (`GlyphShot.window`) in the options' form, else the form it shows (`GlyphShot.baked`), and the text says its
@@ -61,7 +61,7 @@ public enum GlyphStudio {
         let boxes = map ? try GlyphShot.mapped(theme: theme, options: options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: "", landed: landed,
-            map: boxes, out: out)
+            map: boxes, pixelsPerPoint: GlyphShot.pixels(options), out: out)
     }
 
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
@@ -92,7 +92,8 @@ public enum GlyphStudio {
         let boxes = map ? try GlyphShot.mapped(theme: theme, options: run.options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
-            landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, map: boxes, out: out)
+            landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, map: boxes,
+            pixelsPerPoint: GlyphShot.pixels(run.options), out: out)
     }
 
     /// A moment's landed line on the tick its run was last stepped to: what the scene held, what the moment pinned,
@@ -121,13 +122,17 @@ public enum GlyphStudio {
         return zoom
     }
 
+    /// The side in points of the box a look's low-passed frame is blurred over: the coarsest tone cell.
+    static let lowpassPoints = GlyphCaps.tones.max() ?? 4
+
     /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`, with `zoom` a second ruled
     /// zoom (zoom-2.png) of its box at its scale, and with `map` the map (map.png): the whole frame as whole.png has
-    /// it, each layer's box outlined and named over it, halved with the frame when the frame is. Its state names the
-    /// `form` drawn.
+    /// it, each layer's box outlined and named over it, halved with the frame when the frame is. With `pixelsPerPoint`,
+    /// the image's, also whole-lowpass.png: the frame box-blurred over `lowpassPoints`, the size whole.png is, for a
+    /// model to read tone from. Its state names the `form` drawn.
     static func looked(
         _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, form: GlyphForm, moment: String, landed: String,
-        zoom: (rect: PixelRect, scale: Int)? = nil, map: GlyphShot.Mapped? = nil, out: URL
+        zoom: (rect: PixelRect, scale: Int)? = nil, map: GlyphShot.Mapped? = nil, pixelsPerPoint: Int? = nil, out: URL
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let frame = GlyphShot.raster(image)
@@ -151,6 +156,15 @@ public enum GlyphStudio {
         pictures.append(picture(
             "whole.png", "whole", nil, 1,
             "the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"))
+        if let pixelsPerPoint {
+            // The frame low-passed for a model to judge tone from, as 1-pt dither reads to one as false blocks; it
+            // is halved when the whole is, so the two are the same size.
+            let blurred = GlyphShot.raster(image.boxBlurred(points: lowpassPoints, pixelsPerPoint: pixelsPerPoint))
+            try (whole.width == frame.width ? blurred : halved(blurred)).write(out.appendingPathComponent("whole-lowpass.png"))
+            pictures.append(picture(
+                "whole-lowpass.png", "lowpass", nil, 1,
+                "the frame low-passed over \(lowpassPoints) pt, as whole.png is drawn: judge tone from it, not dither"))
+        }
         // A region over what fits at a pixel a pixel (a whole window at full screen) is drawn at half, as the whole is.
         if let scale = try? Pictures.scale(for: rect) {
             let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: rect, scale: scale), rect: rect, scale: scale)
@@ -927,5 +941,45 @@ extension GlyphStudio {
         }
         return StudioOutput(
             text: lines.joined(separator: "\n"), json: try Studio.json(output), pictures: pictures, origin: Origin(scenes: []))
+    }
+}
+
+extension RGBAImage {
+    /// The image low-passed: each pixel, each of its four bytes, the mean of a box `points` × `points` around it at
+    /// `pixelsPerPoint` (a box of an even side reaches one pixel further up and left than down and right), a pixel past
+    /// the edge read as the edge's own. Run a row then a column, the row's sums kept whole, so only the last division
+    /// rounds. A box over 257 pixels a side is held to 257, so a row's sum fits its 16 bits.
+    public func boxBlurred(points: Int, pixelsPerPoint: Int) -> RGBAImage {
+        let n = min(max(points, 1) * max(pixelsPerPoint, 1), 257)
+        guard n > 1, width > 0, height > 0, pixels.count >= width * height * 4 else { return self }
+        let before = n / 2, after = n - n / 2 - 1
+        // A row: each pixel's sum over the box's columns, with the edge's pixel standing for what lies past it.
+        var rows = [UInt16](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            let row = y * width
+            for c in 0..<4 {
+                func at(_ x: Int) -> Int { Int(pixels[4 * (row + min(max(x, 0), width - 1)) + c]) }
+                var sum = 0
+                for x in -before...after { sum += at(x) }
+                for x in 0..<width {
+                    rows[4 * (row + x) + c] = UInt16(sum)
+                    sum += at(x + after + 1) - at(x - before)
+                }
+            }
+        }
+        var out = [UInt8](repeating: 0, count: width * height * 4)
+        let area = n * n
+        for x in 0..<width {
+            for c in 0..<4 {
+                func at(_ y: Int) -> Int { Int(rows[4 * (min(max(y, 0), height - 1) * width + x) + c]) }
+                var sum = 0
+                for y in -before...after { sum += at(y) }
+                for y in 0..<height {
+                    out[4 * (y * width + x) + c] = UInt8((sum + area / 2) / area)
+                    sum += at(y + after + 1) - at(y - before)
+                }
+            }
+        }
+        return RGBAImage(width: width, height: height, pixels: out)
     }
 }

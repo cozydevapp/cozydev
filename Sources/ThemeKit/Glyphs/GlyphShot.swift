@@ -59,6 +59,77 @@ public enum GlyphShot {
         return (frames, said(theme: theme, options: windowed), bakes)
     }
 
+    /// The frames of a baked glyph file over `film` (`cozydev-theme shot <file>.scene.bin --film`), as `film(folder:)`
+    /// films its folder: the window `window` gives from the forms the file holds, the form and density the folder's
+    /// bake would draw it in read from the file (`file(_:options:)`), and one PNG a tick handed to `write`. A file
+    /// carries its values as it was baked. Returns how many frames were written and what it says of how the window is
+    /// drawn.
+    public static func film(
+        file: URL, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm, write: (Int, Data) throws -> Void
+    ) throws -> (frames: Int, said: String) {
+        var options = options
+        options.seconds = film.from
+        let (theme, windowed) = try Self.file(file, options: options)
+        let frames = try filmed(theme: theme, options: windowed, signalsAt: signalsAt, film: film, write: write)
+        return (frames, said(theme: theme, options: windowed))
+    }
+
+    /// The shot of a baked glyph file as a PNG, as `png(folder:)` shoots its folder, and what it says of how it is drawn.
+    public static func png(file: URL, options: ShotOptions, signalsAt: Double = 0) throws -> (png: Data, said: String) {
+        let (theme, options) = try Self.file(file, options: options)
+        let (image, scene, _) = try Shot.withRenderer { renderer in
+            try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
+        }
+        let png = try Shot.encode(
+            try picture(image, text: options.text ? scene.textRim(at: options.at) : nil, options: options))
+        return (png, said(theme: theme, options: options))
+    }
+
+    /// Whether `url` is a glyph file, told by its first bytes (`GlyphFile.isGlyphFile`), as the app tells one.
+    public static func isGlyphFile(_ url: URL) -> Bool {
+        PlainFile.head(url, count: GlyphFile.magic.count, followsLinks: true).map(GlyphFile.isGlyphFile) ?? false
+    }
+
+    /// The theme a baked glyph file holds for a picture of the window, with the options as the window has them. The
+    /// window is `window`'s from the forms the file holds; the form drawn is the options' (refused, naming the file's,
+    /// when it lacks it), else the one the window shows (the strip's in a strip, the screen's over a whole view, each
+    /// when the file has it, else the form it has); the density is the one a bake for that window draws: a screen
+    /// form over the whole view the one that covers it (`GlyphFit.cover`), any other the densest the form lists not
+    /// over the window's desired scale (`GlyphFit.density`), each read from the file at that density
+    /// (`GlyphFile.read`).
+    static func file(_ url: URL, options: ShotOptions) throws -> (theme: GlyphTheme, options: ShotOptions) {
+        let bytes = try PlainFile.read(url, limit: GlyphFile.fileLimit(of: url), followsLinks: true)
+        let several = bytes.starts(with: GlyphFile.formsMagic)
+        let forms = several ? try GlyphFile.forms(of: bytes) : [try GlyphFile.read(bytes, density: 1).canvas.form]
+        let windowed = window(options, forms: forms).options
+        let strip = inStrip(windowed)
+        let form: GlyphForm
+        if let named = options.form {
+            guard forms.contains(named) else {
+                throw StudioError(
+                    "\(url.lastPathComponent) has no \(named.rawValue) form; it has "
+                        + forms.map(\.rawValue).joined(separator: " and "))
+            }
+            form = named
+        } else {
+            let order: [GlyphForm] = strip ? [.strip, .screen] : [.screen, .strip]
+            form = order.first { forms.contains($0) } ?? forms[0]
+        }
+        let part = several ? try GlyphFile.part(bytes, form: form) : bytes
+        let first = try GlyphFile.read(part, density: 1)
+        let density = form == .screen && !strip
+            ? GlyphFit.cover(
+                width: Double(windowed.width), height: Double(windowed.height), canvas: first.canvas,
+                pixelsPerPoint: Double(pixels(windowed))
+            ).density
+            : GlyphFit.density(
+                desired: GlyphFit.desired(
+                    width: Double(windowed.width), height: Double(windowed.height), textRight: windowed.textRight),
+                of: first.canvas.densities)
+        let theme = GlyphFile.same(density, 1) ? first : try GlyphFile.read(part, density: density)
+        return (theme, windowed)
+    }
+
     /// The one loop the film runs: the ticks `film` shows, from one run of a theme already baked for them, each
     /// encoded with the prose test over it when the options ask for text and written before the next is drawn.
     private static func filmed(

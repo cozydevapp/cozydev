@@ -189,6 +189,41 @@ import Testing
         #expect(seen.count > 1)
     }
 
+    /// A baked file is filmed as its folder is: `shot Samples/tree --film` and `shot <its .scene.bin> --film` over the
+    /// same seconds, with no size given, write the same frames byte for byte. The file says its forms, so its window
+    /// is the folder's; the bake goes to a scratch folder, never into the theme's.
+    @Test func aBakedGlyphFileIsFilmedAsItsFolderIs() throws {
+        let tree = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Samples/tree")
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-file-film-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let file = scratch.appendingPathComponent("tree.scene.bin")
+        let cache = scratch.appendingPathComponent("runs", isDirectory: true)
+        let baked = try runTool(["bake", tree.path, "--out", file.path], limit: .seconds(120), cache: cache)
+        #expect(baked.status == 0, "\(baked.stderr)")
+        let film = ["--film", "--from", "0", "--to", "0.5"]
+        let fromFolder = try runTool(
+            ["shot", tree.path] + film + ["--out", scratch.appendingPathComponent("folder").path],
+            limit: .seconds(120), cache: cache)
+        #expect(fromFolder.status == 0, "\(fromFolder.stderr)")
+        let fromFile = try runTool(
+            ["shot", file.path] + film + ["--out", scratch.appendingPathComponent("file").path],
+            limit: .seconds(120), cache: cache)
+        #expect(fromFile.status == 0, "\(fromFile.stderr)")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: scratch.appendingPathComponent("folder").path))?
+            .filter { $0.hasSuffix(".png") }.sorted() ?? []
+        #expect(names.count == 13, "\(names)")
+        let filed = (try? FileManager.default.contentsOfDirectory(atPath: scratch.appendingPathComponent("file").path))?
+            .filter { $0.hasSuffix(".png") }.sorted() ?? []
+        #expect(filed == names)
+        for name in names where filed.contains(name) {
+            let a = try Data(contentsOf: scratch.appendingPathComponent("folder/\(name)"))
+            let b = try Data(contentsOf: scratch.appendingPathComponent("file/\(name)"))
+            #expect(a == b, "\(name)")
+        }
+    }
+
     /// Fixture tiny. A film of `--from 1 --to 2 --every 2` shows the ticks `clip` shows over the same seconds.
     @Test func aFilmInSecondsHasAsManyFramesAsAClipOverTheSameSeconds() throws {
         var given = ["--film", "--from", "1", "--to", "2", "--every", "2", "--out", "x"]

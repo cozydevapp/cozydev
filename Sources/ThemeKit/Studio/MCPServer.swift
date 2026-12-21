@@ -176,7 +176,7 @@ public final class MCPServer {
     static let tools: [Tool] = [
         Tool(
             name: "look",
-            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (for a glyph theme each layer's box, outlined and named). The text is the pictures and the tick's state as JSON.",
+            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (for a glyph theme each layer's box, outlined and named). A glyph theme's look also writes whole-lowpass.png, the frame low-passed over \(GlyphStudio.lowpassPoints) pt: judge tone from it, not from the dither of the whole. The text is the pictures and the tick's state as JSON.",
             properties: [
                 "scene": scene, "moment": momentName, "moments": momentsFile, "size": size, "form": form,
                 "textRight": textRight,

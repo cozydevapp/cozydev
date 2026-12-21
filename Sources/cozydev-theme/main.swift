@@ -239,7 +239,11 @@ case "shot", "sheet":
         do {
             if command == "shot" {
                 // A glyph theme's shot takes --signals-at, the second its signals arrive, beside the shot's flags.
-                let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+                // A glyph theme is its folder, or a file it was baked to, told by the file's first bytes; any other
+                // .scene.bin is a scene's as before.
+                let glyphFile = !GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
+                    && GlyphShot.isGlyphFile(URL(fileURLWithPath: scene))
+                let glyphs = glyphFile || GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
                 var signalsAt = 0.0
                 if glyphs, let at = rest.firstIndex(of: "--signals-at") {
                     guard at + 1 < rest.count, let value = Double(rest[at + 1]), value.isFinite, value >= 0 else {
@@ -252,6 +256,7 @@ case "shot", "sheet":
                 var values: [String: String] = [:]
                 while let at = rest.firstIndex(of: "--value") {
                     guard glyphs else { fail("shot: --value is a glyph theme's; bake a scene's folder with it first", code: 2) }
+                    guard !glyphFile else { fail("shot: --value is baked into a file; bake its folder with the value", code: 2) }
                     guard at + 1 < rest.count, !rest[at + 1].hasPrefix("--") else { fail("shot: --value takes a value", code: 2) }
                     addValue(rest[at + 1], to: &values, "--value", "shot")
                     rest.removeSubrange(at...(at + 1))
@@ -266,6 +271,15 @@ case "shot", "sheet":
                 if let film {
                     // One bake for the whole film, said once with how the window is drawn.
                     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+                    if glyphFile {
+                        // A baked file is read, not baked: its frames are drawn from the forms and densities it holds.
+                        let filmed = try GlyphShot.film(
+                            file: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film
+                        ) { tick, png in try png.write(to: out.appendingPathComponent("tick-\(tick).png"), options: .atomic) }
+                        let frames = "\(filmed.frames) frame\(filmed.frames == 1 ? "" : "s")"
+                        print("shot: wrote \(frames) in \(out.path) (\(filmed.said); read from the file)")
+                        exit(0)
+                    }
                     let filmed = try GlyphShot.film(
                         folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, film: film, values: values
                     ) { tick, png in try png.write(to: out.appendingPathComponent("tick-\(tick).png"), options: .atomic) }
@@ -276,7 +290,9 @@ case "shot", "sheet":
                     exit(0)
                 }
                 // A glyph theme's shot says how its window is drawn: its scale, its density and its text's edge.
-                let (png, said) = glyphs
+                let (png, said) = glyphFile
+                    ? try GlyphShot.png(file: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt)
+                    : glyphs
                     ? try GlyphShot.png(
                         folder: URL(fileURLWithPath: scene), options: options, signalsAt: signalsAt, values: values)
                     : (try Shot.png(scene: URL(fileURLWithPath: scene), options: options), nil)
