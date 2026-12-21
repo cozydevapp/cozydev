@@ -713,4 +713,32 @@ import Testing
         let starved = (1...12).map { line(Double($0) + 0.16, window: 2, frames: 0) }
         #expect(AppGates.summarize(stats: (drawn + starved).joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
     }
+
+    /// A second in which some due tick changed and still no frame came is not rest: it stays moving, and a window
+    /// of such seconds is one that drew nothing (a starved renderer is never hidden by a resting scene).
+    @Test func aSecondThatChangedAndDrewNothingIsStillToldAsStarved() throws {
+        var stats = SceneStats(window: 1)
+        let lines = (1...12).map { second -> String in
+            for _ in 0..<20 { stats.rested() }
+            for _ in 0..<4 { stats.changed() }
+            return stats.close(at: Double(second) + 0.16, motion: "moving", level: "full")
+        }
+        for line in lines {
+            let json = try #require(try JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            #expect(json["motion"] as? String == "moving", "\(line)")
+        }
+        #expect(AppGates.summarize(stats: lines.joined(separator: "\n"), from: 3, seconds: 8).why == [AppGates.drewNothing])
+    }
+
+    /// A scene that rests by choice most of its window still counts: no reason to throw it out, and a median.
+    @Test func aRestingSceneGetsAMedian() {
+        func line(_ t: Double, _ frames: Int, _ motion: String) -> String {
+            "{\"t\":\(t),\"window\":1,\"frames\":\(frames),\"gpu_ms\":\(Double(frames) * 0.4),\"motion\":\"\(motion)\",\"level\":\"full\"}"
+        }
+        var lines = (0..<11).map { line(Double($0) + 0.5, 0, "resting") }
+        lines[5] = line(5.5, 24, "moving")
+        let summary = AppGates.summarize(stats: lines.joined(separator: "\n"), from: 0, seconds: 11)
+        #expect(summary.why.isEmpty)
+        #expect(summary.gpu != nil)
+    }
 }

@@ -142,4 +142,25 @@ import Testing
         let plain = try fields(stats.close(at: 2, motion: "moving", level: "full"))
         #expect(!plain.keys.contains { $0.hasSuffix("_ms") && !$0.hasPrefix("gpu") && !$0.hasPrefix("present") }, "\(plain)")
     }
+
+    /// A scene whose every due tick found its revisions as they stood drew nothing because nothing changed: the
+    /// second is told as resting, so a gate tells it from a starved one. A second with a frame stays as given.
+    @Test func aSecondThatRestedByChoiceIsToldAsResting() throws {
+        var stats = SceneStats(window: 1)
+        for _ in 0..<24 { stats.rested() }
+        #expect(try fields(stats.close(at: 1, motion: "moving", level: "full"))["motion"] as? String == "resting")
+        for _ in 0..<24 { stats.rested() }
+        #expect(try fields(stats.close(at: 2, motion: "moving-light", level: "full"))["motion"] as? String == "resting")
+
+        // Rested ticks are the second's own: the next second, with none, keeps its motion.
+        #expect(try fields(stats.close(at: 3, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        for _ in 0..<23 { stats.rested() }
+        stats.frame(gpuMs: 0.5)
+        #expect(try fields(stats.close(at: 4, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        // A scene held still is told as still, whatever its ticks found.
+        stats.rested()
+        #expect(try fields(stats.close(at: 5, motion: "still", level: "full"))["motion"] as? String == "still")
+    }
 }

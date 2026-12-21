@@ -878,8 +878,10 @@ public enum AppGates {
         var gpu: [Double] = [], frames: [Double] = []
         var still = false
         // Each window's seconds the scene moved and drew no frame: a few are frames skipped as the same as the last, most of the
-        // window a starved renderer or a scene that drew nothing, which no stats line tells apart. The saver's alarm
-        // may go without a frame as it is meant to, and is not counted.
+        // window a starved renderer or a scene that drew nothing. A second the scene rested by choice (every due tick found
+        // its revisions as they stood) is written `resting` and is neither still nor frameless, so a resting scene gets a
+        // median; a `moving` second without a frame is one the stats could not prove at rest. The saver's alarm may go
+        // without a frame as it is meant to, and is not counted.
         var frameless: [Int: Int] = [:]
         // Each window's lines: a scene writes none while its window is hidden.
         var lines: [Int: Int] = [:]

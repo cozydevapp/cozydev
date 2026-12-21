@@ -20,6 +20,10 @@ public struct SceneStats {
     private var carried: TimeInterval?
     /// The second's timed passes, given by `timed`.
     private var passes: [Pass] = []
+    /// The second's ticks that looked at due layers: those whose revisions all stood, and those that changed or
+    /// were turned away while a frame was in the air.
+    private var restedTicks = 0
+    private var changedTicks = 0
 
     public init(window: Int) {
         self.window = window
@@ -50,6 +54,12 @@ public struct SceneStats {
         gpuMaxMs = max(gpuMaxMs, gpuMs)
     }
 
+    /// A tick that looked at its due layers and found every revision as it stood: the scene rested by choice.
+    public mutating func rested() { restedTicks += 1 }
+
+    /// A tick whose due layers changed, or that was turned away while a frame was in the air.
+    public mutating func changed() { changedTicks += 1 }
+
     /// A drawable's presentedTime; 0 counts as dropped.
     public mutating func presented(at t: TimeInterval) {
         if t == 0 {
@@ -59,8 +69,12 @@ public struct SceneStats {
         }
     }
 
-    /// The JSON line for the second that ended at t, and a fresh second.
-    public mutating func close(at t: TimeInterval, motion: String, level: String) -> String {
+    /// The JSON line for the second that ended at t, and a fresh second. A moving second is told as `resting` only
+    /// when it is proven: it drew no frame, and every tick that looked at its due layers found their revisions as
+    /// they stood (a tick turned away while a frame was in the air counts as changed). A second with no such tick,
+    /// or with one that changed, keeps the motion given, so a starved scene is never told as resting.
+    public mutating func close(at t: TimeInterval, motion given: String, level: String) -> String {
+        let motion = frames == 0 && restedTicks > 0 && changedTicks == 0 && given.hasPrefix("moving") ? "resting" : given
         // Sorted with the carried time, so a late present never gives a negative interval.
         let times = ((carried.map { [$0] } ?? []) + presents).sorted()
         let intervals = zip(times.dropFirst(), times).map { ($0 - $1) * 1000 }.sorted()
@@ -89,6 +103,8 @@ public struct SceneStats {
         dropped = 0
         presents = []
         passes = []
+        restedTicks = 0
+        changedTicks = 0
         return "{" + fields.map { "\"\($0.0)\":\($0.1)" }.joined(separator: ",") + "}"
     }
 
