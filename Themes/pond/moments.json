@@ -16,7 +16,8 @@
       "name": "asks-in-full-screen",
       "about": "The question at 2 s on a summer noon in full screen, where the pond is drawn in its density 1.5: the lotus lights, and the dragonfly lands on it.",
       "at": "2026-06-21T13:00",
-      "sizes": ["1512x982"],
+      "sizes": ["full"],
+      "textRight": 1000,
       "steps": [{"at": 2, "do": "signal asking"}],
       "watch": {"from": 1.5, "to": 5.5},
       "expect": [

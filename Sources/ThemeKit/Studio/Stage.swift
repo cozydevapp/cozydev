@@ -523,7 +523,7 @@ public enum Stage {
     static let frontWait = 2.0
 
     /// The judged window made ready before the play's first word: brought front when it draws nothing (hidden behind
-    /// another app) or, in `saver`, is held still (behind another app, unless the recipe asks for still), and sized to the moment's size when it has another (a moment of size `full` is not sized). The
+    /// another app) or, in `saver`, is held still (behind another app, unless the recipe asks for still), and sized to the moment's size when it has another (a moment of size `full`, or of a surface's shape, is not sized: staging in the panel is `stage --window panel`). The
     /// words sent, and the window's line from the size the app then names, never from the one asked for. A window
     /// still hidden after `front` (a locked screen, a display asleep) is refused; one the app could not size is said
     /// in the line and played.
@@ -577,7 +577,8 @@ public enum Stage {
         guard let parsed = try? ShotOptions.parse(["--size", wanted]) else {
             throw StageError("sizes: \(Printable.quoted(wanted)) is neither full nor points like 960x600")
         }
-        let full = wanted == "full"
+        // Full and a surface's shape (the panel, a corner, half) are not a terminal's size: the window is left alone.
+        let full = wanted == "full" || ShotOptions.surfaces.contains(wanted)
         var unsized: String?
         if !full, shown.width != parsed.width || shown.height != parsed.height {
             // `size` without a number sizes the lowest-numbered window.
@@ -593,7 +594,7 @@ public enum Stage {
             }
         }
         var line = "window \(judged): \(shown.width) × \(shown.height) pt, the moment's "
-            + (full ? "full" : "\(parsed.width) × \(parsed.height)")
+            + (full ? wanted : "\(parsed.width) × \(parsed.height)")
         if let unsized { line += " (not sized: \(unsized))" }
         return (words, line)
     }

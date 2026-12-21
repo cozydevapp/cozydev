@@ -340,8 +340,9 @@ public enum GlyphMoments {
     /// against the atoms that hold, `shows:<name>` and `playing:<name>`. One finding an expectation not met; a moment
     /// the lint refuses gives its lint lines and is not run.
     public static func run(_ moment: Moment, folder: URL) throws -> [Finding] {
-        // Nothing is drawn, so a loop's frames need no cells: only tick 0's are drawn by the bake.
-        let made = try GlyphBake.declaring(folder: folder, loopTicks: 0...0)
+        // Nothing is drawn, so a loop's frames need no cells: only tick 0's are drawn by the bake. The theme is baked
+        // for the moment's window, so it is played in the form that window shows.
+        let made = try baked(moment, folder: folder, loopTicks: 0...0)
         return try run(moment, theme: made.theme, forms: made.forms)
     }
 
