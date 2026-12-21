@@ -319,6 +319,23 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// One view's cells at one size and fit: the grid, its three textures, and each still layer's plate by stack index.
+    /// The key of the last gather to tone whose command buffer failed, noted from Metal's completion thread and taken
+    /// by the next frame drawn, under a lock.
+    final class FailedGathers: @unchecked Sendable {
+        private let lock = NSLock()
+        private var key: GlyphToneGather.Key?
+
+        func note(_ key: GlyphToneGather.Key) { lock.withLock { self.key = key } }
+
+        /// The key noted since the last take, if any, and none noted after.
+        func take() -> GlyphToneGather.Key? {
+            lock.withLock {
+                defer { key = nil }
+                return key
+            }
+        }
+    }
+
     private final class CellTextures {
         let width: Int, height: Int, textRight: Double?
         /// The grid they were made for, its fit among it.
@@ -340,6 +357,8 @@ public final class GlyphScene: SceneSelfDrawing {
         /// none, and forgotten in a frame where no cloud in tone shows. New textures, as at a new size or density, hold
         /// none.
         var toneGatherKey: GlyphToneGather.Key?
+        /// The key of a gather whose command buffer failed, noted by its completion handler.
+        let failedGathers = FailedGathers()
         /// Whether what a cell holds stands after the toned image (R8), one texel a cell: made the first frame drawn by
         /// a density whose cells can stand after it.
         var after: MTLTexture?
@@ -1363,6 +1382,11 @@ public final class GlyphScene: SceneSelfDrawing {
             if let first {
                 let key = GlyphToneGather.Key(
                     showing, frame: toneFrame, count: tones.surfaceCount, drawn: tones.drawnSurfaces)
+                // A gather whose buffer failed left its texture holding anything: its key is forgotten before it is
+                // matched, so this frame gathers again instead of laying it.
+                if let failed = textures.failedGathers.take(), failed == textures.toneGatherKey {
+                    textures.toneGatherKey = nil
+                }
                 if textures.toneGatherKey == key {
                     toneGathered = (first, gatherTextures.written)
                 } else if toneGather.encode(
@@ -1374,13 +1398,11 @@ public final class GlyphScene: SceneSelfDrawing {
                     toneGatherEncoded = true
                     toneGathered = (first, gatherTextures.written)
                     textures.toneGatherKey = key
-                    // A buffer that fails leaves the texture holding anything: the key is forgotten then, unless a
-                    // later gather has written its own, so the next frame gathers again instead of laying it.
-                    buffer.addCompletedHandler { [weak textures] buffer in
-                        guard buffer.status != .completed else { return }
-                        DispatchQueue.main.async {
-                            if textures?.toneGatherKey == key { textures?.toneGatherKey = nil }
-                        }
+                    // A buffer that fails is noted on the thread Metal calls back on, and the next frame drawn,
+                    // whichever thread draws it, forgets the key if it is still this one (above).
+                    let failedGathers = textures.failedGathers
+                    buffer.addCompletedHandler { buffer in
+                        if buffer.status != .completed { failedGathers.note(key) }
                     }
                 } else {
                     textures.toneGatherKey = nil
