@@ -100,7 +100,9 @@ public enum GlyphShot {
     static func file(_ url: URL, options: ShotOptions) throws -> (theme: GlyphTheme, options: ShotOptions) {
         let bytes = try PlainFile.read(url, limit: GlyphFile.fileLimit(of: url), followsLinks: true)
         let several = bytes.starts(with: GlyphFile.formsMagic)
-        let forms = several ? try GlyphFile.forms(of: bytes) : [try GlyphFile.read(bytes, density: 1).canvas.form]
+        // A file of one form is read once at density 1, for its form and then as its first theme.
+        let single = several ? nil : try GlyphFile.read(bytes, density: 1)
+        let forms = try single.map { [$0.canvas.form] } ?? GlyphFile.forms(of: bytes)
         let windowed = window(options, forms: forms).options
         let strip = inStrip(windowed)
         let form: GlyphForm
@@ -116,7 +118,7 @@ public enum GlyphShot {
             form = order.first { forms.contains($0) } ?? forms[0]
         }
         let part = several ? try GlyphFile.part(bytes, form: form) : bytes
-        let first = try GlyphFile.read(part, density: 1)
+        let first = try single ?? GlyphFile.read(part, density: 1)
         let density = form == .screen && !strip
             ? GlyphFit.cover(
                 width: Double(windowed.width), height: Double(windowed.height), canvas: first.canvas,
