@@ -278,36 +278,37 @@ public enum GlyphCaps {
     public static func reach(_ reach: GlyphReach) -> ClosedRange<Double> { reach == .near ? nearReach : wideReach }
 
     /// The most grains a free field may draw: its count, or more when what it follows moves its count (`follows`)
-    /// higher, to its line's highest value (F8). Held to twice a theme's cap, which is past every cap, so no count made
-    /// by hand overflows a sum of them.
-    public static func grains(_ particles: GlyphParticles, follows: [GlyphFollows]) -> Int {
-        let most = Double(2 * grainsATheme)
-        return follows.filter { $0.param == "count" }.reduce(min(max(particles.count, 0), 2 * grainsATheme)) {
+    /// higher, to its line's highest value (F8). Held to twice a theme's cap on a canvas of area factor `area`, which is
+    /// past every cap there, so no count made by hand overflows a sum of them and none is counted short.
+    public static func grains(_ particles: GlyphParticles, follows: [GlyphFollows], area: Double = 1) -> Int {
+        let held = 2 * grainsATheme(area: area), most = Double(held)
+        return follows.filter { $0.param == "count" }.reduce(min(max(particles.count, 0), held)) {
             let top = $1.effective.line.map(\.value).filter(\.isFinite).max() ?? 0
             return max($0, Int(min(max(top, 0), most).rounded(.up)))
         }
     }
 
     /// What a free field's grains may cover a frame, in square points: its most grains, each at every place of its
-    /// tail, at its largest size.
-    public static func grainArea(_ particles: GlyphParticles, follows: [GlyphFollows]) -> Double {
+    /// tail, at its largest size, on a canvas of area factor `area`.
+    public static func grainArea(_ particles: GlyphParticles, follows: [GlyphFollows], area: Double = 1) -> Double {
         guard let free = particles.free else { return 0 }
         let tail = min(max(particles.tail ?? 1, 1), Self.tail)
-        return Double(grains(particles, follows: follows)) * Double(tail) * free.size * free.size
+        return Double(grains(particles, follows: follows, area: area)) * Double(tail) * free.size * free.size
     }
 
     /// What a theme's free marks and grains may cover a frame, in square points: each free layer's largest summed area
     /// of a frame and each free field's `grainArea`, added up, a group's largest member's alone (R16). A frame reaching
     /// past its layer's records counts only those it holds.
     public static func freeArea(of theme: GlyphTheme) -> Double {
-        largest(theme.places) { i in freeArea(of: theme.stack[i], form: theme.canvas.form) }
+        let area = area(of: theme.canvas)
+        return largest(theme.places) { i in freeArea(of: theme.stack[i], form: theme.canvas.form, area: area) }
     }
 
     /// What one entry's free marks or grains may cover a frame in `form`, whose records a free mark takes; nothing for
     /// an entry that draws neither.
-    static func freeArea(of entry: GlyphEntry, form: GlyphForm) -> Double {
+    static func freeArea(of entry: GlyphEntry, form: GlyphForm, area: Double = 1) -> Double {
         switch entry {
-        case .field(_, .particles(let particles), _, let follows): return grainArea(particles, follows: follows)
+        case .field(_, .particles(let particles), _, let follows): return grainArea(particles, follows: follows, area: area)
         case .field: return 0
         case .layer(let layer):
             guard layer.free else { return 0 }
@@ -392,7 +393,7 @@ public enum GlyphCaps {
             case .waves(let waves): see("waves in a field", waves.waves.count, name)
             case .tone(let tone): see("steps in a ramp", tone.toned?.steps.count ?? tone.ramp.count, name)
             case .particles(let particles) where particles.free != nil:
-                let count = grains(particles, follows: follows)
+                let count = grains(particles, follows: follows, area: area)
                 see("free grains in a field", count, name)
                 freeGrains += count
             case .particles(let particles): see("particles in a field", particles.count, name)

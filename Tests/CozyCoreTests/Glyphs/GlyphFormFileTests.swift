@@ -338,6 +338,23 @@ import Testing
         #expect(line?.contains("over the 63281 of the cap on tone cells a frame") == true, "\(line ?? "")")
     }
 
+    @Test func aLargeScreensFreeFieldsAreCountedWholeAgainstItsGrains() throws {
+        // A screen of 768 × 512 cells has the area factor 6: a field may hold 24 576 grains and the theme 49 152.
+        // Three full fields hold 73 728 together, which the engine would draw, so the theme is refused.
+        let field = GlyphCaps.grains(area: 6)
+        func motes(_ name: String) -> GlyphEntry {
+            .field(name: name, .particles(GlyphParticles(
+                count: field, area: nil, velocity: [0, 1], spread: 0, life: 2, mark: .dot, size: 63, ink: 1,
+                over: false, free: .init(size: 0.25))), when: [], follows: [])
+        }
+        var theme = Self.screen(columns: 768, rows: 512)
+        theme.stack += [motes("a"), motes("b")]
+        #expect(back(theme) == "the same")
+        theme.stack.append(motes("c"))
+        let line = refusal(theme)
+        #expect(line?.contains("hold \(3 * field) grains") == true, "\(line ?? "")")
+    }
+
     @Test(arguments: [(769, 512), (768, 513)])
     func aScreenCanvasOverItsCapIsRefused(_ columns: Int, _ rows: Int) throws {
         let line = refusal(Self.screen(columns: columns, rows: rows))

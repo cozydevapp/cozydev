@@ -1374,6 +1374,14 @@ public final class GlyphScene: SceneSelfDrawing {
                     toneGatherEncoded = true
                     toneGathered = (first, gatherTextures.written)
                     textures.toneGatherKey = key
+                    // A buffer that fails leaves the texture holding anything: the key is forgotten then, unless a
+                    // later gather has written its own, so the next frame gathers again instead of laying it.
+                    buffer.addCompletedHandler { [weak textures] buffer in
+                        guard buffer.status != .completed else { return }
+                        DispatchQueue.main.async {
+                            if textures?.toneGatherKey == key { textures?.toneGatherKey = nil }
+                        }
+                    }
                 } else {
                     textures.toneGatherKey = nil
                 }

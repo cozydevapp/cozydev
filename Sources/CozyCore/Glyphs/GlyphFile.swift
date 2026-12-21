@@ -713,8 +713,8 @@ public enum GlyphFile {
                             try within(glow.strength, GlyphCaps.emitStrength, "\(at): glow strength")
                             try glows(glow.reach, "\(at): glow")
                         }
-                        grains += GlyphCaps.grains(particles, follows: follows)
-                        here.freeArea += GlyphCaps.grainArea(particles, follows: follows)
+                        grains += GlyphCaps.grains(particles, follows: follows, area: area)
+                        here.freeArea += GlyphCaps.grainArea(particles, follows: follows, area: area)
                     } else {
                         try within(
                             Double(particles.count), 0...Double(GlyphCaps.particles(at: 1, area: area)), "\(at): count")

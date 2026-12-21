@@ -52,9 +52,12 @@ final class WorldFeed: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         // A given weather is fresh at the scene's pinned moment when one is set, as the remote's is at the scene's
-        // day: stamped by the wall clock, a pinned evening more than 6 h after the launch would show no weather.
+        // day: stamped by the wall clock, a pinned evening more than 6 h after the launch would show no weather. A
+        // pinned date run on at a lapse stamps it at the day the scene has reached, so it does not go stale in seconds.
+        let now = Date()
         return cache.inputs(place: currentChoice.place).overridden(
-            weather: Debug.weatherOverride, kp: Debug.kpOverride, freshAt: Debug.pinnedDate ?? Date())
+            weather: Debug.weatherOverride, kp: Debug.kpOverride,
+            freshAt: Debug.pin.moment(now: now, calendar: .current, since: Debug.pinMade) ?? now)
     }
 
     /// The place the sun, the sky and the weather are seen from now, and where it came from.
