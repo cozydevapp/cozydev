@@ -31,4 +31,33 @@ private let utc: Calendar = {
         let hourOnly = SceneClockPin(environment: ["COZYDEV_SCENE_DATE": "x", "COZYDEV_SCENE_HOUR": "13"])
         #expect(hourOnly.moment(now: Date(timeIntervalSince1970: 1_797_156_000), calendar: utc) == Date(timeIntervalSince1970: 1_797_166_800))
     }
+
+    /// With the developer's switch, a pinned date runs at its lapse from the moment the pin was made: 4 320 world
+    /// seconds a wall second take noon to 13:12 in one second.
+    @Test func aPinnedDayRunsAtItsLapse() {
+        let pin = SceneClockPin(environment: [
+            "COZYDEV_DEV": "1", "COZYDEV_SCENE_DATE": "2026-12-21T12:00:00Z", "COZYDEV_SCENE_LAPSE": "4320",
+        ])
+        #expect(pin.lapse == 4320)
+        let made = Date(timeIntervalSince1970: 1_000)
+        let noon = Date(timeIntervalSince1970: 1_797_854_400)
+        #expect(pin.moment(now: made, calendar: utc, since: made) == noon)
+        #expect(pin.moment(now: made.addingTimeInterval(1), calendar: utc, since: made) == noon.addingTimeInterval(72 * 60))
+    }
+
+    /// A lapse is read only with the developer's switch and a pinned date: without the date, or without the switch,
+    /// the pinned moment stands as before.
+    @Test func aLapseWithoutThePinIsNotRead() {
+        let made = Date(timeIntervalSince1970: 1_000), later = made.addingTimeInterval(1)
+        let hourOnly = SceneClockPin(environment: ["COZYDEV_DEV": "1", "COZYDEV_SCENE_HOUR": "12", "COZYDEV_SCENE_LAPSE": "4320"])
+        #expect(hourOnly.lapse == 1)
+        #expect(hourOnly.moment(now: later, calendar: utc, since: made) == hourOnly.moment(now: later, calendar: utc))
+        let released = SceneClockPin(environment: ["COZYDEV_SCENE_DATE": "2026-12-21T12:00:00Z", "COZYDEV_SCENE_LAPSE": "4320"])
+        #expect(released.lapse == 1)
+        #expect(released.moment(now: later, calendar: utc, since: made) == Date(timeIntervalSince1970: 1_797_854_400))
+        let outside = SceneClockPin(environment: [
+            "COZYDEV_DEV": "1", "COZYDEV_SCENE_DATE": "2026-12-21T12:00:00Z", "COZYDEV_SCENE_LAPSE": "0",
+        ])
+        #expect(outside.lapse == 1)
+    }
 }

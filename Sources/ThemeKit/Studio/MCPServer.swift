@@ -157,6 +157,7 @@ public final class MCPServer {
     static let size = string("The window in points like 960x600 (at most 3840x2160), full (the built-in screen, with the terminal's text), or a scene outside the terminal without text: corner, half or panel; by default the moment's own or 960x600")
     static let form = string("A glyph theme's form to draw, strip or screen; by default the moment's own, else the form the window shows (a window with text and the panel the strip, any other the screen); one the theme lacks is refused, naming the forms it has")
     static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text (full and none: the whole screen); by default the moment's own, else the size's")
+    static let lapse = number("A glyph theme's time-lapse: the world's seconds a scene second, 1 to 86400 (a day in twenty seconds is 4320, a month in a minute 43200), the scene's own loops and clips keeping their pace; by default the moment's own lapse, else none")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
     static let fresh = flag("A glyph theme's runs made anew, none fetched from the run cache, and kept there again: for a bake whose cost is measured, or one to check the cache against")
     static let valuesObject: [String: Any] = [
@@ -181,7 +182,7 @@ public final class MCPServer {
                 "tick": integer("The tick to run to, in place of time: 24 a second, as the text's landed line names it"),
                 "zoom": string("<x>,<y>,<w>,<h>@<scale> in scene pixels of the frame, magnified by a whole number"),
                 "map": flag("Also draw the map: every place, item and the horizon boxed over the frame; for a glyph theme each layer's own box, as layer:<name> counts it, outlined and named"),
-                "values": valuesObject, "out": out, "fresh": fresh,
+                "lapse": lapse, "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
         Tool(
@@ -196,12 +197,12 @@ public final class MCPServer {
                 "region": string("The region, \(regionText); by default the watch's first, else man (for a glyph theme core, or focus for a screen form drawn without text)"),
                 "around": integer("A tick to show as a strip of five cells around it"),
                 "sheets": integer("How many sheets of twelve cells a clip has at most, 1 to 16; 4 without it"),
-                "values": valuesObject, "out": out, "fresh": fresh,
+                "lapse": lapse, "values": valuesObject, "out": out, "fresh": fresh,
             ],
             required: ["scene", "moment"]),
         Tool(
             name: "jobs",
-            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, size, rim, form: strip|screen, …}]), on one bake per form and window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
+            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, size, rim, form: strip|screen, …}]; a moment's lapse is played in each draw), on one bake per form and window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
             properties: [
                 "scene": scene,
                 "jobs": string("The jobs file, a JSON list of jobs, under the root"),

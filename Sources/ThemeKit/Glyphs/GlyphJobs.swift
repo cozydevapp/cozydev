@@ -12,8 +12,8 @@ import SceneEngine
 ///     {"name": "dusk", "moment": {"name": "dusk", "at": "2026-12-21T15:30"}, "draw": "film", "from": 0, "to": 5}
 ///
 /// `size` and `rim` (the text's right edge in points) stand before the moment's `sizes` and `textRight`, and `form`
-/// ("strip" or "screen") before the moment's `form`; `values` stand over the call's, key by key. A key the job does
-/// not know, or one its `draw` does not take, is refused by name.
+/// ("strip" or "screen") before the moment's `form`; `values` stand over the call's, key by key. A moment's `lapse` is
+/// played in every draw. A key the job does not know, or one its `draw` does not take, is refused by name.
 public struct GlyphJob: Decodable, Equatable {
     /// The moment a job plays: named, or written in the job.
     public enum MomentRef: Equatable {
@@ -393,6 +393,7 @@ public enum GlyphJobs {
                 _ = try StudioRun.parse(step.do, calendar: Moments.calendar)
             }
             for word in Moments.header(moment) { _ = try StudioRun.parse(word, calendar: Moments.calendar) }
+            if let problem = moment.lapse.flatMap(GlyphMoments.lapseProblem) { throw StudioError(problem) }
         } catch let error as StudioError {
             throw refuse(error.message)
         } catch {

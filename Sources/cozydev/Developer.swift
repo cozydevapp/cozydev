@@ -23,7 +23,11 @@ import SceneEngine
 final class DeveloperTools {
     private(set) var overrides = SceneOverrides()
     private let calendar = Calendar.current
+    /// The pinned moment as the launch had it, which stands still without a lapse.
     private let pinned: Date?
+    /// The pin, and the wall clock's moment it was made, which a pinned date with a lapse runs on from.
+    private let pin: SceneClockPin
+    private let pinMade: Date
     private let feed: WorldFeed
     /// The environment the app was launched with, for the file `restart` reads when no doc is watched.
     private let environment: [String: String]
@@ -104,15 +108,17 @@ final class DeveloperTools {
     var onSceneShown: (() -> Void)?
 
     /// The tools when the switch is on, else nil.
-    static func make(environment: [String: String], feed: WorldFeed, pinnedDate: Date?) -> DeveloperTools? {
+    static func make(environment: [String: String], feed: WorldFeed, pin: SceneClockPin, made: Date) -> DeveloperTools? {
         guard DeveloperSwitch.isOn(environment: environment) else { return nil }
-        return DeveloperTools(environment: environment, feed: feed, pinnedDate: pinnedDate)
+        return DeveloperTools(environment: environment, feed: feed, pin: pin, made: made)
     }
 
-    private init(environment: [String: String], feed: WorldFeed, pinnedDate: Date?) {
+    private init(environment: [String: String], feed: WorldFeed, pin: SceneClockPin, made: Date) {
         self.feed = feed
         self.environment = environment
-        pinned = pinnedDate
+        self.pin = pin
+        pinMade = made
+        pinned = pin.moment(now: made, calendar: .current)
         // Only a doc the environment names is watched: the bundle's Lighthouse does not change under a running app.
         docURL = (environment["COZYDEV_THEME"] ?? "").isEmpty ? nil : SceneFile.url(environment: environment, resources: nil)
         let inShot = !(environment["COZYDEV_SHOT"] ?? "").isEmpty
@@ -145,9 +151,11 @@ final class DeveloperTools {
         overrides.clock.date(real: real, live: liveDate(real))
     }
 
-    /// The world's own day at a moment of the wall clock: `COZYDEV_SCENE_DATE`'s moment, or that moment.
+    /// The world's own day at a moment of the wall clock: `COZYDEV_SCENE_DATE`'s moment, run on at
+    /// `COZYDEV_SCENE_LAPSE` when one is given, or that moment.
     private func liveDate(_ real: Date) -> Date {
-        pinned ?? real
+        guard pin.lapse != 1 else { return pinned ?? real }
+        return pin.moment(now: real, calendar: calendar, since: pinMade) ?? real
     }
 
     /// The scene's day in seconds, the clock the glyph rim's minute is counted on while the remote moves the day.

@@ -590,6 +590,31 @@ extension StageOptions {
         #expect(Stage.refusal(ResolvedMoment(moment)) == said)
     }
 
+    /// The app plays its own clock, so a moment with a lapse is refused before a word is sent, whether it is a
+    /// glyph theme's or a scene's, and the refusal says where a lapse is seen.
+    @Test func stagingAMomentWithALapseIsRefused() throws {
+        let said = "stage plays the app's own clock; film a lapse with clip or shot --film, or show it with app start --lapse"
+        let glyphs = GlyphApp()
+        let moment = Moment(name: "day", at: "2026-12-21T01:00", lapse: 4320)
+        let glyphError = #expect(throws: StageError.self) {
+            try GlyphMoments.play(moment, transport: glyphs, options: StageOptions.touched)
+        }
+        #expect(glyphError?.message.hasSuffix(said) == true, "\(String(describing: glyphError))")
+        #expect(glyphs.sent.isEmpty, "\(glyphs.sent)")
+        var tea = try Self.tea()
+        tea.lapse = 4320
+        let app = FakeApp(scene: Self.sitsThenRuns)
+        let error = #expect(throws: StageError.self) {
+            try Stage.play(tea, transport: app, options: StageOptions.touched, spots: Self.spots)
+        }
+        #expect(error?.message.hasSuffix(said) == true, "\(String(describing: error))")
+        #expect(app.sent.isEmpty)
+        #expect(Stage.refusal(ResolvedMoment(tea))?.hasSuffix(said) == true)
+        // A lapse of 1 is none, and is played.
+        tea.lapse = 1
+        #expect(Stage.refusal(ResolvedMoment(tea)) == nil)
+    }
+
     @Test func whatTheAppShowsIsSavedAsARecipeForTheTool() throws {
         let app = FakeApp(scene: Self.sitsThenRuns)
         app.seconds = 13

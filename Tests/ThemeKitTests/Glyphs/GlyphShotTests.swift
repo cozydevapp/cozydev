@@ -303,6 +303,91 @@ import Testing
         #expect(given != (try GlyphShot.render(folder: valued.url, options: options, renderer: renderer)))
     }
 
+    // MARK: The time-lapse (R18)
+
+    /// A number the scene's state gives, `number:<name>=<value>`.
+    static func number(_ name: String, in state: [String]) throws -> Double {
+        let prefix = GlyphScene.numberPrefix + name + "="
+        let text = try #require(state.first { $0.hasPrefix(prefix) }, "no \(name) in \(state)")
+        return try #require(Double(text.dropFirst(prefix.count)))
+    }
+
+    /// How far apart two angles in degrees are, the short way round: 0 to 180.
+    static func apart(_ a: Double, _ b: Double) -> Double { abs(remainder(a - b, 360)) }
+
+    /// A theme whose only thing is a cloud the sun's longitude turns.
+    static func sunTurned() throws -> ThemeFolder {
+        try GlyphToneBakeTests.folder("""
+            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("globe", {camera, sizeAt: 10}, (c) => { c.point(1, 0, 0, {ink: white, size: 1}); c.point(0, 1, 0, {ink: white, size: 1}); })
+                .follows({what: "turn", of: "sunLongitude", line: [[-180, -180], [180, 180]]});
+            """)
+    }
+
+    /// The film of `folder` over `ticks` as `shot --film` runs it (one bake, one run from the film's first second),
+    /// each tick's `name` read from the scene's state as the frame is drawn.
+    func filmed(_ folder: URL, _ flags: [String], ticks: [Int], number name: String) throws -> [Double] {
+        var options = try ShotOptions.parse(flags + ["--size", "200x200"])
+        options.seconds = 0
+        let baked = try GlyphShot.baked(folder: folder, options: options, loopTicks: ticks.first!...ticks.last!)
+        let run = try GlyphShotRun(theme: baked.theme, options: baked.options, signalsAt: 0)
+        return try ticks.map { tick in
+            _ = try run.draw(tick: tick, still: false, renderer: renderer)
+            return try Self.number(name, in: run.scene.state(view: GlyphShotRun.view, frame: run.frame(tick)))
+        }
+    }
+
+    /// A day in twenty seconds: filmed from midnight with a lapse of 4 320, the globe the sun turns has gone once
+    /// round at second 20, and stands half a turn away at second 10.
+    @Test func aDayInTwentySecondsTurnsTheWorldOnce() throws {
+        let folder = try Self.sunTurned()
+        let longitudes = try filmed(
+            folder.url, ["--lapse", "4320", "--at", "2026-12-21T00:00", "--tz", "UTC"], ticks: [0, 240, 480],
+            number: "sunLongitude")
+        #expect(Self.apart(longitudes[2], longitudes[0]) < 0.5, "\(longitudes)")
+        #expect(abs(Self.apart(longitudes[1], longitudes[0]) - 180) < 0.5, "\(longitudes)")
+    }
+
+    /// The lapse speeds the world's clock only: tiny's fish, a loop of a second, shows the same frame half-way through
+    /// it either way. (At a whole second the loop would stand at its start however fast its clock ran.)
+    @Test func aLapseDoesNotSpeedALoop() throws {
+        var lapsed = Self.options(seconds: 1.5)
+        lapsed.lapse = 4320
+        let plain = try GlyphShot.render(folder: Self.tiny, options: Self.options(seconds: 1.5), renderer: renderer)
+        #expect(try GlyphShot.render(folder: Self.tiny, options: lapsed, renderer: renderer) == plain)
+    }
+
+    /// A month in a minute across the spring equinox: every frame's season lies within 0 to 360 and steps forward by
+    /// less than a degree, through 360 to 0, never back.
+    @Test func aLapseOverTheYearsTurnKeepsTheSeasonWhole() throws {
+        let folder = try Self.sunTurned()
+        let seasons = try filmed(
+            folder.url, ["--lapse", "43200", "--at", "2026-03-20T00:00", "--tz", "UTC"], ticks: Array(0...72),
+            number: "season")
+        #expect(seasons.allSatisfy { (0..<360).contains($0) }, "\(seasons)")
+        let steps = zip(seasons, seasons.dropFirst()).map { (($1 - $0) + 360).truncatingRemainder(dividingBy: 360) }
+        #expect(steps.allSatisfy { $0 > 0 && $0 < 1 }, "\(steps)")
+        // The equinox comes within the film: the season passes 360 to 0.
+        #expect(zip(seasons, seasons.dropFirst()).contains { $0 > 359 && $1 < 1 }, "\(seasons)")
+    }
+
+    /// A lapse outside 1 to 86 400, or no number, is refused naming the flag; a moment's is refused naming its field.
+    @Test func aLapseOutsideItsSpanIsRefusedByName() throws {
+        for text in ["0", "86401", "abc"] {
+            let error = #expect(throws: ShotOptionsError.self, "\(text)") { try ShotOptions.parse(["--lapse", text]) }
+            #expect(error?.message.hasPrefix("--lapse: \(text)") == true, "\(String(describing: error))")
+        }
+        #expect(try ShotOptions.parse(["--lapse", "1"]).lapse == 1)
+        #expect(try ShotOptions.parse(["--lapse", "86400"]).lapse == 86400)
+        let theme = try GlyphBake.theme(folder: Self.tiny, loopTicks: 0...0)
+        for lapse in [0, 86401] as [Double] {
+            let moment = Moment(name: "fast", at: "2026-12-21T01:00", lapse: lapse)
+            let error = #expect(throws: StudioError.self) { try GlyphMomentRun(moment: moment, theme: theme) }
+            #expect(error?.message.hasPrefix("lapse: ") == true, "\(String(describing: error))")
+            #expect(GlyphMoments.problems(moment, theme: theme).contains { $0.hasPrefix("lapse: ") })
+        }
+    }
+
     /// A moments file in a folder of its own, away from the fixture `tiny` (which has none): one moment `elsewhere`.
     private func momentsFile() throws -> (file: URL, folder: URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-moments-\(UUID().uuidString)")

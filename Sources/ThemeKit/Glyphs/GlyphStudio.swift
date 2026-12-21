@@ -67,11 +67,11 @@ public enum GlyphStudio {
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
     /// on (by default its watch's end, else what its expectations need), and drawn as `look` draws a shot's: in the
     /// window `size` and `textRight` give, else the moment's, and in the form `form` names, else the moment's, else the
-    /// form the window shows.
+    /// form the window shows. A `lapse` given stands over the moment's.
     public static func look(
         folder: URL, moment name: String, moments: URL? = nil, tick: Int? = nil, time: Double? = nil,
         size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil, zoom: String? = nil,
-        region given: String? = nil, values: [String: String] = [:], map: Bool = false, out: URL
+        region given: String? = nil, values: [String: String] = [:], map: Bool = false, lapse: Double? = nil, out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         if let time, !(time.isFinite && time >= 0) { throw StudioError("--time takes seconds from 0, not \(time)") }
@@ -84,7 +84,7 @@ public enum GlyphStudio {
             found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form
         ).theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
@@ -224,11 +224,11 @@ public enum GlyphStudio {
 
     /// `cozydev-theme clip <glyph theme folder> --moment <name>`: the moment's watch (or `from` to `to`, by default
     /// the watch's) drawn as `clip` draws a shot's, in the window and form `look` gives a moment, the moment's steps
-    /// played on the way as `GlyphMoments.run` plays them.
+    /// played on the way as `GlyphMoments.run` plays them. A `lapse` given stands over the moment's.
     public static func clip(
         folder: URL, moment name: String, moments: URL? = nil, from: Double? = nil, to: Double? = nil,
         every: Int? = nil, size: String? = nil, textRight: Moment.TextRight? = nil, form: GlyphForm? = nil,
-        region given: String? = nil, sheets: Int? = nil, values: [String: String] = [:], out: URL
+        region given: String? = nil, sheets: Int? = nil, values: [String: String] = [:], lapse: Double? = nil, out: URL
     ) throws -> StudioOutput {
         let found = try GlyphMoments.find(name, folder: folder, moments: moments)
         let watch = found.watch
@@ -241,7 +241,7 @@ public enum GlyphStudio {
             found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form
         ).theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
@@ -477,6 +477,8 @@ public enum GlyphStudio {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
         let moment = try stagedMoment(name, folder: folder, window: window)
+        // Before the app is waited for: a lapse is never played there.
+        if let refusal = Stage.lapseRefusal(moment) { throw StudioError(refusal) }
         let played = Expectations.seconds(moment)
         if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
             throw StudioError(
@@ -638,7 +640,8 @@ public enum GlyphStudio {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = options.timeZone
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return formatter.string(from: options.at)
+        let lapse = options.lapse == 1 ? "" : ", its clock \(Moments.plain(options.lapse)) times the scene's"
+        return formatter.string(from: options.at) + lapse
     }
 
     /// The colours a map's boxes take in turn, front to back: bright beside one another, so neighbours read apart.

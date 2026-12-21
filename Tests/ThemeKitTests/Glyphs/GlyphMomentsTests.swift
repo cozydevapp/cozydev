@@ -347,6 +347,24 @@ import Testing
         #expect(!findings.contains { $0.rule == GlyphMoments.rule || $0.severity == .fail }, "\(findings)")
     }
 
+    /// A moment's lapse is taken by its run: from 01:00 in Stockholm (midnight at Greenwich) at 4 320, the sun's
+    /// longitude stands half a turn on at second 10. A lapse given to the run stands over the moment's.
+    @Test func aMomentsLapseIsTaken() throws {
+        let moment = Moment(name: "day", at: "2026-12-21T01:00", lapse: 4320)
+        func longitudes(_ run: GlyphMomentRun) throws -> (Double, Double) {
+            try run.advance(to: 10)
+            let first = try #require(run.samples.first), last = try #require(run.samples.last)
+            #expect(last.seconds == 10)
+            return (
+                try GlyphShotTests.number("sunLongitude", in: first.state),
+                try GlyphShotTests.number("sunLongitude", in: last.state))
+        }
+        let lapsed = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme))
+        #expect(abs(GlyphShotTests.apart(lapsed.0, lapsed.1) - 180) < 0.5, "\(lapsed)")
+        let given = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme, lapse: 1))
+        #expect(GlyphShotTests.apart(given.0, given.1) < 0.1, "\(given)")
+    }
+
     @Test func anAgentsMomentIsStagedOnlyWithAnApp() throws {
         let app = GlyphApp()
         let error = #expect(throws: StageError.self) {

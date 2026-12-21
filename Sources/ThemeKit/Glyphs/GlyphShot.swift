@@ -6,9 +6,9 @@ import SceneEngine
 /// A glyph theme as the studio pictures it: drawn by the engine's own `GlyphScene`, two pixels a point as the app draws
 /// it on a Retina screen, or one as it draws it on a screen of one (`ShotOptions.pixels`). A shot is the app's frame on one tick: a fresh scene asked once a tick from tick 0, as a
 /// window's link asks it, with no signal until `signalsAt` and the options' signals from then on, so a clip the question
-/// enters plays as it would. The world is seen at the clock `at` − (`seconds` − s), as a format-1 shot's is, with the
-/// options' place, weather and Kp; its wind is the weather's and does not move, so each waves field's running flow is
-/// the one an app whose wind stood still would have (ruling 6).
+/// enters plays as it would. The world is seen at the clock `at` + (s − `seconds`) × `lapse`, as a format-1 shot's is
+/// when there is no lapse, with the options' place, weather and Kp; its wind is the weather's and does not move, so
+/// each waves field's running flow is the one an app whose wind stood still would have (ruling 6).
 ///
 /// The theme is baked in memory for the ticks drawn (`GlyphBake.theme(loopTicks:)`): a loop's draw function runs only
 /// for the frames those ticks show, and stills, parts and clips are whole. The frames the player steps over without
@@ -503,11 +503,14 @@ final class GlyphShotRun {
         }
     }
 
-    /// The frame of `tick`: the world at its moment on the shot's clock, and the signals once they have arrived.
+    /// The frame of `tick`: the world at its moment on the shot's clock, `at` + (s − `seconds`) × `lapse`, and the
+    /// signals once they have arrived. Without a lapse the product is by 1, which leaves the difference exactly as it
+    /// was, so every date is today's to the bit.
     func frame(_ tick: Int, still: Bool = false) -> SceneFrame {
         let s = Double(tick) / Double(FrameSchedule.ticksPerSecond)
         return SceneFrame(
-            width: options.width, height: options.height, time: s, date: options.at.addingTimeInterval(s - options.seconds),
+            width: options.width, height: options.height, time: s,
+            date: options.at.addingTimeInterval((s - options.seconds) * options.lapse),
             still: still, light: options.light, view: Self.view,
             signals: s + 1e-9 >= signalsAt ? signals : SceneSignals(), coarse: options.coarse,
             textRight: options.textRight, inStrip: GlyphShot.inStrip(options))

@@ -28,13 +28,21 @@ public enum AppCommands {
 
     /// The environment the app is started with: the caller's without its COZYDEV_ variables, the developer switch,
     /// the state folder and an offline world; `scene` names the doc it shows (COZYDEV_THEME), and nil leaves the app
-    /// on the bundle's own themes with its theme menu on; `cut` turns a theme switch's dip into a cut.
+    /// on the bundle's own themes with its theme menu on; `cut` turns a theme switch's dip into a cut. `at` pins the
+    /// scene's day (COZYDEV_SCENE_DATE, ISO 8601) and `lapse` runs it on at that many of the world's seconds a wall
+    /// second (COZYDEV_SCENE_LAPSE), from `at`, else from `now`.
     static func environment(
-        state: String, scene: String?, cut: Bool, base: [String: String] = ProcessInfo.processInfo.environment
+        state: String, scene: String?, cut: Bool, at: String? = nil, lapse: Double? = nil, now: Date = Date(),
+        base: [String: String] = ProcessInfo.processInfo.environment
     ) -> [String: String] {
         var set = ["COZYDEV_DEV": "1", "COZYDEV_STATE_DIR": state, "COZYDEV_WORLD": "offline"]
         if let scene { set["COZYDEV_THEME"] = scene }
         if cut { set["COZYDEV_THEME_FADE"] = "0" }
+        if let at { set["COZYDEV_SCENE_DATE"] = at }
+        if let lapse {
+            set["COZYDEV_SCENE_DATE"] = at ?? ISO8601DateFormatter().string(from: now)
+            set["COZYDEV_SCENE_LAPSE"] = Moments.plain(lapse)
+        }
         return AppLaunch.environment(base: base, set: set)
     }
 
@@ -61,12 +69,23 @@ public enum AppCommands {
     /// built. The apps' folders lie under `root`. A glyph theme is baked in density 1, the density a window of `size`
     /// shows and those `densities` names; nil names every density the theme lists (R5). With `surface`, the remote's
     /// words after `surface` (`window corner`, `panel pid:<n>`), the app is sent them once it answers, and a glyph
-    /// theme is baked for the density that surface draws in place of the window's.
+    /// theme is baked for the density that surface draws in place of the window's. `at` (ISO 8601) pins the scene's
+    /// day and `lapse` runs it on at that many of the world's seconds a wall second, from `at` or from the start; an
+    /// app given either is always started anew, as its clock is read only at its launch.
     public static func start(
         theme: URL?, name: String, values: [String: String], size: (Int, Int), saving: String, home: ToolHome,
-        cut: Bool = false, root: URL = AppFolder.root, densities: [Double]? = [], surface: String? = nil
+        cut: Bool = false, root: URL = AppFolder.root, densities: [Double]? = [], surface: String? = nil,
+        at: String? = nil, lapse: Double? = nil
     ) throws -> StudioOutput {
         guard ["full", "saver"].contains(saving) else { throw StudioError("app start: --saving is full or saver") }
+        if let at, ISO8601DateFormatter().date(from: at) == nil {
+            throw StudioError("app start: --at \(Printable.quoted(at)) is not an ISO 8601 moment like 2026-12-21T00:00:00Z")
+        }
+        if let lapse, !SceneClockPin.lapses.contains(lapse) {
+            throw StudioError(
+                "app start: --lapse \(Moments.plain(lapse)) is not the world's seconds a wall second, from 1 to "
+                    + "\(Int(SceneClockPin.lapses.upperBound))")
+        }
         // The surface's words are read before anything is baked, and its shape is what a glyph theme is baked for.
         var surfaceWord: SurfaceWord?
         if let surface {
@@ -125,8 +144,9 @@ public enum AppCommands {
         // A bundled app watches no doc, so the reload below would wait for a digest it never shows: an app of the
         // other kind is started anew instead.
         let sameKind = (previous?.bundled == true) == (themeFolder == nil) && !glyphs && !showedGlyphs
+        let clocked = at != nil || lapse != nil
 
-        if let previous, running, !stale, sameKind {
+        if let previous, running, !stale, sameKind, !clocked {
             guard let themeFolder else {
                 return try output(
                     Output(name: name, status: "running", pid: previous.pid, socket: folder.socket, folder: folder.url.path, digest: previous.digest),
@@ -176,6 +196,8 @@ public enum AppCommands {
                 lines.append("app \(name): stopped, since a glyph theme is read only when the app starts")
             } else if !sameKind {
                 lines.append("app \(name): stopped, it ran \(previous.bundled == true ? "the bundle's themes" : "a theme folder")")
+            } else if clocked {
+                lines.append("app \(name): stopped, since its pinned day and lapse are read only when the app starts")
             }
         }
 
@@ -189,7 +211,8 @@ public enum AppCommands {
         // tool in a bundle, the running executable in a checkout.
         let player = home.toolProgram
             ?? (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).standardizedFileURL
-        let environment = environment(state: state, scene: themeFolder == nil ? nil : sceneFile.path, cut: cut)
+        let environment = environment(
+            state: state, scene: themeFolder == nil ? nil : sceneFile.path, cut: cut, at: at, lapse: lapse)
         try? FileManager.default.removeItem(atPath: folder.socket)
         let pid = try AppLaunch.launch(
             binary: binary, state: folder.url, environment: environment, tabProgram: [player.path, "player", folder.url.path], saving: saving, size: size)

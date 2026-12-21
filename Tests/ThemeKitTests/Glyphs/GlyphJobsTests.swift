@@ -469,6 +469,24 @@ import Testing
         #expect(result.pictures.filter { $0.kind == "film" }.count == 3)
     }
 
+    /// A film job plays its moment's lapse: from midnight at Greenwich at 4 320, the sun stands over Greenwich at
+    /// second 10, as the moment expects.
+    @Test func aFilmJobTakesItsMomentsLapse() throws {
+        let moment = Moment(
+            name: "day", at: "2026-12-21T01:00", lapse: 4320,
+            expect: [Moment.Expectation(at: 10, holds: ["in:sunLongitude:-5:5"])])
+        let folder = try Self.dense()
+        let out = Self.out("film-lapse")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let report = try GlyphJobs.run(
+            folder: folder.url,
+            jobs: [GlyphJob(name: "day", moment: .inline(moment), draw: .film(from: 0, to: 0.1, every: nil))],
+            moments: nil, values: [:], out: out)
+        let result = report.jobs[0]
+        #expect(result.error == nil, "\(result.error ?? "")")
+        #expect(result.expectations.count == 1 && result.expectations.allSatisfy(\.holds), "\(result.expectations)")
+    }
+
     /// A layer blank on some of a film's ticks (a fish out of the window, a clip not yet playing) still gives the film:
     /// its whole frames, and crops to the box of the ticks where it shows.
     @Test func aFilmWhoseRegionIsBlankOnSomeTicksIsStillMade() throws {

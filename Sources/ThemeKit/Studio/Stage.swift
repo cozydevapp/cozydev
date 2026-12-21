@@ -145,7 +145,15 @@ public enum Stage {
         if let start = resolved.moment.start {
             return "\(name) stands him at \(Printable.name(start.place)), which the app cannot do"
         }
-        return sightRefusal(resolved.moment)
+        return lapseRefusal(resolved.moment) ?? sightRefusal(resolved.moment)
+    }
+
+    /// Why a moment with a lapse cannot be played: the app runs its own clock, which the tool's run is compared with,
+    /// so the lapse is seen in a film or in an app started with one. Nil without a lapse, or with a lapse of 1.
+    static func lapseRefusal(_ moment: Moment) -> String? {
+        guard let lapse = moment.lapse, lapse != 1 else { return nil }
+        return "\(Printable.name(moment.name)) has a lapse of \(Moments.plain(lapse)): stage plays the app's own clock; "
+            + "film a lapse with clip or shot --film, or show it with app start --lapse"
     }
 
     /// Why a moment whose step waits on what is seen cannot be played: the app does not read its own frames, so the
@@ -214,8 +222,9 @@ public enum Stage {
         spots: (_ width: Int, _ height: Int) -> [String: ManSpot]
     ) throws -> StageRecord {
         let poll = options.poll
-        // A step that waits on what is seen could never be sent: refused before the app is asked anything.
-        if let refusal = sightRefusal(moment) { throw StageError(refusal) }
+        // A lapse the app would not play, or a step that waits on what is seen and could never be sent: refused before
+        // the app is asked anything.
+        if let refusal = lapseRefusal(moment) ?? sightRefusal(moment) { throw StageError(refusal) }
         // An agent's moment is played by the player in the app's tab, which the tool reaches through the app's folder,
         // and on the wall clock, which may not be in its hours.
         let agent = moment.isAgents

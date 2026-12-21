@@ -523,6 +523,16 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
             form = glyphForm(shotFlags[i + 1], command)
             shotFlags.removeSubrange(i...(i + 1))
         }
+        // A lapse given stands over the moment's, read and refused as a shot's is.
+        var lapse: Double?
+        if let i = shotFlags.firstIndex(of: "--lapse"), i + 1 < shotFlags.count {
+            do {
+                lapse = try ShotOptions.parse(["--lapse", shotFlags[i + 1]]).lapse
+            } catch {
+                fail("\(command): \(error)", code: 2)
+            }
+            shotFlags.removeSubrange(i...(i + 1))
+        }
         guard shotFlags.isEmpty, signalsAt == nil else {
             fail(
                 "\(command): a moment gives the world, the signals and the window; give no shot's flags with it "
@@ -535,13 +545,15 @@ func runGlyphs(_ command: String, _ arguments: [String]) -> Never {
                 finish(
                     try GlyphStudio.clip(
                         folder: folder, moment: moment, moments: momentsFile, from: from, to: to, every: every, size: size,
-                        textRight: textRight, form: form, region: region, sheets: sheets, values: values, out: place),
+                        textRight: textRight, form: form, region: region, sheets: sheets, values: values, lapse: lapse,
+                        out: place),
                     json: json)
             }
             finish(
                 try GlyphStudio.look(
                     folder: folder, moment: moment, moments: momentsFile, tick: tick, time: time, size: size,
-                    textRight: textRight, form: form, zoom: zoom, region: region, values: values, map: map, out: place),
+                    textRight: textRight, form: form, zoom: zoom, region: region, values: values, map: map, lapse: lapse,
+                    out: place),
                 json: json)
         } catch let error as BakeError {
             failBake(error, budget: .glyphs)
@@ -1090,6 +1102,7 @@ func runApp(_ arguments: [String]) -> Never {
     }
     var name = AppFolder.defaultName, values: [String: String] = [:], size = (960, 600), saving = "full", json = false
     var bundled = false, cut = false, densities: [Double]? = [], allDensities = false, surface: String?
+    var at: String?, lapse: Double?
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func argument() -> String {
@@ -1111,6 +1124,11 @@ func runApp(_ arguments: [String]) -> Never {
             }
         case ("--value", "start"): addValue(argument(), to: &values, flag, "app start")
         case ("--surface", "start"): surface = argument()
+        case ("--at", "start"): at = argument()
+        case ("--lapse", "start"):
+            let text = argument()
+            guard let value = Double(text) else { fail("app start: --lapse \(text) is not a number from 1 to 86400", code: 2) }
+            lapse = value
         case ("--saving", "start"):
             saving = argument()
             guard ["full", "saver"].contains(saving) else { fail("app start: --saving is full or saver", code: 2) }
@@ -1122,7 +1140,7 @@ func runApp(_ arguments: [String]) -> Never {
             size = (parts[0], parts[1])
         default:
             fail(
-                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities, --surface and --json" : "--app and --json"), not \(flag)",
+                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities, --surface, --at, --lapse and --json" : "--app and --json"), not \(flag)",
                 code: 2)
         }
     }
@@ -1145,7 +1163,7 @@ func runApp(_ arguments: [String]) -> Never {
                 Result {
                     try AppCommands.start(
                         theme: folder, name: name, values: values, size: size, saving: saving, home: ToolHome.current,
-                        cut: cut, densities: densities, surface: surface)
+                        cut: cut, densities: densities, surface: surface, at: at, lapse: lapse)
                 }
             }.get()
             finish(started, json: json)
