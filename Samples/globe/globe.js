@@ -153,7 +153,9 @@ function generate() {
   // Every ink before anything is drawn, the ground first; each one colour, so that the picture is the same by day
   // and by night and a tone cell's colour tells its surface.
   g.ink("#04060b");
-  const sea = g.surface({ramp: [g.ink("#020a18"), g.ink("#0c3462"), g.ink("#2468aa"), g.ink("#5aa2e2")], threshold: "bayer"});
+  // The sea's dots are thresholded by blue noise: Bayer's 8 × 8 tile, fixed to the canvas, would lay its levels in
+  // squares that re-shape as the turn moves the light.
+  const sea = g.surface({ramp: [g.ink("#020a18"), g.ink("#0c3462"), g.ink("#2468aa"), g.ink("#5aa2e2")], threshold: "blue"});
   const lines = g.surface({ramp: [g.ink("#262a2e"), g.ink("#8a9096"), g.ink("#e4e8ea")], threshold: "bayer"});
   const marked = g.surface({ramp: [g.ink("#3a1406"), g.ink("#b4501c"), g.ink("#ffb070")], threshold: "bayer"});
   const place = g.surface({ramp: [g.ink("#8c1c6c"), g.ink("#ff4cd2")], threshold: "bayer"});
@@ -216,12 +218,12 @@ function generate() {
     goRound(f, ax, ay, -2 * t, hot, OUTER, 70, 16, 0.8);
   }).when("urgent");
 
-  // 5: a meteor seen from above, a short streak of light cells crossing the globe's face in three quarters of a
-  // second, fading as it goes.
-  g.clip("streak", {seconds: 0.75, every: 1}, (f, k, t) => {
+  // 5: a meteor seen from above, a short streak of free dots crossing the globe's face in three quarters of a second,
+  // fading as it goes: free marks, so the globe's tone shows round them and no cell's ground is laid over it.
+  g.freeClip("streak", {seconds: 0.75, every: 1}, (f, k, t) => {
     const u = t / 0.75, x = v.centre[0] - 50 + 70 * u, y = v.centre[1] - 40 + 45 * u;
     for (let n = 0; n < 4; n++) {
-      f.put(f.column(x - 6 * n), f.row(y - 4 * n), {mark: "dot", size: (1 - u * 0.6) * (1 - n / 5), ink: streak});
+      f.mark(x - 6 * n, y - 4 * n, {mark: "dot", size: CELL * (1 - u * 0.6) * (1 - n / 5), ink: streak});
     }
   }).on("meteorBelow");
 
