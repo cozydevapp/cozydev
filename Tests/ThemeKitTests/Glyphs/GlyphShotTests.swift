@@ -348,6 +348,18 @@ import Testing
         #expect(abs(Self.apart(longitudes[1], longitudes[0]) - 180) < 0.5, "\(longitudes)")
     }
 
+    /// A given weather holds through a lapsed film: at a day in twenty seconds the world has passed six hours, past
+    /// which a weather report goes stale, a little after second 5, and the sky the shot was given is still overcast
+    /// at second 15.
+    @Test func aLapsedFilmKeepsItsGivenWeather() throws {
+        let folder = try Self.sunTurned()
+        let covers = try filmed(
+            folder.url,
+            ["--lapse", "4320", "--at", "2026-12-21T00:00", "--tz", "UTC", "--weather", "61,8,12,100"],
+            ticks: [0, 360], number: "cover")
+        #expect(covers == [1, 1], "\(covers)")
+    }
+
     /// The lapse speeds the world's clock only: tiny's fish, a loop of a second, shows the same frame half-way through
     /// it either way. (At a whole second the loop would stand at its start however fast its clock ran.)
     @Test func aLapseDoesNotSpeedALoop() throws {

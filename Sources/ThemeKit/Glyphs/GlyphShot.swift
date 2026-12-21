@@ -482,11 +482,16 @@ final class GlyphShotRun {
     /// The next tick the scene is asked for.
     private var next = 0
     private var prepared = false
+    /// The day of the frame last made, at which a lapsed run stamps its given weather (`frame`).
+    private final class Day { var date: Date; init(_ date: Date) { self.date = date } }
+    private let day: Day
 
     init(theme: GlyphTheme, options: ShotOptions, signalsAt: Double) throws {
         self.options = options
         self.signalsAt = signalsAt
-        let start = options.at.addingTimeInterval(-options.seconds)
+        // The world's moment of second 0 and of the signals' arrival, on the shot's clock as `frame` runs it.
+        let start = options.at.addingTimeInterval(-options.seconds * options.lapse)
+        day = Day(start)
         var inputs = WorldInputs()
         inputs.place = options.place
         inputs.weather = options.weather
@@ -495,9 +500,20 @@ final class GlyphShotRun {
         inputs.satellites = options.iss ? ShotOptions.satelliteElements : [:]
         inputs.lastRainAt = options.rainedMinutes.map { options.at.addingTimeInterval(-60 * $0) }
         let world = inputs
-        scene = GlyphScene(theme: theme, world: { world })
+        if options.lapse == 1 {
+            scene = GlyphScene(theme: theme, world: { world })
+        } else {
+            // A lapsed run passes six of the world's hours, past which a weather report goes stale, in seconds: the
+            // weather it was given is stamped at each frame's day, as a moment's is, so it holds the whole run.
+            let day = day
+            scene = GlyphScene(theme: theme, world: {
+                var lapsed = world
+                if lapsed.weather != nil { lapsed.weatherAt = day.date }
+                return lapsed
+            })
+        }
         do {
-            signals = try SceneSignals.parse(options.signals, now: start.addingTimeInterval(signalsAt))
+            signals = try SceneSignals.parse(options.signals, now: start.addingTimeInterval(signalsAt * options.lapse))
         } catch let error as SceneSignalsError {
             throw ShotOptionsError("--signals: no signal called \(error.word)")
         }
@@ -508,9 +524,11 @@ final class GlyphShotRun {
     /// was, so every date is today's to the bit.
     func frame(_ tick: Int, still: Bool = false) -> SceneFrame {
         let s = Double(tick) / Double(FrameSchedule.ticksPerSecond)
+        let date = options.at.addingTimeInterval((s - options.seconds) * options.lapse)
+        day.date = date
         return SceneFrame(
             width: options.width, height: options.height, time: s,
-            date: options.at.addingTimeInterval((s - options.seconds) * options.lapse),
+            date: date,
             still: still, light: options.light, view: Self.view,
             signals: s + 1e-9 >= signalsAt ? signals : SceneSignals(), coarse: options.coarse,
             textRight: options.textRight, inStrip: GlyphShot.inStrip(options))

@@ -184,9 +184,8 @@ import Testing
         #expect(fails.isEmpty, "fails: \(fails.map { "\($0.rule): \($0.detail)" })")
     }
 
-    /// The tone's caps scene at the caps the earth's engine raised: its check passes in density 1, its tone loops lay the
-    /// tone cells a frame may hold, and its theme holds every surface a theme may have, the column's bands past the
-    /// 32nd among them in its points and in its loop's tone cells.
+    /// The tone's caps scene at the caps the earth's engine raised: its theme holds every surface a theme may have, and
+    /// its check passes in density 1. (Its points at the shared cap are held by the test above.)
     @Test func capsToneStandsAtTheNewCaps() throws {
         let theme = try GlyphBake.theme(folder: Self.capsTone)
         let file = try GlyphFile.write(theme)

@@ -1608,10 +1608,19 @@ public final class GlyphScene: SceneSelfDrawing {
                 }
                 // The tone grid a surface feeds the glow from, after the cells' emitters (R9).
                 if fromTone, let tones, let toneTextures = textures.tone {
+                    // Scaled records past what `setFragmentBytes` takes, as 37 surfaces and more make them, are lent
+                    // a buffer of the frame's own instead.
+                    var scaled = scaledSurfaces(state, draws: draws, tones: tones, layers: drawing.tones)
+                    var surfaces = tones.surfaces
+                    if let words = scaled, words.count * MemoryLayout<UInt32>.stride > PlaceBuffers.bytesLimit,
+                        let lent = words.withUnsafeBytes({ placeBuffers.lend($0, device: device, until: buffer) })
+                    {
+                        surfaces = lent
+                        scaled = nil
+                    }
                     toneEmits = emitter.tone(
-                        toneTextures, surfaces: tones.surfaces,
-                        scaled: scaledSurfaces(state, draws: draws, tones: tones, layers: drawing.tones),
-                        count: tones.surfaceCount, tone: theme.canvas.drawnTone)
+                        toneTextures, surfaces: surfaces, scaled: scaled, count: tones.surfaceCount,
+                        tone: theme.canvas.drawnTone)
                 }
             }
             lit = Lit(light: light, textures: lightTextures)

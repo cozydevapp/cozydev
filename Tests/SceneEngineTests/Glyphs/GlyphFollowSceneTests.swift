@@ -149,6 +149,30 @@ import CozyCore
         #expect(try share(theme, Self.pinned([.activity: 0], working: true)) == alone)
     }
 
+    @Test func whatFeedsTheGlowFollowsANumberInAThemeOfEverySurface() throws {
+        // As above, in a theme of 64 surfaces: the records the number scales are then more than a draw's own bytes
+        // hold, and the glow still follows it.
+        var taking = Tone.blackAndWhite()
+        taking.takes = 2
+        let taker = Tone.toneStill("taker", Tone.block(tone: 64))
+        let emitter = Self.following(
+            Tone.toneStill("emitter", Tone.block(tone: 255, surface: 1, column: 64)), .emit, .number(.activity),
+            [(0, 0), (1, 1)])
+        let feeds = GlyphSurface(ramp: [Tone.black, Tone.whiteInk], emits: GlyphEmit(strength: 1, reach: .near))
+        let rest = Array(repeating: Tone.plain(Tone.red), count: GlyphCaps.surfaces - 2)
+        let theme = Light.theme([emitter, taker], surfaces: [taking, feeds] + rest)
+        func share(_ theme: GlyphTheme, _ signals: SceneSignals) throws -> Double {
+            let (image, _) = try render(theme, signals: signals)
+            return Tone.share(Light.pixels(image, Light.block), Tone.isWhite)
+        }
+        let floor = try share(theme, Self.pinned([:], working: true))
+        let full = try share(theme, Self.pinned([.activity: 1], working: true))
+        #expect(full > floor, "at 1 \(full), at the floor \(floor)")
+        let alone = try share(Light.theme([taker], surfaces: [taking, feeds] + rest), SceneSignals())
+        #expect(floor > alone)
+        #expect(try share(theme, Self.pinned([.activity: 0], working: true)) == alone)
+    }
+
     @Test func aLayersPlaceFollowsANumberAndItsDotsGoWithIt() throws {
         // A dithered block in blue noise, 64 × 64 texels of a point, so a move of 8 pixels that left the threshold on
         // the canvas would show another pattern (Bayer's half-tone is a checkerboard a move of half its period keeps).

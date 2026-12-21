@@ -61,7 +61,7 @@ final class GlyphClouds {
     /// `GlyphCaps.charCloudPoints`, which the gathered clouds of both kinds share (R15). The members of an `either`
     /// group show one at a time, so a group takes of each kind's room only what its largest member holds, and each
     /// member is given the room left before the group (R16); the buffer holds every member, all of it held to the cap on
-    /// decoded bytes at the theme's density, which no read theme passes;
+    /// decoded bytes at the theme's density on its canvas, which no read theme passes;
     /// nil when no cloud holds one (Metal makes no buffer of no length). `lit` names the reaches of the theme's glow,
     /// nil for a theme without one.
     init?(
@@ -71,7 +71,8 @@ final class GlyphClouds {
         var all = Data(), first: [Int: Int] = [:], count: [Int: Int] = [:]
         // The points each kind holds so far: dots, and the gathered clouds, in characters and in tone together.
         var dots = 0, chars = 0
-        let memory = GlyphCaps.decodedBytes(at: theme.density) / GlyphCloudPoint.bytes
+        let memory =
+            GlyphCaps.decodedBytes(at: theme.density, area: GlyphCaps.area(of: theme.canvas)) / GlyphCloudPoint.bytes
         for place in theme.places {
             // The most a member of this place holds of each kind.
             var placeDots = 0, placeChars = 0
@@ -275,8 +276,10 @@ final class GlyphClouds {
         ]
         let sizeAt = bounded(cloud.sizeAt, GlyphCaps.cloudSizeAt)
         let unit = bounded(cloud.unit, GlyphCaps.cloudUnit)
-        // A cloud begins within the buffer, which holds at most the densest decoded bytes' worth of points (R16).
-        let start = Double(min(max(first, 0), GlyphCaps.decodedBytes(at: GlyphCaps.densest) / GlyphCloudPoint.bytes))
+        // A cloud begins within the buffer, which holds at most the densest decoded bytes' worth of points on its canvas
+        // (R16).
+        let buffered = GlyphCaps.decodedBytes(at: GlyphCaps.densest, area: GlyphCaps.area(of: canvas))
+        let start = Double(min(max(first, 0), buffered / GlyphCloudPoint.bytes))
         let fog = vector(cloud.fog, 1, GlyphCaps.cloudFogStart) + [
             bounded(cloud.fog.count > 1 ? cloud.fog[1] : .nan, GlyphCaps.cloudFogLength)
         ]

@@ -474,6 +474,27 @@ import CozyCore
         #expect(Self.shows(image, over: bare, 40, 50).character == 4)
     }
 
+    @Test func aLargeScreensGroupHoldsEveryMemberWhole() throws {
+        // Three clouds in characters of one `either` group, each the most points gathered a theme may have: past the
+        // decoded bytes a strip holds, within a screen's of 480 × 270 cells, which the reader lets through, so its
+        // buffer holds the last member whole.
+        let records = Self.records(Self.point(10, 20), count: GlyphCaps.charCloudPoints)
+        let members = ["night", "dawn", "day"].map { name -> GlyphEntry in
+            guard case .layer(var layer) = Self.cloud(records: records, name: name) else { return Self.cloud([]) }
+            layer.either = "sky"
+            return .layer(layer)
+        }
+        var theme = Self.theme(members)
+        theme.canvas = GlyphCanvas(columns: 480, rows: 270, anchor: .bottom, form: .screen)
+        let points = Dictionary(uniqueKeysWithValues: theme.stack.indices.compactMap { i -> (Int, Data)? in
+            guard case .layer(let layer) = theme.stack[i] else { return nil }
+            return (i, layer.cells)
+        })
+        let clouds = try #require(try GlyphClouds(
+            theme: theme, points: points, device: renderer.device, library: renderer.library, lit: nil))
+        #expect(clouds.count[2] == GlyphCaps.charCloudPoints)
+    }
+
     @Test func eachMemberOfAGroupGathersWholeWhenItShows() throws {
         // Two clouds in characters of one `either` group (R16), together past the cap on points gathered: the group
         // counts its largest member, so the later one, whose last point lies in a cell of its own, is not cut short.
