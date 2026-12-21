@@ -30,12 +30,13 @@ measures part of it and the rest is looked at. Frame numbers are the contact she
 A glyph theme with a screen form is seen first over the whole screen without text (`--size full --text-right none`),
 then in the five crops of it a screen shows: 1 920 × 1 080, 3 440 × 1 440, the halves of a 14-inch screen 756 × 982
 and 756 × 874, and the corner window 420 × 280 (`build.md`, "A glyph theme for the whole screen", has the commands).
-When it has a strip as well, the strip is seen at its three sizes: 960 × 600, about 1 200 × 900, and a terminal in
-full screen (`--size full`, which keeps the text and draws the strip). A theme of the strip alone is seen at those
-three. Each size by day and by night. The question (`asking`, `urgent`, `done`) must read in each; in the strip its
+When it has a strip as well, the strip is seen in the panel (`--size panel`) and in a terminal at its three sizes:
+960 × 600, about 1 200 × 900, and full screen (`--size 1512x982`, which keeps the text and draws the strip). A theme
+of the strip alone is seen in those four. Each size by day and by night. The question (`asking`, `urgent`, `done`) must read in each; in the strip its
 place stays in the core, not the margin, since the grid grows with the window and what read at one size can fall
 outside the strip or into the text at another; on the screen it stays round the focus, clear of the desktop's bands.
-For each density the strip lists, `check --densities all` judges it in its own window; a screen form is judged in the
+For each density the strip lists, `check --densities all` judges it in the panel at that density (with `--view
+terminal`, in a terminal's window); a screen form is judged in the
 views `check` draws (the whole screen and its crops), each at the density it shows, so a density none of them shows
 is baked but not judged: try it with `look` at a window that shows it. Every density judged passes its lines, or the
 theme does not.
@@ -48,9 +49,9 @@ and names the others; only a check of every form and every rule counts.
 A1–A3 read the window as drawn, in blocks of 3 pt: a block counts when its mean colour moves by more than 24 in a
 channel, and 40 × density² blocks must move. In a terminal's window they count over the core; in a view without text
 over the whole view. A screen form's A1 to A3 (and F1) see the whole of a 1 512 × 982 view without text, in the
-density the view shows; for a theme with no strip, whose screen form a terminal shows, A1 to A3, R1 and R-strip see a
-960 × 600 window with the text to 720 as well. A view without text has no text to read, so R1 is never judged in
-one. A passing A1 over the whole screen says so in one line (`INFO A1: screen: 1512 × 982 pt without text: in density
+density the view shows; with `check --view terminal`, for a theme with no strip, whose screen form a terminal shows,
+A1 to A3, R1 and R-strip see a 960 × 600 window with the text to 720 as well. A view without text has no text to read,
+so R1 is never judged in one: without `--view terminal`, R1 and R-strip are passed over and a note says so. A passing A1 over the whole screen says so in one line (`INFO A1: screen: 1512 × 982 pt without text: in density
 1, the question changes at least 138 blocks of the view and the urgency 74 from it, of 40`). Tone counts as cells do,
 but a question drawn in fine dithered dots or a lift of a few points may not move a block's mean enough: give it a
 body of whole tone, or a lit surface the glow reaches, and see A1 pass in every density.

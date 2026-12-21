@@ -793,8 +793,9 @@ screen form (`eyes.md`, "A scene outside the terminal").
 
 **A moment's form and text.** A moment in `moments.json` takes `"form": "strip"` or `"screen"`, the form it is drawn
 and judged in, and `"textRight"`, the text's right edge in points, or `"none"` for a window without text. Without a
-form a moment is drawn in the form its window shows; a command's `--form` stands before the moment's. A screen form
-over the whole screen is a moment with both, since a form alone keeps a terminal's text:
+form a moment is drawn in the form its window shows; a command's `--form` stands before the moment's. A moment with
+a form and no size is drawn where that form is shown (the strip in the panel, the screen form as the background,
+neither with text); one that names a terminal's size keeps its text unless it says `"textRight": "none"`:
 
 ```json
 {"name": "screen-asks", "at": "2026-06-21T13:00", "form": "screen", "textRight": "none", "sizes": ["1512x982"],

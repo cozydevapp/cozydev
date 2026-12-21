@@ -183,6 +183,8 @@ space (the app's tool keeps up to 1 GiB). `eyes.md`, "A bake is kept".
 
 - `check` exits 0 when nothing FAILs; that is the gate. It prints `clean` only with no WARN either, and every theme
   so far, Lighthouse too, has R1 warnings for Claude Code's grey `#999999`, so expect them and name them in your report.
+  A glyph theme's `check` judges its strip in the panel and its screen form as the background, neither with text, and
+  passes R1 and R-strip over with a note; `check --view terminal` judges them in a terminal's window.
 - A folder given to `check`, `shot`, `sheet` or `cost` is baked first. Every command prints its usage when called
   wrong; `shot`'s flags: `--at --tz --place --weather code,°C,wind,cover --kp --signals asking|urgent|done,fish=6,grill,catch
   --event kind[,kind] --event-age 0..1 --rained --iss --time <scene seconds> --size 960x600|full --still --coarse --light --text`.

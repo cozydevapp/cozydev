@@ -1,5 +1,5 @@
 [
-  {"name": "forms-strip", "about": "the forms sample by day in 960 x 600: its strip in the terminal window",
+  {"name": "forms-strip", "about": "the forms sample by day in 960 x 600: its strip in the terminal window (the terminal's series)",
    "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 5, "seconds": 8, "end": 15, "thisOnly": true,
    "theme": "Samples/forms/forms.scene.bin", "env": {"COZYDEV_DEV": "1"}},
   {"name": "forms-background", "about": "the forms sample by day as the background on every screen, its screen form, no terminal window",
@@ -11,7 +11,13 @@
   {"name": "forms-background-rain", "about": "the forms sample by day in rain (weather code 63) as the background on every screen, no terminal window",
    "date": "2026-11-07T13:00:00+01:00", "weather": "63,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
    "theme": "Samples/forms/forms.scene.bin", "remote": ["2:surface background all", "3:close now"], "env": {"COZYDEV_DEV": "1"}},
-  {"name": "pond", "about": "the pond by day in 960 x 600, the yardstick beside the forms",
+  {"name": "forms-panel", "about": "the forms sample by day as a panel beside a still window with the app's terminal window closed, its strip form",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Samples/forms/forms.scene.bin", "remote": ["3:close now"], "beside": {"resizes": 0}, "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond", "about": "the pond by day in 960 x 600, the yardstick beside the forms (the terminal's series)",
    "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 5, "seconds": 8, "end": 15,
-   "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}}
+   "theme": "Themes/pond/pond.scene.bin", "env": {"COZYDEV_DEV": "1"}},
+  {"name": "pond-background", "about": "the pond's screen form by day as the background on every screen, no terminal window, the yardstick beside the forms' background",
+   "date": "2026-11-07T13:00:00+01:00", "weather": "0,15,2,10", "from": 7, "seconds": 8, "end": 17, "thisOnly": true,
+   "theme": "Themes/pond/pond.scene.bin", "remote": ["2:surface background all", "3:close now"], "env": {"COZYDEV_DEV": "1"}}
 ]

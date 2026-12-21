@@ -392,7 +392,8 @@ cozydev-theme shot Themes/<name> --size corner --signals asking --out shots/<nam
 ```
 
 Each line says what it drew (`the screen form, scale 1, density 1, no text`). `--text-right none` is what takes the
-terminal's text away: `--size full` alone is a terminal in full screen, which draws the strip. The halves are a
+terminal's text away from a size in points; `full` has none by itself, and a terminal in full screen is `--size
+1512x982`, which keeps the text and draws the strip. The halves are a
 14-inch screen's, whole and within its visible area; the corner window is 420 × 280 and has no text by itself.
 
 **The corner and the half are not designed.** They show the screen form's crop, and nothing is composed for them
@@ -524,10 +525,10 @@ the bake. `--json` gives the findings as one object, each with its rule, severit
 This section speaks of the strip's form, the composition a terminal shows. A glyph theme is drawn in **the theme's
 points**. The strip's core is 240 × 600 of them, the strip right of the text: draw for the core, and put nothing that
 matters outside it. What lies beyond is margin for a window of another shape, which shows more of the canvas as it
-grows (down from the anchor, left of the strip). Look at the strip at 960 × 600 and in a terminal in full screen
-(`--size full`, which keeps the text): there nothing that carries the question or the subject may be in the margin. A
-theme with a screen form is looked at over the whole screen without text as well, and in its crops (above):
-`--size full` alone never shows its screen form.
+grows (down from the anchor, left of the strip). Look at the strip in the panel (`--size panel`, where a theme of the
+strip alone is drawn with no size), at 960 × 600 and in a terminal in full screen (`--size 1512x982`, which keeps the
+text): there nothing that carries the question or the subject may be in the margin. A theme with a screen form is
+looked at over the whole screen without text as well (`--size full`, or no size), and in its crops (above).
 
 - **What grows without loss:** clouds, free marks and fields. They count in points (or, for a field, its two units,
   `vocabulary.md`, "A glyph theme's cell and densities"), so a larger window draws them larger and as fine.

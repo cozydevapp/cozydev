@@ -92,6 +92,63 @@ import Testing
         #expect(AppGates.problems(try AppGates.known(file: file)) == [])
     }
 
+    /// The cases kept from before the background and the panel were where a glyph theme is shown: each measures the
+    /// theme in a terminal's window and guards a series measured that way, so it is kept, and says so in its about.
+    static let terminalSeries: Set<String> = [
+        // Samples/gates.json and Themes/pond/gates.json
+        "pond", "pond-full", "pond-rain-full", "pond-asking", "pond-rain", "pond-light",
+        "glade-night", "glade-night-full", "glade-golden-full", "caps-1-night", "caps-1-night-full",
+        "caps-chars-night", "caps-chars-night-full", "caps-tone-night", "caps-tone-night-full", "tarn-night",
+        "crystal-night", "cliffhut-night", "cliffhut-night-full", "tree-night-full", "path-night-full",
+        "gorge-night", "gorge-night-full", "moss-night", "moss-night-full", "spruce-night", "spruce-night-full",
+        // Samples/gates-forms.json
+        "forms-strip",
+        // Samples/gates-surfaces.json: the terminal alone and the panel's controls, which the surfaces are measured against
+        "pond-night-terminal", "pond-night-panel-control", "pond-night-panel-control-dragged",
+        "pond-night-panel-control-moved", "pond-night-terminal-under-blur", "pond-night-terminal-swarm-answer",
+        "pond-night-terminal-swarm",
+    ]
+
+    /// Whether a case measures the scene outside a terminal's window: as the background (`surface background …`), in a
+    /// window of its own without text (`surface window …`), or as a panel beside another window.
+    static func outsideTheTerminal(_ gate: GateCase) -> Bool {
+        let surfaced = (gate.remote ?? []).contains { item in
+            let word = item.split(separator: ":", maxSplits: 1).last.map(String.init) ?? ""
+            return word.hasPrefix("surface background") || word.hasPrefix("surface window")
+        }
+        return surfaced || (gate.beside.map { $0.panel != false } ?? false)
+    }
+
+    /// A glyph theme is shown as the background and in the panel, so its gates measure it there: every glyph case of
+    /// the samples' and the pond's files is a background or a panel, or one of the terminal's series kept and marked
+    /// so; every glyph theme a file names is measured outside the terminal in that file; and every file's cases are
+    /// runnable as they are, as `gates --file` checks them before any run.
+    @Test func everyGlyphGatesCaseIsABackgroundOrAPanel() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let samples = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("Samples").path)
+            .filter { $0.hasPrefix("gates") && $0.hasSuffix(".json") }.sorted().map { "Samples/" + $0 }
+        try #require(samples.count >= 4)
+        var kept: Set<String> = []
+        for path in samples + ["Themes/pond/gates.json"] {
+            let file = root.appendingPathComponent(path)
+            let cases = try JSONDecoder().decode([GateCase].self, from: Data(contentsOf: file))
+            #expect(AppGates.problems(try AppGates.known(file: file)) == [], "\(path)")
+            let glyph = cases.filter { $0.theme?.hasSuffix(".scene.bin") == true }
+            for gate in glyph where !Self.outsideTheTerminal(gate) {
+                #expect(Self.terminalSeries.contains(gate.name), "\(path): \(gate.name) measures a terminal's window alone")
+                #expect(gate.about.hasSuffix("(the terminal's series)"), "\(path): \(gate.name) is not marked as the terminal's")
+                kept.insert(gate.name)
+            }
+            for theme in Set(glyph.compactMap(\.theme)) {
+                #expect(glyph.contains { $0.theme == theme && Self.outsideTheTerminal($0) },
+                    "\(path): \(theme) is measured in a terminal's window alone")
+            }
+        }
+        // The list names no case that is gone or no longer the terminal's.
+        #expect(kept == Self.terminalSeries)
+    }
+
     @Test func aCaseWithAWordTheRemoteDoesNotKnowIsRefusedBeforeAnyRun() throws {
         defer { try? FileManager.default.removeItem(at: dir) }
         var bad = caseD0

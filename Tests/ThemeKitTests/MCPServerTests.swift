@@ -77,6 +77,32 @@ import Testing
         for tool in tools { #expect((tool["inputSchema"] as? [String: Any])?["type"] as? String == "object") }
     }
 
+    /// A glyph theme with no size is drawn where it is shown, the background or the panel, and full has no text: the
+    /// glyph tools' texts say so, a jobs job's size too; measure and diff read only format 1, whose window is still a
+    /// terminal's, and promise neither.
+    @Test func theStudioToolsSayTheBackgroundAndThePanelAreTheDefault() throws {
+        let list = try json(MCPServer(root: tiny.folder).respond(to: #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#))
+        let tools = try #require((list["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        func tool(_ name: String) throws -> [String: Any] { try #require(tools.first { $0["name"] as? String == name }) }
+        func property(_ name: String, _ key: String) throws -> String {
+            let schema = try #require(try tool(name)["inputSchema"] as? [String: Any])
+            let properties = try #require(schema["properties"] as? [String: Any])
+            return try #require((properties[key] as? [String: Any])?["description"] as? String, "\(name).\(key)")
+        }
+        for name in ["look", "clip", "what"] {
+            let size = try property(name, "size")
+            #expect(size.contains("background") && size.contains("panel"), "\(name): \(size)")
+            #expect(!size.contains("with the terminal's text"), "\(name): \(size)")
+            #expect(!(try property(name, "textRight")).contains("full and none"), "\(name)")
+        }
+        let jobs = try #require(try tool("jobs")["description"] as? String)
+        #expect(jobs.contains("background") && jobs.contains("panel"), "\(jobs)")
+        for name in ["measure", "diff"] {
+            let size = try property(name, "size")
+            #expect(!size.contains("background") && !size.contains("panel"), "\(name): \(size)")
+        }
+    }
+
     /// A glyph theme is checked and its events listed through the MCP too, each call naming its theme; neither draws,
     /// so neither takes a folder for pictures.
     @Test func theServerListsCheckAndEvents() throws {
