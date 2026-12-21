@@ -63,6 +63,80 @@ import Testing
         #expect(Self.colours(picture, columns: 0..<(picture.width / 3)) > 1)
     }
 
+    @Test func aScreenThemeWithNoSizeIsDrawnOverTheWholeScreenWithoutText() throws {
+        let w = try GlyphMoments.window(Moment(name: "m"), size: nil, textRight: nil, forms: [.strip, .screen])
+        #expect((w.width, w.height) == (ShotOptions.fullSize.width, ShotOptions.fullSize.height))
+        #expect(w.textRight == nil)
+    }
+
+    @Test func aStripOnlyThemeWithNoSizeIsDrawnInThePanel() throws {
+        let w = try GlyphMoments.window(Moment(name: "m"), size: nil, textRight: nil, forms: [.strip])
+        let panel = try #require(ShotOptions.shapes.first { $0.name == "panel" })
+        #expect((w.width, w.height) == (panel.width, panel.height))
+        #expect(w.textRight == nil)
+    }
+
+    @Test func aMomentsNamedFormChoosesWhereItIsShownWithNoSize() throws {
+        // A strip moment of a theme with both forms stays in the panel; a screen moment of it goes over the screen.
+        let panel = try #require(ShotOptions.shapes.first { $0.name == "panel" })
+        var moment = Moment(name: "m")
+        moment.form = .strip
+        let strip = try GlyphMoments.window(moment, size: nil, textRight: nil, forms: [.strip, .screen])
+        #expect((strip.width, strip.height, strip.textRight) == (panel.width, panel.height, nil))
+        let given = try GlyphMoments.window(Moment(name: "m"), size: nil, textRight: nil, forms: [.strip, .screen], form: .strip)
+        #expect((given.width, given.height) == (panel.width, panel.height))
+        moment.form = .screen
+        let screen = try GlyphMoments.window(moment, size: nil, textRight: nil, forms: [.strip, .screen])
+        #expect((screen.width, screen.height) == (ShotOptions.fullSize.width, ShotOptions.fullSize.height))
+    }
+
+    @Test func fullIsWithoutTextForAGlyphTheme() throws {
+        #expect(try GlyphMoments.window(Moment(name: "m"), size: "full", textRight: nil, forms: [.screen]).textRight == nil)
+        var options = try ShotOptions.parse(["--size", "full"])
+        #expect(GlyphShot.window(options, forms: [.screen]).options.noText)
+        // Guard: an edge given still stands in full.
+        #expect(
+            try GlyphMoments.window(Moment(name: "m"), size: "full", textRight: .at(1000), forms: [.screen]).textRight == 1000)
+        options = try ShotOptions.parse(["--size", "full", "--text-right", "1000"])
+        #expect(GlyphShot.window(options, forms: [.screen]).options.textRight == 1000)
+    }
+
+    @Test func anExplicitTerminalSizeKeepsItsText() throws {
+        // Guard: a terminal's size given keeps the app's text, at 960 × 600 and at the full screen's points.
+        #expect(try GlyphMoments.window(Moment(name: "m"), size: "960x600", textRight: nil, forms: [.screen]).textRight == 720)
+        #expect(
+            try GlyphMoments.window(Moment(name: "m"), size: "1512x982", textRight: nil, forms: [.screen]).textRight == 1000)
+        var options = try ShotOptions.parse(["--size", "960x600"])
+        #expect(GlyphShot.window(options, forms: [.screen]).options.textRight == 720)
+        options = try ShotOptions.parse([])
+        #expect(GlyphShot.window(options, forms: [.screen]).options.noText)
+    }
+
+    @Test func aLookWithNoSizeIsDrawnWhereTheThemeIsShown() throws {
+        // The bench has a screen form: over the whole screen without text. caps-1 has the strip alone: in the panel.
+        let out = Self.out("nosize")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let screen = try GlyphStudio.look(
+            folder: Self.bench, options: try ShotOptions.parse([]), region: "window", out: out.appendingPathComponent("bench"))
+        #expect(screen.text.contains("the screen form") && screen.text.contains("no text"), "\(screen.text)")
+        // The full screen is over a picture's side at two pixels a point, so its frame is written at one.
+        let whole = try Self.whole(screen)
+        #expect((whole.width, whole.height) == (ShotOptions.fullSize.width, ShotOptions.fullSize.height))
+        let strip = try GlyphStudio.look(
+            folder: Self.capsOne, options: try ShotOptions.parse([]), region: "window",
+            out: out.appendingPathComponent("caps"))
+        #expect(strip.text.contains("the strip form") && strip.text.contains("no text"), "\(strip.text)")
+        let panel = try #require(ShotOptions.shapes.first { $0.name == "panel" })
+        let picture = try Self.whole(strip)
+        #expect((picture.width, picture.height) == (2 * panel.width, 2 * panel.height))
+        // A moment with no size is drawn the same way.
+        let moment = try #require(try GlyphMoments.load(folder: Self.bench).first { $0.name == "calm" })
+        #expect(moment.sizes == nil)
+        let looked = try GlyphStudio.look(
+            folder: Self.bench, moment: "calm", tick: 24, region: "window", out: out.appendingPathComponent("calm"))
+        #expect(looked.text.contains("the screen form") && looked.text.contains("no text"), "\(looked.text)")
+    }
+
     @Test func aFormTheThemeLacksIsRefusedByName() throws {
         let out = Self.out("lacks")
         defer { try? FileManager.default.removeItem(at: out) }
@@ -188,7 +262,8 @@ import Testing
                 size: [320, 700], notes: [], route: [], doc: "bundled", held: [], textRight: nil, afterTicks: [], shots: [])
             record.kind = kind
             let run = try GlyphMomentRun(
-                moment: moment, theme: theme, size: "320x700", textRight: Moment.TextRight.none, inStrip: record.inStrip)
+                moment: moment, theme: theme, size: "320x700", textRight: Moment.TextRight.none, forms: [.strip, .screen],
+                inStrip: record.inStrip)
             #expect(run.inStrip == strip, "\(kind)")
         }
     }

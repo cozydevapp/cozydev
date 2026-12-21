@@ -437,12 +437,17 @@ import Testing
         defer { try? FileManager.default.removeItem(at: out) }
         let report = try GlyphJobs.run(
             folder: folder.url,
-            jobs: [GlyphJob(name: "cut", moment: .inline(moment), draw: .film(from: 0, to: 0.1, every: nil), region: "layer:a")],
+            jobs: [
+                GlyphJob(
+                    name: "cut", moment: .inline(moment), draw: .film(from: 0, to: 0.1, every: nil), size: "960x600",
+                    region: "layer:a")
+            ],
             moments: nil, values: [:], out: out)
         let result = report.jobs[0]
         #expect(result.error == nil, "\(result.error ?? "")")
         let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 0...2)
-        let options = try GlyphMomentRun(moment: moment, theme: theme, size: nil, textRight: nil).options
+        let options = try GlyphMomentRun(moment: moment, theme: theme, size: "960x600", textRight: nil, forms: [.strip])
+            .options
         let boxes = try (0...2).map {
             try GlyphShot.rect("layer:a", theme: theme, options: options, tick: $0, scale: GlyphShot.scale)
         }

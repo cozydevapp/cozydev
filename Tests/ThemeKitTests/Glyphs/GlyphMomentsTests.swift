@@ -359,9 +359,9 @@ import Testing
                 try GlyphShotTests.number("sunLongitude", in: first.state),
                 try GlyphShotTests.number("sunLongitude", in: last.state))
         }
-        let lapsed = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme))
+        let lapsed = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme, forms: [.strip]))
         #expect(abs(GlyphShotTests.apart(lapsed.0, lapsed.1) - 180) < 0.5, "\(lapsed)")
-        let given = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme, lapse: 1))
+        let given = try longitudes(try GlyphMomentRun(moment: moment, theme: Self.theme, forms: [.strip], lapse: 1))
         #expect(GlyphShotTests.apart(given.0, given.1) < 0.1, "\(given)")
     }
 

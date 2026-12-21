@@ -335,7 +335,7 @@ public enum GlyphCheck {
                     return []
                 }
                 // A theme with a screen form tells each line's form, as its other rules do.
-                let found = try GlyphMoments.run(moment, theme: theme)
+                let found = try GlyphMoments.run(moment, theme: theme, forms: has)
                 return has.contains(.screen) ? found.map { named(form, $0) } : found
             }
         }
@@ -391,7 +391,7 @@ public enum GlyphCheck {
     ) throws -> ShotOptions {
         var options = try ShotOptions.parse(["--at", moment] + (weather.map { ["--weather", $0] } ?? []))
         let window = window(at: density)
-        (options.width, options.height) = (window.width, window.height)
+        (options.width, options.height, options.sized) = (window.width, window.height, true)
         options.textRight = textRight ?? window.textRight
         if let view {
             (options.width, options.height, options.textRight) = (view.width, view.height, view.textRight)

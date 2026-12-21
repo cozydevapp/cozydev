@@ -80,11 +80,12 @@ public enum GlyphStudio {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
         let zoomed = try zoom.map { try zoomBox($0) }
-        let theme = try GlyphMoments.baked(
-            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form
-        ).theme
+        let baked = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form)
+        let theme = baked.theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
+        let run = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: baked.forms, form: form, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
@@ -237,11 +238,12 @@ public enum GlyphStudio {
         }
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphMoments.baked(
-            found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form
-        ).theme
+        let baked = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form)
+        let theme = baked.theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
+        let run = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: baked.forms, form: form, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
@@ -532,10 +534,10 @@ public enum GlyphStudio {
                 // The form follows the window's kind, as the app's does: the panel shows the strip at any height.
                 let baked = try GlyphMoments.baked(
                     aligned, folder: folder, loopTicks: tick...tick, size: size, textRight: aligned.textRight,
-                    inStrip: record.inStrip
-                ).theme
+                    inStrip: record.inStrip)
                 let run = try GlyphMomentRun(
-                    moment: aligned, theme: baked, size: size, textRight: aligned.textRight, inStrip: record.inStrip)
+                    moment: aligned, theme: baked.theme, size: size, textRight: aligned.textRight, forms: baked.forms,
+                    inStrip: record.inStrip)
                 return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
             }
         }
@@ -745,15 +747,17 @@ extension GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
-        let (theme, map, _) = try GlyphMoments.baked(
+        let (theme, map, _, forms) = try GlyphMoments.baked(
             found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form)
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let base = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let base = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: forms, form: form)
         let head = "tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "drawn from the \(theme.canvas.form.rawValue) form"
         return try Shot.withRenderer { renderer in
             func frame(keeping kept: Set<Int>) throws -> (image: RGBAImage, state: [String]) {
-                let run = try GlyphMomentRun(moment: moment, theme: only(kept, of: theme), size: size, textRight: textRight)
+                let run = try GlyphMomentRun(
+                    moment: moment, theme: only(kept, of: theme), size: size, textRight: textRight, forms: forms, form: form)
                 let image = try run.frame(tick, renderer: renderer)
                 return (PixelText.straight(image), run.samples.last?.state ?? [])
             }

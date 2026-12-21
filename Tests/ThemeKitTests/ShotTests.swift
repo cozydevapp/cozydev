@@ -160,7 +160,7 @@ private struct Decoded {
         #expect((half.width, half.height) == (full.width / 2, full.height))
         #expect { try ShotOptions.parse(["--size", "attic"]) } throws: { "\($0)".contains("corner, half, panel") }
         // With no text the window is drawn as a surface's view is, with no edge; an edge at 0 is still an edge.
-        #expect(GlyphShot.window(corner).options.textRight == nil)
+        #expect(GlyphShot.window(corner, forms: [.strip]).options.textRight == nil)
         #expect(try ShotOptions.parse(["--size", "corner", "--text-right", "0"]).textRight == 0)
     }
 

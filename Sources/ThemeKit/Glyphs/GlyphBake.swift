@@ -395,8 +395,8 @@ public enum GlyphBake {
         return themes
     }
 
-    /// `mapped`, with the forms the source declares.
-    private static func declaring(
+    /// `mapped`, with the forms the source declares, as the run that made the theme lists them.
+    static func declaring(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>? = nil, wanted: Double = 1,
         screenWanted: Double? = nil, form: GlyphForm? = nil, order: [GlyphForm] = [.strip, .screen],
         draw: (String, GlyphCellSize) throws -> Data = GlyphCharDraw.images

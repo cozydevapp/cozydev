@@ -225,9 +225,9 @@ import Testing
         let images = Self.images(Self.set, cell: Self.cell) { _, level, _, _ in level == GlyphChars.levels - 1 ? 255 : 0 }
         let renderer = try SceneRenderer.make()
         for pixels in [1, 2] {
-            var options = ShotOptions()
+            var options = try ShotOptions.parse(["--size", "960x600"])
             options.pixels = pixels
-            let (window, wanted) = GlyphShot.window(options)
+            let (window, wanted) = GlyphShot.window(options, forms: [.strip])
             let theme = try GlyphBake.theme(
                 folder: Self.letters, loopTicks: GlyphShot.tick(of: window.seconds)...GlyphShot.tick(of: window.seconds),
                 wanted: wanted, draw: { _, _ in images })

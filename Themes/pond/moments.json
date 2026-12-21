@@ -4,6 +4,7 @@
       "name": "asks-by-day",
       "about": "The question at 2 s on a summer noon: the lotus lights, and the dragonfly lands on it.",
       "at": "2026-06-21T13:00",
+      "sizes": ["960x600"],
       "steps": [{"at": 2, "do": "signal asking"}],
       "watch": {"from": 1.5, "to": 5.5},
       "expect": [
@@ -15,7 +16,7 @@
       "name": "asks-in-full-screen",
       "about": "The question at 2 s on a summer noon in full screen, where the pond is drawn in its density 1.5: the lotus lights, and the dragonfly lands on it.",
       "at": "2026-06-21T13:00",
-      "sizes": ["full"],
+      "sizes": ["1512x982"],
       "steps": [{"at": 2, "do": "signal asking"}],
       "watch": {"from": 1.5, "to": 5.5},
       "expect": [
@@ -27,6 +28,7 @@
       "name": "asks-at-night",
       "about": "The question at 2 s on a winter night: the lotus lights, and the dragonfly lands on it.",
       "at": "2026-12-21T22:00",
+      "sizes": ["960x600"],
       "steps": [{"at": 2, "do": "signal asking"}],
       "watch": {"from": 1.5, "to": 5.5},
       "expect": [
@@ -38,6 +40,7 @@
       "name": "answered",
       "about": "The question at 2 s, answered at 3 s: the lotus closes and stays dark.",
       "at": "2026-12-21T22:00",
+      "sizes": ["960x600"],
       "steps": [{"at": 2, "do": "signal asking"}, {"at": 3, "do": "signal off"}],
       "watch": {"from": 2.5, "to": 4.5},
       "expect": [
@@ -49,6 +52,7 @@
       "name": "urgent",
       "about": "A question asked 121 s ago, so urgent from the first: the rings show.",
       "at": "2026-12-21T22:00",
+      "sizes": ["960x600"],
       "steps": [{"at": 0, "do": "signal asking 121"}],
       "watch": {"from": 0.5, "to": 2},
       "expect": [{"at": 1, "holds": ["urgent", "shows:urgent-rings"]}]
@@ -57,6 +61,7 @@
       "name": "rain",
       "about": "Rain (weather code 63) on a summer noon: the rain falls and rings the water.",
       "at": "2026-06-21T13:00",
+      "sizes": ["960x600"],
       "weather": "63 4 100",
       "watch": {"from": 0.5, "to": 3},
       "expect": [{"at": 1, "holds": ["shows:rain"]}]
@@ -65,6 +70,7 @@
       "name": "dry",
       "about": "A clear summer noon: no rain falls.",
       "at": "2026-06-21T13:00",
+      "sizes": ["960x600"],
       "weather": "0 3 30",
       "watch": {"from": 0.5, "to": 3},
       "expect": [{"never": true, "holds": ["shows:rain"]}]
