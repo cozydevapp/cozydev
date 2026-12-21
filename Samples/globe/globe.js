@@ -128,6 +128,20 @@ function riderPoints(size, lift, each) {
   }
 }
 
+// A rider's points as a small ball of radius `size` degrees about latitude 0 and longitude 0, `lift` radii out, each
+// with the ground's normal under it: a ball looks the same from every side, where a disc on the sphere would thin to a
+// line at the limb.
+function ballPoints(size, lift, each) {
+  const centre = onSphere(0, 0, lift), normal = onSphere(0, 0, 1), r = size * DEG, step = r / 6;
+  for (let x = -r; x <= r + 1e-9; x += step) {
+    for (let y = -r; y <= r + 1e-9; y += step) {
+      for (let z = -r; z <= r + 1e-9; z += step) {
+        if (x * x + y * y + z * z <= r * r) each([centre[0] + x, centre[1] + y, centre[2] + z], normal);
+      }
+    }
+  }
+}
+
 // A ring of light cells round (x, y), `radius` points out in `around` places, each lit at `base`, and a brighter head
 // with a trail of `trail` places going round it, at its share `u` of a turn. A cell two places fall in is lit by the
 // brighter.
@@ -159,7 +173,7 @@ function generate() {
   const lines = g.surface({ramp: [g.ink("#262a2e"), g.ink("#8a9096"), g.ink("#e4e8ea")], threshold: "bayer"});
   const marked = g.surface({ramp: [g.ink("#3a1406"), g.ink("#b4501c"), g.ink("#ffb070")], threshold: "bayer"});
   const place = g.surface({ramp: [g.ink("#8c1c6c"), g.ink("#ff4cd2")], threshold: "bayer"});
-  const station = g.surface({ramp: [g.ink("#1c6c78"), g.ink("#9cf4ff")], threshold: "bayer"});
+  const station = g.surface({ramp: [g.ink("#2a8e9c"), g.ink("#d2fcff")], threshold: "bayer"});
   const band = g.surface({ramp: [g.ink("#0c2a26"), g.ink("#3a8a76"), g.ink("#9ce8cc")], threshold: "bayer"});
   const spark = g.ink("#e8c6ff"), lamp = g.ink("#ffd27a"), hot = g.ink("#ff5a3c"), streak = g.ink("#fff4d8");
 
@@ -180,15 +194,17 @@ function generate() {
 
   // 2: the riders, the place on the ground and the station at its height, each tilted to its latitude and turned to
   // its longitude, and with the globe.
-  const rider = (name, surface, size, lift, ambient, latitude, longitude) =>
+  const rider = (name, surface, size, lift, ambient, latitude, longitude, points = riderPoints) =>
     g.cloud(name, {
       camera: v.camera, unit: 1 / 4096, sizeAt: DISTANCE, fog: [100, 100], light, ambient, back: 0, tone: surface,
       rides: globe,
-    }, (c) => riderPoints(size, lift, (p, n) => c.point(p[0], p[1], p[2], {light: 1, normal: n})))
+    }, (c) => points(size, lift, (p, n) => c.point(p[0], p[1], p[2], {light: 1, normal: n})))
       .follows({what: "tilt", of: latitude, line: [[-90, -90], [90, 90]]})
       .follows({what: "turn", of: longitude, line: [[-180, -180], [180, 180]]});
   rider("place", place, 1.6, PLACE_LIFT, 0.7, "placeLatitude", "placeLongitude");
-  rider("station", station, 1.2, STATION_LIFT, 1, "issLatitude", "issLongitude").when("iss");
+  // The station is two tone cells across, as the design has it, darkened by the night but kept to a floor so that it
+  // can be followed there.
+  rider("station", station, 3, STATION_LIFT, 0.55, "issLatitude", "issLongitude", ballPoints).when("iss");
 
   // 3: a still ring in tone round the limb, a point and a half wide, and four free marks beside it.
   g.toneStill("ring", {}, (f) => {
