@@ -1129,7 +1129,7 @@ func runApp(_ arguments: [String]) -> Never {
         case ("--satellites", "start"): satellites = true
         case ("--lapse", "start"):
             let text = argument()
-            guard let value = Double(text) else { fail("app start: --lapse \(text) is not a number from 1 to 86400", code: 2) }
+            guard let value = Double(text) else { fail("app start: --lapse \(text) is not a number over 1 and up to 86400", code: 2) }
             lapse = value
         case ("--saving", "start"):
             saving = argument()

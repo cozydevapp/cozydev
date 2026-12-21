@@ -288,7 +288,7 @@ public struct ShotOptions: Equatable {
         if let text = given["--lapse"] {
             guard let lapse = Double(text), lapses.contains(lapse) else {
                 throw ShotOptionsError(
-                    "--lapse: \(text) is not the world's seconds a scene second, from 1 to \(Int(lapses.upperBound))")
+                    "--lapse: \(text) is not the world's seconds a scene second, over 1 and up to \(Int(lapses.upperBound))")
             }
             if lapse == 1 { throw ShotOptionsError("--" + wallClockLapse) }
             options.lapse = lapse

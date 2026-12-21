@@ -226,8 +226,9 @@ moment's form, and the moment's before the window's. Every picture's line says w
 1, density 1, no text`.
 
 **Only `--text-right none` takes the text away** from a window of the terminal's sizes, `960x600` or a size given as
-`<w>x<h>`. `--form screen` alone keeps a terminal's text and draws the screen form in its strip (`the screen form,
-scale 1.5, density 1.5, the text to 1000 pt`), and a terminal in full screen is `--size 1512x982`, which keeps the
+`<w>x<h>`. `--form screen` with a terminal's size keeps its text and draws the screen form in its strip (`the screen
+form, scale 1.5, density 1.5, the text to 1000 pt`); with no size it draws the background (`full`, no text). A
+terminal in full screen is `--size 1512x982`, which keeps the
 text to 1000 pt and draws the strip. The shapes of a scene outside the terminal are windows without text by
 themselves: `full` (the built-in screen), `corner` (420 × 280), `half` (half of `full`'s width by its height, 756 × 982
 on a 14-inch screen) and `panel` (320 × 876, which draws the strip); `--text-right <pt>` gives one an edge. With no
@@ -291,6 +292,8 @@ signs (66): take a smaller box, or `--stats`. A zoom is still the eye for how it
 
 **The whole frame before any crop.** `look` writes `whole.png` first: describe it before you open a zoom. A crop
 shows a part true and the whole false; Lighthouse's jetty was drawn level twice while only crops were looked at.
+A glyph theme's `look` also writes `whole-lowpass.png`, the frame blurred over a few points: judge tone and value
+from it, since fine dither reads as false blocks to a model's eye, and judge marks and edges from `whole.png`.
 
 ## Conditions in a recipe
 
