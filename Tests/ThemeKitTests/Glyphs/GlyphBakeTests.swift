@@ -318,8 +318,8 @@ import Testing
         #expect(alone.frames.count == whole.frames.count)
         func marks(_ layer: GlyphLayer, _ frame: Int) -> Data {
             let f = layer.frames[frame]
-            let start = layer.cells.startIndex + f.first * GlyphFreeMark.bytes
-            return layer.cells[start..<(start + f.cells * GlyphFreeMark.bytes)]
+            let start = layer.cells.startIndex + f.first * GlyphFreeMark.bytes(for: .strip)
+            return layer.cells[start..<(start + f.cells * GlyphFreeMark.bytes(for: .strip))]
         }
         #expect(whole.frames.allSatisfy { $0.cells == 3 })
         #expect(marks(alone, 7) == marks(whole, 7))

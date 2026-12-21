@@ -42,7 +42,8 @@ struct GlyphFreeDraw {
     float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
     float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell across
     uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with; y: 1 for a draw
-                   // that stands before the written this frame, which the written then hides (R8)
+                   // that stands before the written this frame, which the written then hides (R8); z: a free mark's
+                   // record in 32-bit words, 3 in a screen's layer (R11) and 2 or 0 in a strip's
 };
 
 // Whether the free marks', the grains' and the clouds' fragments take the gather's `body` and let the written hide

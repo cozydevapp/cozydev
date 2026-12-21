@@ -30,6 +30,9 @@ public struct GlyphGrid: Equatable, Sendable {
     public let sceneLeft: Double
     /// The grid cell of the canvas's top-left cell, in the drawn density's cells; may be negative.
     public let canvasColumn: Int, canvasRow: Int
+    /// The canvas's right edge in the view's theme points, from its left edge: a strip canvas's is the view's right
+    /// edge, `width` itself; a screen canvas's is where its last column ends. Free marks and clouds are placed from it.
+    public let canvasRight: Double
     /// Where a screen canvas's focus stands, in the view's screen points from its left and its top; nil for a strip
     /// canvas and where no cell is drawn.
     public let focus: GlyphFocus?
@@ -92,6 +95,7 @@ public struct GlyphGrid: Equatable, Sendable {
         let w = Double(max(0, width)), h = max(0, height)
         self.width = w / scale
         self.height = Double(h) / scale
+        canvasRight = self.width
         // The text's edge within the window; one that is not a number leaves no strip.
         let edge = textRight.map { $0.isNaN ? w : min(max($0, 0), w) } ?? 0
         let strip = w - edge
@@ -171,6 +175,7 @@ public struct GlyphGrid: Equatable, Sendable {
             sceneLeft = (w - sceneWidth) / scale
             guard sceneWidth > 0, h > 0 else {
                 (columns, rows, left, top, canvasColumn, canvasRow, focus) = (0, 0, w / scale, 0, 0, 0, nil)
+                canvasRight = w / scale
                 return
             }
             from = max(0, w - sceneWidth - fadeWidth) * pixels
@@ -183,6 +188,7 @@ public struct GlyphGrid: Equatable, Sendable {
             sceneLeft = 0
             guard w > 0, h > 0 else {
                 (columns, rows, left, top, canvasColumn, canvasRow, focus) = (0, 0, 0, 0, 0, 0, nil)
+                canvasRight = w / scale
                 return
             }
             from = 0
@@ -199,6 +205,7 @@ public struct GlyphGrid: Equatable, Sendable {
         top = topPixels * pixel
         canvasColumn = -Int(firstColumn)
         canvasRow = -Int(firstRow)
+        canvasRight = left + Double(canvasColumn + canvas.columns(at: fit.density)) * cellWidth
         focus = GlyphFocus(x: (x0 + focusX * canvasX) / pixels, y: (y0 + focusY * canvasY) / pixels)
     }
 }

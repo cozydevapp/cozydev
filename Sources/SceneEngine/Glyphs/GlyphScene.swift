@@ -476,6 +476,8 @@ public final class GlyphScene: SceneSelfDrawing {
         var stripped = theme
         var free = Data()
         var firstFree: [Int: (first: Int, held: Int)] = [:], points: [Int: Data] = [:]
+        // A free mark's record is its form's: eight bytes in a strip, twelve in a screen (R11).
+        let markBytes = GlyphFreeMark.bytes(for: theme.canvas.form)
         pending = Self.cellLayers(of: theme, density: density)
         pendingTones = traits.tone ? GlyphTones.laid(of: theme) : nil
         for (i, entry) in theme.stack.enumerated() {
@@ -484,7 +486,7 @@ public final class GlyphScene: SceneSelfDrawing {
                 // A cloud's records are points, kept apart from the cells and never read as one.
                 points[i] = layer.cells
             } else if layer.free {
-                firstFree[i] = (free.count / GlyphFreeMark.bytes, layer.cells.count / GlyphFreeMark.bytes)
+                firstFree[i] = (free.count / markBytes, layer.cells.count / markBytes)
                 free.append(layer.cells)
             }
             layer.cells = Data()
@@ -1549,13 +1551,15 @@ public final class GlyphScene: SceneSelfDrawing {
         for draw in draws where traits.grains.contains(draw.entry) {
             guard case .field(_, .particles(let field), _, _) = theme.stack[draw.entry] else { continue }
             let followed = followed[draw.entry] ?? [:]
-            // Bounded before it is made a whole number.
+            // Bounded before it is made a whole number, to its canvas's cap, which grows with a screen canvas's area
+            // as the reader's does (R12).
+            let canvasArea = GlyphCaps.area(of: theme.canvas)
             let count = followed["count"].flatMap {
-                $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.grains)).rounded()) : nil
+                $0.isFinite ? Int(min(max($0, 0), Double(GlyphCaps.grains(area: canvasArea))).rounded()) : nil
             } ?? field.count
             grains[draw.entry] = GlyphFields.grains(
                 field, count: count, speed: followed["velocity"] ?? 1, salt: draw.entry, tick: moment.tick, grid: grid,
-                light: frame.light)
+                light: frame.light, canvasArea: canvasArea)
         }
 
         // The glow, in a frame where an entry that feeds it shows, where the tone grid was laid in a theme whose
@@ -1704,12 +1708,13 @@ public final class GlyphScene: SceneSelfDrawing {
     }
 
     /// The grid as the glow's emit pass and the gather hold it, a cloud's point found in its cell by it: the canvas's
-    /// right edge and top in the theme's points, the grid's size in cells and its top-left in the theme's points, and
-    /// a cell's sides.
+    /// right edge (`GlyphGrid.canvasRight`, a strip's the window's) and top in the theme's points, the grid's size in
+    /// cells and its top-left in the theme's points, and a cell's sides.
     static func gridFrame(_ grid: GlyphGrid) -> GlyphFreeFrame {
         let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
         return GlyphFreeFrame(
-            place: SIMD4(0, 0, 0, Float(grid.cellHeight)), span: SIMD4(Float(grid.width), 0, 0, Float(canvasTop)),
+            place: SIMD4(0, 0, 0, Float(grid.cellHeight)),
+            span: SIMD4(Float(grid.canvasRight), 0, 0, Float(canvasTop)),
             target: SIMD4(Float(grid.columns), Float(grid.rows), Float(grid.left), Float(grid.top)),
             look: SIMD4(0, 0, 0, Float(grid.cellWidth)), salt: .zero)
     }
@@ -1866,9 +1871,10 @@ public final class GlyphScene: SceneSelfDrawing {
                     density: grid.fit.density, layers: toneLayers, theme: theme, device: device)
             },
             toneGather: toneGather.map { _ in
+                // A tone cell a texel, at most a texture's side, as the tone grid's textures are held.
                 GlyphToneGather.textures(
-                    columns: grid.columns * theme.canvas.drawnTone, rows: grid.rows * theme.canvas.drawnTone,
-                    device: device)
+                    columns: min(grid.columns * theme.canvas.drawnTone, 16_384),
+                    rows: min(grid.rows * theme.canvas.drawnTone, 16_384), device: device)
             })
         state.cells = made
         return made
@@ -2096,8 +2102,11 @@ public final class GlyphScene: SceneSelfDrawing {
         drawn: [Int: CloudDrawn], grid: GlyphGrid, frame: SceneFrame, tick: Int, scale: Double, inks: MTLTexture,
         target: MTLTexture, into encoder: MTLRenderCommandEncoder
     ) -> (free: Int, clouds: Int) {
-        // The window's width in the theme's points: the canvas's right edge.
-        let width = grid.width
+        // The canvas's right edge in the theme's points: a strip's is the window's, a screen's where its last column
+        // ends.
+        let width = grid.canvasRight
+        // A free mark's record: eight bytes in a strip, twelve in a screen (R11); the shader is told its words.
+        let markBytes = GlyphFreeMark.bytes(for: theme.canvas.form)
         let canvasTop = grid.top + Double(grid.canvasRow) * grid.cellHeight
         let glow = lit?.light.glow
         var uniforms = GlyphFreeFrame(
@@ -2180,8 +2189,9 @@ public final class GlyphScene: SceneSelfDrawing {
                 let marks = min(shown.cells, held - shown.first)
                 guard shown.first >= 0, marks > 0 else { continue }
                 use(plain, pipelines.freeLit)
-                uniforms.salt = SIMD4(UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, before(draw.entry), 0, 0)
-                encoder.setVertexBuffer(records, offset: (base + shown.first) * GlyphFreeMark.bytes, index: 0)
+                uniforms.salt = SIMD4(
+                    UInt32(truncatingIfNeeded: draw.entry) &* 0x9E37_79B1, before(draw.entry), UInt32(markBytes / 4), 0)
+                encoder.setVertexBuffer(records, offset: (base + shown.first) * markBytes, index: 0)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.setFragmentBytes(&uniforms, length: MemoryLayout<GlyphFreeFrame>.stride, index: 1)
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: marks)

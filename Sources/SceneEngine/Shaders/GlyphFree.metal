@@ -72,17 +72,20 @@ static inline GlyphFreeOut glyphFreeQuad(uint vid, float2 centre, float2 along, 
 
 // A free mark's 8 bytes as GlyphFreeMark (CozyCore) packs them: lo x 11 (quarter points from the canvas's right
 // edge), y 13 (quarter points down from its top), size 8 (v, 32 (v / 255)² points); hi mark 4, angle 8 (1/256 of a
-// turn), ink 12, alpha 4, add 1, weight 3. The draw's buffer begins at the frame's first mark, so a mark's number in
-// its frame is its instance.
+// turn), ink 12, alpha 4, add 1, weight 3. A screen's mark has a third word (R11), the draw's `salt.z` then 3: x's
+// high 16 bits in its bits 0–15 and y's high 3 in bits 16–18; a strip's has none, and its place is the low bits alone.
+// The draw's buffer begins at the frame's first mark, so a mark's number in its frame is its instance.
 vertex GlyphFreeOut glyph_free_vertex(uint vid [[vertex_id]], uint iid [[instance_id]],
-                                      const device uint2 *records [[buffer(0)]],
+                                      const device uint *records [[buffer(0)]],
                                       constant GlyphFreeDraw &d [[buffer(1)]],
                                       texture2d<float, access::read> inks [[texture(0)]],
                                       texture2d<float> near [[texture(1), function_constant(glyphFreeNear)]],
                                       texture2d<float> wide [[texture(2), function_constant(glyphFreeWide)]]) {
-    uint2 r = records[iid];
-    uint lo = r.x, hi = r.y;
-    float fromRight = float(lo & 0x7ffu) * 0.25, down = float((lo >> 11u) & 0x1fffu) * 0.25;
+    bool screen = d.salt.z == 3u;
+    uint at = iid * (screen ? 3u : 2u);
+    uint lo = records[at], hi = records[at + 1u], high = screen ? records[at + 2u] : 0u;
+    uint xq = (lo & 0x7ffu) | ((high & 0xffffu) << 11u), yq = ((lo >> 11u) & 0x1fffu) | (((high >> 16u) & 7u) << 13u);
+    float fromRight = float(xq) * 0.25, down = float(yq) * 0.25;
     float v = float(lo >> 24u) / 255.0;
     float pt = d.place.z, size = 32.0 * v * v * pt;
     float x = d.span.x - fromRight, y = d.span.w + down;

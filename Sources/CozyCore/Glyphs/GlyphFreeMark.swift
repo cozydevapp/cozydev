@@ -19,9 +19,6 @@ public struct GlyphFreeMark: Equatable, Sendable {
     /// The third word of a screen's mark; 0 for a mark whose place fits a strip's bits.
     public let high: UInt32
 
-    /// A strip's record; a screen's is `bytes(for: .screen)`.
-    public static let bytes = 8
-
     /// The bytes a free mark takes in a form's file: a strip's eight, a screen's twelve.
     public static func bytes(for form: GlyphForm) -> Int { form == .strip ? 8 : 12 }
     /// The marks a free mark may be.
@@ -83,7 +80,8 @@ public struct GlyphFreeMark: Equatable, Sendable {
     /// What the mark covers at most, its size squared, in square points.
     public var area: Double { size * size }
 
-    /// The mark at `index` of a strip's free layer's records. The caller keeps `index` inside `data.count / bytes`.
+    /// The mark at `index` of a strip's free layer's records. The caller keeps `index` inside
+    /// `data.count / bytes(for: .strip)`.
     public static func at(_ index: Int, in data: Data) -> GlyphFreeMark { at(index, in: data, form: .strip) }
 
     /// The mark at `index` of a free layer's records in `form`. The caller keeps `index` inside `data.count /

@@ -425,8 +425,10 @@ public enum GlyphFields {
     /// into `phase = seconds mod life` and `cycle = ⌊seconds / life⌋` folded to 32 bits, so the shader never holds
     /// the scene's seconds in a float and places its grains as exactly after days as at the start. Every number is
     /// bounded here again, so a field made by hand cannot trap the engine; a field that cannot draw has no grains.
+    /// `canvasArea` is the canvas's area factor (`GlyphCaps.area(of:)`), which the grains' cap grows with (R12).
     static func grains(
-        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, light: Bool
+        _ field: GlyphParticles, count: Int, speed: Double, salt: Int, tick: Int, grid: GlyphGrid, light: Bool,
+        canvasArea: Double = 1
     ) -> GrainUniforms {
         var u = GrainUniforms()
         guard let free = field.free, let area = area(field, grid: grid), field.life > 0, field.life.isFinite else {
@@ -475,8 +477,8 @@ public enum GlyphFields {
             Float(share(free.sizeSpread)))
         u.turn = SIMD4(Float(angle), field.along == true ? 1 : 0, Float(grid.columns), Float(grid.rows))
         u.count = SIMD4(
-            UInt32(min(folded, 4_294_967_295)), UInt32(min(max(count, 0), GlyphCaps.grains)), UInt32(tail),
-            light ? 2 : 1)
+            UInt32(min(folded, 4_294_967_295)), UInt32(min(max(count, 0), GlyphCaps.grains(area: canvasArea))),
+            UInt32(tail), light ? 2 : 1)
         u.mark = SIMD4(
             UInt32(mark.rawValue) | (free.add ? 1 << 28 : 0) | UInt32(weight) << 29,
             UInt32(min(max(field.ink, 0), GlyphCaps.inks - 1)), hash(salted), salted)

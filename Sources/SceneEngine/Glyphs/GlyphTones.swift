@@ -310,7 +310,8 @@ final class GlyphTones {
             made?.label = label
             return made
         }
-        let width = max(columns * tone, 1), height = max(rows * tone, 1)
+        // At most a texture's side, which a view far past a screen canvas could ask more than.
+        let width = min(max(columns * tone, 1), 16_384), height = min(max(rows * tone, 1), 16_384)
         func texture(_ format: MTLPixelFormat, _ label: String) -> MTLTexture {
             guard let made = make(format, width, height, label) else {
                 fatalError("GlyphTones: no \(width) × \(height) \(label) texture")
@@ -319,7 +320,8 @@ final class GlyphTones {
         }
         let plateWidth = min(max(canvas.columns * tone, 1), 16_384), plateHeight = min(max(canvas.rows * tone, 1), 16_384)
         let plateBytes = 8 * plateWidth * plateHeight
-        var room = GlyphCaps.tonePlateBytes(at: density)
+        // The plates' room grows with a screen canvas's area, as the reader's cap does (R12).
+        var room = GlyphCaps.tonePlateBytes(at: density, area: GlyphCaps.area(of: theme.canvas))
         var plates: [Int: [MTLTexture]] = [:]
         for (entry, layer) in (layers?.layers ?? [:]).sorted(by: { $0.key < $1.key }) where !layer.frames.isEmpty {
             guard case .layer(let shown) = theme.stack[entry] else { continue }
