@@ -40,6 +40,7 @@ public struct GlyphPlayer: Sendable {
     /// What showed on the last step, with every loop's frame left out.
     private var lastSignature: [GlyphDraw]?
     private var playingNow: Set<Int> = []
+    private var clockedNow = false
     private var count = 0
     /// The inertia of the follows that decide what shows: a parts layer's `count` and `pick`.
     private var following = GlyphFollowing()
@@ -113,6 +114,7 @@ public struct GlyphPlayer: Sendable {
         var draws: [GlyphDraw] = []
         var signature: [GlyphDraw] = []
         var playingNow: Set<Int> = []
+        var clocked = false
         for (i, entry) in theme.stack.enumerated() {
             switch entry {
             case .field(_, _, let when, _):
@@ -131,6 +133,7 @@ public struct GlyphPlayer: Sendable {
                     draws.append(GlyphDraw(entry: i, frames: frame..<frame + 1))
                     signature.append(draws.last!)
                     playingNow.insert(i)
+                    clocked = true
                     continue
                 }
                 if !layer.when.isEmpty || layer.either != nil {
@@ -146,6 +149,7 @@ public struct GlyphPlayer: Sendable {
                 case .loop, .clip:
                     let frame = Self.loopFrame(of: layer, tick: tick)
                     draws.append(GlyphDraw(entry: i, frames: frame..<frame + 1))
+                    if layer.frames.count > 1 { clocked = true }
                     // A loop's own going round is not a change.
                     signature.append(GlyphDraw(entry: i, frames: 0..<0))
                 case .parts:
@@ -162,6 +166,7 @@ public struct GlyphPlayer: Sendable {
             lastSignature = signature
         }
         self.playingNow = playingNow
+        clockedNow = clocked
         lastDraws = draws
         lastTick = tick
         return draws
@@ -176,6 +181,10 @@ public struct GlyphPlayer: Sendable {
     public var playing: [String] {
         lastDraws.filter { playingNow.contains($0.entry) }.map { theme.stack[$0.entry].name }
     }
+
+    /// Whether the last step showed a layer whose frame the tick chooses: a loop of more than one frame, or a clip in
+    /// play. A scene whose player is not clocked may rest (R8).
+    public var clocked: Bool { clockedNow }
 
     /// A number that changes when what shows changes other than by a loop's own going round.
     public var revision: Int { count }

@@ -10,8 +10,16 @@ public struct WorldInputs: Equatable, Sendable {
     public var weather: Weather?
     public var weatherAt: Date?
     public var kp: Double?
-    public var iss: OrbitElements?
+    /// Each satellite's elements as the feed or the studio gives them, held to what an orbit can be only when they are
+    /// read (`ISSOrbit.subpoint`, `ISSOrbit.pass`).
+    public var satellites: [Satellite: OrbitElements] = [:]
     public var lastRainAt: Date?
+
+    /// The station's elements, which the man's themes read for its pass.
+    public var iss: OrbitElements? {
+        get { satellites[.iss] }
+        set { satellites[.iss] = newValue }
+    }
 
     public init() {}
 
@@ -66,6 +74,10 @@ public struct WorldSnapshot: Equatable, Sendable {
     public var snowIsRain = false
     /// Where the snapshot was made, which the moon's bearing and the meteors' radiants are read from.
     public var place: Place = Astro.stockholm
+    /// The feed's Kp as the aurora reads it, 0...9; nil while the feed has none.
+    public var kp: Double? = nil
+    /// Where each satellite with fresh elements an orbit can have stands over the earth; one without is not here.
+    public var satellites: [Satellite: Subpoint] = [:]
 
     /// Drizzle, rain or thunder, and snow where it falls as rain: what makes him, and his things, wet.
     public var wet: Bool {
@@ -177,6 +189,7 @@ public struct WorldTracker {
             comet: comet,
             iss: inputs.iss.flatMap { ISSOrbit.pass($0, at: date, place: place) },
             fullMoon: moon.illumination > 0.95 && moon.position.elevation > 0,
-            lateNight: (0..<3).contains(calendar.component(.hour, from: date)), place: place)
+            lateNight: (0..<3).contains(calendar.component(.hour, from: date)), place: place, kp: inputs.kp,
+            satellites: inputs.satellites.compactMapValues { ISSOrbit.subpoint($0, at: date) })
     }
 }

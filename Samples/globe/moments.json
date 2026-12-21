@@ -1,0 +1,482 @@
+{
+ "moments": [
+  {
+   "name": "december",
+   "about": "The globe at noon UTC on the winter solstice: the meridian of five in the afternoon faces the eye, the north's night reaching over its top, the place riding on it; nothing asked.",
+   "at": "2026-12-21T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    },
+    {
+     "at": 1,
+     "holds": [
+      "shows:globe",
+      "shows:place",
+      "!shows:station"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "december-panel",
+   "about": "As december, in the strip's form in the panel.",
+   "at": "2026-12-21T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    },
+    {
+     "at": 1,
+     "holds": [
+      "shows:globe",
+      "shows:place",
+      "!shows:station"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "june",
+   "about": "The globe at noon UTC on the summer solstice: the north lit over its top, the terminator tipped the other way from December's.",
+   "at": "2026-06-21T14:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "june-panel",
+   "about": "As june, in the strip's form in the panel.",
+   "at": "2026-06-21T14:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "march",
+   "about": "The globe at noon UTC at the spring equinox: the terminator stands upright, from pole to pole.",
+   "at": "2026-03-20T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "march-panel",
+   "about": "As march, in the strip's form in the panel.",
+   "at": "2026-03-20T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 2
+   },
+   "expect": [
+    {
+     "never": true,
+     "holds": [
+      "shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "station",
+   "about": "December's noon with the station's numbers pinned over the Baltic. A moment's world has no satellites: iss holds in a shot with --signals iss, or the app with COZYDEV_SCENE_SATELLITES.",
+   "at": "2026-12-21T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "steps": [
+    {
+     "at": 0,
+     "do": "number issLatitude 51.6"
+    },
+    {
+     "at": 0,
+     "do": "number issLongitude 18"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "in:issLatitude:51:52",
+      "in:issLongitude:17:19"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "station-panel",
+   "about": "As station, in the strip's form in the panel.",
+   "at": "2026-12-21T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "steps": [
+    {
+     "at": 0,
+     "do": "number issLatitude 51.6"
+    },
+    {
+     "at": 0,
+     "do": "number issLongitude 18"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "in:issLatitude:51:52",
+      "in:issLongitude:17:19"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asking",
+   "about": "The question at 1 s on December's noon: a loop of light cells goes round beside the globe, and the globe is drawn every tick while it plays.",
+   "at": "2026-12-21T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 3
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 0.2,
+     "holds": [
+      "asking",
+      "shows:asking"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "shows:urgent"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "asking-panel",
+   "about": "As asking, in the strip's form in the panel.",
+   "at": "2026-12-21T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "steps": [
+    {
+     "at": 1,
+     "do": "signal asking"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 3
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 0.2,
+     "holds": [
+      "asking",
+      "shows:asking"
+     ]
+    },
+    {
+     "never": true,
+     "holds": [
+      "shows:urgent"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "urgent",
+   "about": "A question asked 121 s ago on December's noon, so urgent from the first: the loop goes round red and twice as fast in its place.",
+   "at": "2026-12-21T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "steps": [
+    {
+     "at": 0,
+     "do": "signal asking 121"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "urgent",
+      "shows:urgent",
+      "!shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "urgent-panel",
+   "about": "As urgent, in the strip's form in the panel.",
+   "at": "2026-12-21T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "steps": [
+    {
+     "at": 0,
+     "do": "signal asking 121"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2
+   },
+   "expect": [
+    {
+     "at": 1,
+     "holds": [
+      "urgent",
+      "shows:urgent",
+      "!shows:asking"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "meteor",
+   "about": "A meteor seen from above fired at 1 s on December's noon: a short streak crosses the globe's face and is gone.",
+   "at": "2026-12-21T13:00",
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "steps": [
+    {
+     "at": 1,
+     "do": "fire meteorBelow"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2.5
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 0.2,
+     "holds": [
+      "playing:streak"
+     ]
+    },
+    {
+     "never": true,
+     "from": 2,
+     "holds": [
+      "playing:streak"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "meteor-panel",
+   "about": "As meteor, in the strip's form in the panel.",
+   "at": "2026-12-21T13:00",
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "steps": [
+    {
+     "at": 1,
+     "do": "fire meteorBelow"
+    }
+   ],
+   "watch": {
+    "from": 0.5,
+    "to": 2.5
+   },
+   "expect": [
+    {
+     "after": 0,
+     "within": 0.2,
+     "holds": [
+      "playing:streak"
+     ]
+    },
+    {
+     "never": true,
+     "from": 2,
+     "holds": [
+      "playing:streak"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "day",
+   "about": "A day in twenty seconds from 16:30 UTC on the winter solstice: the globe turns once under the sun, the lit side staying where it is, and stands as it began at 20 s.",
+   "at": "2026-12-21T17:30",
+   "lapse": 4320,
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 20
+   }
+  },
+  {
+   "name": "day-panel",
+   "about": "As day, in the strip's form in the panel.",
+   "at": "2026-12-21T17:30",
+   "lapse": 4320,
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 20
+   }
+  },
+  {
+   "name": "month",
+   "about": "A month in a minute from the winter solstice at 16:30 UTC: the globe turns thirty times, and the terminator tips as the sun climbs north.",
+   "at": "2026-12-21T17:30",
+   "lapse": 43200,
+   "form": "screen",
+   "textRight": "none",
+   "sizes": [
+    "full",
+    "960x600"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 60
+   }
+  },
+  {
+   "name": "month-panel",
+   "about": "As month, in the strip's form in the panel.",
+   "at": "2026-12-21T17:30",
+   "lapse": 43200,
+   "form": "strip",
+   "sizes": [
+    "panel"
+   ],
+   "watch": {
+    "from": 0,
+    "to": 60
+   }
+  }
+ ]
+}

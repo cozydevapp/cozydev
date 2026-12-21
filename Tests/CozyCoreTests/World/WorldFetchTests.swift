@@ -95,4 +95,41 @@ private func answer(_ fetch: WorldFetch, _ url: URL) async -> Data? {
         let over = url("edgeplus", total: 1001, piece: 300)
         #expect(await answer(WorldFetch(offline: false, configuration: stubbed(), limit: 1000), over) == nil)
     }
+
+    /// Each satellite is asked for when its day is out or it has no elements, and not again until the next: a satellite
+    /// fetched an hour ago is not asked, one fetched a day ago and one never fetched are, and once their answers are kept
+    /// none is.
+    @Test func eachSatelliteIsFetchedOnceADay() async {
+        let now = Date(timeIntervalSince1970: 1_792_900_000)
+        let elements = OrbitElements(
+            epoch: now, meanMotion: 15.5, eccentricity: 0.0005, inclination: 51.6, raOfAscNode: 0, argOfPericenter: 0,
+            meanAnomaly: 0, meanMotionDot: 1e-4)
+        let stub: @Sendable (Satellite) -> URL = { url("daily-\($0.rawValue)", total: 10, piece: 10) }
+        var cache = WorldCache()
+        cache.store(elements, for: .iss, at: now.addingTimeInterval(-3600))
+        cache.store(elements, for: .hubble, at: now.addingTimeInterval(-WorldFeedParsing.satelliteInterval))
+        let answered = Answered()
+        let asked = SatelliteFetch.fetchDue(
+            cache, at: now, net: WorldFetch(offline: false, configuration: stubbed()), url: stub
+        ) { satellite, _ in answered.add(satellite) }
+        #expect(Set(asked) == [.hubble, .tiangong])
+        for _ in 0..<200 where answered.count < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(Seen.shared.requestCount(stub(.iss)) == 0)
+        #expect(Seen.shared.requestCount(stub(.hubble)) == 1)
+        #expect(Seen.shared.requestCount(stub(.tiangong)) == 1)
+        // Kept now, none is due again until its own day has passed: the station first, the two others a day from now.
+        cache.store(elements, for: .hubble, at: now)
+        cache.store(elements, for: .tiangong, at: now)
+        #expect(cache.satellitesDue(at: now.addingTimeInterval(3600 - 1)).isEmpty)
+        #expect(cache.satellitesDue(at: now.addingTimeInterval(WorldFeedParsing.satelliteInterval - 3600)) == [.iss])
+        #expect(Set(cache.satellitesDue(at: now.addingTimeInterval(WorldFeedParsing.satelliteInterval))) == Set(Satellite.allCases))
+    }
+}
+
+/// The satellites whose answers have come, as the fetch's callbacks give them from any thread.
+private final class Answered: @unchecked Sendable {
+    private let lock = NSLock()
+    private var satellites: [Satellite] = []
+    func add(_ satellite: Satellite) { lock.withLock { satellites.append(satellite) } }
+    var count: Int { lock.withLock { satellites.count } }
 }

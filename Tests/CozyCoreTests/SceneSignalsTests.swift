@@ -191,6 +191,21 @@ private let now = Date(timeIntervalSince1970: 1_800_000_000)
     }
 }
 
+/// The world's new numbers are pinned by their names, and `kpKnown` by its bare word; a word nobody knows still throws.
+@Test func theNewNumbersAndAtomsArePinnedByTheirWords() {
+    let s = try? SceneSignals.parse("sunLongitude=12.5,kpKnown,kp=4", now: now)
+    #expect(s?.numbers == ["sunLongitude": 12.5, "kp": 4])
+    #expect(s?.heldAtoms == ["kpKnown"])
+    let all = [
+        "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
+        "season", "placeLatitude", "placeLongitude", "kp",
+    ]
+    let pinned = try? SceneSignals.parse(all.map { $0 + "=1" }.joined(separator: ","), now: now)
+    #expect(pinned?.numbers.count == all.count)
+    #expect(throws: SceneSignalsError(word: "kpKnow")) { try SceneSignals.parse("kpKnow", now: now) }
+    #expect(throws: SceneSignalsError(word: "kpKnown=1")) { try SceneSignals.parse("kpKnown=1", now: now) }
+}
+
 /// More steps done than the plan has is no plan, wherever the two words stand.
 @Test func moreStepsDoneThanStepsIsRefused() {
     #expect(throws: SceneSignalsError(word: "stepsDone=6")) { try SceneSignals.parse("steps=5,stepsDone=6", now: now) }

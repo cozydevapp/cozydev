@@ -183,7 +183,11 @@ import CozyCore
     }
 
     @Test func coarseAGlyphSceneDrawsEverySecondTick() throws {
-        let scene = GlyphScene(theme: GlyphSceneTests.flat(), world: { WorldInputs() })
+        // A loop of two frames keeps the scene going: a scene of stills alone rests (R8).
+        let blink = GlyphEntry.layer(GlyphLayer(
+            name: "blink", kind: .loop, every: 1, frames: (0..<2).map { GlyphFrame(first: $0, shades: 0, puts: 1) },
+            cells: GlyphSceneTests.cells((0..<2).map { GlyphSceneTests.dot(19 - $0, 5, ink: 1) })))
+        let scene = GlyphScene(theme: GlyphSceneTests.flat(extra: [blink]), world: { WorldInputs() })
         let revisions = (0...5).map { tick in
             scene.revision(layer: 0, frame: SceneFrame(
                 width: 960, height: 600, time: Double(tick) / 24, date: GlyphSceneTests.noon, still: false, light: false,

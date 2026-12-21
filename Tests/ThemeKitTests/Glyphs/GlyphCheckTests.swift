@@ -188,6 +188,48 @@ import Testing
         #expect(told("points gathered", "7 of \(GlyphCaps.charCloudPoints)"), "\(budget)")
     }
 
+    @Test func aThemeOfFortySurfacesAndMoreGatheredPointsThanBeforePassesTheCaps() throws {
+        // Forty surfaces and a cloud in tone of 262 145 points all alike, so that the file packs under its cap: past
+        // both of the caps that stood before, within the ones that stand now.
+        let folder = try Self.toned(#"""
+            for (let k = 1; k < 40; k++) g.surface({ramp: [0, white], takes: k / 100});
+              const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => { for (let i = 0; i < 262145; i++) c.point(0, 0, 0, {}); });
+            """#)
+        let found = try GlyphCheck.run(folder: folder.url, only: [])
+        let budget = found.filter { $0.rule == "budget" }
+        #expect(!found.contains { $0.severity == .fail }, "\(found.filter { $0.severity == .fail })")
+        func told(_ row: String, _ use: String) -> Bool {
+            budget.contains { $0.severity == .info && $0.detail.hasPrefix(row) && $0.detail.contains(use) }
+        }
+        #expect(told("surfaces", "40 of \(GlyphCaps.surfaces)"), "\(budget)")
+        #expect(told("points gathered", "262145 of \(GlyphCaps.charCloudPoints)"), "\(budget)")
+    }
+
+    @Test func checkReadsAPointInTheFortiethSurfaceAsItsSurface() throws {
+        // The toned tiny theme with forty surfaces, the fortieth drawn in white where the others are dim, and its
+        // cloud in tone holding one point in it.
+        let folder = try Self.toned(#"""
+            const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40});
+              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => c.point(0, 0, 0, {}));
+            """#)
+        var theme = try GlyphBake.theme(folder: folder.url)
+        let sand = theme.surfaces[0], white = try #require(sand.ramp.last), dim = sand.ramp[1]
+        theme.surfaces = (0..<40).map { k in
+            GlyphSurface(ramp: [0, k == 39 ? white : dim], dither: Double(k) / 100)
+        }
+        // Ink 0 is black, as an ink past the inks reads: it is made another colour so that the two are told apart.
+        for k in theme.inks.stops.indices { theme.inks.stops[k].colours[0] = RGB(r: 1, g: 2, b: 3) }
+        var layer = try #require(theme.layers.first { $0.name == "drift" })
+        var data = Data()
+        GlyphCloudPoint(x: 0, y: 0, z: 0, light: 255, size: 8, ink: 0, material: 39).append(to: &data)
+        layer.cells = data
+        let drawn = try #require(GlyphCheck.cloudDrawn(layer, theme: theme)[0])
+        #expect(drawn.surface == GlyphCheck.drawn(surface: 39, theme: theme))
+        #expect(drawn.surface != GlyphCheck.drawn(surface: 7, theme: theme))
+        #expect(drawn.colours == GlyphCheck.colours(of: 0, in: theme.inks))
+    }
+
     @Test func aGlowThatFlashesFailsF1() throws {
         // When urgent, every other frame of a loop holds white lights on every other cell of the whole canvas, 64 × 64
         // cells (192 pt square, more than the area a flash must cover), that feed the glow and lay nothing: the cells

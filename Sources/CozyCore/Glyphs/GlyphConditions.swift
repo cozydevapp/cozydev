@@ -7,6 +7,10 @@ public enum GlyphAtom: Equatable, Sendable {
     /// has been quiet `SceneSignals.stalledAfter` minutes, and a plan of at least one step.
     case failed, limited, stalled, planned
     case day, dark, wet, rain, snow, storm, aurora, fullMoon, windAtLeast(Double)
+    /// The feed has a Kp, which tells a quiet sky's Kp 0 from none (R15).
+    case kpKnown
+    /// The satellite is shown: the snapshot has it from fresh elements an orbit can have.
+    case satellite(Satellite)
     /// `in:<number>:<from>:<to>`: the number lies in the span, both ends included.
     case within(GlyphNumber, from: Double, to: Double)
 
@@ -36,6 +40,10 @@ public enum GlyphAtom: Equatable, Sendable {
         case "limited": atom = .limited
         case "stalled": atom = .stalled
         case "planned": atom = .planned
+        case "kpKnown": atom = .kpKnown
+        case "iss": atom = .satellite(.iss)
+        case "hubble": atom = .satellite(.hubble)
+        case "tiangong": atom = .satellite(.tiangong)
         default:
             let pair = word.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { return nil }
@@ -60,11 +68,11 @@ public enum GlyphAtom: Equatable, Sendable {
     }
 }
 
-/// An event the engine gives: the agent layer's, a meteor (R22), a new work day (R19), and a turn interrupted, a step
+/// An event the engine gives: the agent layer's, a meteor (R22) and one seen from above (R17), a new work day (R19), and a turn interrupted, a step
 /// of the plan done and a session that went on after the limit. A theme's own events (`GlyphTimedEvent`) come beside
 /// them.
 public enum GlyphEvent: String, CaseIterable, Sendable {
-    case commit, tenth, welcome, typed, meteor, newDay, interrupted, stepDone, resumed
+    case commit, tenth, welcome, typed, meteor, meteorBelow, newDay, interrupted, stepDone, resumed
 }
 /// A count a layer lays copies of: the garden's, the fish, the subagents, the sessions by what they do (each held to
 /// `TabAgent.agentCap`) and the plan's steps (held to `SceneSignals.stepCap`).
@@ -93,14 +101,16 @@ public struct GlyphConditions: Equatable, Sendable {
         self.sky = sky
     }
 
-    /// How far back the event `meteor` looks for its latest meteor (R22).
+    /// How far back the events `meteor` and `meteorBelow` look for their latest meteor (R22).
     public static let meteorWithin: TimeInterval = 40
 
-    /// Every atom holds. An atom the engine does not know is false, negated or not.
+    /// Every atom holds. An atom the engine does not know is false, negated or not; one the signals pin
+    /// (`SceneSignals.heldAtoms`) holds whatever the world says.
     public func holds(_ atoms: [String]) -> Bool {
         atoms.allSatisfy { text in
             guard let (atom, negated) = GlyphAtom.parse(text) else { return false }
-            return value(of: atom) != negated
+            let held = !signals.heldAtoms.isEmpty && signals.heldAtoms.contains(negated ? String(text.dropFirst()) : text)
+            return (held || value(of: atom)) != negated
         }
     }
 
@@ -136,6 +146,10 @@ public struct GlyphConditions: Equatable, Sendable {
         case .interrupted: return signals.interruptedAt
         case .stepDone: return signals.stepDoneAt
         case .resumed: return signals.resumedAt
+        case .meteorBelow:
+            // Seen from above, by the showers and the sky's share alone, in the same slots and hash as `meteor` (R17).
+            let sky = sky
+            return Meteors.latest(at: date, within: Self.meteorWithin) { at in Meteors.rateBelow(at: at, sky: sky) }
         case .meteor:
             // A slot's rate is asked at its start, from the showers then and the night, the moon and the sky now (R22).
             let world = world, sky = sky, moonlight = number(.moonlight)
@@ -195,6 +209,8 @@ public struct GlyphConditions: Equatable, Sendable {
         // Read through the number, so a pinned `quiet` moves it.
         case .stalled: number(.quiet) >= SceneSignals.stalledAfter
         case .planned: GlyphNumbers.count(.steps, signals: signals) >= 1
+        case .kpKnown: world.kp != nil
+        case .satellite(let satellite): world.satellites[satellite] != nil
         }
     }
 }

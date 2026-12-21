@@ -33,7 +33,8 @@ public struct ShotOptions: Equatable {
     /// Kinds forced as given, in place of `event`'s comma-separated list: the sheet's path for a theme's kinds,
     /// which the reader takes with any characters.
     var forcedKinds: [String]?
-    /// --iss: the station from `ShotOptions.issElements`, wherever its orbit puts a visible pass.
+    /// --iss: the station from `ShotOptions.issElements`, wherever its orbit puts a visible pass; in a glyph theme all
+    /// three satellites from `ShotOptions.satelliteElements`.
     public var iss = false
     /// --time: the scene's clock at the shot, which places the man and the tracks. The man is walked there tick by
     /// tick from the clock's start, so it is at most `longest`.
@@ -63,8 +64,15 @@ public struct ShotOptions: Equatable {
     /// --form strip|screen: the form of a glyph theme drawn; nil when not given, the form the window shows (a
     /// window with text and the panel the strip's, any other the screen's, each when the theme has it).
     public var form: GlyphForm?
+    /// --lapse 4320: the world's seconds a scene second, so the world's clock runs that much faster than the scene's
+    /// (a day in twenty seconds is 4 320, a month in a minute 43 200). A frame at scene second s is seen at the world's
+    /// `at` + (s − `seconds`) × `lapse`; the scene's own clock, its loops, clips and inertias, keeps its pace. 1, no
+    /// lapse, when not given.
+    public var lapse: Double = 1
 
     public static let longest: Double = 3600
+    /// The lapses a shot, a moment and the developer's app take: from none to a day a second (R18).
+    public static let lapses: ClosedRange<Double> = 1...86400
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
     public static let fullSize = (width: 1512, height: 982)
     /// The sizes a shot takes by name: the full screen, and the shapes a scene outside the terminal stands in, a
@@ -88,6 +96,19 @@ public struct ShotOptions: Equatable {
         epoch: Date(timeIntervalSince1970: 1_792_818_071.149), meanMotion: 15.49030149, eccentricity: 0.00068845,
         inclination: 51.6335, raOfAscNode: 21.6229, argOfPericenter: 302.9098, meanAnomaly: 57.1228,
         meanMotionDot: 7.8e-5)
+
+    /// The studio's elements for the three satellites a glyph theme follows: the station's own set, and for Hubble and
+    /// Tiangong orbits of their real shape (Hubble at 28.5° and about 500 km, Tiangong at 41.5° and about 390 km) at
+    /// the station's epoch, whose node and anomaly are chosen, not fetched: the three stand apart over the globe.
+    public static let satelliteElements: [Satellite: OrbitElements] = [
+        .iss: issElements,
+        .hubble: OrbitElements(
+            epoch: issElements.epoch, meanMotion: 15.22, eccentricity: 0.00025, inclination: 28.47, raOfAscNode: 120,
+            argOfPericenter: 80, meanAnomaly: 280, meanMotionDot: 1.5e-5),
+        .tiangong: OrbitElements(
+            epoch: issElements.epoch, meanMotion: 15.6, eccentricity: 0.0006, inclination: 41.47, raOfAscNode: 250,
+            argOfPericenter: 300, meanAnomaly: 60, meanMotionDot: 1.2e-4),
+    ]
 
     public init(at: Date? = nil, timeZone: TimeZone = ShotOptions.stockholmZone) {
         self.timeZone = timeZone
@@ -115,7 +136,7 @@ public struct ShotOptions: Equatable {
         var switches = Set<String>()
         let valued: Set<String> = [
             "--at", "--tz", "--place", "--weather", "--kp", "--signals", "--event", "--event-age", "--rained", "--time",
-            "--size", "--text-right", "--pixels", "--form",
+            "--size", "--text-right", "--pixels", "--form", "--lapse",
         ]
         let bare: Set<String> = ["--still", "--coarse", "--light", "--text", "--iss", "--everyday"]
         var i = 0
@@ -249,6 +270,13 @@ public struct ShotOptions: Equatable {
                 throw ShotOptionsError("--form: \(text) is not strip or screen, the forms a glyph theme may have")
             }
             options.form = form
+        }
+        if let text = given["--lapse"] {
+            guard let lapse = Double(text), lapses.contains(lapse) else {
+                throw ShotOptionsError(
+                    "--lapse: \(text) is not the world's seconds a scene second, from 1 to \(Int(lapses.upperBound))")
+            }
+            options.lapse = lapse
         }
         options.everyday = switches.contains("--everyday")
         options.still = switches.contains("--still")

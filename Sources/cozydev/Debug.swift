@@ -11,7 +11,15 @@ enum Debug {
     // showing that view from launch. `DeveloperTools` reads them.
 
     /// The scene's pinned clock, read from the environment once, when the app starts.
-    private static let pin = SceneClockPin(environment: environment)
+    static let pin = SceneClockPin(environment: environment)
+
+    /// The wall clock's moment the pin was made, from which a pinned date runs at its lapse: the first time the
+    /// developer's tools ask, at the app's launch.
+    static let pinMade = Date()
+
+    /// `COZYDEV_SCENE_LAPSE=<n>`, with `COZYDEV_DEV=1` and `COZYDEV_SCENE_DATE`, runs the pinned date on at n of the
+    /// world's seconds a wall second, from `pinMade`: 4320 is a day in twenty seconds (R18). The developer's tools
+    /// ask `pin` for each frame's day; without the switch or the date the lapse is not read.
 
     /// `COZYDEV_SCENE_DATE=<ISO 8601>` (`2026-12-13T07:30:00+01:00`) fixes
     /// the scene's clock at that moment, to look at a day or a night of the

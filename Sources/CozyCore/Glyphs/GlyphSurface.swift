@@ -48,10 +48,12 @@ public struct GlyphSurface: Equatable, Sendable {
     }
 }
 
-/// One tone cell of a tone layer, six bytes (R1). The 48 bits, little-endian, from the lowest: column 11 (bits 0–10)
-/// and row 13 (11–23), counted in the layer's own steps from the canvas's top-left in the density drawn; the tone 8
-/// (24–31), 0 to 255 for 0 to 1; the surface 5 (32–36), an index of the theme's surfaces; the coverage 4 (37–40), 15
-/// for a full cell and less for one that sinks into what lies under it; bits 41–47 clear.
+/// One tone cell of a tone layer, six bytes (R1). The 48 bits, little-endian, from the lowest: the column's low 11
+/// (bits 0–10) and the row 13 (11–23), counted in the layer's own steps from the canvas's top-left in the density
+/// drawn; the tone 8 (24–31), 0 to 255 for 0 to 1; the surface's low 5 (32–36), an index of the theme's surfaces; the
+/// coverage 4 (37–40), 15 for a full cell and less for one that sinks into what lies under it; the surface's sixth bit
+/// (41) and the column's high 3 (42–44), so that a cell names one of 64 surfaces and stands in one of 16 384 columns;
+/// bits 45–47 clear. A cell of the first 32 surfaces and 2 048 columns has 41–44 clear and is written as before.
 ///
 /// Its records are six bytes as a `GlyphCell`'s are, and are never read as one: whatever reads a layer's cells as
 /// cells passes a layer with `tone` over.
@@ -61,12 +63,12 @@ public struct GlyphToneCell: Equatable, Sendable {
     public static let full = 15
 
     public var column: Int, row: Int, tone: Int, surface: Int, coverage: Int
-    /// Whether bits 41–47 were set: set only by `at`, for the reader to refuse.
+    /// Whether bits 45–47 were set: set only by `at`, for the reader to refuse.
     public private(set) var hasSpareBits = false
 
     public init(column: Int, row: Int, tone: Int, surface: Int, coverage: Int = full) {
-        precondition((0...2047).contains(column) && (0...8191).contains(row), "a tone cell's column or row out of range")
-        precondition((0...255).contains(tone) && (0...31).contains(surface), "a tone cell's tone or surface out of range")
+        precondition((0...16_383).contains(column) && (0...8191).contains(row), "a tone cell's column or row out of range")
+        precondition((0...255).contains(tone) && (0...63).contains(surface), "a tone cell's tone or surface out of range")
         precondition((0...15).contains(coverage), "a tone cell's coverage out of range")
         self.column = column
         self.row = row
@@ -76,18 +78,19 @@ public struct GlyphToneCell: Equatable, Sendable {
     }
 
     private init(raw: UInt64) {
-        column = Int(raw & 0x7ff)
+        column = Int(raw & 0x7ff | (raw >> 42 & 0x7) << 11)
         row = Int(raw >> 11 & 0x1fff)
         tone = Int(raw >> 24 & 0xff)
-        surface = Int(raw >> 32 & 0x1f)
+        surface = Int(raw >> 32 & 0x1f | (raw >> 41 & 0x1) << 5)
         coverage = Int(raw >> 37 & 0xf)
-        hasSpareBits = raw >> 41 != 0
+        hasSpareBits = raw >> 45 != 0
     }
 
     /// The cell's 48 bits, each field held to its own.
     var raw: UInt64 {
         UInt64(column & 0x7ff) | UInt64(row & 0x1fff) << 11 | UInt64(tone & 0xff) << 24
             | UInt64(surface & 0x1f) << 32 | UInt64(coverage & 0xf) << 37
+            | UInt64(surface >> 5 & 0x1) << 41 | UInt64(column >> 11 & 0x7) << 42
     }
 
     /// The tone cell at `index` of a tone layer's records. The caller keeps `index` inside `data.count / recordBytes`.

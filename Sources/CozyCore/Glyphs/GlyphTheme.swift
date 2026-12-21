@@ -283,12 +283,13 @@ public struct GlyphLayer: Equatable, Sendable {
     public var every: Int
     /// Laid end to end in `cells`, the first from 0.
     public var frames: [GlyphFrame]
-    /// `GlyphCell.bytes` a cell, for a free layer `GlyphFreeMark.bytes` a mark, for a cloud `GlyphCloudPoint.bytes` a point.
+    /// `GlyphCell.bytes` a cell, for a free layer `GlyphFreeMark.bytes(for:)` its form's a mark, for a cloud
+    /// `GlyphCloudPoint.bytes` a point.
     public var cells: Data
     public var when: [String], enter: String?, exit: String?, on: String?, count: String?
     /// How the layer's emitting puts feed the glow; a layer with an emitting put has one.
     public var emit: GlyphEmit?
-    /// A free layer: a still, a loop or a clip whose `cells` are `GlyphFreeMark` records, `GlyphFreeMark.bytes` each,
+    /// A free layer: a still, a loop or a clip whose `cells` are `GlyphFreeMark` records, `GlyphFreeMark.bytes(for:)` each,
     /// and whose frames hold no shades, only marks (`GlyphFrame(first:, shades: 0, puts: n)`).
     public var free: Bool
     /// A cloud layer: a still of one frame, `GlyphFrame(first: 0, shades: 0, puts: n)`, whose `cells` are
@@ -334,11 +335,12 @@ public struct GlyphLayer: Equatable, Sendable {
         self.finishes = finishes
     }
 
-    /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes. A layer that says it is both
-    /// free and in tone holds tone cells, which the reader refuses by name.
-    public var recordBytes: Int {
+    /// The bytes one of the layer's cells, free marks, cloud points or tone cells takes in a theme of `form`: only a
+    /// free mark's record differs by form. A layer that says it is both free and in tone holds tone cells, which the
+    /// reader refuses by name.
+    public func recordBytes(for form: GlyphForm) -> Int {
         cloud != nil ? GlyphCloudPoint.bytes : tone != nil ? GlyphToneCell.recordBytes
-            : free ? GlyphFreeMark.bytes : GlyphCell.bytes
+            : free ? GlyphFreeMark.bytes(for: form) : GlyphCell.bytes
     }
 }
 

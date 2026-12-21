@@ -80,14 +80,15 @@ extension MCPServer {
             try value("moment")
             if let moments { line += ["--moments", moments.path] }
             try value("size"); try value("textRight", "text-right"); try value("form")
-            try number("time"); try integer("tick"); try value("zoom"); try flag("map")
+            try number("time"); try integer("tick"); try value("zoom"); try flag("map"); try number("lapse")
             try values("values", "value")
         case "clip":
             try value("moment")
             if let moments { line += ["--moments", moments.path] }
             try value("size"); try value("textRight", "text-right"); try value("form")
             try number("from"); try number("to"); try integer("every")
-            try value("region"); try integer("around"); try integer("sheets"); try values("values", "value")
+            try value("region"); try integer("around"); try integer("sheets"); try number("lapse")
+            try values("values", "value")
         case "jobs":
             if let jobs { line.append(jobs.path) }
             if let moments { line += ["--moments", moments.path] }

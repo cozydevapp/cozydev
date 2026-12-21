@@ -262,6 +262,7 @@ case "shot", "sheet":
                 // A scene is drawn as a Retina screen shows it: only a glyph theme's shot takes another screen.
                 if !glyphs, rest.contains("--pixels") { fail("shot: --pixels is a glyph theme's; a scene is shot at 2", code: 2) }
                 if !glyphs, rest.contains("--form") { fail("shot: --form is a glyph theme's; a scene has no forms", code: 2) }
+                if !glyphs, rest.contains("--lapse") { fail("shot: --lapse is a glyph theme's; a scene has the remote's speed", code: 2) }
                 if let film {
                     // One bake for the whole film, said once with how the window is drawn.
                     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)

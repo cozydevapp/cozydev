@@ -80,6 +80,19 @@ import CozyCore
     /// A surface of one ink: a ramp of that ink twice.
     static func plain(_ ink: Int) -> GlyphSurface { GlyphSurface(ramp: [ink, ink]) }
 
+    /// `count` inks, each its own colour, none of them the same as another's.
+    static func ownInks(_ count: Int) -> [RGB] {
+        (0..<count).map { k in RGB(r: UInt8(k * 4), g: UInt8(255 - k * 4), b: UInt8(k * 37 % 256)) }
+    }
+
+    /// A theme of `count` surfaces, surface k a ramp of ink k alone, in `ownInks(count)`.
+    static func ownSurfaces(_ stack: [GlyphEntry], count: Int, canvas: GlyphCanvas = canvas) -> GlyphTheme {
+        var theme = Scene.theme(
+            canvas: canvas, stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: ownInks(count))], stack: stack)
+        theme.surfaces = (0..<count).map(plain)
+        return theme
+    }
+
     static func theme(_ stack: [GlyphEntry], surfaces: [GlyphSurface], canvas: GlyphCanvas = canvas) -> GlyphTheme {
         var theme = Scene.theme(
             canvas: canvas, stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: inks)], stack: stack)
@@ -547,5 +560,28 @@ import CozyCore
         guard let empty = try toneTimes([]), let laid = try toneTimes(Self.block(tone: 128)) else { return }
         #expect(empty.count == 1 && empty.allSatisfy { !$0.drew && $0.spanMs == nil }, "\(empty)")
         #expect(laid.count == 1 && laid.allSatisfy { $0.drew && $0.spanMs != nil }, "\(laid)")
+    }
+
+    @Test func aToneCellInTheFortiethSurfaceTakesItsRamp() throws {
+        // Surface 39's low five bits name surface 7: the two blocks must each show their own ink.
+        let cells = Self.block(tone: 255, surface: 39, side: 16) + Self.block(tone: 255, surface: 7, row: 192, side: 16)
+        let (image, _) = try render(Self.ownSurfaces([Self.toneStill("tone", cells)], count: 40))
+        let inks = Self.ownInks(40)
+        let fortieth = Self.region(left: 1440, side: 16), eighth = Self.region(left: 1440, row: 192, side: 16)
+        let a = Set(Self.pixels(image, x: fortieth.x, y: fortieth.y))
+        let b = Set(Self.pixels(image, x: eighth.x, y: eighth.y))
+        #expect(a == [inks[39]], "\(a.prefix(4))")
+        #expect(b == [inks[7]], "\(b.prefix(4))")
+    }
+
+    @Test func aCoarseStillInTheLastSurfaceShowsItsOwnInk() throws {
+        // A still of step 2 in surface 63 of 64: eight × eight of its cells at its cell (64, 64), tone cells 128…143.
+        let cells = (64..<72).flatMap { r in
+            (64..<72).map { c in GlyphToneCell(column: c, row: r, tone: 255, surface: 63) }
+        }
+        let (image, _) = try render(Self.ownSurfaces([Self.toneStill("coarse", cells, step: 2)], count: 64))
+        let region = Self.region(left: 1440, side: 16)
+        let shown = Set(Self.pixels(image, x: region.x, y: region.y))
+        #expect(shown == [Self.ownInks(64)[63]], "\(shown.prefix(4))")
     }
 }

@@ -89,7 +89,7 @@ private func fixture(_ name: String) -> Data {
         for data in [Data(), Data("{".utf8), Data("[]".utf8), big] {
             #expect(WorldFeedParsing.weather(from: data) == nil)
             #expect(WorldFeedParsing.kp(from: data) == nil)
-            #expect(WorldFeedParsing.iss(from: data) == nil)
+            #expect(WorldFeedParsing.elements(from: data, for: .iss) == nil)
             #expect(WorldFeedParsing.place(from: data) == nil)
         }
     }
@@ -104,7 +104,7 @@ private func fixture(_ name: String) -> Data {
     }
 
     @Test func parsesCelesTrak() {
-        let elements = WorldFeedParsing.iss(from: fixture("celestrak-iss.json"))
+        let elements = WorldFeedParsing.elements(from: fixture("celestrak-iss.json"), for: .iss)
         let epoch = ISO8601DateFormatter().date(from: "2026-11-04T08:52:07Z")!.timeIntervalSince1970 + 0.404096
         #expect(abs(elements!.epoch.timeIntervalSince1970 - epoch) < 0.01)
         #expect(elements?.meanMotion == 15.49173979)
@@ -150,5 +150,78 @@ private func fixture(_ name: String) -> Data {
                 == Weather(temperature: 8, code: 61, cloudCover: 100, wind: 12.5))
         #expect(WorldFeedParsing.weatherOverride("61,8,12") == nil)
         #expect(WorldFeedParsing.weatherOverride("x,8,12,1") == nil)
+    }
+
+    /// An answer is taken only for the satellite it was asked for: Hubble's elements asked for as Tiangong's are none.
+    @Test func anAnswerForAnotherSatelliteIsNotTaken() {
+        let hubble = Self.answer(catalog: 20580, meanMotion: 15.28, inclination: 28.47)
+        #expect(WorldFeedParsing.elements(from: hubble, for: .hubble) != nil)
+        #expect(WorldFeedParsing.elements(from: hubble, for: .tiangong) == nil)
+        #expect(WorldFeedParsing.elements(from: hubble, for: .iss) == nil)
+        // The station's own answer is the station's only.
+        #expect(WorldFeedParsing.elements(from: fixture("celestrak-iss.json"), for: .hubble) == nil)
+        // An answer that does not say whose it is is nobody's.
+        let text = String(decoding: fixture("celestrak-iss.json"), as: UTF8.self)
+            .replacingOccurrences(of: "\"NORAD_CAT_ID\":25544,", with: "")
+        #expect(WorldFeedParsing.elements(from: Data(text.utf8), for: .iss) == nil)
+    }
+
+    /// Elements no low orbit can have are not taken, whatever answer they come in.
+    @Test func anAnswerOutsideAnOrbitIsNotTaken() {
+        #expect(WorldFeedParsing.elements(from: Self.answer(catalog: 48274, meanMotion: 15.6), for: .tiangong) != nil)
+        let lying = [
+            Self.answer(catalog: 48274, eccentricity: 0.5),
+            Self.answer(catalog: 48274, meanMotion: 0),
+            Self.answer(catalog: 48274, meanAnomaly: 1e6),
+            Self.answer(catalog: 48274, inclination: 181),
+            Self.answer(catalog: 48274, meanMotionDot: 0.5),
+        ]
+        for data in lying {
+            #expect(WorldFeedParsing.elements(from: data, for: .tiangong) == nil, "\(String(decoding: data, as: UTF8.self))")
+        }
+    }
+
+    /// A satellite's request says its catalog number and that the answer is JSON, and nothing else: nothing of the
+    /// user goes with it.
+    @Test func eachSatellitesRequestNamesOnlyItsCatalogNumber() {
+        for (satellite, catalog) in [(Satellite.iss, 25544), (.hubble, 20580), (.tiangong, 48274)] {
+            let url = WorldFeedParsing.satelliteURL(satellite)
+            #expect(url.host == "celestrak.org", "\(satellite)")
+            #expect(url.path == "/NORAD/elements/gp.php", "\(satellite)")
+            #expect(url.query == "CATNR=\(catalog)&FORMAT=json", "\(satellite)")
+            #expect(satellite.catalog == catalog)
+        }
+    }
+
+    /// A cache an older launch kept, with the station's elements alone, reads with the station and without the two new
+    /// satellites.
+    @Test func anOldCacheReadsWithoutTheNewSatellites() throws {
+        let old = #"{"kp":2.33,"iss":{"epoch":1792818071.149,"meanMotion":15.49030149,"eccentricity":0.00068845,"#
+            + #""inclination":51.6335,"raOfAscNode":21.6229,"argOfPericenter":302.9098,"meanAnomaly":57.1228,"#
+            + #""meanMotionDot":7.8e-5},"issFetchedAt":1792820000}"#
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        let cache = try decoder.decode(WorldCache.self, from: Data(old.utf8))
+        #expect(cache.elements(for: .iss)?.meanMotion == 15.49030149)
+        #expect(cache.fetchedAt(.iss) == Date(timeIntervalSince1970: 1_792_820_000))
+        #expect(cache.elements(for: .hubble) == nil && cache.fetchedAt(.hubble) == nil)
+        #expect(cache.elements(for: .tiangong) == nil && cache.fetchedAt(.tiangong) == nil)
+        #expect(Array(cache.inputs(place: Astro.stockholm).satellites.keys) == [.iss])
+        // The two new are asked for at once, the station not before its day is out.
+        let soon = Date(timeIntervalSince1970: 1_792_820_000 + 3600)
+        #expect(Set(cache.satellitesDue(at: soon)) == [.hubble, .tiangong])
+    }
+
+    /// CelesTrak's OMM answer for one satellite, with the fields given and the rest a plausible low orbit's.
+    static func answer(
+        catalog: Int, meanMotion: Double = 15.5, eccentricity: Double = 0.0005, inclination: Double = 41.47,
+        meanAnomaly: Double = 10, meanMotionDot: Double = 1e-4
+    ) -> Data {
+        Data(
+            """
+            [{"OBJECT_NAME":"X","EPOCH":"2026-11-04T08:52:07.404096","MEAN_MOTION":\(meanMotion),\
+            "ECCENTRICITY":\(eccentricity),"INCLINATION":\(inclination),"RA_OF_ASC_NODE":100,"ARG_OF_PERICENTER":200,\
+            "MEAN_ANOMALY":\(meanAnomaly),"NORAD_CAT_ID":\(catalog),"MEAN_MOTION_DOT":\(meanMotionDot)}]
+            """.utf8)
     }
 }

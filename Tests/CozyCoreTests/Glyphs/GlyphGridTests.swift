@@ -33,6 +33,24 @@ import Testing
         #expect(g.sceneLeft == 2560 - 512)
         #expect(g.left >= 2560 - 512 - 160 - 3)
     }
+    @Test func aStripsCanvasEndsAtTheViewsRightEdge() {
+        for w in [700, 960, 2560] {
+            let g = GlyphGrid(
+                width: w, height: 600, textRight: Double(w) * 0.75, canvas: canvas, fit: GlyphFit(desired: 1.5))
+            #expect(g.canvasRight == g.width, "a window \(w) pt wide")
+        }
+    }
+    @Test func aScreenCanvasEndsWhereItsLastColumnDoes() throws {
+        // 480 × 270 cells of 4 pt, 1 920 × 1 080 pt, round a focus at its middle, over a smaller view: half the canvas
+        // stands right of the focus.
+        let screen = GlyphCanvas(
+            columns: 480, rows: 270, anchor: .bottom, cell: GlyphCellSize(width: 4, height: 4), densities: [1],
+            form: .screen, focus: GlyphFocus(x: 0.5, y: 0.5))
+        let g = GlyphGrid(width: 1440, height: 900, textRight: nil, inStrip: false, canvas: screen, pixelsPerPoint: 2)
+        let focus = try #require(g.focus)
+        #expect(g.canvasRight > g.width, "the canvas reaches past the view's right edge")
+        #expect(abs(g.canvasRight * g.fit.scale - (focus.x + 960 * g.fit.scale)) < 1e-9)
+    }
     @Test func aWindowWithNoStripHasNoCells() {
         let g = GlyphGrid(width: 600, height: 400, textRight: 600, canvas: canvas, fit: GlyphFit(desired: 1))
         #expect(g.columns == 0)

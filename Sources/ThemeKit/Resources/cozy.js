@@ -2795,9 +2795,6 @@
   const GLYPH_FORMS = ["strip", "screen"];
   const GLYPH_SCREEN_COLUMNS = 768, GLYPH_AREA_CELLS = 65536, GLYPH_LARGEST_AREA = 768 * 512 / 65536;
   const GLYPH_SCREEN_LOOP_SECONDS = 300;
-  // What a screen form refuses yet, as the reader says it.
-  const GLYPH_SCREEN_WAITS = "a screen form holds cell layers, fields and particles; free marks, tone and clouds come "
-    + "to it in a later version";
   // The most steps in a tone's ramp and particles in a field (GlyphCaps.rampSteps, .particles).
   const GLYPH_RAMP = 8, GLYPH_PARTICLES = 512;
   // A grid particle's places a tick, its sway's reach in cells and its sway's period in seconds (GlyphCaps.tail,
@@ -2821,7 +2818,7 @@
   // 12 s, a sway is at most 8 degrees to each side, a drift at most a tenth of the distance to what it looks at), a
   // light's reach and least length, the fog's start and length, `sizeAt`, and a point's size in points (an eighth to
   // 31.875, kept to the nearest eighth).
-  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CHAR_CLOUDS_THEME = 262144;
+  const GLYPH_CLOUD_POINTS = 32768, GLYPH_CLOUDS_THEME = 65536, GLYPH_CHAR_CLOUDS_THEME = 524288;
   const GLYPH_CLOUD_UNIT = [1 / 4096, 1 / 64];
   const GLYPH_CLOUD_REACH = 512, GLYPH_CLOUD_LOOK = 0.25, GLYPH_CLOUD_STEEP = 0.98, GLYPH_CLOUD_FOV = [10, 100];
   const GLYPH_TURN_TICKS = [720, 86400], GLYPH_SWING_TICKS = [288, 86400], GLYPH_SWAY_DEGREES = 8, GLYPH_DRIFT_SHARE = 0.1;
@@ -2847,7 +2844,7 @@
   // Tone (R1, R2, R15), as GlyphCaps holds it: the tone cells a side of the canvas's cell may hold (GlyphCaps.tones),
   // a tone layer's steps in tone cells (.toneSteps); a surface's bounds, the inks of its ramp (.toneRamp), its grains in
   // points (.toneGrains), its takes (.toneTakes), its gloss's strength and tightness (.glossStrength, .glossTightness)
-  // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's five bits name
+  // and its thresholds (GlyphSurface.Threshold); the surfaces a theme may have, which a tone cell's six bits name
   // (.surfaces); the tone cells a tone loop's or clip's frame may draw in density 1 (.toneCellsAFrame), d² times that in
   // density d (each layer's here, and the reader's over the stack, an either group's largest member); the ticks a clip
   // in tone plays (.toneClipTicks); and the bytes the plates of a theme's tone stills and parts may take in density 1
@@ -2855,7 +2852,7 @@
   // counted, since each is held.
   const GLYPH_TONES = [1, 2, 4], GLYPH_TONE_STEPS = [1, 2, 4], GLYPH_TONE_RAMP = [2, 8], GLYPH_TONE_GRAINS = [0.5, 1, 2];
   const GLYPH_TONE_TAKES = 4, GLYPH_GLOSS_STRENGTH = 4, GLYPH_GLOSS_TIGHTNESS = [1, 64], GLYPH_THRESHOLDS = ["bayer", "blue"];
-  const GLYPH_SURFACES = 32, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
+  const GLYPH_SURFACES = 64, GLYPH_TONE_FRAME_CELLS = 32000, GLYPH_TONE_CLIP_TICKS = 60 * 24;
   const GLYPH_TONE_PLATE_BYTES = 64 * 1048576;
   // Numbers and events (R23, R24, R26), as the engine knows them: the numbers a follow or an `in:` atom may name
   // (GlyphNumber) and those of them that are the world's alone, the same in every window (GlyphNumber.isWorlds); the
@@ -2865,14 +2862,29 @@
   // (.followInertia) and a pulse's seconds (.pulseSeconds); and the tone layers a theme may move (.movedToneLayers).
   const GLYPH_NUMBERS = ["worked", "waited", "activity", "moonlight", "moonPhase", "moonBearing", "moonElevation",
     "weekday", "wind", "cover", "commits", "contextTenths", "agents", "progress", "quiet", "reset", "sessions",
-    "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone"];
-  const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover"];
-  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
+    "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone",
+    "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
+    "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude", "mercuryLatitude", "mercuryLongitude", "venusLatitude",
+    "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude", "saturnLatitude",
+    "saturnLongitude"];
+  const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover",
+    "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
+    "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude", "mercuryLatitude", "mercuryLongitude", "venusLatitude",
+    "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude", "saturnLatitude",
+    "saturnLongitude"];
+  const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "meteorBelow", "newDay", "interrupted",
+    "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
-    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
-    "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps"];
+    "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "meteorBelow", "commits",
+    "failed", "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps", "iss",
+    "hubble", "tiangong"];
   const GLYPH_EVENT_EVERY = [30, 86400];
-  const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row"];
+  const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row",
+    "turn", "tilt", "lightElevation"];
+  // The targets a cloud follows in degrees, any finite value, which the engine folds.
+  const GLYPH_ANGLE_TARGETS = ["turn", "tilt", "lightElevation"];
   const GLYPH_FOLLOW_POINTS = [2, 8], GLYPH_FOLLOW_INERTIA = [0, 600], GLYPH_PULSE_SECONDS = [0.1, 600];
   const GLYPH_MOVED_TONE_LAYERS = 15;
   // A density's cells lie in tiles of 128 × 512 (GlyphTiles), a cell's column and row its place within its tile.
@@ -2998,20 +3010,23 @@
     };
   }
 
-  // A free layer's marks, eight bytes a mark, lowest first, in a buffer that grows as frames are drawn: the low word
-  // then the high one, as GlyphFreeMark in CozyCore's GlyphFreeMark.swift packs them, which this packing must match.
-  function freeBytes() {
-    let bytes = new Uint8Array(8 * 1024), length = 0;
+  // A free layer's marks, lowest first, in a buffer that grows as frames are drawn: the low word then the high one,
+  // eight bytes a mark in a strip, and in a screen a third word of its place's high bits, twelve (R11), as GlyphFreeMark
+  // in CozyCore's GlyphFreeMark.swift packs them, which this packing must match.
+  function freeBytes(screen) {
+    const size = screen ? 12 : 8;
+    let bytes = new Uint8Array(size * 1024), length = 0;
     return {
-      push(lo, hi) {
-        if (length + 8 > bytes.length) {
+      push(lo, hi, third) {
+        if (length + size > bytes.length) {
           const grown = new Uint8Array(bytes.length * 2);
           grown.set(bytes);
           bytes = grown;
         }
         for (let k = 0; k < 4; k++) bytes[length + k] = lo >>> (8 * k) & 0xff;
         for (let k = 0; k < 4; k++) bytes[length + 4 + k] = hi >>> (8 * k) & 0xff;
-        length += 8;
+        if (screen) for (let k = 0; k < 4; k++) bytes[length + 8 + k] = third >>> (8 * k) & 0xff;
+        length += size;
       },
       buffer: () => bytes.slice(0, length).buffer,
     };
@@ -3141,7 +3156,7 @@
     if (!declared.includes(form)) throw new Error(GLYPH_NO_FORM + JSON.stringify({asked: form, has: declared}));
     // The form's canvas, and what this run's messages call it. A screen canvas takes its cell and ground from the
     // strip's canvas when it gives none of its own, since the forms must agree on both anyway; never its tone, which
-    // a screen form does not have yet.
+    // each form gives for itself.
     const onScreen = form === "screen";
     const given = onScreen ? options.screen : options.canvas;
     const named = onScreen ? "the screen" : "the canvas";
@@ -3187,10 +3202,8 @@
       if (cellWidth !== 3 || cellHeight !== 3) head.canvas.cell = [cellWidth, cellHeight];
     }
     // The canvas's tone (R2, R12): 1, 2 or 4 tone cells a side of its cell, dividing both sides into whole points; a
-    // theme draws in tone (g.surface and the tone layers) only with one. None when not given, and none in a screen
-    // form yet.
+    // theme draws in tone (g.surface and the tone layers) only with one. None when not given.
     let tone = null;
-    if (onScreen && given.tone !== undefined) fail(where + ", the screen's tone", GLYPH_SCREEN_WAITS);
     if (given.tone !== undefined) {
       tone = given.tone;
       if (!GLYPH_TONES.includes(tone)) {
@@ -3246,8 +3259,11 @@
     const denseColumns = Math.round(columns * density), denseRows = Math.round(rowCount * density);
     const across = Math.ceil(denseColumns / GLYPH_TILE_COLUMNS), tileCount = across * Math.ceil(denseRows / GLYPH_TILE_ROWS);
     const frameCells = Math.floor(GLYPH_FRAME_CELLS * density * density * area);
-    // A grid particles field's count, in density 1's terms whatever the density built (GlyphCaps.particles(at: 1)).
-    const particleCap = Math.floor(GLYPH_PARTICLES * area);
+    // A grid particles field's count, in density 1's terms whatever the density built (GlyphCaps.particles(at: 1)),
+    // and a free one's (GlyphCaps.grains(area:)).
+    const particleCap = Math.floor(GLYPH_PARTICLES * area), grainCap = Math.floor(GLYPH_GRAINS * area);
+    // What the theme's clouds may cover in square points (GlyphCaps.cloudArea(area:)).
+    const cloudCap = Math.floor(GLYPH_CLOUD_AREA * area);
     // The canvas in the theme's points, the same in every density; a density's cell in them.
     const width = columns * cellWidth, height = rowCount * cellHeight;
     const denseCell = Object.freeze({width: cellWidth / density, height: cellHeight / density});
@@ -3279,6 +3295,8 @@
     // The cameras g.camera made, which a cloud takes. What each cloud holds and covers is kept on its entry, and the
     // theme's sums are counted in g.doc(), when its either groups are known.
     const cameras = new Set();
+    // Each cloud's entry by the handle g.cloud gave, so that a cloud may ride another by its handle.
+    const cloudEntries = new Map();
     // The theme's materials as the file holds them ({among, gain, dim, ground}), each handle g.material gave by its
     // index, and each handle by its numbers, so that two calls that say the same give the same handle.
     const materials = [], materialIndex = new Map(), materialByNumbers = new Map();
@@ -3338,6 +3356,13 @@
       return k === word.length;
     }
 
+    // The numbers the engine knows, as a refusal ends: the window's and the world's on lines of their own, so that
+    // neither is cut where a said line ends.
+    function knownNumbers() {
+      const windows = GLYPH_NUMBERS.filter((n) => !GLYPH_WORLDS_NUMBERS.includes(n));
+      return "; it knows the window's " + windows.join(", ") + "\nand the world's " + GLYPH_WORLDS_NUMBERS.join(", ");
+    }
+
     // A when's atoms, passed on as given; an `in:<number>:<from>:<to>` among them, "!" before it or not, names a number
     // the engine knows and a span of finite numbers that does not run backwards (GlyphAtom.parse, F20). The reader
     // holds the rest.
@@ -3352,8 +3377,8 @@
           const fits = parts.length === 3 && GLYPH_NUMBERS.includes(parts[0]) && decimal(parts[1]) && decimal(parts[2])
             && Number.isFinite(Number(parts[1])) && Number.isFinite(Number(parts[2])) && Number(parts[1]) <= Number(parts[2]);
           if (!fits) {
-            fail(at, "the engine does not know " + show(atom) + "; in:<number>:<from>:<to> names one of "
-              + GLYPH_NUMBERS.join(", ") + " and a span whose from is not over its to");
+            fail(at, "the engine does not know " + show(atom) + "; in:<number>:<from>:<to> names a number the engine knows "
+              + "and a span whose from is not over its to" + knownNumbers());
           }
         }
         return atom;
@@ -3370,7 +3395,7 @@
       const of = given.of;
       if (typeof of === "string") {
         if (!GLYPH_NUMBERS.includes(of)) {
-          fail(at, "of " + show(of) + " is no number the engine knows; it knows " + GLYPH_NUMBERS.join(", "));
+          fail(at, "of " + show(of) + " is no number the engine knows" + knownNumbers());
         }
         made.of = of;
       } else if (isObject(of) && of.pulse !== undefined) {
@@ -3590,9 +3615,9 @@
         when(...given) { set("when", atoms(given, owner + ".when"), "when"); return handle; },
         enter(clip) { set("enter", name(clip, owner + ".enter", "a clip's name"), "enter"); return handle; },
         exit(clip) { set("exit", name(clip, owner + ".exit", "a clip's name"), "exit"); return handle; },
-        // The event a clip plays on (R23): one the engine gives (commit, tenth, welcome, typed, meteor, newDay) or one
-        // of the theme's own (g.event), held in g.doc(). With {finishes: true} a clip begins only while its when holds
-        // and then plays to its end though the when stops holding.
+        // The event a clip plays on (R23): one the engine gives (commit, tenth, welcome, typed, meteor, meteorBelow,
+        // newDay) or one of the theme's own (g.event), held in g.doc(). With {finishes: true} a clip begins only while
+        // its when holds and then plays to its end though the when stops holding.
         on(event, options) {
           const at = owner + ".on";
           set("on", name(event, at, "an event"), "on");
@@ -3630,11 +3655,33 @@
         // surfaces' gloss times 0...4 and `front` its front's strength 0...1 (a cloud in tone, the latter with a front);
         // `count` the first so many parts (0...parts) and `pick` that one alone (0...parts − 1), not both and not beside
         // the layer's own count; `column` and `row` a tone layer of step 1 moved by so many of the theme's cells (within
-        // ± its columns or rows), at most 15 such layers a theme. g.doc() holds the target to the layer.
+        // ± its columns or rows), at most 15 such layers a theme; and a cloud's `turn` about the vertical axis and `tilt`
+        // about the horizontal one through its pivot, with no inertia, and `lightElevation` its light's elevation over
+        // the light's own bearing (a light not straight up or down), each in degrees, any finite value. A cloud whose
+        // camera turns follows no turn unless it rides. g.doc() holds the target to the layer.
         follows(given) {
           const at = owner + ".follows";
           fields(given, ["what", "of", "line", "inertia"], at, "a follow");
           const what = oneOf(given.what, GLYPH_FOLLOW_TARGETS, at, "what a layer follows");
+          if (GLYPH_ANGLE_TARGETS.includes(what)) {
+            const made = entry.head.cloud;
+            if (made === undefined) fail(at, "follows " + what + ", which only a cloud has; this is no cloud");
+            if (what !== "lightElevation" && given.inertia !== undefined && given.inertia !== 0) {
+              fail(at, "follows " + what + " with an inertia of " + show(given.inertia) + " s; a cloud's " + what + " has none");
+            }
+            if (what === "turn" && made.motion !== undefined && made.motion.kind === "turn" && made.rides === undefined) {
+              fail(at, "follows turn, and its camera turns by its motion; a cloud turns by one or the other unless it rides");
+            }
+            if (what === "lightElevation") {
+              const light = made.light;
+              if (light === undefined) fail(at, "follows lightElevation, and the cloud has no light to raise");
+              const length = Math.hypot(light[0], light[1], light[2]), across = Math.hypot(light[0], light[2]);
+              if (!(across >= length / 1000)) {
+                fail(at, "follows lightElevation, and its light [" + light.join(", ") + "] stands straight up or down; "
+                  + "it has no bearing to raise it over");
+              }
+            }
+          }
           const follows = entry.head.follows || [];
           if (follows.some((follow) => follow.what === what)) fail(at, "follows " + what + " twice");
           follows.push(Object.assign({what}, followMade(given, at)));
@@ -3681,7 +3728,7 @@
     // f.mark(x, y, {mark, size, ink, angle, alpha, add, weight}) with x and y in points from the canvas's top-left.
     function freeLayer(layerName, kind, every, count, draw, at, chain, wanted) {
       if (typeof draw !== "function") throw new TypeError(at + ": draw is a function, not " + show(draw));
-      const bytes = freeBytes(), frames = [];
+      const bytes = freeBytes(onScreen), frames = [];
       const owner = "free " + kind + " " + show(layerName);
       drawing = owner;
       try {
@@ -3718,14 +3765,16 @@
               const weight = given.weight === undefined ? 3 : wholeWithin(given.weight, 0, 7, here, "a weight");
               const fromRight = Math.round((width - x) * 4), down = Math.round(y * 4);
               if (fromRight < 0 || fromRight > width * 4 || down < 0 || down > height * 4) return;
-              // A free mark's place holds 2047 quarter points from the right edge and 8191 down (GlyphFreeMark).
-              if (fromRight > 2047 || down > 8191) {
+              // A strip's free mark's place holds 2047 quarter points from the right edge and 8191 down; a screen's
+              // 2²⁷ − 1 and 2¹⁶ − 1, past any screen canvas (GlyphFreeMark, R11).
+              const most = onScreen ? [134217727, 65535] : [2047, 8191];
+              if (fromRight > most[0] || down > most[1]) {
                 fail(here, "lies " + (width - x) + " pt from the canvas's right edge and " + y + " pt down, past the "
-                  + "511.75 × 2047.75 pt a free mark's place holds");
+                  + most[0] / 4 + " × " + most[1] / 4 + " pt a free mark's place holds");
               }
-              const lo = (fromRight | down << 11 | v << 24) >>> 0;
+              const lo = ((fromRight & 0x7ff) | (down & 0x1fff) << 11 | v << 24) >>> 0;
               const hi = (mark | turned << 4 | ink << 12 | alpha << 24 | (add ? 1 << 28 : 0) | weight << 29) >>> 0;
-              bytes.push(lo, hi);
+              bytes.push(lo, hi, (fromRight >>> 11 | (down >>> 13) << 16) >>> 0);
               n++;
             },
           });
@@ -3837,7 +3886,7 @@
       }
       // A still's and each part's frame is a plate of the whole canvas in tone, made for every view.
       if (kind === "still" || kind === "parts") {
-        const capped = Math.floor(GLYPH_TONE_PLATE_BYTES * density * density);
+        const capped = Math.floor(GLYPH_TONE_PLATE_BYTES * density * density * area);
         tonePlates += 8 * toneGrid.columns * toneGrid.rows * count;
         if (tonePlates > capped) {
           fail(at, "the plates of the theme's tone stills and parts would take " + tonePlates + " bytes, over the "
@@ -3848,7 +3897,7 @@
       // The layer's lattice: the tone grid in blocks of `step`, a last partial block lying inside.
       const across = Math.ceil(toneGrid.columns / step), down = Math.ceil(toneGrid.rows / step);
       const cell = Object.freeze({width: toneGrid.cell.width * step, height: toneGrid.cell.height * step});
-      const frameCells = Math.floor(GLYPH_TONE_FRAME_CELLS * density * density);
+      const frameCells = Math.floor(GLYPH_TONE_FRAME_CELLS * density * density * area);
       const capped = kind === "loop" || kind === "clip";
       const bytes = cellBytes(), frames = [];
       // The surfaces its cells lay, for its emit follow (F4).
@@ -3894,9 +3943,11 @@
                 fail(at, "column " + column + ", row " + row + " lies outside the " + across + " × " + down
                   + " tone cells of the layer's steps of " + step);
               }
-              // R1's 48 bits: column 11, row 13, tone 8, surface 5, coverage 4, the rest clear.
-              const lo = (column | row << 11 | value << 24) >>> 0;
-              placed.set(row * across + column, (surface | coverage << 5) * TWO_32 + lo);
+              // R1's 48 bits: the column's low 11, row 13, tone 8, the surface's low 5, coverage 4, the surface's sixth
+              // bit (41) and the column's high 3 (42–44, R9, R10), the rest clear.
+              const lo = ((column & 0x7ff) | row << 11 | value << 24) >>> 0;
+              const hi = (surface & 31) | coverage << 5 | (surface >> 5) << 9 | (column >> 11) << 10;
+              placed.set(row * across + column, hi * TWO_32 + lo);
             },
             put: refuse("put"), shade: refuse("shade"), light: refuse("light"),
           });
@@ -3906,7 +3957,10 @@
             open = false;
             for (const record of placed.values()) {
               bytes.push(record);
-              if (!lift) laid.add(Math.floor(record / TWO_32) & 31);
+              if (!lift) {
+                const hi = Math.floor(record / TWO_32);
+                laid.add((hi & 31) | (hi >> 9 & 1) << 5);
+              }
             }
             frames.push([0, placed.size]);
           }
@@ -3926,7 +3980,89 @@
     }
 
     // What a cloud may give, and what a cloud's point.
-    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars", "tone", "front", "gloss"];
+    const CLOUD_KEYS = ["camera", "unit", "fog", "sizeAt", "light", "ambient", "back", "lit", "chars", "tone", "front", "gloss",
+      "pivot", "rides"];
+
+    // The pivot a cloud turns and tilts about (R1): its own, else its camera's turn's [x, z] at height 0, else the
+    // origin; as a string, so that two may be compared.
+    function heldPivot(pivot, camera) {
+      const turn = camera.motion !== undefined && camera.motion.kind === "turn" ? camera.motion.pivot : undefined;
+      return JSON.stringify(pivot !== undefined ? pivot : turn !== undefined ? [turn[0], 0, turn[1]] : [0, 0, 0]);
+    }
+
+    // The step an angle in degrees is drawn at, in sixteenths of a degree within one turn, as GlyphAngle.step takes
+    // it (R3): brought within a turn by its remainder, then rounded half away from zero as Swift's rounded() does.
+    function angleStep(degrees) {
+      const within = (Number.isFinite(degrees) ? degrees : 0) % 360;
+      const step = Math.sign(within) * Math.round(Math.abs(within * 16));
+      return ((step % 5760) + 5760) % 5760;
+    }
+
+    // The cosine and sine of a step, as __cospi and __sinpi of its degrees / 180 give them: exact on the quarter
+    // turns, so that 90 is straight up to the bit.
+    function stepTurn(step) {
+      if (step % 1440 === 0) return [[1, 0], [0, 1], [-1, 0], [0, -1]][step / 1440];
+      const radians = step / 16 * Math.PI / 180;
+      return [Math.cos(radians), Math.sin(radians)];
+    }
+
+    // Where point p of a cloud seen through `camera` lands on this form's canvas, turned by `turn` and tilted by
+    // `tilt` degrees about `pivot`: g.project's arithmetic, step for step the engine's in GlyphClouds.view
+    // (Sources/SceneEngine/Glyphs/GlyphClouds.swift) and glyphCloudSee (Sources/SceneEngine/Shaders/GlyphShared.h).
+    function projected(camera, p, turn, tilt, pivot) {
+      const bounded = (value, low, high) => Number.isFinite(value) ? Math.min(Math.max(value, low), high) : low;
+      const reach = (v) => v.map((n) => bounded(n, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH));
+      const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      // The camera held to its bounds, as GlyphClouds.view holds it: eye and look within the reach; an eye nearer its
+      // look than the least distance moved back along −z; a view steeper than the bound levelled about look. g.camera
+      // refuses a camera outside them, so these leave a camera made there as it is.
+      let eye = reach(camera.eye);
+      const look = reach(camera.look);
+      let toLook = sub(look, eye);
+      let distance = Math.sqrt(dot(toLook, toLook));
+      if (!(distance >= GLYPH_CLOUD_LOOK)) {
+        distance = GLYPH_CLOUD_LOOK;
+        eye = [look[0], look[1], look[2] - distance];
+        toLook = sub(look, eye);
+      }
+      let forward = toLook.map((n) => n / distance);
+      if (Math.abs(forward[1]) > GLYPH_CLOUD_STEEP) {
+        const flat = Math.sqrt(forward[0] * forward[0] + forward[2] * forward[2]);
+        const heading = flat > 1e-9 ? [forward[0] / flat, forward[2] / flat] : [0, 1];
+        const level = Math.sqrt(1 - GLYPH_CLOUD_STEEP * GLYPH_CLOUD_STEEP);
+        forward = [heading[0] * level, forward[1] < 0 ? -GLYPH_CLOUD_STEEP : GLYPH_CLOUD_STEEP, heading[1] * level];
+        eye = sub(look, forward.map((n) => n * distance));
+      }
+      // Left-handed, as GlyphClouds.view makes them: right is the world's up crossed with forward, up is forward
+      // crossed with right.
+      const across = cross([0, 1, 0], forward);
+      const length = Math.sqrt(dot(across, across));
+      const right = across.map((n) => n / length);
+      const up = cross(forward, right);
+      // The focal length over the canvas's height and the bounded field of view, and where look lands (the lens row).
+      const fov = bounded(camera.fov, GLYPH_CLOUD_FOV[0], GLYPH_CLOUD_FOV[1]) * Math.PI / 180;
+      const focal = height / 2 / Math.tan(fov / 2);
+      const centre = [bounded(camera.centre[0], 0, width), bounded(camera.centre[1], 0, height)];
+      // The pose about the pivot (R2), at the angles' steps as GlyphScene hands them to the view (R3, R5) and with
+      // their cosines and sines as the view's tilt and turn rows hold them: glyphCloudSee tilts first about the x axis,
+      // then turns about the vertical one.
+      const [turnCos, turnSin] = stepTurn(angleStep(turn));
+      const [tiltCos, tiltSin] = stepTurn(angleStep(tilt));
+      const off = [p[0] - pivot[0], p[2] - pivot[2]];
+      const rise = p[1] - pivot[1];
+      const tilted = [rise * tiltCos - off[1] * tiltSin, rise * tiltSin + off[1] * tiltCos];
+      const y = pivot[1] + tilted[0];
+      off[1] = tilted[1];
+      const posed = [pivot[0] + turnCos * off[0] - turnSin * off[1], y, pivot[2] + turnSin * off[0] + turnCos * off[1]];
+      // Seen from the eye: at or behind it, no place (glyphCloudSee's depth test without a cloud's sizeAt).
+      const v = sub(posed, eye);
+      const depth = dot(v, forward);
+      if (!(depth > 0)) return {depth};
+      // Where it lands, in points from the canvas's top-left (glyphCloudSee's `seen`).
+      return {x: centre[0] + dot(v, right) / depth * focal, y: centre[1] - dot(v, up) / depth * focal, depth};
+    }
     const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit", "chars"];
     // A point of a cloud in tone: its colour is its surface's ramp at its tone (F3), and it is one tone cell whatever
     // its size, so it takes no ink, size, emit or material.
@@ -4015,6 +4151,35 @@
       const ambient = options.ambient === undefined ? 0 : within(options.ambient, 0, 1, at, "ambient");
       const back = options.back === undefined ? 1 : within(options.back, 0, 1, at, "back");
       const lit = options.lit === undefined ? 0 : within(options.lit, 0, 1, at, "lit");
+      // The point a turn and a tilt follow turn the cloud about, [x, y, z] within ±512, over the camera's turn's pivot
+      // when it turns (R1); and the cloud it rides, a handle from g.cloud of an earlier cloud on the same camera and
+      // pivot that rides nothing. Whether the ridden tilts or turns at all is held in g.doc().
+      let pivot, ridden;
+      if (options.pivot !== undefined) {
+        pivot = numbersWithin(options.pivot, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "pivot");
+        const turn = camera.motion !== undefined && camera.motion.kind === "turn" ? camera.motion.pivot : undefined;
+        if (turn !== undefined && (pivot[0] !== turn[0] || pivot[2] !== turn[1])) {
+          fail(at, "pivot [" + pivot.join(", ") + "] is not over the camera's turn's pivot [" + turn.join(", ")
+            + "]; the two agree in x and z");
+        }
+      }
+      if (options.rides !== undefined) {
+        ridden = cloudEntries.get(options.rides);
+        if (ridden === undefined) fail(at, "rides a cloud's handle, made with g.cloud, not " + show(options.rides));
+        const riddenName = show(ridden.head.layer);
+        if (ridden.head.cloud.rides !== undefined) {
+          fail(at, "rides " + riddenName + ", which rides " + show(ridden.head.cloud.rides) + "; a cloud rides one that "
+            + "rides nothing");
+        }
+        const view = (c) => JSON.stringify([c.eye, c.look, c.fov, c.centre, c.motion === undefined ? null : c.motion]);
+        if (view(camera) !== view(ridden.camera)) {
+          fail(at, "rides " + riddenName + ", whose camera is not this cloud's; a rider is seen through the ridden's camera");
+        }
+        if (heldPivot(pivot, camera) !== heldPivot(ridden.pivot, ridden.camera)) {
+          fail(at, "rides " + riddenName + ", whose pivot " + heldPivot(ridden.pivot, ridden.camera) + " is not this "
+            + "cloud's " + heldPivot(pivot, camera) + "; a rider turns about the ridden's");
+        }
+      }
       // The material its points are drawn in when they name none (R1): a handle from g.material, or {among, gain, dim,
       // ground} written here, which makes one. Without it the cloud is drawn as dots.
       let material;
@@ -4106,7 +4271,8 @@
             if (!(sum > 0) || !Number.isFinite(sum)) fail(here, "a normal has a length over 0, not [" + given.normal.join(", ") + "]");
             rest = cloudCode(nx, ny, nz) * 262144;
           }
-          // The five bits name the point's material in a cloud in characters and its surface in a cloud in tone.
+          // The five bits name the point's material in a cloud in characters and its surface in a cloud in tone; a
+          // surface's sixth bit stands in bit 11, the ink's highest, free since a point in tone has ink 0 (R9).
           let named = surface === undefined ? material : surface;
           if (given.tone !== undefined) {
             if (!surfaceIndex.has(given.tone)) fail(here, "tone is a surface made with g.surface, not " + show(given.tone));
@@ -4121,7 +4287,7 @@
             }
             named = materialIndex.get(given.chars);
           }
-          if (named !== undefined) rest += named * 8192;
+          if (named !== undefined) rest += (named & 31) * 8192 + (named >> 5) * 2048;
           const shines = given.emit === undefined ? false : flag(given.emit, here, "emit");
           if (shines && emitters >= GLYPH_CLOUD_POINTS) {
             fail(here, "a cloud has at most " + GLYPH_CLOUD_POINTS + " shining points, and this would be the "
@@ -4129,8 +4295,8 @@
           }
           // A point gathered (in characters or in tone) that does not shine covers nothing; the theme's sum is g.doc()'s.
           const area = shines ? (size / 8) * (size / 8) * 9 : !gathered ? (size / 8) * (size / 8) : 0;
-          if (cover + area > GLYPH_CLOUD_AREA) {
-            fail(here, "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' own size (a shining point "
+          if (cover + area > cloudCap) {
+            fail(here, "a theme's clouds cover at most " + cloudCap + " pt² at their points' own size (a shining point "
               + "nine times its area), and this point would take this cloud alone to " + (cover + area) + " pt²");
           }
           cover += area;
@@ -4162,17 +4328,21 @@
       if (material !== undefined) head.chars = true;
       if (surface !== undefined) head.tone = true;
       if (front !== undefined) head.front = front;
+      if (pivot !== undefined) head.pivot = pivot.slice();
+      if (ridden !== undefined) head.rides = ridden.head.layer;
       if (camera.motion !== undefined) {
         head.motion = Object.assign({}, camera.motion);
         for (const key of ["pivot", "along"]) if (head.motion[key]) head.motion[key] = head.motion[key].slice();
       }
       const entry = {
         head: {layer: layerName, kind: "still", every: 1, frames: [[0, count]], cloud: head}, bytes: bytes.buffer, owner,
-        feeding: {reaches: new Set(), emits: false},
+        feeding: {reaches: new Set(), emits: false}, at, camera, pivot, ridden,
         // What the cloud holds against the theme's caps on points and area, which g.doc() sums by the stack's places.
         points: {dots: gathered ? 0 : count, gathered: gathered ? count : 0, cover},
       };
-      return layerHandle(entry, layerName, owner, chain, true, true, surface !== undefined);
+      const handle = layerHandle(entry, layerName, owner, chain, true, true, surface !== undefined);
+      cloudEntries.set(handle, entry);
+      return handle;
     }
 
     // A loop's or a clip's frames: `seconds` at 24 ticks a second, each frame held `every` ticks.
@@ -4214,10 +4384,10 @@
             if (!params.includes(param)) fail(f, "follows " + param + ", which the field does not have");
             const made = Object.assign({param}, followMade(follow, f));
             if (head.field === "waves@1" && !(typeof made.of === "string" && GLYPH_WORLDS_NUMBERS.includes(made.of))) {
-              fail(f, "follows live by what is not the world's; a waves field's live follows only the moon's numbers, "
-                + "the wind or the cover");
+              fail(f, "follows live by what is not the world's; a waves field's live follows only the world's numbers: "
+                + GLYPH_WORLDS_NUMBERS.join(", "));
             }
-            const top = param === "live" ? 1 : param === "count" ? (head.params.free ? GLYPH_GRAINS : particleCap) : null;
+            const top = param === "live" ? 1 : param === "count" ? (head.params.free ? grainCap : particleCap) : null;
             if (top !== null) {
               made.line.forEach((point, k) => within(point[1], 0, top, f, "the line's point " + k + "'s value"));
             }
@@ -4486,8 +4656,6 @@
         const life = number(params.life, here, "life");
         if (!(life >= 1 / GLYPH_TICKS)) fail(here, "life is at least a tick, 1/24 s, not " + life);
         const free = params.free !== undefined;
-        // Free grains are free marks, which a screen form does not hold yet.
-        if (free && onScreen) fail(here + ".free", GLYPH_SCREEN_WAITS);
         // Free grains are their own marks, never a character; a grid field's may be one (R11).
         if (free && !GLYPH_FREE_MARKS.includes(params.mark)) {
           fail(here, "free grains are a " + GLYPH_FREE_MARKS.join(", a ") + ", not a " + params.mark);
@@ -4499,7 +4667,7 @@
           }
         }
         const made = {
-          count: wholeWithin(params.count, 0, free ? GLYPH_GRAINS : particleCap, here, "count"),
+          count: wholeWithin(params.count, 0, free ? grainCap : particleCap, here, "count"),
           velocity: params.velocity.map((v, k) => number(v, here, "the velocity's " + (k === 0 ? "x" : "y"))),
           spread: within(params.spread, 0, Number.MAX_VALUE, here, "spread"), life,
           mark, size,
@@ -4672,7 +4840,6 @@
       freeStill(layerName, draw) {
         const chain = chainHere();
         const at = "g.freeStill(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return freeLayer(layerName, "still", 1, 1, (f) => draw(f), at, chain, all);
       },
@@ -4681,7 +4848,6 @@
       freeLoop(layerName, timing, draw) {
         const chain = chainHere();
         const at = "g.freeLoop(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return freeLayer(
@@ -4692,7 +4858,6 @@
       freeClip(layerName, timing, draw) {
         const chain = chainHere();
         const at = "g.freeClip(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const {every, count} = timed(timing, at);
         return freeLayer(layerName, "clip", every, count, (f, k) => draw(f, k, k * every / GLYPH_TICKS), at, chain, all);
@@ -4721,7 +4886,6 @@
       toneStill(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneStill(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return toneLayer(layerName, "still", 1, 1, toneOptions(options, at, false), (f) => draw(f), at, chain, all);
       },
@@ -4731,7 +4895,6 @@
       toneLoop(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneLoop(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const made = toneOptions(options, at, true);
         return toneLayer(layerName, "loop", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
@@ -4742,7 +4905,6 @@
       toneClip(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.toneClip(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         const made = toneOptions(options, at, true);
         return toneLayer(layerName, "clip", made.every, made.count, made, (f, k) => draw(f, k, k * made.every / GLYPH_TICKS),
@@ -4755,7 +4917,6 @@
       toneParts(layerName, n, options, draw) {
         const chain = chainHere();
         const at = "g.toneParts(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         whole(n, at, "the parts");
         if (n < 1) fail(at, "a layer has one part or more, not " + n);
@@ -4829,6 +4990,28 @@
         return made;
       },
 
+      // Where `point` [x, y, z] of a cloud seen through `camera` (from g.camera) lands, so that a layer may lay its
+      // marks where the cloud's point is drawn: {x, y} in points from this form's canvas's top-left, as `centre` is
+      // given, and `depth`, how far along the view it stands in world units. `pose` {turn, tilt, pivot} is the cloud's:
+      // the degrees it is turned about the vertical axis and tilted about the x axis (0 when not given), each drawn at
+      // its sixteenth of a degree as the engine draws them, and the point it is turned and tilted about ([x, y, z]
+      // within ±512, the origin when not given). The camera stands as written: its motion is not played. A point at
+      // or behind the eye has a depth of 0 or less and no x or y. A point outside the canvas has its place all the
+      // same, though the engine does not draw it; nor does the engine draw a point nearer than a sixteenth of its
+      // cloud's `sizeAt`, or between two steps of its cloud's `unit`, which it stands at the nearer of.
+      project(camera, point, pose) {
+        const at = "g.project";
+        if (!cameras.has(camera)) fail(at, "takes a camera made with g.camera, not " + show(camera));
+        const p = numbersWithin(point, 3, -Number.MAX_VALUE, Number.MAX_VALUE, at, "the point");
+        const given = pose === undefined ? {} : fields(pose, ["turn", "tilt", "pivot"], at, "a pose");
+        const turn = given.turn === undefined ? 0 : number(given.turn, at, "turn");
+        const tilt = given.tilt === undefined ? 0 : number(given.tilt, at, "tilt");
+        const pivot = given.pivot === undefined
+          ? [0, 0, 0]
+          : numbersWithin(given.pivot, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "the pivot");
+        return projected(camera, p, turn, tilt, pivot);
+      },
+
       // A cloud of points seen through `camera` (from g.camera, given to one cloud or several): draw(c) is called once,
       // here, and lays its points with c.point(x, y, z, {ink, size, light, normal, emit}). `unit` is a step of a
       // point's place in world units (1/4096...1/64, 1/1024 when not given), `fog` [start, length] (the light falls
@@ -4836,7 +5019,9 @@
       // `light` the direction toward the light (none), `ambient` what a point facing away from it keeps (0), `back`
       // what a point facing away from the eye keeps (1), `lit` how much of the glow a point that does not shine
       // takes (0), `chars` the material its points are drawn in when they name none, a handle from g.material or
-      // {among, gain, dim, ground} as g.material takes it (none: it is drawn as dots). The handle has when and emits.
+      // {among, gain, dim, ground} as g.material takes it (none: it is drawn as dots), `pivot` [x, y, z] the point its
+      // turn and tilt follows turn it about (its camera's turn's [x, 0, z], else the origin) and `rides` the handle of
+      // an earlier cloud it turns with, on the same camera and pivot. The handle has when, emits and follows.
       // A material a cloud in characters and its points are drawn in, {among, gain, dim, ground}: `among` a string of
       // the theme's characters, the darkest first, each once; `gain` 0.01...64 (1) what a point's light is multiplied
       // by before it picks one; `dim` 0...1 (0.4) the ink a dark point keeps; `ground` an ink laid under the written
@@ -4848,7 +5033,6 @@
       cloud(layerName, options, draw) {
         const chain = chainHere();
         const at = "g.cloud(" + show(layerName) + ")";
-        if (onScreen) fail(at, GLYPH_SCREEN_WAITS);
         fresh(layerName, at);
         return cloudLayer(layerName, options, draw, at, chain);
       },
@@ -4992,6 +5176,10 @@
               case "points": has = cloud !== undefined && cloud.chars !== true; break;
               case "column": has = toneLayer && head.tone.step === 1; span = [-columns, columns]; break;
               case "row": has = toneLayer && head.tone.step === 1; span = [-rowCount, rowCount]; break;
+              case "turn": case "tilt": case "lightElevation":
+                has = cloud !== undefined;
+                span = [-Number.MAX_VALUE, Number.MAX_VALUE];
+                break;
             }
             if (!has) fail(at, "follows " + what + ", and " + kind + " has none of it");
             follow.line.forEach((point, k) => {
@@ -5020,6 +5208,22 @@
             }
           }
         }
+        // What a rider asks of the cloud it rides, which only the whole theme settles: that it is of this theme, follows
+        // no tilt and turns, by a follow or by its camera.
+        for (const entry of stack) {
+          const ridden = entry.ridden;
+          if (ridden === undefined) continue;
+          const riddenName = show(ridden.head.layer);
+          if (!stack.includes(ridden)) fail(entry.at, "rides " + riddenName + ", which is no cloud of this theme");
+          const targets = (ridden.head.follows || []).map((follow) => follow.what);
+          if (targets.includes("tilt")) {
+            fail(entry.at, "rides " + riddenName + ", which follows tilt; a cloud rides one that does not tilt");
+          }
+          const motion = ridden.head.cloud.motion;
+          if (!targets.includes("turn") && !(motion !== undefined && motion.kind === "turn")) {
+            fail(entry.at, "rides " + riddenName + ", which does not turn: it has neither a follow of turn nor a turn motion");
+          }
+        }
         // The theme's clouds against their caps, a place counting its largest member: the points of its clouds of
         // dots, of its clouds gathered (in characters and in tone), and what they cover.
         const sums = {dots: 0, gathered: 0, cover: 0};
@@ -5029,7 +5233,7 @@
           gathered: [GLYPH_CHAR_CLOUDS_THEME, (n) => "a theme's clouds in characters and in tone hold at most "
             + GLYPH_CHAR_CLOUDS_THEME + " points together (an either group its largest member), and with this cloud "
             + "they hold " + n],
-          cover: [GLYPH_CLOUD_AREA, (n) => "a theme's clouds cover at most " + GLYPH_CLOUD_AREA + " pt² at their points' "
+          cover: [cloudCap, (n) => "a theme's clouds cover at most " + cloudCap + " pt² at their points' "
             + "own size (a shining point nine times its area, an either group its largest member), and with this cloud "
             + "they cover " + n + " pt²"],
         };

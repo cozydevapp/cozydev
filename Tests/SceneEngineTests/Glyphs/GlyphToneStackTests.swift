@@ -177,4 +177,25 @@ import CozyCore
         #expect(Self.holdsGreen(image, Self.a))
         #expect(stats.tonePasses == 0)
     }
+
+    @Test func aLiftedLayerOverTheFortiethSurfaceKeepsItsStep() throws {
+        // As `GlyphToneTests.aLiftOfStepFourIsSoft`, the still under the lift in surface 39 of 40, black to white and
+        // smooth; every other surface is red, as surface 7, which its low five bits name. The lift of step 4 is read
+        // soft between its two cells, so the row between their centres rises through greys.
+        let still = Tone.toneStill("still", Tone.block(tone: 64, surface: 39, column: 152, row: 152, side: 24))
+        let lift = Tone.toneStill(
+            "lift",
+            [
+                GlyphToneCell(column: 40, row: 40, tone: 0, surface: 0),
+                GlyphToneCell(column: 41, row: 40, tone: 128, surface: 0),
+            ], step: 4, lift: true)
+        var surfaces = [GlyphSurface](repeating: Tone.plain(Tone.red), count: 40)
+        surfaces[39] = Tone.blackAndWhite(dither: 0)
+        let (image, _) = try render(Tone.theme([still, lift], surfaces: surfaces))
+        let between = Array(Tone.greys(image)[4...12])
+        #expect(Tone.rises(between), "\(between)")
+        #expect(Set(between).count >= 4, "\(between)")
+        let row = Tone.stepRow.x.map { Scene.pixel(image, $0, Tone.stepRow.y) }
+        #expect(row.allSatisfy { $0.r == $0.g && $0.g == $0.b }, "\(row.prefix(4))")
+    }
 }

@@ -213,6 +213,7 @@ public enum GlyphFile {
                 : "the head's \(shape.layers.count) layers in \(densities.count) densities need \(shape.blocks) blocks, "
                     + "the file has \(blockCount)")
         }
+        let form = shape.theme.canvas.form
         // Every density's caps that its frame tables and the block table tell, before any block is unpacked.
         // The characters' images count with every density's decoded bytes.
         let charsBytes = shape.charsBlock.map { table[$0].unpacked } ?? 0
@@ -229,7 +230,7 @@ public enum GlyphFile {
         for (j, d) in densities.enumerated() {
             for place in shape.layers {
                 guard case .layer(let layer) = shape.theme.stack[place.entry] else { continue }
-                let want = place.cells(j) * layer.recordBytes, got = table[place.block(j)].unpacked
+                let want = place.cells(j) * layer.recordBytes(for: form), got = table[place.block(j)].unpacked
                 guard got == want else {
                     throw GlyphFileError(place.shared || j == 0
                         ? "layer \(layer.name): its block unpacks to \(got) bytes, its frames hold \(want)"
@@ -240,7 +241,9 @@ public enum GlyphFile {
             let drawn = shape.cellsAFrame(j)
             guard drawn <= GlyphCaps.cellsAFrame(at: d, area: area) else { throw cellsAFrameError(drawn, at: d, area: area) }
             let toned = shape.toneCellsAFrame(j)
-            guard toned <= GlyphCaps.toneCellsAFrame(at: d) else { throw toneCellsAFrameError(toned, at: d) }
+            guard toned <= GlyphCaps.toneCellsAFrame(at: d, area: area) else {
+                throw toneCellsAFrameError(toned, at: d, area: area)
+            }
         }
 
         if let n = shape.charsBlock, let chars = shape.theme.chars,
@@ -253,7 +256,7 @@ public enum GlyphFile {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
             let n = place.block(k)
             layer.cells = try unpack(
-                bytes, from: starts[n], packed: table[n].packed, to: place.cells(k) * layer.recordBytes,
+                bytes, from: starts[n], packed: table[n].packed, to: place.cells(k) * layer.recordBytes(for: form),
                 what: "layer \(layer.name)")
             theme.stack[place.entry] = .layer(layer)
         }
@@ -295,7 +298,7 @@ public enum GlyphFile {
         var theme = shape.theme(at: 0)
         for (n, place) in shape.layers.enumerated() {
             guard case .layer(var layer) = theme.stack[place.entry] else { continue }
-            let want = place.cells(0) * layer.recordBytes
+            let want = place.cells(0) * layer.recordBytes(for: shape.theme.canvas.form)
             guard cells[n].count == want else {
                 throw GlyphFileError("layer \(layer.name): its cells are \(cells[n].count) bytes, its frames hold \(want)")
             }
@@ -334,11 +337,11 @@ public enum GlyphFile {
                 + "over the \(GlyphCaps.cellsAFrame(at: density, area: area)) of the cap on cells a frame\(onArea(area))")
     }
 
-    static func toneCellsAFrameError(_ drawn: Int, at density: Double) -> GlyphFileError {
+    static func toneCellsAFrameError(_ drawn: Int, at density: Double, area: Double = 1) -> GlyphFileError {
         GlyphFileError(
             "stack: loops and clips in tone draw \(drawn) tone cells a frame"
                 + "\(density == 1 ? "" : " in density \(word(density))"), over the "
-                + "\(GlyphCaps.toneCellsAFrame(at: density)) of the cap on tone cells a frame")
+                + "\(GlyphCaps.toneCellsAFrame(at: density, area: area)) of the cap on tone cells a frame\(onArea(area))")
     }
 
     /// Exactly `count` bytes from the block, or a refusal: one more byte of room shows a block that holds more.
@@ -381,8 +384,8 @@ public enum GlyphFile {
         return names
     }
 
-    /// What a screen form holds yet: cell layers, fields and particles, its focus within its canvas. A strip canvas
-    /// has no focus.
+    /// A screen canvas's focus, within its canvas; a strip canvas has none. A screen form holds all a strip's may:
+    /// tone, free marks and clouds too, each held to its canvas and to caps that grow with its area (R11, R12).
     private static func judgeForm(_ theme: GlyphTheme) throws {
         let canvas = theme.canvas
         guard canvas.form == .screen else {
@@ -398,17 +401,6 @@ public enum GlyphFile {
             throw GlyphFileError(
                 "canvas: focus [\(focus.x), \(focus.y)] lies outside the canvas; each is a share of it, 0 to 1")
         }
-        let waits = "a screen form holds cell layers, fields and particles; free marks, tone and clouds come to it in a "
-            + "later version"
-        for layer in theme.layers {
-            let what = layer.cloud != nil ? "a cloud" : layer.free ? "a free layer" : layer.tone != nil ? "a tone layer" : nil
-            if let what { throw GlyphFileError("\(layer.name): \(what), and \(waits)") }
-        }
-        // Free grains are free marks, whose caps wait for a screen canvas as the free layers' do.
-        for case .field(let name, .particles(let particles), _, _) in theme.stack where particles.free != nil {
-            throw GlyphFileError("\(name): free grains, and \(waits)")
-        }
-        if canvas.tone != nil { throw GlyphFileError("canvas: tone, and \(waits)") }
     }
 
     /// Everything the head says that the bytes alone do not: caps, names, cells, inks, fields and signals.
@@ -568,8 +560,8 @@ public enum GlyphFile {
                 }
                 if let cloud = layer.cloud {
                     let held = try judgeCloud(
-                        layer, cloud, at: at, canvas: canvas, chars: theme.chars, materials: theme.materials.count,
-                        surfaces: theme.surfaces.count, ink: ink, glows: glows)
+                        layer, cloud, at: at, theme: theme, canvas: canvas, chars: theme.chars,
+                        materials: theme.materials.count, surfaces: theme.surfaces.count, ink: ink, glows: glows)
                     // Gathered points, in characters or in tone, count together (R15, F2).
                     if cloud.chars || cloud.tone { here.gathered += held.points } else { here.cloudPoints += held.points }
                     here.cloudCover += held.cover
@@ -704,7 +696,7 @@ public enum GlyphFile {
                 case .particles(let particles):
                     params = ["count", "velocity"]
                     if let free = particles.free {
-                        try within(Double(particles.count), 0...Double(GlyphCaps.grains), "\(at): count")
+                        try within(Double(particles.count), 0...Double(GlyphCaps.grains(area: area)), "\(at): count")
                         guard GlyphFreeMark.marks.contains(particles.mark) else {
                             throw GlyphFileError("\(at): its grains are free, so its mark is a dot, a lens, a square or a ring")
                         }
@@ -721,8 +713,8 @@ public enum GlyphFile {
                             try within(glow.strength, GlyphCaps.emitStrength, "\(at): glow strength")
                             try glows(glow.reach, "\(at): glow")
                         }
-                        grains += GlyphCaps.grains(particles, follows: follows)
-                        here.freeArea += GlyphCaps.grainArea(particles, follows: follows)
+                        grains += GlyphCaps.grains(particles, follows: follows, area: area)
+                        here.freeArea += GlyphCaps.grainArea(particles, follows: follows, area: area)
                     } else {
                         try within(
                             Double(particles.count), 0...Double(GlyphCaps.particles(at: 1, area: area)), "\(at): count")
@@ -770,7 +762,7 @@ public enum GlyphFile {
                     case "live": span = 0...1
                     case "count":
                         var cap = GlyphCaps.particles(at: 1, area: area)
-                        if case .particles(let particles) = field, particles.free != nil { cap = GlyphCaps.grains }
+                        if case .particles(let particles) = field, particles.free != nil { cap = GlyphCaps.grains(area: area) }
                         span = 0...Double(cap)
                     default: break
                     }
@@ -781,7 +773,8 @@ public enum GlyphFile {
                         if case .waves = field, follow.param == "live", !new.of.isWorlds {
                             throw GlyphFileError(
                                 "\(at): follows live by what is not the world's; a waves field's live follows only the "
-                                    + "moon's numbers, the wind or the cover")
+                                    + "world's numbers: "
+                                    + GlyphNumber.allCases.filter(\.isWorlds).map(\.rawValue).joined(separator: ", "))
                         }
                         continue
                     }
@@ -809,15 +802,15 @@ public enum GlyphFile {
         guard cellsAFrame <= GlyphCaps.cellsAFrame(at: theme.density, area: area) else {
             throw cellsAFrameError(cellsAFrame, at: theme.density, area: area)
         }
-        guard grains <= GlyphCaps.grainsATheme else {
+        guard grains <= GlyphCaps.grainsATheme(area: area) else {
             throw GlyphFileError(
-                "stack: the free particles fields hold \(grains) grains, over the \(GlyphCaps.grainsATheme) of the cap on "
-                    + "free grains")
+                "stack: the free particles fields hold \(grains) grains, over the \(GlyphCaps.grainsATheme(area: area)) of "
+                    + "the cap on free grains\(onArea(area))")
         }
-        guard freeArea <= Double(GlyphCaps.freeArea) else {
+        guard freeArea <= Double(GlyphCaps.freeArea(area: area)) else {
             throw GlyphFileError(
-                "stack: the free marks cover \(Int(freeArea.rounded(.up))) pt² a frame, over the \(GlyphCaps.freeArea) "
-                    + "of the cap on free marks' area a frame")
+                "stack: the free marks cover \(Int(freeArea.rounded(.up))) pt² a frame, over the "
+                    + "\(GlyphCaps.freeArea(area: area)) of the cap on free marks' area a frame\(onArea(area))")
         }
         guard cloudPoints <= GlyphCaps.cloudPointsATheme else {
             throw GlyphFileError(
@@ -829,21 +822,21 @@ public enum GlyphFile {
                 "stack: the clouds in characters and in tone hold \(gatheredPoints) points, over the "
                     + "\(GlyphCaps.charCloudPoints) of the cap on points gathered")
         }
-        guard toneCellsAFrame <= GlyphCaps.toneCellsAFrame(at: theme.density) else {
-            throw toneCellsAFrameError(toneCellsAFrame, at: theme.density)
+        guard toneCellsAFrame <= GlyphCaps.toneCellsAFrame(at: theme.density, area: area) else {
+            throw toneCellsAFrameError(toneCellsAFrame, at: theme.density, area: area)
         }
         let plates = GlyphCaps.tonePlates(of: theme)
-        guard plates <= GlyphCaps.tonePlateBytes(at: theme.density) else {
+        guard plates <= GlyphCaps.tonePlateBytes(at: theme.density, area: area) else {
             throw GlyphFileError(
                 "stack: the plates of the tone stills and parts take \(plates) bytes"
                     + "\(theme.density == 1 ? "" : " in density \(word(theme.density))"), over the "
-                    + "\(GlyphCaps.tonePlateBytes(at: theme.density)) of the cap on tone plate bytes; a part's every "
-                    + "frame is a plate of the whole canvas")
+                    + "\(GlyphCaps.tonePlateBytes(at: theme.density, area: area)) of the cap on tone plate bytes"
+                    + "\(onArea(area)); a part's every frame is a plate of the whole canvas")
         }
-        guard cloudCover <= GlyphCaps.cloudArea else {
+        guard cloudCover <= GlyphCaps.cloudArea(area: area) else {
             throw GlyphFileError(
                 "stack: the clouds cover \(Int(cloudCover.rounded(.up))) pt² at their points' own size, over the "
-                    + "\(Int(GlyphCaps.cloudArea)) of the cap on cloud area")
+                    + "\(Int(GlyphCaps.cloudArea(area: area))) of the cap on cloud area\(onArea(area))")
         }
         guard theme.stack.contains(where: { $0.when.contains("asking") }) else {
             throw GlyphFileError("stack: no entry shows when asking, so the question would not show")
@@ -942,8 +935,15 @@ public enum GlyphFile {
             case .row:
                 has = toneLayer && layer.tone?.step == 1
                 span = -Double(theme.canvas.rows)...Double(theme.canvas.rows)
+            case .turn, .tilt, .lightElevation:
+                // An angle in degrees: any finite value, which the engine folds (R3, R6).
+                has = cloud != nil
+                span = -Double.greatestFiniteMagnitude...Double.greatestFiniteMagnitude
             }
             guard has else { throw GlyphFileError("\(place), and \(kind(of: layer)) has none of it") }
+            if what == .turn || what == .tilt, follow.follow.inertia != 0 {
+                throw GlyphFileError("\(place) with an inertia of \(follow.follow.inertia) s; a cloud's \(what.rawValue) has none")
+            }
             try judgeFollow(follow.follow, span: span, at: place, events: events)
         }
         if seen.contains(.pick), seen.contains(.count) {
@@ -1029,8 +1029,9 @@ public enum GlyphFile {
             }
             var area = 0.0
             for i in frame.first..<(frame.first + frame.cells) {
-                let mark = GlyphFreeMark.at(i, in: layer.cells)
+                let mark = GlyphFreeMark.at(i, in: layer.cells, form: canvas.form)
                 let place = "\(at): frame \(f), mark \(i - frame.first)"
+                guard !mark.hasSparePlaceBits else { throw GlyphFileError("\(place) has bits past its place set") }
                 guard GlyphFreeMark.marks.contains(where: { $0.rawValue == mark.markNumber }) else {
                     throw GlyphFileError("\(place) has mark \(mark.markNumber), which is not a dot, a lens, a square or a ring")
                 }
@@ -1213,11 +1214,11 @@ public enum GlyphFile {
     /// model's; a cloud in characters in a theme with characters and materials, each of its points naming one of the
     /// `materials` the theme has; a cloud in tone in a theme with a tone cell, each of its points naming one of the
     /// `surfaces` it has, and its front within its points, its lift within 0…1 and its emit within its bounds to a reach
-    /// the glow has; and a cloud of dots with points that name none. Gives the cloud's points and what they cover at
-    /// their own size, in square points.
+    /// the glow has; and a cloud of dots with points that name none. Its pivot, its rider and its angles' follows are
+    /// `judgeTurning`'s. Gives the cloud's points and what they cover at their own size, in square points.
     private static func judgeCloud(
-        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, canvas: GlyphCanvas, chars: GlyphChars?, materials: Int,
-        surfaces: Int, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
+        _ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, theme: GlyphTheme, canvas: GlyphCanvas, chars: GlyphChars?,
+        materials: Int, surfaces: Int, ink: (Int, String) throws -> Void, glows: (GlyphReach, String) throws -> Void
     ) throws -> (points: Int, cover: Double) {
         guard !(cloud.chars && cloud.tone) else {
             throw GlyphFileError("\(at): a cloud both in characters and in tone; it is gathered to one of them")
@@ -1309,6 +1310,8 @@ public enum GlyphFile {
                 throw GlyphFileError("\(at): a cloud's light is shorter than \(GlyphCaps.cloudLightLength), it has no direction")
             }
         }
+        // After the light is held to three finite numbers, which the light's elevation reads.
+        try judgeTurning(layer, cloud, at: at, theme: theme)
         try within(cloud.ambient, 0...1, "\(at): a cloud's ambient")
         try within(cloud.back, 0...1, "\(at): a cloud's back")
         try within(cloud.lit, 0...1, "\(at): a cloud's lit")
@@ -1352,7 +1355,9 @@ public enum GlyphFile {
 
         var cover = 0.0
         for i in 0..<count {
-            let point = GlyphCloudPoint.at(i, in: layer.cells)
+            // A point in tone reads bit 11 as its surface's sixth bit; in characters it is the ink's, and a material is
+            // one of the 32 its five bits name.
+            let point = GlyphCloudPoint.at(i, in: layer.cells, inTone: cloud.tone)
             let place = "\(at): a cloud's point \(i)"
             guard point.size > 0 else { throw GlyphFileError("\(place) has size 0; a point's size is over 0") }
             try ink(point.ink, place)
@@ -1364,6 +1369,13 @@ public enum GlyphFile {
                 guard point.material < surfaces else {
                     throw GlyphFileError("\(place) names surface \(point.material), the theme has \(surfaces)")
                 }
+                // Past surface 31 the ink's bits are the surface's own neighbours and hold nothing (R9); in the first 32
+                // a point in tone is read as before, its ink not looked at past the inks' range.
+                guard point.material < 32 || point.ink == 0 else {
+                    throw GlyphFileError(
+                        "\(place) names surface \(point.material) and ink \(point.ink); a point in tone past surface 31 "
+                            + "has no ink")
+                }
             } else if point.material != 0 {
                 throw GlyphFileError("\(place) names material \(point.material); a point of a cloud of dots has none")
             }
@@ -1372,6 +1384,64 @@ public enum GlyphFile {
             if i < cloud.emitters { cover += point.area * 9 } else if !cloud.chars && !cloud.tone { cover += point.area }
         }
         return (count, cover)
+    }
+
+    /// A cloud's pivot, its rider and its angles' follows: the pivot three numbers within the reach that agree with a
+    /// turn motion's in x and z (R1); a `turn` follow beside no turn motion of the camera unless the cloud rides, whose
+    /// camera's motion is then the ridden's, counted once; a ridden cloud one of the stack other than itself that rides
+    /// nothing, follows no `tilt` and turns, by a follow or its camera, seen through the rider's camera and turning
+    /// about its pivot; and a `lightElevation` follow on a cloud whose light has a bearing (R6).
+    private static func judgeTurning(_ layer: GlyphLayer, _ cloud: GlyphCloud, at: String, theme: GlyphTheme) throws {
+        let reach = -GlyphCaps.cloudReach...GlyphCaps.cloudReach
+        if let pivot = cloud.pivot {
+            guard pivot.count == 3 else { throw GlyphFileError("\(at): a cloud's pivot is \(pivot.count) numbers, it must be 3") }
+            for (i, value) in pivot.enumerated() { try within(value, reach, "\(at): a cloud's pivot[\(i)]") }
+            if case .turn(_, let turn, _)? = cloud.camera.motion, turn != [pivot[0], pivot[2]] {
+                throw GlyphFileError(
+                    "\(at): a cloud's pivot \(pivot) is not over its turn's pivot \(turn); the two agree in x and z")
+            }
+        }
+        let targets = Set(layer.follows.map(\.what))
+        if targets.contains(.turn), case .turn? = cloud.camera.motion, cloud.rides == nil {
+            throw GlyphFileError(
+                "\(at): follows turn, and its camera turns by its motion; a cloud turns by one or the other unless it rides")
+        }
+        if targets.contains(.lightElevation) {
+            guard let light = cloud.light else {
+                throw GlyphFileError("\(at): follows lightElevation, and the cloud has no light to raise")
+            }
+            let length = light.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            let across = (light[0] * light[0] + light[2] * light[2]).squareRoot()
+            guard across >= length / 1000 else {
+                throw GlyphFileError(
+                    "\(at): follows lightElevation, and its light \(light) stands straight up or down; it has no bearing "
+                        + "to raise it over")
+            }
+        }
+        guard let rides = cloud.rides else { return }
+        let place = "\(at): rides \(rides)"
+        guard rides != layer.name else { throw GlyphFileError("\(place), itself; a cloud rides another") }
+        guard let ridden = theme.layers.first(where: { $0.name == rides }), let other = ridden.cloud else {
+            throw GlyphFileError("\(place), which is no cloud of the stack")
+        }
+        if let further = other.rides {
+            throw GlyphFileError("\(place), which rides \(further); a cloud rides one that rides nothing")
+        }
+        if ridden.follows.contains(where: { $0.what == .tilt }) {
+            throw GlyphFileError("\(place), which follows tilt; a cloud rides one that does not tilt")
+        }
+        guard other.turns(follows: ridden.follows) else {
+            throw GlyphFileError("\(place), which does not turn: it has neither a follow of turn nor a turn motion")
+        }
+        guard cloud.camera == other.camera else {
+            throw GlyphFileError("\(place), whose camera is not this cloud's; a rider is seen through the ridden's camera")
+        }
+        guard cloud.heldPivot == other.heldPivot else {
+            func shown(_ p: SIMD3<Double>) -> [Double] { [p.x, p.y, p.z] }
+            throw GlyphFileError(
+                "\(place), whose pivot \(shown(other.heldPivot)) is not this cloud's \(shown(cloud.heldPivot)); a rider "
+                    + "turns about the ridden's")
+        }
     }
 
     private static func within(_ value: Double, _ range: ClosedRange<Double>, _ at: String) throws {
@@ -1515,7 +1585,7 @@ public enum GlyphFile {
     }
 
     /// Whether a layer's frames lie end to end over its cells, their tiles summing to their counts.
-    private static func checkFrames(_ layer: GlyphLayer, density: Double) throws {
+    private static func checkFrames(_ layer: GlyphLayer, density: Double, form: GlyphForm) throws {
         let what = density == 1 ? "" : " in density \(word(density))"
         var next = 0
         for frame in layer.frames {
@@ -1528,7 +1598,7 @@ public enum GlyphFile {
             }
             next += frame.cells
         }
-        guard next * layer.recordBytes == layer.cells.count else {
+        guard next * layer.recordBytes(for: form) == layer.cells.count else {
             throw GlyphFileError(
                 "layer \(layer.name)\(what): its frames hold \(next) cells, its data \(layer.cells.count) bytes")
         }
@@ -1567,7 +1637,7 @@ public enum GlyphFile {
             var object: [String: Any]
             switch entry {
             case .layer(let layer):
-                try checkFrames(layer, density: 1)
+                try checkFrames(layer, density: 1, form: theme.canvas.form)
                 object = [
                     "layer": layer.name, "kind": layer.kind.rawValue, "every": layer.every, "block": block,
                     "frames": layer.frames.map(counts),
@@ -1576,7 +1646,7 @@ public enum GlyphFile {
                 if !layer.free, layer.cloud == nil, !denser.isEmpty {
                     object["dense"] = try denser.map { other -> [[Int]] in
                         guard case .layer(let dense) = other.stack[i] else { return [] }
-                        try checkFrames(dense, density: other.density)
+                        try checkFrames(dense, density: other.density, form: other.canvas.form)
                         return dense.frames.map(counts)
                     }
                     block += denser.count
@@ -1625,6 +1695,9 @@ public enum GlyphFile {
                         }
                         head["front"] = object
                     }
+                    // A pivot and a ridden cloud are written only when the cloud has them.
+                    if let pivot = cloud.pivot { head["pivot"] = pivot }
+                    if let rides = cloud.rides { head["rides"] = rides }
                     switch cloud.camera.motion {
                     case nil: break
                     case .turn(let ticks, let pivot, let reverse)?:
@@ -2082,7 +2155,8 @@ private struct GlyphShape {
                         let e = try f.object("emit", keys: ["strength", "reach"])
                         return GlyphEmit(strength: try e.double("strength"), reach: try e.choice("reach", GlyphReach.self))
                     }() : nil)
-            }() : nil)
+            }() : nil,
+            pivot: c.has("pivot") ? try c.doubles("pivot") : nil, rides: try c.optionalString("rides"))
     }
 
     /// A file's head (`run` false), which lists every density and names none, or a run's, which may name the one
@@ -2207,7 +2281,7 @@ private struct GlyphShape {
                 ])
                 let cloud = entry.has("cloud") ? try Self.cloud(entry.object("cloud", keys: [
                     "unit", "eye", "look", "fov", "centre", "motion", "fog", "sizeAt", "light", "ambient", "back", "lit",
-                    "emitters", "chars", "tone", "front",
+                    "emitters", "chars", "tone", "front", "pivot", "rides",
                 ])) : nil
                 let free = entry.has("free") ? try entry.bool("free") : false
                 var tone: GlyphToneLayer?
@@ -2222,7 +2296,7 @@ private struct GlyphShape {
                     guard !free else { throw GlyphFileError("\(at): a tone layer is not free") }
                 }
                 let recordBytes = cloud != nil ? GlyphCloudPoint.bytes : tone != nil ? GlyphToneCell.recordBytes
-                    : free ? GlyphFreeMark.bytes : GlyphCell.bytes
+                    : free ? GlyphFreeMark.bytes(for: form) : GlyphCell.bytes
                 var emit: GlyphEmit?
                 if entry.has("emit") {
                     let e = try entry.object("emit", keys: ["strength", "reach"])

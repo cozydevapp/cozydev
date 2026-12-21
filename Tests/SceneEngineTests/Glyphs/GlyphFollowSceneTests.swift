@@ -6,7 +6,8 @@ import CozyCore
 
 /// A scene that moves with what it follows (R24, R25): a cloud draws more of its points as its number rises, a tone
 /// layer's cover, a lift and what feeds the glow follow a number, a moved layer's dots go with it, an event's pulse
-/// lifts a cloud's gloss for a moment, a still scene is drawn again when a followed value passes a step, and a view
+/// lifts a cloud's gloss for a moment, a still scene is drawn again when a followed value passes a step (a cloud that
+/// grows at every whole point), and a view
 /// asks only the follows of what shows.
 ///
 /// On the suites' common canvas (`GlyphToneTests`): 120 × 300 cells of 2 × 2 pt with a tone of 2, its left edge at
@@ -144,6 +145,30 @@ import CozyCore
         let full = try share(theme, Self.pinned([.activity: 1], working: true))
         #expect(full > floor, "at 1 \(full), at the floor \(floor)")
         let alone = try share(Light.theme([taker], surfaces: [taking, feeds]), SceneSignals())
+        #expect(floor > alone)
+        #expect(try share(theme, Self.pinned([.activity: 0], working: true)) == alone)
+    }
+
+    @Test func whatFeedsTheGlowFollowsANumberInAThemeOfEverySurface() throws {
+        // As above, in a theme of 64 surfaces: the records the number scales are then more than a draw's own bytes
+        // hold, and the glow still follows it.
+        var taking = Tone.blackAndWhite()
+        taking.takes = 2
+        let taker = Tone.toneStill("taker", Tone.block(tone: 64))
+        let emitter = Self.following(
+            Tone.toneStill("emitter", Tone.block(tone: 255, surface: 1, column: 64)), .emit, .number(.activity),
+            [(0, 0), (1, 1)])
+        let feeds = GlyphSurface(ramp: [Tone.black, Tone.whiteInk], emits: GlyphEmit(strength: 1, reach: .near))
+        let rest = Array(repeating: Tone.plain(Tone.red), count: GlyphCaps.surfaces - 2)
+        let theme = Light.theme([emitter, taker], surfaces: [taking, feeds] + rest)
+        func share(_ theme: GlyphTheme, _ signals: SceneSignals) throws -> Double {
+            let (image, _) = try render(theme, signals: signals)
+            return Tone.share(Light.pixels(image, Light.block), Tone.isWhite)
+        }
+        let floor = try share(theme, Self.pinned([:], working: true))
+        let full = try share(theme, Self.pinned([.activity: 1], working: true))
+        #expect(full > floor, "at 1 \(full), at the floor \(floor)")
+        let alone = try share(Light.theme([taker], surfaces: [taking, feeds] + rest), SceneSignals())
         #expect(floor > alone)
         #expect(try share(theme, Self.pinned([.activity: 0], working: true)) == alone)
     }
@@ -310,6 +335,32 @@ import CozyCore
         let one = counted(12)
         #expect(counted(13) == one)
         #expect(counted(18) != one)
+    }
+
+    @Test func aCloudGrowsOnePointAtATimeInAStillScene() throws {
+        // A thousand points, one a tone cell, 20 columns of 50 drawn a column at a time from the left.
+        let cloud = Self.following(
+            Cloud.cloud(Cloud.patch(columns: 100..<120, rows: 100..<150)), .points, .number(.worked), [(0, 0), (1, 1)])
+        let scene = GlyphScene(theme: Cloud.theme([cloud], surfaces: [Tone.blackAndWhite()]), world: { WorldInputs() })
+        func drawn(_ image: RGBAImage) -> Int {
+            (100..<120).reduce(0) { sum, c in
+                sum + (100..<150).filter { r in
+                    Cloud.pixels(image, columns: c..<c + 1, rows: r..<r + 1).allSatisfy(Tone.isWhite)
+                }.count
+            }
+        }
+        var tick = 0
+        func revision(_ worked: Double) -> Int? {
+            tick += 1
+            return scene.revision(
+                layer: 0,
+                frame: Scene.frame(
+                    960, 600, textRight: 720, tick: tick, still: true, signals: Self.pinned([.worked: worked])))
+        }
+        #expect(drawn(try render(scene, signals: Self.pinned([.worked: 0.5])).image) == 500)
+        let half = revision(0.5)
+        #expect(drawn(try render(scene, tick: 1, signals: Self.pinned([.worked: 0.501])).image) == 501)
+        #expect(revision(0.501) != half)
     }
 
     @Test func aSceneAsksOnlyForTheFollowsOfWhatShows() throws {

@@ -23,7 +23,14 @@ import SceneEngine
 final class DeveloperTools {
     private(set) var overrides = SceneOverrides()
     private let calendar = Calendar.current
+    /// The pinned moment as the launch had it, which stands still without a lapse.
     private let pinned: Date?
+    /// The pin, and the wall clock's moment it was made, which a pinned date with a lapse runs on from.
+    private let pin: SceneClockPin
+    private let pinMade: Date
+    /// `COZYDEV_SCENE_SATELLITES=1`: the three satellites the offline world has, `studioSatellites`, laid over the
+    /// feed's; empty without it. Read only here, where the developer switch is on, so the release app never has them.
+    private let satellites: [Satellite: OrbitElements]
     private let feed: WorldFeed
     /// The environment the app was launched with, for the file `restart` reads when no doc is watched.
     private let environment: [String: String]
@@ -104,15 +111,18 @@ final class DeveloperTools {
     var onSceneShown: (() -> Void)?
 
     /// The tools when the switch is on, else nil.
-    static func make(environment: [String: String], feed: WorldFeed, pinnedDate: Date?) -> DeveloperTools? {
+    static func make(environment: [String: String], feed: WorldFeed, pin: SceneClockPin, made: Date) -> DeveloperTools? {
         guard DeveloperSwitch.isOn(environment: environment) else { return nil }
-        return DeveloperTools(environment: environment, feed: feed, pinnedDate: pinnedDate)
+        return DeveloperTools(environment: environment, feed: feed, pin: pin, made: made)
     }
 
-    private init(environment: [String: String], feed: WorldFeed, pinnedDate: Date?) {
+    private init(environment: [String: String], feed: WorldFeed, pin: SceneClockPin, made: Date) {
         self.feed = feed
         self.environment = environment
-        pinned = pinnedDate
+        self.pin = pin
+        pinMade = made
+        pinned = pin.moment(now: made, calendar: .current)
+        satellites = environment["COZYDEV_SCENE_SATELLITES"] == "1" ? Self.studioSatellites : [:]
         // Only a doc the environment names is watched: the bundle's Lighthouse does not change under a running app.
         docURL = (environment["COZYDEV_THEME"] ?? "").isEmpty ? nil : SceneFile.url(environment: environment, resources: nil)
         let inShot = !(environment["COZYDEV_SHOT"] ?? "").isEmpty
@@ -145,18 +155,45 @@ final class DeveloperTools {
         overrides.clock.date(real: real, live: liveDate(real))
     }
 
-    /// The world's own day at a moment of the wall clock: `COZYDEV_SCENE_DATE`'s moment, or that moment.
+    /// The world's own day at a moment of the wall clock: `COZYDEV_SCENE_DATE`'s moment, run on at
+    /// `COZYDEV_SCENE_LAPSE` when one is given, or that moment.
     private func liveDate(_ real: Date) -> Date {
-        pinned ?? real
+        guard pin.lapse != 1 else { return pinned ?? real }
+        return pin.moment(now: real, calendar: calendar, since: pinMade) ?? real
     }
 
     /// The scene's day in seconds, the clock the glyph rim's minute is counted on while the remote moves the day.
     var daySeconds: TimeInterval { day().timeIntervalSinceReferenceDate }
 
-    /// The world's inputs, the remote's weather and Kp over the feed's.
+    /// The world's inputs, the remote's weather and Kp over the feed's, and `COZYDEV_SCENE_SATELLITES`' satellites
+    /// over the feed's.
     var world: () -> WorldInputs {
-        { [unowned self] in overrides.inputs(over: feed.inputs, day: day()) }
+        { [unowned self] in
+            var inputs = overrides.inputs(over: feed.inputs, day: day())
+            inputs.satellites.merge(satellites) { _, studio in studio }
+            return inputs
+        }
     }
+
+    /// The studio's element set for the three satellites (`ShotOptions.satelliteElements`, which the app does not
+    /// link): the station's own elements and orbits of Hubble's and Tiangong's real shape at its epoch,
+    /// 2026-10-24 05:01 UTC, their node and anomaly chosen so the three stand apart. An orbit is shown only within
+    /// `ISSOrbit.maxElementAge` of its epoch, so a case that has one going pins `COZYDEV_SCENE_DATE` within three days
+    /// of it.
+    static let studioSatellites: [Satellite: OrbitElements] = {
+        let epoch = Date(timeIntervalSince1970: 1_792_818_071.149)
+        return [
+            .iss: OrbitElements(
+                epoch: epoch, meanMotion: 15.49030149, eccentricity: 0.00068845, inclination: 51.6335,
+                raOfAscNode: 21.6229, argOfPericenter: 302.9098, meanAnomaly: 57.1228, meanMotionDot: 7.8e-5),
+            .hubble: OrbitElements(
+                epoch: epoch, meanMotion: 15.22, eccentricity: 0.00025, inclination: 28.47, raOfAscNode: 120,
+                argOfPericenter: 80, meanAnomaly: 280, meanMotionDot: 1.5e-5),
+            .tiangong: OrbitElements(
+                epoch: epoch, meanMotion: 15.6, eccentricity: 0.0006, inclination: 41.47, raOfAscNode: 250,
+                argOfPericenter: 300, meanAnomaly: 60, meanMotionDot: 1.2e-4),
+        ]
+    }()
 
     /// The remote's events, for this doc.
     func adjust(_ scene: DocScene) {

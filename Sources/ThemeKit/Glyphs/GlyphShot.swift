@@ -6,9 +6,9 @@ import SceneEngine
 /// A glyph theme as the studio pictures it: drawn by the engine's own `GlyphScene`, two pixels a point as the app draws
 /// it on a Retina screen, or one as it draws it on a screen of one (`ShotOptions.pixels`). A shot is the app's frame on one tick: a fresh scene asked once a tick from tick 0, as a
 /// window's link asks it, with no signal until `signalsAt` and the options' signals from then on, so a clip the question
-/// enters plays as it would. The world is seen at the clock `at` − (`seconds` − s), as a format-1 shot's is, with the
-/// options' place, weather and Kp; its wind is the weather's and does not move, so each waves field's running flow is
-/// the one an app whose wind stood still would have (ruling 6).
+/// enters plays as it would. The world is seen at the clock `at` + (s − `seconds`) × `lapse`, as a format-1 shot's is
+/// when there is no lapse, with the options' place, weather and Kp; its wind is the weather's and does not move, so
+/// each waves field's running flow is the one an app whose wind stood still would have (ruling 6).
 ///
 /// The theme is baked in memory for the ticks drawn (`GlyphBake.theme(loopTicks:)`): a loop's draw function runs only
 /// for the frames those ticks show, and stills, parts and clips are whole. The frames the player steps over without
@@ -372,7 +372,7 @@ public enum GlyphShot {
                 for index in frames {
                     let frame = layer.frames[index]
                     for i in frame.first..<(frame.first + frame.cells) {
-                        let mark = GlyphFreeMark.at(i, in: layer.cells)
+                        let mark = GlyphFreeMark.at(i, in: layer.cells, form: theme.canvas.form)
                         let x = canvasX + canvasW - mark.fromRight, y = canvasY + mark.y
                         // The shader's quad without its pixel and a half: half the size along the mark's own axes, a
                         // soft dot's softness beyond it, turned with the mark.
@@ -482,32 +482,53 @@ final class GlyphShotRun {
     /// The next tick the scene is asked for.
     private var next = 0
     private var prepared = false
+    /// The day of the frame last made, at which a lapsed run stamps its given weather (`frame`).
+    private final class Day { var date: Date; init(_ date: Date) { self.date = date } }
+    private let day: Day
 
     init(theme: GlyphTheme, options: ShotOptions, signalsAt: Double) throws {
         self.options = options
         self.signalsAt = signalsAt
-        let start = options.at.addingTimeInterval(-options.seconds)
+        // The world's moment of second 0 and of the signals' arrival, on the shot's clock as `frame` runs it.
+        let start = options.at.addingTimeInterval(-options.seconds * options.lapse)
+        day = Day(start)
         var inputs = WorldInputs()
         inputs.place = options.place
         inputs.weather = options.weather
         inputs.weatherAt = options.weather.map { _ in start }
         inputs.kp = options.kp
-        inputs.iss = options.iss ? ShotOptions.issElements : nil
+        inputs.satellites = options.iss ? ShotOptions.satelliteElements : [:]
         inputs.lastRainAt = options.rainedMinutes.map { options.at.addingTimeInterval(-60 * $0) }
         let world = inputs
-        scene = GlyphScene(theme: theme, world: { world })
+        if options.lapse == 1 {
+            scene = GlyphScene(theme: theme, world: { world })
+        } else {
+            // A lapsed run passes six of the world's hours, past which a weather report goes stale, in seconds: the
+            // weather it was given is stamped at each frame's day, as a moment's is, so it holds the whole run.
+            let day = day
+            scene = GlyphScene(theme: theme, world: {
+                var lapsed = world
+                if lapsed.weather != nil { lapsed.weatherAt = day.date }
+                return lapsed
+            })
+        }
         do {
-            signals = try SceneSignals.parse(options.signals, now: start.addingTimeInterval(signalsAt))
+            signals = try SceneSignals.parse(options.signals, now: start.addingTimeInterval(signalsAt * options.lapse))
         } catch let error as SceneSignalsError {
             throw ShotOptionsError("--signals: no signal called \(error.word)")
         }
     }
 
-    /// The frame of `tick`: the world at its moment on the shot's clock, and the signals once they have arrived.
+    /// The frame of `tick`: the world at its moment on the shot's clock, `at` + (s − `seconds`) × `lapse`, and the
+    /// signals once they have arrived. Without a lapse the product is by 1, which leaves the difference exactly as it
+    /// was, so every date is today's to the bit.
     func frame(_ tick: Int, still: Bool = false) -> SceneFrame {
         let s = Double(tick) / Double(FrameSchedule.ticksPerSecond)
+        let date = options.at.addingTimeInterval((s - options.seconds) * options.lapse)
+        day.date = date
         return SceneFrame(
-            width: options.width, height: options.height, time: s, date: options.at.addingTimeInterval(s - options.seconds),
+            width: options.width, height: options.height, time: s,
+            date: date,
             still: still, light: options.light, view: Self.view,
             signals: s + 1e-9 >= signalsAt ? signals : SceneSignals(), coarse: options.coarse,
             textRight: options.textRight, inStrip: GlyphShot.inStrip(options))

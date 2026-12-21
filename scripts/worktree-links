@@ -7,6 +7,8 @@
 # A link that is already right is left alone, so a second run changes nothing. A real file or another link in the
 # way is refused, never replaced: in a worktree of a repository that still tracks the notes, they are real files.
 #
+# A worktree outside <main checkout>/.claude/worktrees/ is refused: the studio's MCP server reaches nothing else.
+#
 # Usage: scripts/worktree-links <worktree>
 set -eu
 
@@ -15,6 +17,13 @@ tree=$(cd "$1" && pwd -P)
 common=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir)
 main=$(dirname "$common")
 [ "$main" != "$tree" ] || { echo "worktree-links: $tree is the main checkout, not a worktree" >&2; exit 2; }
+# A pass's worktree lives under .claude/worktrees/ of the main checkout: the studio's MCP server reads only under the
+# checkout, so a worktree beside it would leave the builders and the judges without the studio's own calls.
+place=$(cd "$main" && pwd -P)/.claude/worktrees/
+case "$tree/" in
+  "$place"?*) ;;
+  *) echo "worktree-links: $tree is not under $place, where the studio's server reaches it; nothing linked" >&2; exit 2 ;;
+esac
 [ -d "$main/private" ] || { echo "worktree-links: $main/private is missing; the private notes are not cloned there" >&2; exit 1; }
 
 # Each line: the path in the worktree, and where its link points.

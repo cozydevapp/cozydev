@@ -251,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TerminalAppDelegate, T
             net: WorldFetch(offline: Debug.worldOffline))
         self.feed = feed
         placeAsker = PlaceAsker(feed: feed)
-        let developer = DeveloperTools.make(environment: environment, feed: feed, pinnedDate: Debug.pinnedDate)
+        let developer = DeveloperTools.make(environment: environment, feed: feed, pin: Debug.pin, made: Debug.pinMade)
         self.developer = developer
         saysInSheets = SessionPolicy(arguments: CommandLine.arguments, environment: environment).saves && developer == nil
         developer?.onSceneShown = { [weak self] in

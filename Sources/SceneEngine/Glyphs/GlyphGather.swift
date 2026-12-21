@@ -33,9 +33,11 @@ final class GlyphGather {
 
     /// The reach a point's depth is counted over: no point of a cloud can stand farther along its view. With r
     /// `GlyphCaps.cloudReach` (512), a point is within r of the origin on each axis (32 768 steps of the largest
-    /// unit) and a turn about a pivot as far out swings it to within r + 2√2 r across, under 2 820 from the origin;
-    /// `look` is within r√3 and the eye within 2 r√3 of it, a sway or a levelling keeping that distance and a drift
-    /// adding a tenth of it, under 2 840 from the origin. So no point is 5 700 from the eye, and 16 r is room enough.
+    /// unit), so within r√3 of it, and its pivot, three numbers each held within r, is within r√3 too: the point is
+    /// within 2 r√3 of its pivot, and a tilt and a turn about the pivot keep that distance, so the posed point stays
+    /// within 3 r√3 of the origin, under 2 670. `look` is within r√3 and the eye within 2 r√3 of it, a sway or a
+    /// levelling keeping that distance and a drift adding a tenth of it, under 2 840 from the origin. So no point is
+    /// 5 600 from the eye, and 16 r is room enough.
     static let far = 16 * GlyphCaps.cloudReach
 
     /// `inks` is how many inks the theme has: a material's ground outside them is no ground.
@@ -230,10 +232,30 @@ final class GlyphToneGather {
     /// One showing cloud in tone to gather: its points from `first` in the buffer, seen through `view`; the first
     /// `drawn` of them are drawn (R24, `points`), and the last `front` of those are its front, raised by `lift`, the
     /// front's lift times its strength. `light` and `gloss` multiply the points' light and their surfaces' gloss.
-    struct Cloud {
+    struct Cloud: Equatable {
         let view: GlyphCloudView
         let first: Int, drawn: Int, front: Int
         let lift: Double, light: Double, gloss: Double
+    }
+
+    /// What a gather to tone drew from (R7): the clouds gathered in order, the tone's surfaces' count and the bit of
+    /// each that can be drawn, and of the frame what the gather's shader reads of it: the canvas's right edge and top
+    /// (`span.x`, `span.w`), the tone grid's size and origin (`target`) and a tone cell's points across and down
+    /// (`look.w`, `place.w`). The points and the surfaces' records stay as the scene was prepared, so two equal keys
+    /// gather the same texture, and a view whose textures hold a key equal to its frame's need not gather again.
+    struct Key: Equatable {
+        let clouds: [Cloud]
+        let count: Int, drawn: UInt64
+        let canvas: SIMD2<Float>, target: SIMD4<Float>, cell: SIMD2<Float>
+
+        init(_ clouds: [Cloud], frame: GlyphFreeFrame, count: Int, drawn: UInt64) {
+            self.clouds = clouds
+            self.count = count
+            self.drawn = drawn
+            canvas = SIMD2(frame.span.x, frame.span.w)
+            target = frame.target
+            cell = SIMD2(frame.look.w, frame.place.w)
+        }
     }
 
     init(device: MTLDevice, library: MTLLibrary) throws {
@@ -279,8 +301,9 @@ final class GlyphToneGather {
     }
 
     /// The draw `cloud` is gathered by, and its front fed to the glow by (F3): `count` the tone's surfaces and `drawn` a
-    /// bit for each that can be drawn; every number bounded.
-    static func draw(_ cloud: Cloud, count: Int, drawn: UInt32) -> Draw {
+    /// bit for each that can be drawn, surface k at bit k of 64, its low word in `points.z` and its high one in
+    /// `points.w`; every number bounded.
+    static func draw(_ cloud: Cloud, count: Int, drawn: UInt64) -> Draw {
         func bounded(_ value: Double, _ range: ClosedRange<Double>) -> Float {
             Float(value.isFinite ? min(max(value, range.lowerBound), range.upperBound) : range.lowerBound)
         }
@@ -289,7 +312,9 @@ final class GlyphToneGather {
         return Draw(
             gather: SIMD4(
                 Float(min(max(count, 0), GlyphCaps.surfaces)), Float(GlyphGather.far), bounded(cloud.lift, 0...1), 0),
-            points: SIMD4(drawnPoints, drawnPoints - front, drawn, 0),
+            points: SIMD4(
+                drawnPoints, drawnPoints - front, UInt32(truncatingIfNeeded: drawn),
+                UInt32(truncatingIfNeeded: drawn >> 32)),
             look: SIMD4(bounded(cloud.light, 0...4), bounded(cloud.gloss, 0...4), 0, 0))
     }
 
@@ -306,7 +331,7 @@ final class GlyphToneGather {
     /// `LayerTimer.toneGather`, its own row (R13). Whether a pass was encoded.
     func encode(
         _ clouds: [Cloud], points buffer: MTLBuffer, frame: GlyphFreeFrame, surfaces: MTLBuffer, count: Int,
-        drawn: UInt32, textures: Textures, timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
+        drawn: UInt64, textures: Textures, timing: LayerTimer.Frame? = nil, into commands: MTLCommandBuffer
     ) -> Bool {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = textures.written

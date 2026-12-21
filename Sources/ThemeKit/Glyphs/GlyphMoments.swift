@@ -149,6 +149,13 @@ public enum GlyphMoments {
         return numbers
     }
 
+    /// Why a lapse cannot be run, as the flag's refusal says it; nil for one from 1 to 86 400 (R18).
+    static func lapseProblem(_ lapse: Double) -> String? {
+        guard !ShotOptions.lapses.contains(lapse) else { return nil }
+        return "lapse: \(Moments.plain(lapse)) is not the world's seconds a scene second, from 1 to "
+            + "\(Int(ShotOptions.lapses.upperBound))"
+    }
+
     /// What is wrong with the moment, one line each; empty when nothing is.
     static func problems(_ moment: Moment, theme: GlyphTheme) -> [String] {
         var found: [String] = []
@@ -183,6 +190,10 @@ public enum GlyphMoments {
         }
         if let speed = moment.speed, !agent { _ = word("speed \(Moments.plain(speed))") }
         if let motion = moment.motion { _ = word("motion \(motion)") }
+        if let lapse = moment.lapse {
+            if let problem = lapseProblem(lapse) { found.append(problem) }
+            if agent { found.append("lapse: an agent's moment is played on the wall clock, which has no lapse") }
+        }
         if moment.start != nil { found.append("start: a glyph theme has no man to place") }
         found += Moments.agentAndHoursProblems(moment)
         if moment.pending != nil { found.append("pending: a glyph theme's moment does not wait") }
@@ -568,13 +579,22 @@ final class GlyphMomentRun {
     private var prepared = false
 
     init(
-        moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil, inStrip: Bool? = nil
+        moment: Moment, theme: GlyphTheme, size: String? = nil, textRight: Moment.TextRight? = nil, inStrip: Bool? = nil,
+        lapse: Double? = nil
     ) throws {
         (width, height, self.textRight) = try GlyphMoments.window(moment, size: size, textRight: textRight)
         self.inStrip = inStrip ?? GlyphShot.inStrip(width: width, height: height, text: self.textRight != nil)
         let plumbing = Plumbing(), calendar = Moments.calendar
         for word in Moments.header(moment) {
             plumbing.overrides.apply(try StudioRun.parse(word, calendar: calendar), at: plumbing.moment, calendar: calendar)
+        }
+        // A lapse given stands over the moment's. The world's clock runs that many times the pace the header left it
+        // at, from its day at second 0; the scene's own seconds keep theirs. Without one the clock is left untouched.
+        let lapse = lapse ?? moment.lapse ?? 1
+        if let problem = GlyphMoments.lapseProblem(lapse) { throw StudioError(problem) }
+        if lapse != 1 {
+            let speed = plumbing.overrides.clock.speed
+            plumbing.overrides.clock.set(speed: speed * lapse, real: plumbing.real, live: plumbing.real)
         }
         self.plumbing = plumbing
         steps = moment.steps ?? []
@@ -710,6 +730,7 @@ extension GlyphMoments {
         _ moment: Moment, transport: StageTransport, options: StageOptions, sent: inout [String]
     ) throws -> StageRecord {
         let poll = options.poll
+        if let refusal = Stage.lapseRefusal(moment) { throw StageError(refusal) }
         try Stage.checkAgent(moment, options: options)
         try Stage.checkShots(options.shots)
         let first = try Stage.state(transport)

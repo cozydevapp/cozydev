@@ -1,17 +1,29 @@
 import Foundation
 
 /// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's, the plan's
-/// share done, the quiet, the minutes to the limit's reset, and the counts the scene gives.
+/// share done, the quiet, the minutes to the limit's reset, the counts the scene gives, and the world's shape: where the
+/// sun, the moon, the three satellites and the five planets stand in the zenith, the sun seen from the place, the stars'
+/// longitude, the season, the place and Kp.
 public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
     case worked, waited, activity, moonlight, moonPhase, moonBearing, moonElevation, weekday, wind, cover, commits,
         contextTenths, agents, progress, quiet, reset, sessions, sessionsWorking, sessionsAsking, sessionsDone,
         sessionsFailed, background, steps, stepsDone
+    case sunLatitude, sunLongitude, sunBearing, sunElevation, moonLatitude, moonLongitude, starsLongitude, season,
+        placeLatitude, placeLongitude, kp
+    case issLatitude, issLongitude, hubbleLatitude, hubbleLongitude, tiangongLatitude, tiangongLongitude
+    case mercuryLatitude, mercuryLongitude, venusLatitude, venusLongitude, marsLatitude, marsLongitude, jupiterLatitude,
+        jupiterLongitude, saturnLatitude, saturnLongitude
 
-    /// Whether the number is the world's and the moment's alone, the same in every window: the moon's, the wind and the
-    /// cover. The others read the window's or the app's signals.
+    /// Whether the number is the world's and the moment's alone, the same in every window: the moon's, the sun's, the
+    /// satellites', the planets', the stars', the season, the place, Kp, the wind and the cover. The others read the window's or the app's signals.
     public var isWorlds: Bool {
         switch self {
-        case .moonlight, .moonPhase, .moonBearing, .moonElevation, .wind, .cover: true
+        case .moonlight, .moonPhase, .moonBearing, .moonElevation, .wind, .cover, .sunLatitude, .sunLongitude,
+            .sunBearing, .sunElevation, .moonLatitude, .moonLongitude, .starsLongitude, .season, .placeLatitude,
+            .placeLongitude, .kp, .issLatitude, .issLongitude, .hubbleLatitude, .hubbleLongitude, .tiangongLatitude,
+            .tiangongLongitude, .mercuryLatitude, .mercuryLongitude, .venusLatitude, .venusLongitude, .marsLatitude,
+            .marsLongitude, .jupiterLatitude, .jupiterLongitude, .saturnLatitude, .saturnLongitude:
+            true
         default: false
         }
     }
@@ -22,8 +34,15 @@ public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
         case .worked: 0...24
         case .waited: 0...240
         case .activity, .moonlight, .moonPhase, .cover: 0...1
-        case .moonBearing: -180...180
-        case .moonElevation: -90...90
+        case .moonBearing, .sunBearing, .sunLongitude, .moonLongitude, .starsLongitude, .placeLongitude, .issLongitude,
+            .hubbleLongitude, .tiangongLongitude, .mercuryLongitude, .venusLongitude, .marsLongitude, .jupiterLongitude,
+            .saturnLongitude:
+            -180...180
+        case .moonElevation, .sunElevation, .sunLatitude, .moonLatitude, .placeLatitude, .issLatitude, .hubbleLatitude,
+            .tiangongLatitude, .mercuryLatitude, .venusLatitude, .marsLatitude, .jupiterLatitude, .saturnLatitude:
+            -90...90
+        case .season: 0...360
+        case .kp: 0...9
         case .weekday: 1...7
         case .wind: 0...GlyphNumbers.strongestWind
         case .commits: 0...Double(GardenState.full)
@@ -77,11 +96,38 @@ public enum GlyphNumbers {
             let half = acos(1 - 2 * lit) / (2 * .pi)
             return world.moon.isWaxing ? half : 1 - half
         case .moonBearing:
-            // North of the equator the moon stands highest in the south (azimuth 180), south of it in the north.
-            let azimuth = world.moon.position.azimuth
-            return wrapped(world.place.latitude >= 0 ? azimuth - 180 : azimuth)
+            return bearing(world.moon.position.azimuth, latitude: world.place.latitude)
         case .moonElevation:
             return world.moon.position.elevation
+        case .sunBearing: return bearing(world.sun.azimuth, latitude: world.place.latitude)
+        case .sunElevation: return world.sun.elevation
+        case .sunLatitude: return Astro.sunSubpoint(at: date).latitude
+        case .sunLongitude: return Astro.sunSubpoint(at: date).longitude
+        case .moonLatitude: return Astro.moonSubpoint(at: date).latitude
+        case .moonLongitude: return Astro.moonSubpoint(at: date).longitude
+        case .starsLongitude: return Astro.starsLongitude(at: date)
+        case .season: return Astro.eclipticLongitude(at: date)
+        case .placeLatitude: return world.place.latitude
+        case .placeLongitude: return world.place.longitude
+        // Nought without a Kp; `kpKnown` tells the two apart.
+        case .kp: return world.kp ?? 0
+        // Nought for a satellite that is not shown; its atom tells the two apart.
+        case .issLatitude: return world.satellites[.iss]?.latitude ?? 0
+        case .issLongitude: return world.satellites[.iss]?.longitude ?? 0
+        case .hubbleLatitude: return world.satellites[.hubble]?.latitude ?? 0
+        case .hubbleLongitude: return world.satellites[.hubble]?.longitude ?? 0
+        case .tiangongLatitude: return world.satellites[.tiangong]?.latitude ?? 0
+        case .tiangongLongitude: return world.satellites[.tiangong]?.longitude ?? 0
+        case .mercuryLatitude: return Planets.subpoint(.mercury, at: date).latitude
+        case .mercuryLongitude: return Planets.subpoint(.mercury, at: date).longitude
+        case .venusLatitude: return Planets.subpoint(.venus, at: date).latitude
+        case .venusLongitude: return Planets.subpoint(.venus, at: date).longitude
+        case .marsLatitude: return Planets.subpoint(.mars, at: date).latitude
+        case .marsLongitude: return Planets.subpoint(.mars, at: date).longitude
+        case .jupiterLatitude: return Planets.subpoint(.jupiter, at: date).latitude
+        case .jupiterLongitude: return Planets.subpoint(.jupiter, at: date).longitude
+        case .saturnLatitude: return Planets.subpoint(.saturn, at: date).latitude
+        case .saturnLongitude: return Planets.subpoint(.saturn, at: date).longitude
         case .weekday:
             if (1...7).contains(signals.weekday) { return Double(signals.weekday) }
             // No work day yet: the 06–06 day the moment itself lies in.
@@ -128,6 +174,12 @@ public enum GlyphNumbers {
         case .steps: return signals.steps
         case .stepsDone: return signals.stepsDone
         }
+    }
+
+    /// A body's bearing from the place: nothing where it stands highest, which north of the equator is the south
+    /// (azimuth 180) and south of it the north.
+    static func bearing(_ azimuth: Double, latitude: Double) -> Double {
+        wrapped(latitude >= 0 ? azimuth - 180 : azimuth)
     }
 
     /// Degrees wrapped to −180…180.

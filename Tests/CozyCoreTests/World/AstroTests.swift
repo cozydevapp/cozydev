@@ -108,10 +108,81 @@ private func localMidnight(_ year: Int, _ month: Int, _ day: Int) -> Date {
     /// The sun's longitude of date, which the meteors' showers are timed by: nothing at the March equinox of 2026 and
     /// a quarter at its June solstice, the moments the almanac gives.
     @Test func theSunsLongitudeIsNothingAtTheMarchEquinoxAndAQuarterAtTheJuneSolstice() {
-        let equinox = Astro.sunLongitude(at: utc("2026-03-20T14:46:00Z"))
+        let equinox = Astro.eclipticLongitude(at: utc("2026-03-20T14:46:00Z"))
         #expect(min(equinox, 360 - equinox) < 0.1, "\(equinox)")
-        let solstice = Astro.sunLongitude(at: utc("2026-06-21T08:24:00Z"))
+        let solstice = Astro.eclipticLongitude(at: utc("2026-06-21T08:24:00Z"))
         #expect(abs(solstice - 90) < 0.1, "\(solstice)")
+    }
+
+    /// The almanac's equinox and solstices of 2026 and a day between them.
+    static let yearsDates = [
+        "2026-03-20T14:46:00Z", "2026-06-21T08:24:00Z", "2026-12-21T20:50:00Z", "2026-09-01T05:00:00Z",
+    ].map(utc)
+
+    /// Degrees folded into −180…180.
+    static func folded(_ degrees: Double) -> Double {
+        let turned = fmod(degrees + 180, 360)
+        return (turned < 0 ? turned + 360 : turned) - 180
+    }
+
+    /// The sun's subpoint is where it stands overhead, and a quarter of the globe east of it the sun is on the horizon.
+    @Test func theSunStandsInTheZenithOverItsSubpoint() {
+        for date in Self.yearsDates {
+            let under = Astro.sunSubpoint(at: date)
+            let overhead = Astro.sun(
+                at: date, place: Place(name: "", latitude: under.latitude, longitude: under.longitude))
+            #expect(overhead.elevation > 89.9, "\(date): \(overhead.elevation)")
+            let edge = Astro.sun(
+                at: date, place: Place(name: "", latitude: 0, longitude: Self.folded(under.longitude + 90)))
+            #expect(abs(edge.elevation) < 0.1, "\(date): \(edge.elevation)")
+        }
+    }
+
+    /// The sun stands over the Tropic of Cancer at the June solstice, the Tropic of Capricorn at the December one and the
+    /// equator at the March equinox, and the season reads a quarter, three quarters and nothing of its turn.
+    @Test func theSunsSubpointFollowsTheYear() {
+        let march = utc("2026-03-20T14:46:00Z"), june = utc("2026-06-21T08:24:00Z")
+        let december = utc("2026-12-21T20:50:00Z")
+        #expect(abs(Astro.sunSubpoint(at: june).latitude - 23.44) < 0.02, "\(Astro.sunSubpoint(at: june))")
+        #expect(abs(Astro.sunSubpoint(at: december).latitude + 23.44) < 0.02, "\(Astro.sunSubpoint(at: december))")
+        #expect(abs(Astro.sunSubpoint(at: march).latitude) < 0.02, "\(Astro.sunSubpoint(at: march))")
+        let season = Astro.eclipticLongitude
+        #expect(abs(season(june) - 90) < 0.05, "\(season(june))")
+        #expect(abs(season(december) - 270) < 0.05, "\(season(december))")
+        #expect(min(season(march), 360 - season(march)) < 0.05, "\(season(march))")
+    }
+
+    @Test func theMoonStandsInTheZenithOverItsSubpoint() {
+        for date in Self.yearsDates {
+            let under = Astro.moonSubpoint(at: date)
+            let overhead = Astro.moon(
+                at: date, place: Place(name: "", latitude: under.latitude, longitude: under.longitude))
+            #expect(overhead.position.elevation > 89.9, "\(date): \(overhead.position.elevation)")
+        }
+    }
+
+    /// Sirius stands overhead at its declination and the stars' longitude plus its right ascension.
+    @Test func aStarStandsInTheZenithOverItsSubpoint() {
+        for date in Self.yearsDates {
+            let longitude = Self.folded(Astro.starsLongitude(at: date) + 101.287)
+            let sirius = Astro.horizontal(
+                rightAscension: 101.287, declination: -16.716, at: date,
+                place: Place(name: "", latitude: -16.716, longitude: longitude))
+            #expect(sirius.elevation > 89.9, "\(date): \(sirius.elevation)")
+            let under = Astro.subpoint(rightAscension: 101.287, declination: -16.716, at: date)
+            #expect(abs(under.latitude + 16.716) < 1e-9 && abs(Self.folded(under.longitude - longitude)) < 1e-9)
+        }
+    }
+
+    /// The stars come back over the same longitude after a sidereal day, not a solar one.
+    @Test func theStarsGoRoundOnceASiderealDay() {
+        for date in Self.yearsDates {
+            let now = Astro.starsLongitude(at: date)
+            let sidereal = Astro.starsLongitude(at: date.addingTimeInterval(86_164.1))
+            let solar = Astro.starsLongitude(at: date.addingTimeInterval(86_400))
+            #expect(abs(Self.folded(sidereal - now)) < 0.01, "\(date): \(now) then \(sidereal)")
+            #expect(abs(Self.folded(solar - now)) > 0.9, "\(date): \(now) then \(solar)")
+        }
     }
 
     @Test func nightnessEnds() {

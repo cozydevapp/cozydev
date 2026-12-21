@@ -339,4 +339,172 @@ import CozyCore
         #expect(lines.all.count == 2)
         #expect(!lines.all.contains { $0.contains("views show") }, "neither form is shown, so neither line says one is")
     }
+
+    // MARK: Drawing on a screen canvas
+
+    typealias Tone = GlyphToneTests
+    typealias Cloud = GlyphCloudSceneTests
+
+    /// A screen canvas of `columns` × `rows` cells of 4 pt with a tone of 4, round a focus at its middle: a tone cell
+    /// is a point, and at scale 1 on a screen of a pixel a point a pixel.
+    nonisolated static func screenCanvas(columns: Int = 480, rows: Int = 270) -> GlyphCanvas {
+        GlyphCanvas(
+            columns: columns, rows: rows, anchor: .bottom, cell: GlyphCellSize(width: 4, height: 4), densities: [1],
+            tone: 4, form: .screen, focus: GlyphFocus(x: 0.5, y: 0.5))
+    }
+
+    /// A free still of `marks` in a screen's records, twelve bytes a mark.
+    nonisolated static func screenFree(_ marks: [GlyphFreeMark]) -> GlyphEntry {
+        var data = Data()
+        for mark in marks { mark.append(to: &data, form: .screen) }
+        return .layer(GlyphLayer(
+            name: "marks", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: marks.count)],
+            cells: data, free: true))
+    }
+
+    /// A green dot 6 pt across, `fromRight` points left of the canvas's right edge and `y` below its top.
+    nonisolated static func greenDot(fromRight: Double, y: Double) -> GlyphFreeMark {
+        GlyphFreeMark(
+            fromRight: fromRight, y: y, size: 6, mark: .dot, angle: 0, ink: Tone.greenInk, alpha: 1, add: false,
+            weight: 3)
+    }
+
+    /// Red tone cells at `cells` and green marks at `marks` (points from the canvas's right edge, and down) on
+    /// `canvas`, in the tone suites' inks.
+    nonisolated static func placed(
+        canvas: GlyphCanvas = screenCanvas(), cells: [(Int, Int)], marks: [(Double, Double)] = []
+    ) -> GlyphTheme {
+        let tone = Tone.toneStill("tone", cells.map {
+            GlyphToneCell(column: $0.0, row: $0.1, tone: 255, surface: 0, coverage: GlyphToneCell.full)
+        })
+        let free = marks.isEmpty ? [] : [screenFree(marks.map { greenDot(fromRight: $0.0, y: $0.1) })]
+        return Tone.theme([tone] + free, surfaces: [Tone.plain(Tone.red)], canvas: canvas)
+    }
+
+    /// The tone cells and marks the crop's test reads, on the 1 920 × 1 080 pt canvas.
+    nonisolated static let placedCells = [(100, 500), (1900, 500), (700, 400)]
+    nonisolated static let placedMarks = [(1800.0, 500.0), (1000.0, 400.0)]
+
+    /// `theme`'s frame in a background `width` × `height` points, at a pixel a point.
+    static func background(_ theme: GlyphTheme, width: Int = 1920, height: Int = 1080, renderer: SceneRenderer)
+        throws -> RGBAImage
+    {
+        let frame = SceneFrame(
+            width: width, height: height, time: 0, date: GlyphSceneTests.noon, still: false, light: false, view: 1,
+            textRight: nil, inStrip: false)
+        return try OffscreenRender.render(
+            glyphs: GlyphScene(theme: theme, world: { WorldInputs() }), frame: frame, scale: 1, renderer: renderer)
+    }
+
+    static func pixel(_ image: RGBAImage, _ x: Int, _ y: Int) -> RGB { GlyphSceneTests.pixel(image, x, y) }
+    static func isRed(_ c: RGB) -> Bool { c.r > 200 && c.g < 40 && c.b < 40 }
+    static func isGreen(_ c: RGB) -> Bool { c.g > 200 && c.r < 40 && c.b < 40 }
+
+    @Test func aToneCellFarLeftOnAScreenCanvasIsDrawnAtItsPlace() throws {
+        let image = try Self.background(Self.placed(cells: Self.placedCells), renderer: try SceneRenderer.make())
+        #expect(Self.isRed(Self.pixel(image, 100, 500)), "tone cell (100, 500)")
+        #expect(Self.isRed(Self.pixel(image, 1900, 500)), "tone cell (1 900, 500)")
+        #expect(!Self.isRed(Self.pixel(image, 102, 500)) && !Self.isRed(Self.pixel(image, 100, 502)))
+    }
+
+    @Test func aToneCellPastAStripsColumnsIsDrawnAtItsPlace() throws {
+        let theme = Self.placed(canvas: Self.screenCanvas(columns: 600), cells: [(2300, 500)])
+        let image = try Self.background(theme, width: 2400, renderer: try SceneRenderer.make())
+        #expect(Self.isRed(Self.pixel(image, 2300, 500)), "tone cell (2 300, 500)")
+        // Read without its column's high bits it would stand 2 048 columns to the left.
+        #expect(!Self.isRed(Self.pixel(image, 2300 - 2048, 500)))
+    }
+
+    @Test func aFreeMarkFarLeftOnAScreenCanvasIsDrawnAtItsPlace() throws {
+        let theme = Self.placed(cells: [], marks: [(1800, 500)])
+        let image = try Self.background(theme, renderer: try SceneRenderer.make())
+        #expect(Self.isGreen(Self.pixel(image, 120, 500)), "a mark 1 800 pt from the right edge, at x = 120 pt")
+    }
+
+    @Test func aScreenFieldDrawsEveryGrainPastAStripsCap() throws {
+        let renderer = try SceneRenderer.make()
+        func frame(grains: Int) throws -> RGBAImage {
+            let field = GlyphParticles(
+                count: grains, area: nil, velocity: [0, 0], spread: 0, life: 1000, mark: .dot, size: 63,
+                ink: Tone.red, over: false, free: .init(size: 3))
+            let theme = GlyphSceneTests.theme(
+                canvas: Self.screenCanvas(), stops: [GlyphInks.Stop(elevation: 0, side: .both, colours: Tone.inks)],
+                stack: [.field(name: "grains", .particles(field), when: [], follows: [])])
+            return try Self.background(theme, renderer: renderer)
+        }
+        // A strip's field holds 4 096 grains; this canvas's, 4 096 × 129 600 / 65 536, 8 100.
+        #expect(try frame(grains: 6000).pixels != frame(grains: 5999).pixels, "the 6 000th grain is drawn")
+    }
+
+    @Test func aCloudPointLandsRoundItsCentreOnAScreenCanvas() throws {
+        let renderer = try SceneRenderer.make()
+        let camera = GlyphCamera(eye: [0, 0, -10], look: [0, 0, 0], fov: 90, centre: [960, 540])
+        func theme(_ change: (inout GlyphCloud) -> Void, size: Double = 1) -> GlyphTheme {
+            var model = Cloud.model(camera: camera, fog: [1024, 1024])
+            change(&model)
+            var point = Cloud.point(0, 0, 0, size: size, ink: Tone.red)
+            point.material = 0
+            var records = Data()
+            point.append(to: &records)
+            var theme = Tone.theme(
+                [Cloud.layer(records, puts: 1, model: model)], surfaces: [Tone.plain(Tone.red)],
+                canvas: Self.screenCanvas())
+            theme.chars = Self.fullChars
+            theme.materials = [GlyphMaterial(among: [0, 1], gain: 1, dim: 1)]
+            return theme
+        }
+        let toned = try Self.background(theme { $0.tone = true }, renderer: renderer)
+        #expect(Self.isRed(Self.pixel(toned, 960, 540)), "in tone, at tone cell (960, 540)")
+        let written = try Self.background(theme { $0.chars = true }, renderer: renderer)
+        // Cell (240, 135), its pixels 960…963 across and 540…543 down.
+        #expect(Self.isRed(Self.pixel(written, 961, 541)), "in characters, in the cell round (960, 540)")
+        let dots = try Self.background(theme({ _ in }, size: 3), renderer: renderer)
+        #expect(Cloud.brightest(dots, near: (960, 540), reach: 1) > 200, "as a dot, at (960, 540)")
+    }
+
+    /// Two characters for a cell of 4 × 4 pt: the first empty, the second full.
+    nonisolated static let fullChars: GlyphChars = {
+        let cell = GlyphCellSize(width: 4, height: 4)
+        var images = Data()
+        for level in 0..<GlyphChars.levels {
+            let side = GlyphChars.side(of: cell, level: level)
+            for i in 0..<2 { images.append(Data(repeating: i == 0 ? 0 : 255, count: side.width * side.height)) }
+        }
+        return GlyphChars(set: "ab", images: images)
+    }()
+
+    @Test func aScreenCanvasCroppedByItsFocusKeepsToneAndMarksInPlace() throws {
+        let theme = Self.placed(cells: Self.placedCells, marks: Self.placedMarks)
+        let grid = GlyphGrid(
+            width: 960, height: 600, textRight: nil, inStrip: false, canvas: theme.canvas, pixelsPerPoint: 1)
+        try #require(grid.fit.scale == 1)
+        // The canvas's surplus, 960 × 480 pt, split round its middle: 480 pt cut off its left and 240 off its top.
+        let image = try Self.background(theme, width: 960, height: 600, renderer: try SceneRenderer.make())
+        #expect(Self.isRed(Self.pixel(image, 700 - 480, 400 - 240)), "tone cell (700, 400)")
+        #expect(Self.isGreen(Self.pixel(image, 1920 - 1000 - 480, 400 - 240)), "the mark 1 000 pt from the right edge")
+    }
+
+    @Test func aViewPastTheCanvasReadsNoToneCellOutsideIt() throws {
+        // A canvas of 60 × 40 cells, 240 × 160 pt, in a view of 1 200 × 800: at the ceiling's scale of 4 it is
+        // 960 × 640 pixels, 120 from the view's left and 80 from its top, and the view goes on past it.
+        let canvas = Self.screenCanvas(columns: 60, rows: 40)
+        let grid = GlyphGrid(
+            width: 1200, height: 800, textRight: nil, inStrip: false, canvas: canvas, pixelsPerPoint: 1)
+        try #require(grid.fit.scale == 4)
+        let edges = (0..<240).flatMap { [($0, 0), ($0, 159)] } + (0..<160).flatMap { [(0, $0), (239, $0)] }
+        let renderer = try SceneRenderer.make()
+        let toned = try Self.background(
+            Self.placed(canvas: canvas, cells: edges), width: 1200, height: 800, renderer: renderer)
+        let bare = try Self.background(
+            Self.placed(canvas: canvas, cells: []), width: 1200, height: 800, renderer: renderer)
+        #expect(Self.isRed(Self.pixel(toned, 121, 81)) && Self.isRed(Self.pixel(toned, 1078, 718)), "the edges' tone")
+        var outside = 0, differs = 0
+        for y in 0..<800 {
+            for x in 0..<1200 where !(120..<1080).contains(x) || !(80..<720).contains(y) {
+                outside += 1
+                if Self.pixel(toned, x, y) != Self.pixel(bare, x, y) { differs += 1 }
+            }
+        }
+        #expect(outside > 0 && differs == 0, "\(differs) of \(outside) pixels past the canvas differ from its ground")
+    }
 }

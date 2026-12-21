@@ -991,4 +991,269 @@ import Testing
             #expect(said(past, density: density) != nil, "density \(density)")
         }
     }
+
+
+    // MARK: A cloud's pivot and its rider
+
+    /// A cloud of one point on the plain camera, named `name`, with its follows.
+    private func cloud(_ name: String, _ cloud: GlyphCloud, follows: [GlyphLayerFollow] = []) -> GlyphEntry {
+        var layer = GlyphCloudTests.cloudLayer(cloud, points: [GlyphCloudTests.point()], name: name)
+        layer.follows = follows
+        return .layer(layer)
+    }
+
+    /// A turn of a whole turn over the line, with no inertia.
+    private var turning: GlyphLayerFollow { follows(.turn, [(0, 0), (40, 360)]) }
+
+    /// A globe that turns by a follow about its own pivot, and a moon on its camera and pivot that rides it and turns
+    /// by its own follow as well; `change` edits the two before the theme is made.
+    private func riding(_ change: (inout GlyphCloud, inout [GlyphLayerFollow], inout GlyphCloud, inout [GlyphLayerFollow]) -> Void = { _, _, _, _ in })
+        -> GlyphTheme
+    {
+        var globe = GlyphCloudTests.plain, moon = GlyphCloudTests.plain
+        globe.pivot = [1, 2, 3]
+        moon.pivot = [1, 2, 3]
+        moon.rides = "globe"
+        var globeFollows = [turning], moonFollows = [turning]
+        change(&globe, &globeFollows, &moon, &moonFollows)
+        return GlyphCloudTests.base(layers: [cloud("globe", globe, follows: globeFollows), cloud("moon", moon, follows: moonFollows)])
+    }
+
+    /// Whether the reader's refusal of `theme` names `layer` and says `word`.
+    private func refuses(_ theme: GlyphTheme, naming layer: String, _ word: String, sourceLocation: SourceLocation = #_sourceLocation) throws {
+        let line = try refusal(theme)
+        #expect(line?.contains(layer) == true, "\(line ?? "read")", sourceLocation: sourceLocation)
+        #expect(line?.contains(word) == true, "\(line ?? "read")", sourceLocation: sourceLocation)
+    }
+
+    @Test func aCloudsPivotAndRiderAreReadBack() throws {
+        let theme = riding()
+        let file = try GlyphFile.write(theme)
+        #expect(try GlyphFile.read(file) == theme)
+        let moon = try #require(entry("moon", in: file)?["cloud"] as? [String: Any])
+        #expect(moon["pivot"] as? [Double] == [1, 2, 3])
+        #expect(moon["rides"] as? String == "globe")
+        // A head written by hand with the two keys reads to the model that says them.
+        let plain = riding { globe, _, moon, _ in
+            globe.pivot = nil
+            moon.pivot = nil
+            moon.rides = nil
+        }
+        var (head, rest) = split(try GlyphFile.write(plain))
+        var stack = head["stack"] as! [[String: Any]]
+        for (k, object) in stack.enumerated() where object["cloud"] != nil {
+            var cloud = object["cloud"] as! [String: Any]
+            cloud["pivot"] = [1, 2, 3]
+            if object["layer"] as? String == "moon" { cloud["rides"] = "globe" }
+            stack[k]["cloud"] = cloud
+        }
+        head["stack"] = stack
+        #expect(said(joined(head: head, rest: rest)) == nil)
+        #expect(try GlyphFile.read(joined(head: head, rest: rest)) == theme)
+    }
+
+    /// The head `main` wrote for the plain cloud of one point, before a cloud had a pivot or a rider: a cloud with
+    /// neither is written to the same bytes.
+    @Test func aCloudWithoutThemIsWrittenAsBefore() throws {
+        let main = ##"{"author":"Someone","canvas":{"anchor":"bottom","columns":80,"rows":200},"format":2,"inks":{"stops":[{"colours":["#000000","#141e3c"],"elevation":-6,"side":"both"},{"colours":["#0a0a0a","#ffffff"],"elevation":10,"side":"rising"}]},"license":"MIT","name":"sky","rim":[{"alpha":0,"elevation":-6},{"alpha":1,"elevation":6}],"stack":[{"block":0,"every":1,"frames":[[0,1]],"kind":"still","layer":"question","when":["asking"]},{"block":1,"every":1,"frames":[[0,1]],"kind":"still","layer":"alarm","when":["urgent"]},{"block":2,"cloud":{"ambient":0.29999999999999999,"back":0.5,"centre":[120,300],"emitters":0,"eye":[0,0,-10],"fog":[2,50],"fov":40,"light":[0.29999999999999999,0.80000000000000004,-0.5],"lit":0.5,"look":[0,0,0],"sizeAt":10,"unit":0.00390625},"every":1,"frames":[[0,1]],"kind":"still","layer":"stars"}],"title":"Sky","version":"1.0.0"}"##
+        let bytes = [UInt8](try GlyphFile.write(GlyphCloudTests.theme(points: [GlyphCloudTests.point()])))
+        let length = Int(bytes[4]) | Int(bytes[5]) << 8 | Int(bytes[6]) << 16 | Int(bytes[7]) << 24
+        let head = String(decoding: bytes[8..<(8 + length)], as: UTF8.self)
+        #expect(head == main)
+        #expect(!head.contains("pivot") && !head.contains("rides"))
+    }
+
+    @Test func aRiderKeepsItsRiddensTurnMotion() throws {
+        let theme = riding { globe, globeFollows, moon, _ in
+            globe.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [1, 3], reverse: false)
+            moon.camera.motion = globe.camera.motion
+            globe.pivot = nil
+            moon.pivot = nil
+            globeFollows = []
+        }
+        #expect(said(try GlyphFile.write(theme)) == nil)
+        #expect(try GlyphFile.read(GlyphFile.write(theme)) == theme)
+    }
+
+    @Test func aTurnFollowOnALayerOfCellsIsRefused() throws {
+        for what in [GlyphFollowTarget.turn, .tilt, .lightElevation] {
+            let theme = GlyphToneFileTests.changing(riding(), "question") { $0.follows = [follows(what, [(0, 0), (40, 90)])] }
+            try refuses(theme, naming: "question", "follows \(what.rawValue)")
+        }
+    }
+
+    @Test func anInertiaOnATurnIsRefused() throws {
+        for what in [GlyphFollowTarget.turn, .tilt] {
+            try refuses(riding { _, globeFollows, _, _ in globeFollows = [follows(what, [(0, 0), (40, 90)], inertia: 2)] },
+                         naming: "globe", "inertia")
+        }
+        // The light's elevation may take one.
+        let slow = riding { _, globeFollows, _, _ in globeFollows.append(follows(.lightElevation, [(0, 0), (40, 90)], inertia: 2)) }
+        #expect(said(try GlyphFile.write(slow)) == nil)
+    }
+
+    @Test func aTurnFollowBesideATurnMotionIsRefused() throws {
+        try refuses(riding { globe, _, moon, _ in
+            globe.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [1, 3], reverse: false)
+            moon.camera.motion = globe.camera.motion
+        }, naming: "globe", "turn")
+    }
+
+    @Test func ridingWhatIsNoCloudIsRefused() throws {
+        // A layer of cells, a name the stack does not have, and the cloud itself.
+        for ridden in ["question", "sun", "moon"] {
+            try refuses(riding { _, _, moon, _ in moon.rides = ridden }, naming: "moon", "rides")
+        }
+    }
+
+    @Test func ridingARiderIsRefused() throws {
+        var theme = riding()
+        var star = GlyphCloudTests.plain
+        star.pivot = [1, 2, 3]
+        star.rides = "moon"
+        theme.stack.append(cloud("star", star, follows: [turning]))
+        try refuses(theme, naming: "star", "rides")
+    }
+
+    @Test func ridingATiltedCloudIsRefused() throws {
+        try refuses(riding { _, globeFollows, _, _ in globeFollows.append(follows(.tilt, [(0, 0), (40, 20)])) },
+                    naming: "moon", "tilt")
+    }
+
+    @Test func ridingACloudThatDoesNotTurnIsRefused() throws {
+        try refuses(riding { _, globeFollows, _, _ in globeFollows = [] }, naming: "moon", "turn")
+    }
+
+    @Test func aRiderOfAnotherCameraOrPivotIsRefused() throws {
+        try refuses(riding { _, _, moon, _ in moon.camera.eye = [0, 1, -10] }, naming: "moon", "camera")
+        try refuses(riding { _, _, moon, _ in moon.pivot = [1, 2, 4] }, naming: "moon", "pivot")
+        // One that says the ridden's pivot through its motion, as the ridden says it by its own key, is read.
+        let same = riding { globe, globeFollows, moon, _ in
+            globe.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [1, 3], reverse: false)
+            moon.camera.motion = globe.camera.motion
+            globe.pivot = [1, 0, 3]
+            moon.pivot = nil
+            globeFollows = []
+        }
+        #expect(said(try GlyphFile.write(same)) == nil)
+    }
+
+    @Test func aLightsElevationWithoutABearingIsRefused() throws {
+        for light in [nil, [0, 1, 0], [0.0004, 1, 0.0004]] as [[Double]?] {
+            try refuses(riding { globe, globeFollows, _, _ in
+                globe.light = light
+                globeFollows.append(follows(.lightElevation, [(0, 0), (40, 90)]))
+            }, naming: "globe", "light")
+        }
+        let leaning = riding { globe, globeFollows, _, _ in
+            globe.light = [0.002, 1, 0]
+            globeFollows.append(follows(.lightElevation, [(0, -90), (40, 90)]))
+        }
+        #expect(said(try GlyphFile.write(leaning)) == nil)
+    }
+
+    /// A file whose cloud's light is not three numbers and whose light's elevation follows is refused for its light, as
+    /// any cloud's light is, and does not trap the reader (a bug the review found).
+    @Test func aLightOfTwoNumbersBesideALightsElevationIsRefused() throws {
+        for light in [[0.3, 0.8], [0.3], []] as [[Double]] {
+            try refuses(riding { globe, globeFollows, _, _ in
+                globe.light = light
+                globeFollows.append(follows(.lightElevation, [(0, 0), (40, 90)]))
+            }, naming: "globe", "light is \(light.count) numbers")
+        }
+    }
+
+    @Test func aPivotBesideAnotherMotionPivotIsRefused() throws {
+        func turning(pivot: [Double]?) -> GlyphTheme {
+            riding { globe, globeFollows, moon, _ in
+                globe.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [1, 3], reverse: false)
+                moon.camera.motion = globe.camera.motion
+                globe.pivot = pivot
+                moon.pivot = nil
+                globeFollows = []
+            }
+        }
+        try refuses(turning(pivot: [2, 0, 3]), naming: "globe", "pivot")
+        try refuses(turning(pivot: [1, 0, 2]), naming: "globe", "pivot")
+        #expect(said(try GlyphFile.write(turning(pivot: [1, 0, 3]))) == nil)
+        // A pivot that is not three numbers within the reach.
+        try refuses(riding { globe, _, _, _ in globe.pivot = [1, 2] }, naming: "globe", "pivot")
+        try refuses(riding { globe, _, moon, _ in
+            globe.pivot = [GlyphCaps.cloudReach + 1, 0, 0]
+            moon.pivot = globe.pivot
+        }, naming: "globe", "pivot")
+    }
+
+    // MARK: Sixty-four surfaces and 524 288 gathered points
+
+    /// The toned theme of `GlyphToneFileTests` with `count` surfaces, a tone cell and a point of its cloud in tone in
+    /// the last of the first 64.
+    private func surfaced(_ count: Int) -> GlyphTheme {
+        typealias T = GlyphToneFileTests
+        var theme = T.fitting
+        theme.surfaces += (theme.surfaces.count..<count).map { k in
+            GlyphSurface(ramp: [k % 4, (k + 1) % 4])
+        }
+        let last = min(count, 64) - 1
+        theme = T.holding(theme, "sand", [
+            GlyphToneCell(column: 3, row: 4, tone: 90, surface: 0),
+            GlyphToneCell(column: 5, row: 4, tone: 200, surface: last, coverage: 7),
+        ])
+        theme.stack[theme.stack.count - 1] = T.cloud([
+            T.point(0, surface: 0), T.point(1, surface: last), T.point(2, surface: 0), T.point(3, surface: last),
+        ])
+        return theme
+    }
+
+    @Test func aThemeOfSixtyFourSurfacesIsRead() throws {
+        let theme = surfaced(64)
+        let file = try GlyphFile.write(theme)
+        #expect(said(file) == nil)
+        #expect((try? GlyphFile.read(file)) == theme)
+    }
+
+    @Test func aPointInTonePastSurfaceThirtyOneWithAnInkIsRefusedWithALine() throws {
+        // Word 2 flat (bit 12), bit 11 the surface's sixth and bit 0 an ink: surface 32 beside ink 1, which no writer
+        // makes; the reader refuses it with a line rather than stopping.
+        var theme = surfaced(64)
+        var record = Data()
+        GlyphToneFileTests.point(0, surface: 0).append(to: &record)
+        let w2 = UInt32(0x1000 | 0x800 | 0x1)
+        for k in 0..<4 { record[record.startIndex + 8 + k] = UInt8(truncatingIfNeeded: w2 >> (8 * UInt32(k))) }
+        let last = theme.stack.count - 1
+        guard case .layer(var crystal) = theme.stack[last] else { Issue.record("no cloud"); return }
+        crystal.cells = record
+        crystal.frames = [GlyphFrame(first: 0, shades: 0, puts: 1)]
+        crystal.cloud?.front = nil
+        theme.stack[last] = .layer(crystal)
+        let line = try refusal(theme)
+        #expect(line?.contains("crystal") == true && line?.contains("point 0 names surface 32 and ink 1") == true,
+            "\(line ?? "read")")
+    }
+
+    @Test func aSixtyFifthSurfaceIsRefused() throws {
+        let line = try refusal(surfaced(65))
+        #expect(line?.contains("surfaces: 65, over the 64") == true, "\(line ?? "read")")
+    }
+
+    @Test func gatheredPointsAreReadToTheNewCapAndRefusedPastIt() throws {
+        // Two clouds in tone of points all alike, so that the file packs under its cap of bytes.
+        func theme(_ counts: [Int]) -> GlyphTheme {
+            var theme = GlyphToneFileTests.base()
+            var model = GlyphCloudTests.plain
+            model.tone = true
+            let point = GlyphToneFileTests.point(1, surface: 2)
+            theme.stack += counts.enumerated().map { k, count in
+                .layer(GlyphLayer(
+                    name: "crystal\(k)", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: count)],
+                    cells: GlyphCloudTests.records(point, count: count), cloud: model))
+            }
+            return theme
+        }
+        let full = theme([262_144, 262_144])
+        let file = try GlyphFile.write(full)
+        #expect(said(file) == nil)
+        let line = try refusal(theme([262_144, 262_145]))
+        #expect(line?.contains("over the 524288") == true, "\(line ?? "read")")
+    }
 }

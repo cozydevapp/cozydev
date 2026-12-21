@@ -172,7 +172,7 @@ final class GlyphLight {
         ) -> Int {
             guard let pipeline = light.emitTone else { return 0 }
             encoder.setRenderPipelineState(pipeline)
-            if let scaled, !scaled.isEmpty {
+            if let scaled, !scaled.isEmpty, scaled.count * MemoryLayout<UInt32>.stride <= GlyphScene.PlaceBuffers.bytesLimit {
                 scaled.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
             } else {
                 encoder.setFragmentBuffer(surfaces, offset: 0, index: 1)

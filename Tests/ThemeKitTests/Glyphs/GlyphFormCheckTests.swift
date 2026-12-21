@@ -112,7 +112,7 @@ import Testing
     }
 
     /// `cozydev-theme check Samples/caps-1` on main (b764c75), a theme of the strip alone; the file cap since said in
-    /// bytes and MiB (fix pass 4).
+    /// bytes and MiB (fix pass 4), and the caps on points gathered and on surfaces since raised (the earth's engine).
     static let capsOneOnMain = """
         INFO budget: file bytes 182 492 B (0.2 MiB) of 6 291 456 B (6.0 MiB)
         INFO budget: head bytes 3817 of 1048576
@@ -123,7 +123,7 @@ import Testing
         INFO budget: free marks' area a frame 565968 of 576000
         INFO budget: free grains 8192 of 8192
         INFO budget: cloud points 0 of 65536
-        INFO budget: points gathered 0 of 262144
+        INFO budget: points gathered 0 of 524288
         INFO budget: cloud area 0 of 576000
         INFO budget: canvas columns 128 of 128
         INFO budget: canvas rows 200 of 512
@@ -132,7 +132,7 @@ import Testing
         INFO budget: ink stops 3 of 8
         INFO budget: characters 0 of 64
         INFO budget: materials 0 of 32
-        INFO budget: surfaces 0 of 32
+        INFO budget: surfaces 0 of 64
         INFO budget: ticks a loop plays 48 of 2880 (marks-loop)
         INFO budget: ticks a clip plays 0 of 720
         INFO budget: ticks a clip in tone plays 0 of 1440
@@ -177,6 +177,44 @@ import Testing
         let found = try GlyphCheck.run(folder: Self.capsOne)
         let lines = found.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
         #expect(lines == Self.capsOneOnMain.components(separatedBy: "\n"))
+    }
+
+    /// The bench with a tone in its screen form and, there alone, a tone loop of 40 000 tone cells a frame and a free
+    /// still of `marks` marks of 32 pt, 1 024 pt² each.
+    static func screenTone(marks: Int) throws -> ThemeFolder {
+        try Self.bench([
+            ("screen: {columns: 576, rows: 376, focus: [0.5, 0.45], densities: [1, 1.5]}",
+             "screen: {columns: 576, rows: 376, focus: [0.5, 0.45], densities: [1, 1.5], tone: 1}"),
+            ("  // One small disc once round", """
+                  if (g.form === "screen") {
+                    const sand = g.surface({ramp: [0, stone]});
+                    g.toneLoop("swell", {seconds: 1, every: 4}, (f, k) => {
+                      for (let n = 0; n < 40000; n++) f.tone(n % f.columns, Math.floor(n / f.columns), {surface: sand, tone: k / 6});
+                    });
+                    g.freeStill("motes", (f) => {
+                      for (let n = 0; n < \(marks); n++) f.mark(20 + (n % 40) * 40, 20 + Math.floor(n / 40) * 2, {mark: "dot", size: 32, ink: stone});
+                    });
+                  }
+                  // One small disc once round
+                """),
+        ])
+    }
+
+    @Test func checkHoldsAScreenFormsToneAndFreeMarksToItsCaps() throws {
+        // The screen's 576 × 376 cells have the area factor 216 576 / 65 536: its tone cells a frame are held to
+        // 105 750, its free marks' area to 1 903 500 pt², past a strip's 32 000 and 576 000.
+        let folder = try Self.screenTone(marks: 700)
+        let found = try GlyphCheck.run(folder: folder.url, only: [])
+        #expect(!Check.fails(found), "\(found.filter { $0.severity == .fail })")
+        let budget = found.filter { $0.rule == "budget" }.map(\.detail)
+        #expect(budget.contains("screen: tone cells a frame 40000 of 105750"), "\(budget)")
+        #expect(budget.contains("screen: free marks' area a frame 716800 of 1903500"), "\(budget)")
+        #expect(budget.contains("strip: tone cells a frame 0 of 32000"), "\(budget)")
+        // 1 900 marks cover 1 945 600 pt², past the screen's cap.
+        let overFolder = try Self.screenTone(marks: 1900)
+        let over = try GlyphCheck.run(folder: overFolder.url, only: [])
+        let schema = over.filter { $0.rule == "schema" && $0.severity == .fail }.map(\.detail)
+        #expect(schema.contains { $0.contains("1945600") && $0.contains("1903500") }, "\(over.filter { $0.severity == .fail })")
     }
 
     // MARK: A check of fewer forms

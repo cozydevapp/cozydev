@@ -101,22 +101,43 @@ import Testing
         #expect(digest == "7a87d778efdc249c10684046f3c1ac5ce808495fdc0ef740f5df721cd88948c6")
     }
 
-    @Test(arguments: [
-        ("a free layer", #"g.freeStill("marks", (f) => f.mark(10, 10, {mark: "dot", size: 4, ink: white}));"#),
-        ("a tone layer", #"g.toneStill("mist", {}, (f) => {});"#),
-        ("a cloud", #"g.cloud("points", {}, (c) => {});"#),
-        ("free grains", #"g.particles({name: "motes", count: 40, area: "scene", velocity: [0, -1], spread: 1, life: 4, mark: "dot", ink: white, free: {size: 2}});"#),
-    ])
-    func aScreenFormWithAFreeLayerIsRefusedByTheBuilder(what: String, body: String) throws {
-        let folder = try Self.folder(forms: Self.screen, body: body)
-        let line = Self.said(Self.baked(folder.url))
-        #expect(line?.contains("a screen form holds cell layers, fields and particles") == true, "\(what): \(line ?? "baked")")
+    @Test func aSourceDrawsToneFreeMarksAndACloudInItsScreenForm() throws {
+        // The screen is 576 × 376 cells of 3 pt, 1 728 × 1 128 pt: a mark at x 100 lies 1 628 pt from its right edge
+        // and 1 000 pt down, past the 511.75 × 2 047.75 pt a strip's mark holds across; a tone cell in its last column.
+        let body = """
+            const sand = g.surface({ramp: [0, white]});
+              g.toneStill("dunes", {}, (f) => f.tone(f.columns - 1, f.rows - 1, {surface: sand, tone: 0.5}));
+              g.freeStill("motes", (f) => f.mark(100, 1000, {mark: "dot", size: 4, ink: white}));
+              const camera = g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 40, centre: [1500, 900]});
+              g.cloud("drift", {camera, sizeAt: 10, tone: sand}, (c) => { for (let i = 0; i < 7; i++) c.point(i / 4, 0, 0, {}); });
+              g.particles({name: "grains", count: 40, area: "scene", velocity: [0, -1], spread: 1, life: 4, mark: "dot", ink: white, free: {size: 2}});
+            """
+        let folder = try Self.folder(forms: #"screen: {columns: 576, rows: 376, focus: [0.5, 0.45], tone: 1}"#, body: body)
+        let data = Self.baked(folder.url)
+        #expect(Self.said(data) == nil)
+        let theme = (try? data.get()).flatMap { try? GlyphFile.read(GlyphFile.part($0, form: .screen)) }
+        #expect(theme?.canvas.tone == 1)
+        let dunes = theme?.layers.first { $0.name == "dunes" }
+        #expect(dunes.map { GlyphToneCell.at(0, in: $0.cells) }.map { [$0.column, $0.row] } == [575, 375])
+        let motes = theme?.layers.first { $0.name == "motes" }
+        let mark = motes.map { GlyphFreeMark.at(0, in: $0.cells, form: .screen) }
+        #expect(mark.map { [$0.fromRight, $0.y] } == [1628, 1000])
+        let drift = theme?.layers.first { $0.name == "drift" }
+        #expect(drift?.cloud?.tone == true && drift?.frames.first?.puts == 7)
+        #expect(theme?.stack.contains { $0.name == "grains" } == true)
     }
 
-    @Test func aScreenCanvasWithAToneIsRefusedByTheBuilder() throws {
-        let folder = try Self.folder(forms: #"screen: {columns: 576, rows: 376, focus: [0.5, 0.45], tone: 1}"#, body: "")
-        let line = Self.said(Self.baked(folder.url))
-        #expect(line?.contains("a screen form holds cell layers, fields and particles") == true, "\(line ?? "baked")")
+    /// The files `scripts/theme bake <folder> --out` wrote on main at 98acae9: themes of the strip alone with tone,
+    /// free marks and clouds.
+    @Test(arguments: [
+        ("tarn", "fb8ecfe8bbba863efc5df78ae1e0fc9ffb87ac35d874fad27b31eaf5882e498b"),
+        ("crystal", "200eecb45a5e2b756a4f32310a3e6096898a2cd63bfc959d4619b708c55fb6aa"),
+    ])
+    func aStripOnlyThemeWithThemBakesToTheSameBytes(_ name: String, _ sum: String) throws {
+        let data = Self.baked(Self.repo.appendingPathComponent("Samples/\(name)"))
+        #expect(Self.said(data) == nil)
+        let digest = (try? data.get()).map { SHA256.hash(data: $0).map { String(format: "%02x", $0) }.joined() }
+        #expect(digest == sum)
     }
 
     @Test func aFormThatDoesNotAnswerTheQuestionIsRefused() throws {

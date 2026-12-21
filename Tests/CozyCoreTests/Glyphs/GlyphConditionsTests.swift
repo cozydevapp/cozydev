@@ -123,6 +123,23 @@ import Testing
         #expect(meteors(sky: 0).isEmpty)
     }
 
+    /// A globe seen from space sees the showers whatever the hour and the weather at the place: at Stockholm's noon on
+    /// the Perseids' peak under a full cover, `meteorBelow` falls within ten minutes and the place's own `meteor` never.
+    @Test func meteorsFromAboveFallAtNoonUnderCloud() {
+        let noon = ISO8601DateFormatter().date(from: "2026-08-13T10:50:00Z")!
+        var day = world(sky: .cloudy)
+        day.nightness = 0
+        day.cover = 1
+        func stamps(_ name: String) -> Set<Date> {
+            Set((0..<600).compactMap { s in
+                let date = noon.addingTimeInterval(Double(s))
+                return GlyphConditions(world: day, signals: SceneSignals(), at: date, sky: 1).stamp(named: name)
+            })
+        }
+        #expect(!stamps("meteorBelow").isEmpty)
+        #expect(stamps("meteor").isEmpty)
+    }
+
     /// A failed turn is a finish too: a theme without the word `failed` shows it as one, and a theme that draws the
     /// failure itself keeps its calm finish to `done,!failed`.
     @Test func aFailureIsDoneTooSoAThemeWithoutTheWordShowsItAsAFinish() {
@@ -200,5 +217,57 @@ import Testing
         signals.fired["stepDone"] = Self.now
         #expect(stamp("stepDone") == Self.now)
         #expect(GlyphConditions.knows("interrupted") && GlyphConditions.knows("stepDone"))
+    }
+
+    /// A quiet sky's Kp 0 is told from no Kp at all by `kpKnown`, which holds only while the feed has one.
+    @Test func kpKnownHoldsOnlyWithAKp() {
+        var sky = world()
+        #expect(!GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["!kpKnown"]))
+        sky.kp = 0
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+        sky.kp = 6
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+    }
+
+    /// An atom the studio pins holds though the world has no Kp, and its negation does not.
+    @Test func aPinnedAtomHoldsWithoutTheWorld() {
+        var signals = SceneSignals()
+        signals.heldAtoms = ["kpKnown"]
+        #expect(conditions(signals).holds(["kpKnown"]))
+        #expect(!conditions(signals).holds(["!kpKnown"]))
+    }
+
+    /// A satellite's atom holds while the snapshot has it, and only its own.
+    @Test func aSatelliteReadsItsSubpointAndItsAtomHolds() {
+        var sky = world()
+        sky.satellites = [.iss: Subpoint(latitude: 51.2, longitude: -120.5)]
+        let here = GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now)
+        #expect(here.holds(["iss"]))
+        #expect(!here.holds(["!iss"]))
+        #expect(!here.holds(["hubble"]) && !here.holds(["tiangong"]))
+    }
+
+    /// Without the satellite in the snapshot its atom does not hold, and its negation does.
+    @Test func withoutElementsItsAtomDoesNotHoldAndItsNumbersAreNought() {
+        let none = conditions()
+        for name in ["iss", "hubble", "tiangong"] {
+            #expect(GlyphConditions.knows(name), "\(name)")
+            #expect(!none.holds([name]), "\(name)")
+            #expect(none.holds(["!" + name]), "\(name)")
+        }
+        #expect(none.number(.issLatitude) == 0 && none.number(.issLongitude) == 0)
+    }
+
+    /// The studio's bare word pins a satellite's atom, which then holds over a world without it.
+    @Test func aSatellitesPlaceAndAtomArePinned() {
+        let parsed = try? SceneSignals.parse("iss,issLatitude=51.6,issLongitude=18", now: Self.now)
+        #expect(parsed != nil, "the studio's words are taken")
+        let signals = parsed ?? SceneSignals()
+        #expect(conditions(signals).holds(["iss"]))
+        #expect(!conditions(signals).holds(["!iss"]))
+        #expect(!conditions(signals).holds(["hubble"]))
+        let all = (try? SceneSignals.parse("hubble,tiangong", now: Self.now)) ?? SceneSignals()
+        #expect(conditions(all).holds(["hubble", "tiangong"]))
     }
 }

@@ -97,6 +97,40 @@ import Testing
         #expect(try read(dark) == dark)
     }
 
+    /// R1: a cloud turns and tilts about its own pivot, else about its turn motion's at height 0, else about the origin,
+    /// and a pivot past the reach or not finite is held where the engine can draw it.
+    @Test func aCloudsPivotIsItsOwnElseItsTurnsElseTheOrigin() {
+        var cloud = Self.plain
+        #expect(cloud.heldPivot == SIMD3(0, 0, 0))
+        cloud.camera.motion = .turn(ticks: GlyphCaps.turnTicks.lowerBound, pivot: [4, -5], reverse: false)
+        #expect(cloud.heldPivot == SIMD3(4, 0, -5))
+        cloud.pivot = [4, 7, -5]
+        #expect(cloud.heldPivot == SIMD3(4, 7, -5))
+        cloud.pivot = [GlyphCaps.cloudReach * 2, -.infinity, .nan]
+        #expect(cloud.heldPivot == SIMD3(GlyphCaps.cloudReach, 0, 0))
+    }
+
+    /// R3: an angle is drawn at its step of a sixteenth of a degree, the same step for the same direction however many
+    /// turns or which way round it is written.
+    @Test func anAngleFoldsIntoOneTurnOfSteps() {
+        #expect(GlyphAngle.step(180) == GlyphAngle.step(-180))
+        #expect(GlyphAngle.step(540) == GlyphAngle.step(180))
+        #expect(GlyphAngle.step(0.03) == 0)
+        #expect(GlyphAngle.step(0.04) == 1)
+        #expect(GlyphAngle.step(-0.04) == 5759)
+    }
+
+    /// R3: a value that is not finite stands at the step of no turn, and one too large for a whole number of steps is
+    /// folded before it is rounded, so neither traps.
+    @Test func aNumberThatIsNoAngleTrapsNowhere() {
+        #expect(GlyphAngle.step(.nan) == 0)
+        #expect(GlyphAngle.step(.infinity) == 0)
+        #expect(GlyphAngle.step(-.infinity) == 0)
+        for huge in [1e300, -1e300, 1e20, -1e20] { #expect((0..<5760).contains(GlyphAngle.step(huge)), "\(huge)") }
+        let far = GlyphAngle.step(360_000_000.03), near = GlyphAngle.step(0.03)
+        #expect(abs(far - near) <= 1 || abs(far - near) == 5759, "\(far) against \(near)")
+    }
+
     @Test func aNormalComesBackWithinTwoDegrees() {
         var directions: [SIMD3<Double>] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
         for x in [-1.0, 1] { for y in [-1.0, 1] { for z in [-1.0, 1] { directions.append([x, y, z]) } } }
@@ -470,5 +504,33 @@ import Testing
         plain.stack[index] = .layer(layer)
         traits = GlyphTraits(of: plain)
         #expect(traits.emitters == [index] && traits.clouds == [index])
+    }
+
+    // MARK: Sixty-four surfaces (R9)
+
+    @Test func aPointOfTheFirstThirtyTwoIsWrittenAsBefore() {
+        // The twelve bytes main writes for this point: a file of today's materials and surfaces is written as before.
+        var data = Data()
+        GlyphCloudPoint(x: 1, y: -2, z: 3, light: 200, size: 12, ink: 5, normal: 0x1234, material: 31).append(to: &data)
+        #expect(Array(data) == [0x01, 0x00, 0xfe, 0xff, 0x03, 0x00, 0xc8, 0x0c, 0x05, 0xe0, 0xd3, 0x48])
+    }
+
+    @Test func aPointInToneNamesItsSixtyFourthSurface() {
+        let point = GlyphCloudPoint(x: 1, y: -2, z: 3, light: 200, size: 8, ink: 0, normal: 0x1234, material: 63)
+        var data = Data()
+        point.append(to: &data)
+        let back = GlyphCloudPoint(record: data, inTone: true)
+        #expect(back == point, "\(back)")
+        // Read as a point of another kind, the sixth bit is its ink's highest.
+        let other = GlyphCloudPoint(record: data, inTone: false)
+        #expect(other.material == 31 && other.ink == 2048, "\(other)")
+    }
+
+    @Test func aCloudInCharactersKeepsThirtyTwoMaterials() throws {
+        // A point that names material 32 stands, in characters, as material 0 in an ink of 2 048, which no theme has.
+        let named = GlyphCloudPoint(x: 0, y: 0, z: 0, light: 200, size: 8, ink: 0, material: 32)
+        let theme = Self.letteredTheme([Self.lettered(1, of: named)])
+        let line = try refusal(theme)
+        #expect(line?.contains("ink 2048") == true, "\(line ?? "read")")
     }
 }

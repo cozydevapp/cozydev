@@ -42,7 +42,8 @@ struct GlyphFreeDraw {
     float4 target; // x, y: the target's size in pixels; z, w: column 0's left edge and row 0's top in points
     float4 look;   // x: the near reach's gain, y: the wide one's, z: the haze, w: points a cell across
     uint4 salt;    // x: the layer's stack index × 0x9E3779B1, which a mark's number is mixed with; y: 1 for a draw
-                   // that stands before the written this frame, which the written then hides (R8)
+                   // that stands before the written this frame, which the written then hides (R8); z: a free mark's
+                   // record in 32-bit words, 3 in a screen's layer (R11) and 2 or 0 in a strip's
 };
 
 // Whether the free marks', the grains' and the clouds' fragments take the gather's `body` and let the written hide
@@ -202,7 +203,7 @@ static inline GlyphGrainAt glyphGrainAt(constant GlyphGrainField &f, uint grain,
 // --- A cloud's points (GlyphCloud.metal draws them as dots and feeds the glow from them; GlyphGather.metal gathers
 // them into the cells): each sees a point through `glyphCloudSee`, so all three see it in the same place and light.
 
-// The uniforms of one cloud, ten rows as GlyphCloudView in GlyphClouds.swift lays them out.
+// The uniforms of one cloud, eleven rows as GlyphCloudView in GlyphClouds.swift lays them out.
 struct GlyphCloudView {
     float4 right;   // xyz: the camera's right
     float4 up;      // xyz: its up
@@ -214,11 +215,14 @@ struct GlyphCloudView {
     float4 fog;     // x: its start; y: its length; z: `ambient`; w: `back`
     float4 light;   // xyz: the unit direction toward the light; w: 1 when the cloud has a light
     float4 turn;    // x, y: the turn's cosine and sine; z, w: the pivot's x and z
-    float4 look;    // x: `lit`; y: `emitters`; z: what a drawn point's light is multiplied by (R24), set by the draw
+    float4 look;    // x: `lit`; y: `emitters`; z: what a drawn point's light is multiplied by (R24), set by the draw;
+                    // w: 1 for a cloud in tone, whose points' ink is eleven bits (R9), 0 for any other
+    float4 tilt;    // x, y: the tilt's cosine and sine; z: the pivot's y; (1, 0, 0, 0) without a tilt
 };
 
 // A point's 12 bytes as GlyphCloudPoint (CozyCore) packs them: word 0 x | y << 16, word 1 z | light << 16 | size << 24
-// (eighths of a point), word 2 ink 12 | flat 1 | five spare | normal 14. Three words, not a uint3, which strides 16.
+// (eighths of a point), word 2 ink 12 | flat 1 | material 5 | normal 14. In a cloud in tone the ink's highest bit,
+// bit 11, is the surface's sixth (R9) and the ink is eleven bits. Three words, not a uint3, which strides 16.
 struct GlyphCloudPoint {
     uint w0, w1, w2;
 };
@@ -229,6 +233,14 @@ static inline float3 glyphCloudNormal(uint code) {
     float z = 1.0 - abs(f.x) - abs(f.y);
     if (z < 0.0) f = (1.0 - abs(f.yx)) * float2(f.x < 0.0 ? -1.0 : 1.0, f.y < 0.0 ? -1.0 : 1.0);
     return normalize(float3(f, z));
+}
+
+// A direction of the cloud, a point's normal, as its pose turns it (R2): tilted about the x axis, then turned about the
+// vertical one, as `glyphCloudSee` moves a point about the pivot. Without a tilt its sums give the turn alone.
+static inline float3 glyphCloudPosed(float3 n, constant GlyphCloudView &c) {
+    n.yz = float2(n.y * c.tilt.x - n.z * c.tilt.y, n.y * c.tilt.y + n.z * c.tilt.x);
+    n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
+    return n;
 }
 
 // A point as its cloud's view sees it: where it lands, and the light it keeps before the fade.
@@ -257,9 +269,15 @@ static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant Gl
     uint w0 = point.w0, w1 = point.w1, w2 = point.w2;
     float3 p = float3(float(as_type<int>(w0 << 16u) >> 16), float(as_type<int>(w0) >> 16),
                       float(as_type<int>(w1 << 16u) >> 16)) * c.canvas.z;
-    // The turn: the point turned about the vertical axis at the pivot, counter-clockwise seen from above (+x toward
-    // +z); its normal is turned with it below, the light's direction is not.
+    // The pose about the pivot (R2): first the tilt about the x axis, a positive one lifting a point that stands
+    // between the pivot and a camera looking along +z; then the turn about the vertical axis, counter-clockwise seen
+    // from above (+x toward +z). Its normal is posed with it below, the light's direction is not. Without a tilt the
+    // tilt's sums give back the point's own y and z, so the turn is today's to the bit.
     float2 off = p.xz - c.turn.zw;
+    float rise = p.y - c.tilt.z;
+    float2 tilted = float2(rise * c.tilt.x - off.y * c.tilt.y, rise * c.tilt.y + off.y * c.tilt.x);
+    p.y = c.tilt.z + tilted.x;
+    off.y = tilted.y;
     p.xz = c.turn.zw + float2(c.turn.x * off.x - c.turn.y * off.y, c.turn.y * off.x + c.turn.x * off.y);
 
     // Seen from the eye: behind it, or nearer than a sixteenth of `sizeAt`, it is not drawn.
@@ -281,13 +299,12 @@ static inline bool glyphCloudSee(GlyphCloudPoint point, uint number, constant Gl
     if (((w2 >> 12u) & 1u) == 0u) {
         // A point with a normal keeps `back` of its light as it turns from the eye, shining or not; one that does not
         // shine takes the cloud's light on it.
-        float3 n = glyphCloudNormal(w2 >> 18u);
-        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
+        float3 n = glyphCloudPosed(glyphCloudNormal(w2 >> 18u), c);
         light *= mix(c.fog.w, 1.0, smoothstep(-0.25, 0.35, -dot(n, normalize(v))));
         if (!s.shines && c.light.w > 0.5) light *= c.fog.z + (1.0 - c.fog.z) * max(dot(n, c.light.xyz), 0.0);
     }
     s.light = light;
-    s.ink = w2 & 0xfffu;
+    s.ink = w2 & (c.look.w > 0.5 ? 0x7ffu : 0xfffu);
     s.size = float(w1 >> 24u) / 8.0 * min(sizeAt / depth, 4.0);
     return true;
 }
@@ -306,25 +323,30 @@ struct GlyphToneSurface {
 
 // A cloud in tone's draw, the gather's (GlyphToneGather.Draw) and its front's glow's alike: `gather` x the surfaces the
 // buffer holds; y the reach a point's depth is counted over; z the front's lift times its strength. `points` x how many
-// of the cloud's points are drawn; y the first of its front; z a bit for each surface that can be drawn. `look` x what
-// the points' light is multiplied by; y what their surfaces' gloss is.
+// of the cloud's points are drawn; y the first of its front; z a bit for each of the first 32 surfaces that can be
+// drawn and w for each of surfaces 32–63, surface 32 at bit 0. `look` x what the points' light is multiplied by; y what
+// their surfaces' gloss is.
 struct GlyphToneGatherDraw {
     float4 gather;
     uint4 points;
     float4 look;
 };
 
-// A point's surface, bits 13–17 of its third word.
-static inline uint glyphTonePointSurface(GlyphCloudPoint point) { return (point.w2 >> 13u) & 31u; }
+// A point's surface, 0–63: its low five bits are bits 13–17 of its third word and its sixth bit 11, the ink's highest,
+// which a point in tone does not set otherwise (R9).
+static inline uint glyphTonePointSurface(GlyphCloudPoint point) {
+    return ((point.w2 >> 13u) & 31u) | (((point.w2 >> 11u) & 1u) << 5u);
+}
 
 // Whether point `number` of a cloud in tone is drawn, in a surface the theme has and can draw.
 static inline bool glyphTonePointHeld(uint surface, uint number, constant GlyphToneGatherDraw &g) {
-    return number < g.points.x && surface < uint(g.gather.x) && ((g.points.z >> surface) & 1u) != 0u;
+    uint drawn = surface < 32u ? g.points.z : g.points.w;
+    return number < g.points.x && surface < uint(g.gather.x) && ((drawn >> (surface & 31u)) & 1u) != 0u;
 }
 
 // A seen point's tone (R10): its light times the draw's `light`, plus its surface's gloss times the draw's `gloss`,
 // `strength × max(dot(n, h), 0)^tightness` with h the half vector of the cloud's light and the direction to the eye
-// (only for a point with a normal, in a cloud with a light; its normal turned as `glyphCloudSee` turns it), plus the
+// (only for a point with a normal, in a cloud with a light; its normal posed as `glyphCloudSee` poses it), plus the
 // front's lift for a point of the front, held to 0...1.
 static inline float glyphTonePointTone(GlyphCloudPoint point, uint surface, uint number, thread const GlyphCloudSeen &s,
                                        constant GlyphCloudView &c, constant GlyphToneGatherDraw &g,
@@ -332,8 +354,7 @@ static inline float glyphTonePointTone(GlyphCloudPoint point, uint surface, uint
     float tone = s.light * g.look.x;
     float strength = surfaces[surface].gloss.x * g.look.y;
     if (strength > 0.0 && ((point.w2 >> 12u) & 1u) == 0u && c.light.w > 0.5) {
-        float3 n = glyphCloudNormal(point.w2 >> 18u);
-        n.xz = float2(c.turn.x * n.x - c.turn.y * n.z, c.turn.y * n.x + c.turn.x * n.z);
+        float3 n = glyphCloudPosed(glyphCloudNormal(point.w2 >> 18u), c);
         float3 h = normalize(c.light.xyz - normalize(s.v));
         tone += strength * pow(max(dot(n, h), 0.0), surfaces[surface].gloss.y);
     }

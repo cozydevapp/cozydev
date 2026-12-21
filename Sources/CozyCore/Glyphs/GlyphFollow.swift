@@ -86,9 +86,11 @@ public struct GlyphFollow: Equatable, Sendable, Codable {
 /// `lift` a lift layer's tone times 0…1; `emit` the strength of what a layer or cloud feeds the glow times 0…4; `light`,
 /// `gloss` and `front` a cloud's points' light times 0…4, its surfaces' gloss times 0…4 and its front's strength 0…1;
 /// `count` a parts layer's first so many parts and `pick` that one alone, from 0; `points` a cloud's first share 0…1 of
-/// its points; `column` and `row` a tone layer of step 1 moved by so many of the theme's cells.
+/// its points; `column` and `row` a tone layer of step 1 moved by so many of the theme's cells; `turn` and `tilt` a
+/// cloud turned about the vertical axis and tilted about the horizontal one through its pivot, in degrees, with no
+/// inertia; and `lightElevation` the elevation of a cloud's light over its horizontal bearing, in degrees.
 public enum GlyphFollowTarget: String, CaseIterable, Sendable, Codable {
-    case cover, lift, emit, light, gloss, front, count, pick, points, column, row
+    case cover, lift, emit, light, gloss, front, count, pick, points, column, row, turn, tilt, lightElevation
 }
 
 /// One of a layer's follows: what it moves, and the follow.

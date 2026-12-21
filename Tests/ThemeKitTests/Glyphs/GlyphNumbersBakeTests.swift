@@ -91,6 +91,51 @@ import Testing
         #expect(rain == [GlyphFollows(of: .wind, param: "velocity", from: 1, to: 2, low: 2, high: 12)])
     }
 
+    /// The world's shape as numbers (R13, R15): each follows into the baked theme by its name, and `kpKnown` is a
+    /// condition a layer may ask.
+    @Test func aSourceFollowsEachNewNumberAndAsksKpKnown() throws {
+        let names = [
+            "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude",
+            "starsLongitude", "season", "placeLatitude", "placeLongitude", "kp", "mercuryLatitude", "mercuryLongitude",
+            "venusLatitude", "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude",
+            "saturnLatitude", "saturnLongitude",
+        ]
+        let layers = names.map { name in
+            #"g.parts("\#(name.lowercased())-p", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white})).follows({what: "pick", of: "\#(name)", line: [[0, 0], [1, 3]]});"#
+        }
+        let body = """
+            \(Self.things)
+              \(layers.joined(separator: "\n  "))
+              g.still("aurora-watch", (f) => f.put(3, 3, {mark: "dot", ink: white})).when("kpKnown", "in:kp:4:9");
+            """
+        let folder = try GlyphToneBakeTests.folder(body, canvas: Self.canvas)
+        let theme: GlyphTheme
+        do {
+            theme = try GlyphBake.theme(folder: folder.url)
+        } catch {
+            Issue.record("refused: \(Bake.messages(for: error, budget: .glyphs).joined(separator: "\n"))")
+            return
+        }
+        for name in names {
+            let number = try #require(GlyphNumber(rawValue: name), "\(name)")
+            #expect(try GlyphToneBakeTests.layer(name.lowercased() + "-p", in: theme).follows == [
+                GlyphLayerFollow(what: .pick, follow: GlyphFollow(of: .number(number), line: Self.line([(0, 0), (1, 3)]))),
+            ], "\(name)")
+        }
+        #expect(try GlyphToneBakeTests.layer("aurora-watch", in: theme).when == ["kpKnown", "in:kp:4:9"])
+    }
+
+    /// A number the engine does not have is refused by its own name, and the refusal lists those it has, the world's
+    /// shape among them.
+    @Test func aNumberTheEngineLacksIsRefusedByItsName() throws {
+        let line = try Self.refusal(
+            #"g.parts("s", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white})).follows({what: "pick", of: "nowhereLatitude", line: [[0, 0], [1, 3]]});"#)
+        #expect(line.contains("nowhereLatitude"), "\(line)")
+        for known in ["sunLatitude", "starsLongitude", "season", "kp", "issLatitude", "tiangongLongitude"] {
+            #expect(line.contains(known), "\(known): \(line)")
+        }
+    }
+
     static let still = #"g.still("s", (f) => f.put(0, 0, {mark: "dot", ink: white}))"#
     static let parts = #"g.parts("s", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white}))"#
     static let dots = #"g.cloud("s", {camera, sizeAt: 10}, (c) => c.point(0, 0, 0, {ink: white, size: 1}))"#

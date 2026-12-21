@@ -94,6 +94,22 @@ public enum Meteors {
         return sum * nightness * (1 - 0.7 * moonlight) * (1 - cover) * sky
     }
 
+    /// Sporadic meteors an hour, which fall whatever the showers do (R17).
+    public static let sporadic = 6.0
+
+    /// Meteors an hour seen from above (R17): each shower's ZHR thinned by the sun's distance from its maximum alone,
+    /// summed with the sporadic floor, and then thinned by the share of the sky the theme sees. From space neither the
+    /// night, the moon, the cloud nor the radiant's height at the place thins them.
+    public static func rateBelow(at date: Date, sky: Double) -> Double {
+        let longitude = Astro.sunLongitudeJ2000(at: date)
+        var sum = sporadic
+        for shower in showers {
+            let share = pow(10, -slope * abs(signed(longitude - shower.longitude)))
+            if share >= least { sum += shower.zhr * share }
+        }
+        return sum * sky
+    }
+
     /// The latest moment within the last `seconds` before `date` (not after it)
     /// that holds a meteor, or nil. A slot holds one when its hash is under the
     /// chance the rate (an hour, asked at the slot's start) gives a slot, at a

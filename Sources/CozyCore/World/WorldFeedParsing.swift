@@ -6,7 +6,8 @@ import Foundation
 /// and gives nil for anything it cannot use; none of them throws.
 public enum WorldFeedParsing {
     public static let weatherInterval: TimeInterval = 15 * 60
-    public static let issInterval: TimeInterval = 86_400
+    /// How long a satellite's elements are kept before they are asked for again.
+    public static let satelliteInterval: TimeInterval = 86_400
 
     /// The place is rounded to 0.01° before it is put in any URL, so the
     /// request says no more than a town.
@@ -20,7 +21,11 @@ public enum WorldFeedParsing {
     }
 
     public static let kpURL = URL(string: "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json")!
-    public static let issURL = URL(string: "https://celestrak.org/NORAD/elements/gp.php?CATNR=25544&FORMAT=json")!
+
+    /// CelesTrak's elements for one satellite: the request names its catalog number and nothing else.
+    public static func satelliteURL(_ satellite: Satellite) -> URL {
+        URL(string: "https://celestrak.org/NORAD/elements/gp.php?CATNR=\(satellite.catalog)&FORMAT=json")!
+    }
 
     public static func geocodeURL(city: String) -> URL {
         var components = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
@@ -58,8 +63,11 @@ public enum WorldFeedParsing {
         min(9, max(0, kp))
     }
 
-    public static func iss(from data: Data) -> OrbitElements? {
+    /// The satellite's elements from CelesTrak's OMM answer: nil unless the answer says it is that satellite's (its
+    /// `NORAD_CAT_ID`) and the elements are within what an orbit can be.
+    public static func elements(from data: Data, for satellite: Satellite) -> OrbitElements? {
         guard let first = (object(data) as? [Any])?.first as? [String: Any],
+            number(first["NORAD_CAT_ID"]) == Double(satellite.catalog),
             let epochText = first["EPOCH"] as? String, let epoch = epoch(epochText),
             let meanMotion = number(first["MEAN_MOTION"]),
             let eccentricity = number(first["ECCENTRICITY"]),
@@ -69,9 +77,10 @@ public enum WorldFeedParsing {
             let anomaly = number(first["MEAN_ANOMALY"]),
             let dot = number(first["MEAN_MOTION_DOT"])
         else { return nil }
-        return OrbitElements(
+        let elements = OrbitElements(
             epoch: epoch, meanMotion: meanMotion, eccentricity: eccentricity, inclination: inclination,
             raOfAscNode: node, argOfPericenter: pericenter, meanAnomaly: anomaly, meanMotionDot: dot)
+        return elements.plausible ? elements : nil
     }
 
     /// The first geocoding hit. The name comes from the network and goes into
@@ -156,9 +165,52 @@ public struct WorldCache: Equatable, Codable {
     public var kp: Double?
     public var iss: OrbitElements?
     public var issFetchedAt: Date?
+    public var hubble: OrbitElements?
+    public var hubbleFetchedAt: Date?
+    public var tiangong: OrbitElements?
+    public var tiangongFetchedAt: Date?
     public var lastRainAt: Date?
 
     public init() {}
+
+    // Each satellite keeps a key of its own, the station's as an older launch wrote it, so an older cache reads with
+    // the station and without the two others.
+
+    /// The satellite's last elements kept.
+    public func elements(for satellite: Satellite) -> OrbitElements? {
+        switch satellite {
+        case .iss: iss
+        case .hubble: hubble
+        case .tiangong: tiangong
+        }
+    }
+
+    /// When the satellite's last elements were fetched.
+    public func fetchedAt(_ satellite: Satellite) -> Date? {
+        switch satellite {
+        case .iss: issFetchedAt
+        case .hubble: hubbleFetchedAt
+        case .tiangong: tiangongFetchedAt
+        }
+    }
+
+    /// Keeps the satellite's elements, fetched at `date`.
+    public mutating func store(_ elements: OrbitElements, for satellite: Satellite, at date: Date) {
+        switch satellite {
+        case .iss: (iss, issFetchedAt) = (elements, date)
+        case .hubble: (hubble, hubbleFetchedAt) = (elements, date)
+        case .tiangong: (tiangong, tiangongFetchedAt) = (elements, date)
+        }
+    }
+
+    /// The satellites to ask for at `date`: each without elements, and each whose elements were fetched
+    /// `WorldFeedParsing.satelliteInterval` or longer ago.
+    public func satellitesDue(at date: Date) -> [Satellite] {
+        Satellite.allCases.filter { satellite in
+            guard elements(for: satellite) != nil, let at = fetchedAt(satellite) else { return true }
+            return date.timeIntervalSince(at) >= WorldFeedParsing.satelliteInterval
+        }
+    }
 
     /// Notes when it last rained, for the rainbow after.
     public mutating func store(weather: Weather, at date: Date) {
@@ -174,8 +226,30 @@ public struct WorldCache: Equatable, Codable {
         inputs.weather = weather?.held()
         inputs.weatherAt = weatherAt
         inputs.kp = kp.map(WorldFeedParsing.heldKp)
-        inputs.iss = iss
+        for satellite in Satellite.allCases {
+            if let elements = elements(for: satellite) { inputs.satellites[satellite] = elements }
+        }
         inputs.lastRainAt = lastRainAt
         return inputs
+    }
+}
+
+/// Each satellite's elements asked for once a day.
+public enum SatelliteFetch {
+    /// Asks for each satellite the cache says is due (`WorldCache.satellitesDue`) and gives what each answer is, read
+    /// by `WorldFeedParsing.elements(from:for:)`, or nil, on the fetch's own thread. Returns the satellites asked for.
+    @discardableResult
+    public static func fetchDue(
+        _ cache: WorldCache, at date: Date, net: WorldFetch,
+        url: @escaping @Sendable (Satellite) -> URL = { WorldFeedParsing.satelliteURL($0) },
+        done: @escaping @Sendable (Satellite, OrbitElements?) -> Void
+    ) -> [Satellite] {
+        let due = cache.satellitesDue(at: date)
+        for satellite in due {
+            net.get(url(satellite)) { data in
+                done(satellite, data.flatMap { WorldFeedParsing.elements(from: $0, for: satellite) })
+            }
+        }
+        return due
     }
 }

@@ -180,6 +180,110 @@ import Testing
         #expect(line.contains("grove"), "\(line)")
         #expect(line.contains(said), "\(line)")
     }
+    // MARK: A pivot, a rider and an angle's follow
+
+    static let grove = #"g.cloud("grove", {camera, sizeAt: 12,"#
+    static let drift = #"g.cloud("drift", {camera, sizeAt: 12}"#
+    static let driftEnds = #"}).when("asking");"#
+
+    /// The fixture's grove given a pivot over its turn's and a light whose elevation follows, and its drift riding it
+    /// about the same pivot, turned and tilted by follows of its own.
+    static let riding: [(String, String)] = [
+        (grove, #"const grove = g.cloud("grove", {camera, sizeAt: 12, pivot: [0, 5, 0],"#),
+        (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "lightElevation", of: "waited", line: [[0, -10], [40, 60]], inertia: 2});"#),
+        (drift, #"g.cloud("drift", {camera, sizeAt: 12, pivot: [0, 5, 0], rides: grove}"#),
+        (driftEnds, #"}).when("asking").follows({what: "turn", of: "waited", line: [[0, 0], [40, 360]]}).follows({what: "tilt", of: "waited", line: [[0, 0], [40, 20]]});"#),
+    ]
+
+    /// The theme the file of the fixture with `edits` reads to, or nil, with an issue, when the bake refuses it.
+    static func baked(_ edits: [(String, String)]) throws -> (theme: GlyphTheme, file: Data)? {
+        let folder = try GlyphCheckTests.edited(edits, fixture: "cloud")
+        do {
+            let report = try GlyphBake.bake(folder: folder.url)
+            let file = try Data(contentsOf: URL(fileURLWithPath: report.outputPath))
+            return (try GlyphFile.read(file), file)
+        } catch {
+            Issue.record("the bake refused: \(Bake.messages(for: error, budget: .glyphs).joined(separator: "\n"))")
+            return nil
+        }
+    }
+
+    @Test func aSourceWritesAPivotARiderAndAnAngleFollow() throws {
+        let baked = try Self.baked(Self.riding)
+        let theme = try #require(baked?.theme)
+        let grove = try Self.layer("grove", in: theme), drift = try Self.layer("drift", in: theme)
+        #expect(grove.cloud?.pivot == [0, 5, 0] && grove.cloud?.rides == nil)
+        #expect(drift.cloud?.pivot == [0, 5, 0] && drift.cloud?.rides == "grove")
+        #expect(grove.follows == [GlyphLayerFollow(what: .lightElevation, follow: GlyphFollow(
+            of: .number(.waited), line: [.init(at: 0, value: -10), .init(at: 40, value: 60)], inertia: 2))])
+        #expect(drift.follows == [
+            GlyphLayerFollow(what: .turn, follow: GlyphFollow(
+                of: .number(.waited), line: [.init(at: 0, value: 0), .init(at: 40, value: 360)])),
+            GlyphLayerFollow(what: .tilt, follow: GlyphFollow(
+                of: .number(.waited), line: [.init(at: 0, value: 0), .init(at: 40, value: 20)])),
+        ])
+        // The fixture as it was writes neither key.
+        let plain = try #require(try Self.baked([])?.theme)
+        #expect(try Self.layer("drift", in: plain).cloud?.rides == nil)
+        #expect(try Self.layer("grove", in: plain).cloud?.pivot == nil)
+    }
+
+    /// Each of the reader's refusals of a pivot, a rider or an angle's follow, made in the source: the line the bake
+    /// says, which begins with the call that made it.
+    static let refused: [(edits: [(String, String)], call: String, says: String)] = {
+        let named = (grove, #"const grove = g.cloud("grove", {camera, sizeAt: 12,"#)
+        func driftFollows(_ follow: String) -> (String, String) { (driftEnds, #"}).when("asking").follows("# + follow + ");") }
+        let turn = #"{what: "turn", of: "waited", line: [[0, 0], [40, 90]]}"#
+        return [
+            // An angle's follow on a layer of cells.
+            ([(#"}).when("urgent");"#, #"}).when("urgent").follows("# + turn + ");")], #"still "hot".follows"#, "turn"),
+            // An inertia on a turn and on a tilt.
+            (riding.dropLast() + [driftFollows(#"{what: "turn", of: "waited", line: [[0, 0], [40, 90]], inertia: 2}"#)],
+             #"cloud "drift".follows"#, "inertia"),
+            (riding.dropLast() + [driftFollows(#"{what: "tilt", of: "waited", line: [[0, 0], [40, 90]], inertia: 2}"#)],
+             #"cloud "drift".follows"#, "inertia"),
+            // A turn follow beside the camera's turn, on a cloud that rides nothing.
+            ([driftFollows(turn)], #"cloud "drift".follows"#, "turn"),
+            // Riding what is no cloud's handle.
+            ([(drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: "grove"}"#)], #"g.cloud("drift")"#, "rides"),
+            // Riding a rider.
+            ([named, (drift, #"const drift = g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#),
+              ("return g.doc();", #"g.cloud("star", {camera, sizeAt: 12, rides: drift}, (c) => { c.point(0, 0, 0, {ink: leaf, size: 0.5}); });"#
+                + "\n  return g.doc();")],
+             #"g.cloud("star")"#, "rides"),
+            // Riding a tilted cloud.
+            ([named, (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "tilt", of: "waited", line: [[0, 0], [40, 20]]});"#),
+              (drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "tilt"),
+            // Riding a cloud that does not turn: the camera sways.
+            ([(camera, "motion: {sway: {degrees: 4, period: 12}}"), named, (drift, #"g.cloud("drift", {camera, sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "turn"),
+            // A rider of another camera, and of another pivot.
+            ([named, (drift, #"g.cloud("drift", {camera: g.camera({eye: [0, 2, -11], look: [0, 2, 0], fov: 40, centre: [60, 60], "#
+                + #"motion: {turn: {period: 30}}}), sizeAt: 12, rides: grove}"#)],
+             #"g.cloud("drift")"#, "camera"),
+            ([named, (drift, #"g.cloud("drift", {camera, sizeAt: 12, pivot: [0, 1, 0], rides: grove}"#)], #"g.cloud("drift")"#, "pivot"),
+            // The light's elevation on a cloud without a light, and on one whose light stands straight up.
+            ([driftFollows(#"{what: "lightElevation", of: "waited", line: [[0, 0], [40, 90]]}"#)], #"cloud "drift".follows"#, "light"),
+            ([("light: [1, 2, -1]", "light: [0, 2, 0]"),
+              (emits, #"}).emits({strength: 1, reach: "near"}).follows({what: "lightElevation", of: "waited", line: [[0, 0], [40, 90]]});"#)],
+             #"cloud "grove".follows"#, "light"),
+            // A pivot beside the turn's other pivot, and one past the reach.
+            ([(grove, #"g.cloud("grove", {camera, sizeAt: 12, pivot: [1, 0, 0],"#)], #"g.cloud("grove")"#, "pivot"),
+            ([(grove, #"g.cloud("grove", {camera, sizeAt: 12, pivot: [0, 600, 0],"#)], #"g.cloud("grove")"#, "pivot"),
+        ]
+    }()
+
+    @Test func theBuilderRefusesWhatTheReaderRefuses() throws {
+        for (k, refusal) in Self.refused.enumerated() {
+            let line = try Self.refusal(refusal.edits)
+            var said = Substring(line)
+            for word in ["bake: ", "Error: "] where said.hasPrefix(word) { said = said.dropFirst(word.count) }
+            #expect(said.hasPrefix(refusal.call), "refusal \(k): \(line)")
+            #expect(said.contains(refusal.says), "refusal \(k): \(line)")
+        }
+    }
+
     // MARK: The check and the studio
 
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aCloudThemePassesItsCheck() throws {
@@ -375,5 +479,112 @@ import Testing
         } catch BakeError.script(.exception(let line)) {
             #expect(line.contains(says), "\(line)")
         }
+    }
+
+    // MARK: Where a cloud's point lands
+
+    /// The canvas of `GlyphToneCloudTests` in the source's words: 240 × 600 pt of 2 pt cells in tone 2, so a tone cell
+    /// is a point, and its camera at (0, 0, −10) looking at the origin, whose focal length is 300 pt and which lands
+    /// at (120, 300) pt.
+    static let poseCanvas = #"{columns: 120, rows: 300, anchor: "top", cell: [2, 2], tone: 2}"#
+    static let poseCamera = "g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 90, centre: [120, 300]})"
+
+    /// What `g.project` gives for `call`'s arguments after the camera, run on that canvas in the sandbox.
+    static func projected(_ call: String) throws -> [String: Double] {
+        let source = """
+            function make() {
+              const g = cozy.glyphs({name: "t", title: "T", author: "cozydev", version: "1.0.0", license: "MIT",
+                canvas: \(poseCanvas)});
+              const camera = \(poseCamera);
+              return g.project(camera, \(call));
+            }
+            """
+        let scripts = try #require(Bake.library) + [(name: "t.js", source: source)]
+        let out = try JSSandbox(budget: JSBudget()).run(scripts: scripts, call: "make", argument: "{}").json
+        return try #require(try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Double], "\(out)")
+    }
+
+    /// Task 3's point a quarter tilt lifts over the origin, a third of a tone cell right of the middle: tilted 30 and
+    /// turned 90 it stands at (1.7465, 1.0083, 0.0167), 10.0167 along the view.
+    static let lifted = "[1 / 60, 0, -(2 + 1 / 60)]"
+
+    @Test func aProjectedPointIsWhereTheEngineDrawsItInNumbers() throws {
+        let p = try Self.projected("\(Self.lifted), {tilt: 30, turn: 90}")
+        #expect(abs((p["x"] ?? .nan) - 172.307) < 0.01, "\(p)")
+        #expect(abs((p["y"] ?? .nan) - 269.800) < 0.01, "\(p)")
+        #expect(abs((p["depth"] ?? .nan) - 10.0167) < 0.001, "\(p)")
+    }
+
+    @Test func aPointBehindTheEyeHasNoPlace() throws {
+        let p = try Self.projected("[0, 0, -12]")
+        #expect((p["depth"] ?? .nan) <= 0, "\(p)")
+        #expect(p["x"] == nil && p["y"] == nil, "\(p)")
+    }
+
+    @Test func aPivotOfItsOwnMovesTheProjection() throws {
+        // Task 3's swung point: (1.1875, −1.1875, −300), 290 behind the eye, tilted a half turn about (0, 0, 200)
+        // stands at (1.1875, 1.1875, 700), 710 from the eye.
+        let p = try Self.projected("[1.1875, -1.1875, -300], {tilt: 180, pivot: [0, 0, 200]}")
+        #expect(abs((p["x"] ?? .nan) - 120.5) < 0.01, "\(p)")
+        #expect(abs((p["y"] ?? .nan) - 299.5) < 0.01, "\(p)")
+        #expect((p["depth"] ?? .nan) > 0, "\(p)")
+    }
+
+    /// A tone theme on that canvas whose tone still lays a cell where `g.project` puts the lifted point, turned 90 and
+    /// tilted 30, when `mark`; and whose cloud in tone holds that point, turned by `moonBearing` and tilted by
+    /// `moonElevation` through the numbers themselves, when `cloud`.
+    static func posedFolder(mark: Bool, cloud: Bool) throws -> ThemeFolder {
+        let line = "line: [[-180, -180], [180, 180]]"
+        let source = """
+            function generate() {
+              const g = cozy.glyphs({name: "t", title: "T", author: "cozydev", version: "1.0.0", license: "MIT",
+                canvas: \(poseCanvas)});
+              g.rim([[-6, 0], [15, 0.9]]);
+              g.stops([{elevation: -10, side: "both", light: "#5a6480"}, {elevation: 10, side: "both", light: "#ffffff"}]);
+              g.ink("#000000");
+              const white = g.ink("#ffffff");
+              const red = g.ink("#ff0000");
+              const lit = g.surface({ramp: [0, red, white]});
+              const camera = \(poseCamera);
+              const p = g.project(camera, \(lifted), {tilt: 30, turn: 90});
+              \(mark ? "" : "//") g.toneStill("mark", {}, (f) => f.tone(Math.floor(p.x / g.toneGrid.cell.width), Math.floor(p.y / g.toneGrid.cell.height), {surface: lit, tone: 1}));
+              \(cloud ? "" : "//") g.cloud("lifted", {camera, sizeAt: 10, fog: [1024, 1024], tone: lit}, (c) => c.point(\(lifted.dropFirst().dropLast()), {})).follows({what: "turn", of: "moonBearing", \(line)}).follows({what: "tilt", of: "moonElevation", \(line)});
+              g.still("ask", (f) => f.put(0, 0, {mark: "dot", ink: white})).when("asking");
+              g.still("hot", (f) => f.put(1, 0, {mark: "dot", ink: white})).when("urgent");
+              return g.doc();
+            }
+            """
+        return try ThemeFolder(
+            manifest: #"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#, files: ["t.js": source])
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aProjectedPointIsWhereTheEngineDrawsIt() throws {
+        let renderer = try SceneRenderer.make()
+        var signals = SceneSignals()
+        signals.numbers["moonBearing"] = 90
+        signals.numbers["moonElevation"] = 30
+        func render(mark: Bool, cloud: Bool) throws -> RGBAImage {
+            let folder = try Self.posedFolder(mark: mark, cloud: cloud)
+            let theme = try GlyphBake.theme(folder: folder.url)
+            let frame = SceneFrame(
+                width: 960, height: 600, time: 0, date: Date(timeIntervalSince1970: 1_798_000_000), still: false,
+                light: false, view: 1, signals: signals, textRight: 720)
+            return try OffscreenRender.render(
+                glyphs: GlyphScene(theme: theme, world: { WorldInputs() }), frame: frame, scale: 2, renderer: renderer)
+        }
+        /// The tone cells, as [column, row], whose 2 × 2 pixels on the canvas at the window's right differ from bare's.
+        func cells(_ image: RGBAImage, over bare: RGBAImage) -> Set<[Int]> {
+            var found = Set<[Int]>()
+            for y in 0..<image.height {
+                for x in 1440..<image.width {
+                    let i = (y * image.width + x) * 4
+                    if image.pixels[i..<i + 4] != bare.pixels[i..<i + 4] { found.insert([(x - 1440) / 2, y / 2]) }
+                }
+            }
+            return found
+        }
+        let bare = try render(mark: false, cloud: false)
+        #expect(cells(try render(mark: false, cloud: true), over: bare) == [[172, 269]])
+        #expect(cells(try render(mark: true, cloud: false), over: bare) == [[172, 269]])
     }
 }
