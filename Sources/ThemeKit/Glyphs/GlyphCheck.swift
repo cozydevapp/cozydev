@@ -244,7 +244,7 @@ public enum GlyphCheck {
         if wanted.contains(GlyphMoments.rule) {
             let ran = try moments(
                 folder: folder, themes: made.compactMapValues(\.first), declared: declared, file: momentsFile,
-                momentNames: momentNames)
+                momentNames: momentNames, view: view)
             findings += ran.findings
             passedMoments = ran.passed
         }
@@ -365,10 +365,12 @@ public enum GlyphCheck {
     /// read is one fail. A theme with no moments has none. `file` is a
     /// moments file in place of the folder's own, `momentNames` the moments of it that run. A moment's form is found
     /// among the forms the source `declared` (those of `themes` when nil), and a moment drawn in a declared form
-    /// `themes` lacks, which a check of fewer forms did not bake, is passed over and counted in `passed`.
+    /// `themes` lacks, which a check of fewer forms did not bake, is passed over and counted in `passed`. With
+    /// `view` `.terminal` a moment that names neither a size nor a form runs in the terminal's 960 × 600 window, as
+    /// check ran it before the panel, so the old way judges the same moments it did.
     static func moments(
         folder: URL, themes: [GlyphForm: GlyphTheme], declared: [GlyphForm]? = nil, file: URL? = nil,
-        momentNames: [String]? = nil
+        momentNames: [String]? = nil, view: CheckView = .shown
     ) throws -> (findings: [Finding], passed: Int) {
         var own: [Moment]
         if let file, !FileManager.default.fileExists(atPath: file.path) {
@@ -380,6 +382,13 @@ public enum GlyphCheck {
             return ([Finding(rule: GlyphMoments.rule, severity: .fail, detail: error.message)], 0)
         }
         if let momentNames { own = try chosen(own, momentNames, file: file) }
+        if view == .terminal {
+            own = own.map { moment in
+                var moment = moment
+                if moment.sizes == nil, moment.form == nil { moment.sizes = ["960x600"] }
+                return moment
+            }
+        }
         let has = declared ?? GlyphForm.allCases.filter { themes[$0] != nil }
         var passed = 0
         let findings = try own.flatMap { moment -> [Finding] in
