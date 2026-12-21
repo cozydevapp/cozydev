@@ -54,7 +54,8 @@ public enum Usage {
             """),
         (name: "app", lines: """
                    cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size 960x600] [--saving full|saver]
-                          [--densities <list>|all] [--surface "<the remote's words after surface>"] [--json]
+                          [--densities <list>|all] [--surface "<the remote's words after surface>"]
+                          [--at <2026-10-24T13:00:00Z>] [--lapse <n>] [--satellites] [--json]
                                         the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
                                         run again, it reloads the scene in the running app; a glyph theme is baked in
                                         density 1 and the one --size shows, and in those --densities names too; with
@@ -62,6 +63,9 @@ public enum Usage {
                                         those words once it answers, and the bake is for the density that surface draws;
                                         stage on the surface the app was started for: after remote surface …, run app
                                         start --surface again
+                                        --at pins the scene's day, --lapse runs it on at n of the world's seconds a
+                                        wall second, --satellites gives it the studio's satellites (orbits of
+                                        2026-10-24); each is read when the app starts, kept in its record and said
                    cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
                                         the app on the bundle's own themes, its theme menu on and no doc named; --cut
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind

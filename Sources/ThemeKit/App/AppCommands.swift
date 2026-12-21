@@ -30,20 +30,32 @@ public enum AppCommands {
     /// the state folder and an offline world; `scene` names the doc it shows (COZYDEV_THEME), and nil leaves the app
     /// on the bundle's own themes with its theme menu on; `cut` turns a theme switch's dip into a cut. `at` pins the
     /// scene's day (COZYDEV_SCENE_DATE, ISO 8601) and `lapse` runs it on at that many of the world's seconds a wall
-    /// second (COZYDEV_SCENE_LAPSE), from `at`, else from `now`.
+    /// second (COZYDEV_SCENE_LAPSE), from `at`, else from `now`. `satellites` lays the studio's three satellites over
+    /// the offline world (COZYDEV_SCENE_SATELLITES).
     static func environment(
-        state: String, scene: String?, cut: Bool, at: String? = nil, lapse: Double? = nil, now: Date = Date(),
-        base: [String: String] = ProcessInfo.processInfo.environment
+        state: String, scene: String?, cut: Bool, at: String? = nil, lapse: Double? = nil, satellites: Bool = false,
+        now: Date = Date(), base: [String: String] = ProcessInfo.processInfo.environment
     ) -> [String: String] {
         var set = ["COZYDEV_DEV": "1", "COZYDEV_STATE_DIR": state, "COZYDEV_WORLD": "offline"]
         if let scene { set["COZYDEV_THEME"] = scene }
         if cut { set["COZYDEV_THEME_FADE"] = "0" }
         if let at { set["COZYDEV_SCENE_DATE"] = at }
+        if satellites { set["COZYDEV_SCENE_SATELLITES"] = "1" }
         if let lapse {
             set["COZYDEV_SCENE_DATE"] = at ?? ISO8601DateFormatter().string(from: now)
             set["COZYDEV_SCENE_LAPSE"] = Moments.plain(lapse)
         }
         return AppLaunch.environment(base: base, set: set)
+    }
+
+    /// The start's line for the clock and the sky it was given: its pinned day, its lapse and the studio's
+    /// satellites; nil for an app on the wall clock without them.
+    static func clockLine(name: String, record: AppRecord) -> String? {
+        var said: [String] = []
+        if let at = record.at { said.append("its day pinned at \(at)") }
+        if let lapse = record.lapse { said.append("lapse \(Moments.plain(lapse))") }
+        if record.satellites == true { said.append("the studio's satellites (orbits of 2026-10-24, shown within three days of it)") }
+        return said.isEmpty ? nil : "app \(name): " + said.joined(separator: ", ")
     }
 
     /// SIGTERM, up to 5 s of waiting, then SIGKILL. Only ever sent to a pid that is still the record's binary.
@@ -71,11 +83,13 @@ public enum AppCommands {
     /// words after `surface` (`window corner`, `panel pid:<n>`), the app is sent them once it answers, and a glyph
     /// theme is baked for the density that surface draws in place of the window's. `at` (ISO 8601) pins the scene's
     /// day and `lapse` runs it on at that many of the world's seconds a wall second, from `at` or from the start; an
-    /// app given either is always started anew, as its clock is read only at its launch.
+    /// app given either is always started anew, as its clock is read only at its launch. `satellites` gives the app the
+    /// studio's satellites, also read only at its launch. The record keeps the day, the lapse and the satellites, and
+    /// the start's line says them.
     public static func start(
         theme: URL?, name: String, values: [String: String], size: (Int, Int), saving: String, home: ToolHome,
         cut: Bool = false, root: URL = AppFolder.root, densities: [Double]? = [], surface: String? = nil,
-        at: String? = nil, lapse: Double? = nil
+        at: String? = nil, lapse: Double? = nil, satellites: Bool = false
     ) throws -> StudioOutput {
         guard ["full", "saver"].contains(saving) else { throw StudioError("app start: --saving is full or saver") }
         if let at, ISO8601DateFormatter().date(from: at) == nil {
@@ -145,7 +159,7 @@ public enum AppCommands {
         // A bundled app watches no doc, so the reload below would wait for a digest it never shows: an app of the
         // other kind is started anew instead.
         let sameKind = (previous?.bundled == true) == (themeFolder == nil) && !glyphs && !showedGlyphs
-        let clocked = at != nil || lapse != nil
+        let clocked = at != nil || lapse != nil || satellites
 
         if let previous, running, !stale, sameKind, !clocked {
             guard let themeFolder else {
@@ -198,7 +212,7 @@ public enum AppCommands {
             } else if !sameKind {
                 lines.append("app \(name): stopped, it ran \(previous.bundled == true ? "the bundle's themes" : "a theme folder")")
             } else if clocked {
-                lines.append("app \(name): stopped, since its pinned day and lapse are read only when the app starts")
+                lines.append("app \(name): stopped, since its pinned day, lapse and satellites are read only when the app starts")
             }
         }
 
@@ -212,8 +226,11 @@ public enum AppCommands {
         // tool in a bundle, the running executable in a checkout.
         let player = home.toolProgram
             ?? (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])).standardizedFileURL
+        // A lapse without a day runs on from this start, which the record keeps as the day it was pinned to.
+        let pinned = at ?? lapse.map { _ in ISO8601DateFormatter().string(from: Date()) }
         let environment = environment(
-            state: state, scene: themeFolder == nil ? nil : sceneFile.path, cut: cut, at: at, lapse: lapse)
+            state: state, scene: themeFolder == nil ? nil : sceneFile.path, cut: cut, at: pinned, lapse: lapse,
+            satellites: satellites)
         try? FileManager.default.removeItem(atPath: folder.socket)
         let pid = try AppLaunch.launch(
             binary: binary, state: folder.url, environment: environment, tabProgram: [player.path, "player", folder.url.path], saving: saving, size: size)
@@ -223,18 +240,18 @@ public enum AppCommands {
             kill(pid, SIGKILL)
             throw error
         }
-        try write(
-            AppRecord(
-                pid: pid, binary: binary.path, checkout: home.path, theme: themeFolder?.lastPathComponent ?? "",
-                values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil,
-                sources: sources),
-            to: folder)
+        let record = AppRecord(
+            pid: pid, binary: binary.path, checkout: home.path, theme: themeFolder?.lastPathComponent ?? "",
+            values: values, digest: sceneDigest, started: Date(), bundled: themeFolder == nil ? true : nil,
+            sources: sources, at: pinned, lapse: lapse, satellites: satellites ? true : nil)
+        try write(record, to: folder)
         // The glyph file goes once an app showing a doc or the bundle's themes has started in its place, so the start
         // after this one finds an app of the same kind again.
         if !glyphs, showedGlyphs { try? FileManager.default.removeItem(at: glyphScene) }
         lines.append(
             "app \(name): pid \(pid), socket \(folder.socket), folder \(folder.url.path), "
                 + (themeFolder == nil ? "on the bundle's themes, list \(sceneDigest)" : "scene \(sceneDigest)"))
+        if let clock = clockLine(name: name, record: record) { lines.append(clock) }
         if glyphs {
             lines.append("app \(name): a glyph theme is read once, when the app starts: a new bake is seen by app start again")
         }

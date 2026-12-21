@@ -82,6 +82,36 @@ import Testing
         #expect(folder["COZYDEV_THEME"] == "/s/scene.json")
     }
 
+    /// `app start --satellites` gives the app the studio's three satellites, which the caller's own environment never
+    /// does, as every COZYDEV_ variable of the caller's is stripped.
+    @Test func theSatellitesReachTheAppThroughStart() throws {
+        let base = ["PATH": "/bin", "COZYDEV_SCENE_SATELLITES": "1"]
+        let with = AppCommands.environment(state: "/s", scene: "/s/theme.scene.bin", cut: false, satellites: true, base: base)
+        #expect(with["COZYDEV_SCENE_SATELLITES"] == "1")
+        let without = AppCommands.environment(state: "/s", scene: "/s/theme.scene.bin", cut: false, base: base)
+        #expect(without["COZYDEV_SCENE_SATELLITES"] == nil)
+    }
+
+    /// The pinned day, lapse and satellites an app was started with are kept in its record, so what it shows can be
+    /// read back after the start, and the start's line says them; a record from before they were kept reads as none.
+    @Test func aStartKeepsItsPinnedClockInTheRecord() throws {
+        let folder = try AppFolder(name: "fp5", root: tempRoot())
+        let record = AppRecord(
+            pid: 1, binary: "/b", checkout: "/c", theme: "globe", values: [:], digest: "d", started: Date(),
+            at: "2026-12-21T13:00", lapse: 4320, satellites: true)
+        try AppCommands.write(record, to: folder)
+        let read = try #require(AppCommands.read(folder))
+        #expect(read.at == "2026-12-21T13:00" && read.lapse == 4320 && read.satellites == true, "\(read)")
+        let line = AppCommands.clockLine(name: "fp5", record: read) ?? ""
+        #expect(line.contains("2026-12-21T13:00") && line.contains("4320") && line.contains("satellites"), "\(line)")
+
+        let old = #"{"pid": 1, "binary": "/b", "checkout": "/c", "theme": "globe", "values": {}, "digest": "d", "started": "2026-12-01T00:00:00Z"}"#
+        try Data(old.utf8).write(to: folder.record)
+        let oldRead = try #require(AppCommands.read(folder))
+        #expect(oldRead.at == nil && oldRead.lapse == nil && oldRead.satellites == nil)
+        #expect(AppCommands.clockLine(name: "fp5", record: oldRead) == nil)
+    }
+
     /// Every theme the bundle ships is copied in by scripts/bundle.sh, so a newer list or a newer scene file on it
     /// means the bundle shows an old theme; a theme that is not on the list does not count.
     @Test func aBundleIsStaleWhenAnyBundledThemeIsNewer() throws {
