@@ -30,8 +30,12 @@ public struct SceneStats {
     private var lastLook: TimeInterval?
     private var widestGap: TimeInterval = 0
 
+    /// The seconds between two moving ticks the link is set to, nil while it is paused with no layer to move (`pace`);
+    /// 0, held to `restingGap` alone, until the view says.
+    private var period: TimeInterval? = 0
+
     /// The longest a moving second may go without a tick, at its start, between two or at its end, and still be
-    /// told as resting.
+    /// told as resting, at a link of four ticks a second or more; a slower link is given one and a half of its periods.
     public static let restingGap: TimeInterval = 0.25
 
     public init(window: Int) {
@@ -63,6 +67,10 @@ public struct SceneStats {
         gpuMaxMs = max(gpuMaxMs, gpuMs)
     }
 
+    /// The pace the view's link moves at: `period` seconds between ticks, or nil while it is paused because no layer
+    /// moves, when the one look at the change is all there is and is not held to cover the second. Kept across seconds.
+    public mutating func pace(_ period: TimeInterval?) { self.period = period }
+
     /// A moving tick at t, in the seconds `close` is given, whether or not it had a layer due.
     public mutating func looked(at t: TimeInterval) {
         widestGap = max(widestGap, t - (lastLook ?? opened ?? t))
@@ -87,10 +95,12 @@ public struct SceneStats {
     /// The JSON line for the second that ended at t, and a fresh second. A moving second is told as `resting` only
     /// when it is proven: it drew no frame, every tick that looked at its due layers found their revisions as they
     /// stood (a tick turned away while a frame was in the air counts as changed), and its moving ticks cover the
-    /// second with no gap over `restingGap`. A second with no such tick, with one that changed, or with a stall
+    /// second with no gap over `restingGap` or one and a half of the link's periods (a paused link's one look stands). A second with no such tick, with one that changed, or with a stall
     /// keeps the motion given, so a starved scene is never told as resting.
     public mutating func close(at t: TimeInterval, motion given: String, level: String) -> String {
-        let covered = lastLook.map { widestGap <= Self.restingGap && t - $0 <= Self.restingGap } ?? false
+        let gap = max(Self.restingGap, (period ?? 0) * 1.5)
+        let paused = period == nil && lastLook != nil
+        let covered = paused || (lastLook.map { widestGap <= gap && t - $0 <= gap } ?? false)
         let proven = frames == 0 && restedTicks > 0 && changedTicks == 0 && covered
         let motion = proven && given.hasPrefix("moving") ? "resting" : given
         // Sorted with the carried time, so a late present never gives a negative interval.

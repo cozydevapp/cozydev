@@ -581,9 +581,11 @@ public final class SceneView: NSView {
                 let range = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
                 if link.preferredFrameRateRange != range { link.preferredFrameRateRange = range }
                 link.isPaused = false
+                stats?.pace(fps > 0 ? 1 / Double(fps) : nil)
             } else {
                 // No layer moves: whatever is due is drawn once, now.
                 link?.isPaused = true
+                stats?.pace(nil)
                 drawDue(at: CACurrentMediaTime(), still: false, light: light)
             }
         }

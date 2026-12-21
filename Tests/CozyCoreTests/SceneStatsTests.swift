@@ -185,6 +185,25 @@ import Testing
         #expect(try fields(stats.close(at: 4, motion: "moving", level: "full"))["motion"] as? String == "moving")
     }
 
+    /// A scene whose moving layers all keep a slow cadence ticks two a second: each second rested by choice is told
+    /// as resting at that pace, while a stall of a whole period and more is not (code review of the fix, 2026-12-21).
+    /// A paused link, with no layer to move, has its one look and no more, and that second rests.
+    @Test func aSlowLinksRestingSecondIsToldAsResting() throws {
+        var stats = SceneStats(window: 1)
+        stats.pace(0.5)
+        _ = stats.close(at: 1, motion: "moving", level: "full")
+        Self.rest(&stats, ticks: 2, endingAt: 2)
+        #expect(try fields(stats.close(at: 2, motion: "moving", level: "full"))["motion"] as? String == "resting")
+        stats.looked(at: 2.25)
+        stats.rested()
+        #expect(try fields(stats.close(at: 3.5, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        stats.pace(nil)
+        stats.looked(at: 3.6)
+        stats.rested()
+        #expect(try fields(stats.close(at: 4.5, motion: "moving", level: "full"))["motion"] as? String == "resting")
+    }
+
     /// `ticks` moving ticks spread evenly over the second that ends at `end`, each finding its revisions as they stood.
     static func rest(_ stats: inout SceneStats, ticks: Int, endingAt end: Double) {
         for i in 0..<ticks {
