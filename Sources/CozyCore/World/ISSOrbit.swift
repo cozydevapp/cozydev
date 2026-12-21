@@ -29,6 +29,38 @@ public struct OrbitElements: Equatable, Sendable, Codable {
     }
 }
 
+extension OrbitElements {
+    /// Whether the elements are within what a low orbit can be (R16): an eccentricity from 0 to under 0.1, 11 to 17
+    /// revolutions a day, an inclination of 0 to 180 degrees, the node, the pericentre and the anomaly finite within
+    /// 720 degrees either way, a mean motion that changes by at most 0.01 a day, and an epoch that is a moment. A NaN
+    /// fails every one of these, since no comparison holds for it. Whatever comes over the network passes this before
+    /// it places anything.
+    public var plausible: Bool {
+        let angles = [raOfAscNode, argOfPericenter, meanAnomaly]
+        return eccentricity >= 0 && eccentricity < 0.1
+            && (11...17).contains(meanMotion)
+            && (0...180).contains(inclination)
+            && angles.allSatisfy { (-720...720).contains($0) }
+            && abs(meanMotionDot) <= 0.01
+            && epoch.timeIntervalSince1970.isFinite
+    }
+}
+
+/// The satellites the world follows, each by its catalog number at CelesTrak.
+public enum Satellite: String, CaseIterable, Sendable, Codable {
+    case iss, hubble, tiangong
+
+    /// The NORAD catalog number: the station's Zarya module, the Hubble Space Telescope and Tiangong's core module
+    /// Tianhe.
+    public var catalog: Int {
+        switch self {
+        case .iss: 25544
+        case .hubble: 20580
+        case .tiangong: 48274
+        }
+    }
+}
+
 public struct ISSPass: Equatable, Sendable {
     public var position: SkyPosition
     /// Where the station was 20 s before.
@@ -126,6 +158,35 @@ public enum ISSOrbit {
         return SkyPosition(elevation: asin(min(1, max(-1, up / range))) / rad, azimuth: azimuth)
     }
 
+    /// The radius of the sphere the globe is drawn as, which a satellite's height is counted over (R14).
+    public static let sphereKm = 6371.0
+
+    /// Whether the elements may place a satellite at `date`: within what an orbit can be and no farther than
+    /// `maxElementAge` from their epoch, before it or after.
+    public static func usable(_ elements: OrbitElements, at date: Date) -> Bool {
+        elements.plausible && abs(date.timeIntervalSince(elements.epoch)) <= maxElementAge
+    }
+
+    /// The point on the earth straight under the satellite, in degrees, north and east positive, the longitude in
+    /// −180…180. The latitude is geocentric, as the globe is a sphere (R14). Nil for elements that are not usable.
+    public static func subpoint(_ elements: OrbitElements, at date: Date) -> Subpoint? {
+        guard usable(elements, at: date) else { return nil }
+        let (x, y, z) = equatorial(elements, at: date)
+        // Turned with the earth by the sidereal time, as `position` turns it.
+        let theta = Astro.gmstDegrees(date.timeIntervalSince1970 * 1000) * rad
+        let sx = x * cos(theta) + y * sin(theta)
+        let sy = -x * sin(theta) + y * cos(theta)
+        let latitude = atan2(z, (sx * sx + sy * sy).squareRoot()) / rad
+        return Subpoint(latitude: latitude, longitude: GlyphNumbers.wrapped(atan2(sy, sx) / rad))
+    }
+
+    /// The satellite's height in kilometres over a sphere of `sphereKm`; nil for elements that are not usable.
+    public static func altitude(_ elements: OrbitElements, at date: Date) -> Double? {
+        guard usable(elements, at: date) else { return nil }
+        let (x, y, z) = equatorial(elements, at: date)
+        return (x * x + y * y + z * z).squareRoot() - sphereKm
+    }
+
     /// Whether the sun lights the station: it is out of the Earth's shadow, a
     /// cylinder behind it.
     static func isSunlit(_ elements: OrbitElements, at date: Date) -> Bool {
@@ -138,10 +199,10 @@ public enum ISSOrbit {
         return along > 0 || off > earthKm
     }
 
-    /// Visible: above 10 degrees, sunlit, the sun below -6 degrees, elements at
-    /// most 3 days old. The trail is 20 s earlier.
+    /// Visible: above 10 degrees, sunlit, the sun below -6 degrees, elements an
+    /// orbit can have and at most 3 days old. The trail is 20 s earlier.
     public static func pass(_ elements: OrbitElements, at date: Date, place: Place) -> ISSPass? {
-        guard abs(date.timeIntervalSince(elements.epoch)) <= maxElementAge else { return nil }
+        guard usable(elements, at: date) else { return nil }
         let now = position(elements, at: date, place: place)
         guard now.elevation > 10, isSunlit(elements, at: date),
             Astro.sun(at: date, place: place).elevation < -6

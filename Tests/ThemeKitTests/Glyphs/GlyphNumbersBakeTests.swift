@@ -127,9 +127,9 @@ import Testing
     /// shape among them.
     @Test func aNumberTheEngineLacksIsRefusedByItsName() throws {
         let line = try Self.refusal(
-            #"g.parts("s", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white})).follows({what: "pick", of: "issLatitude", line: [[0, 0], [1, 3]]});"#)
-        #expect(line.contains("issLatitude"), "\(line)")
-        for known in ["sunLatitude", "starsLongitude", "season", "kp"] {
+            #"g.parts("s", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white})).follows({what: "pick", of: "nowhereLatitude", line: [[0, 0], [1, 3]]});"#)
+        #expect(line.contains("nowhereLatitude"), "\(line)")
+        for known in ["sunLatitude", "starsLongitude", "season", "kp", "issLatitude", "tiangongLongitude"] {
             #expect(line.contains(known), "\(known): \(line)")
         }
     }

@@ -2,22 +2,24 @@ import Foundation
 
 /// A number a glyph theme can ask for, by its name: the work day's, the window's, the moon's, the weather's, the plan's
 /// share done, the quiet, the minutes to the limit's reset, the counts the scene gives, and the world's shape: where the
-/// sun and the moon stand in the zenith, the sun seen from the place, the stars' longitude, the season, the place and
-/// Kp.
+/// sun, the moon and the three satellites stand in the zenith, the sun seen from the place, the stars' longitude, the
+/// season, the place and Kp.
 public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
     case worked, waited, activity, moonlight, moonPhase, moonBearing, moonElevation, weekday, wind, cover, commits,
         contextTenths, agents, progress, quiet, reset, sessions, sessionsWorking, sessionsAsking, sessionsDone,
         sessionsFailed, background, steps, stepsDone
     case sunLatitude, sunLongitude, sunBearing, sunElevation, moonLatitude, moonLongitude, starsLongitude, season,
         placeLatitude, placeLongitude, kp
+    case issLatitude, issLongitude, hubbleLatitude, hubbleLongitude, tiangongLatitude, tiangongLongitude
 
     /// Whether the number is the world's and the moment's alone, the same in every window: the moon's, the sun's, the
-    /// stars', the season, the place, Kp, the wind and the cover. The others read the window's or the app's signals.
+    /// satellites', the stars', the season, the place, Kp, the wind and the cover. The others read the window's or the app's signals.
     public var isWorlds: Bool {
         switch self {
         case .moonlight, .moonPhase, .moonBearing, .moonElevation, .wind, .cover, .sunLatitude, .sunLongitude,
             .sunBearing, .sunElevation, .moonLatitude, .moonLongitude, .starsLongitude, .season, .placeLatitude,
-            .placeLongitude, .kp:
+            .placeLongitude, .kp, .issLatitude, .issLongitude, .hubbleLatitude, .hubbleLongitude, .tiangongLatitude,
+            .tiangongLongitude:
             true
         default: false
         }
@@ -29,8 +31,12 @@ public enum GlyphNumber: String, CaseIterable, Sendable, Codable {
         case .worked: 0...24
         case .waited: 0...240
         case .activity, .moonlight, .moonPhase, .cover: 0...1
-        case .moonBearing, .sunBearing, .sunLongitude, .moonLongitude, .starsLongitude, .placeLongitude: -180...180
-        case .moonElevation, .sunElevation, .sunLatitude, .moonLatitude, .placeLatitude: -90...90
+        case .moonBearing, .sunBearing, .sunLongitude, .moonLongitude, .starsLongitude, .placeLongitude, .issLongitude,
+            .hubbleLongitude, .tiangongLongitude:
+            -180...180
+        case .moonElevation, .sunElevation, .sunLatitude, .moonLatitude, .placeLatitude, .issLatitude, .hubbleLatitude,
+            .tiangongLatitude:
+            -90...90
         case .season: 0...360
         case .kp: 0...9
         case .weekday: 1...7
@@ -101,6 +107,13 @@ public enum GlyphNumbers {
         case .placeLongitude: return world.place.longitude
         // Nought without a Kp; `kpKnown` tells the two apart.
         case .kp: return world.kp ?? 0
+        // Nought for a satellite that is not shown; its atom tells the two apart.
+        case .issLatitude: return world.satellites[.iss]?.latitude ?? 0
+        case .issLongitude: return world.satellites[.iss]?.longitude ?? 0
+        case .hubbleLatitude: return world.satellites[.hubble]?.latitude ?? 0
+        case .hubbleLongitude: return world.satellites[.hubble]?.longitude ?? 0
+        case .tiangongLatitude: return world.satellites[.tiangong]?.latitude ?? 0
+        case .tiangongLongitude: return world.satellites[.tiangong]?.longitude ?? 0
         case .weekday:
             if (1...7).contains(signals.weekday) { return Double(signals.weekday) }
             // No work day yet: the 06–06 day the moment itself lies in.

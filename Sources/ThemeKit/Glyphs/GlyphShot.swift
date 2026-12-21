@@ -492,7 +492,7 @@ final class GlyphShotRun {
         inputs.weather = options.weather
         inputs.weatherAt = options.weather.map { _ in start }
         inputs.kp = options.kp
-        inputs.iss = options.iss ? ShotOptions.issElements : nil
+        inputs.satellites = options.iss ? ShotOptions.satelliteElements : [:]
         inputs.lastRainAt = options.rainedMinutes.map { options.at.addingTimeInterval(-60 * $0) }
         let world = inputs
         scene = GlyphScene(theme: theme, world: { world })

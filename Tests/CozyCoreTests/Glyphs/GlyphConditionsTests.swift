@@ -220,4 +220,37 @@ import Testing
         #expect(conditions(signals).holds(["kpKnown"]))
         #expect(!conditions(signals).holds(["!kpKnown"]))
     }
+
+    /// A satellite's atom holds while the snapshot has it, and only its own.
+    @Test func aSatelliteReadsItsSubpointAndItsAtomHolds() {
+        var sky = world()
+        sky.satellites = [.iss: Subpoint(latitude: 51.2, longitude: -120.5)]
+        let here = GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now)
+        #expect(here.holds(["iss"]))
+        #expect(!here.holds(["!iss"]))
+        #expect(!here.holds(["hubble"]) && !here.holds(["tiangong"]))
+    }
+
+    /// Without the satellite in the snapshot its atom does not hold, and its negation does.
+    @Test func withoutElementsItsAtomDoesNotHoldAndItsNumbersAreNought() {
+        let none = conditions()
+        for name in ["iss", "hubble", "tiangong"] {
+            #expect(GlyphConditions.knows(name), "\(name)")
+            #expect(!none.holds([name]), "\(name)")
+            #expect(none.holds(["!" + name]), "\(name)")
+        }
+        #expect(none.number(.issLatitude) == 0 && none.number(.issLongitude) == 0)
+    }
+
+    /// The studio's bare word pins a satellite's atom, which then holds over a world without it.
+    @Test func aSatellitesPlaceAndAtomArePinned() {
+        let parsed = try? SceneSignals.parse("iss,issLatitude=51.6,issLongitude=18", now: Self.now)
+        #expect(parsed != nil, "the studio's words are taken")
+        let signals = parsed ?? SceneSignals()
+        #expect(conditions(signals).holds(["iss"]))
+        #expect(!conditions(signals).holds(["!iss"]))
+        #expect(!conditions(signals).holds(["hubble"]))
+        let all = (try? SceneSignals.parse("hubble,tiangong", now: Self.now)) ?? SceneSignals()
+        #expect(conditions(all).holds(["hubble", "tiangong"]))
+    }
 }

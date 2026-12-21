@@ -9,6 +9,8 @@ public enum GlyphAtom: Equatable, Sendable {
     case day, dark, wet, rain, snow, storm, aurora, fullMoon, windAtLeast(Double)
     /// The feed has a Kp, which tells a quiet sky's Kp 0 from none (R15).
     case kpKnown
+    /// The satellite is shown: the snapshot has it from fresh elements an orbit can have.
+    case satellite(Satellite)
     /// `in:<number>:<from>:<to>`: the number lies in the span, both ends included.
     case within(GlyphNumber, from: Double, to: Double)
 
@@ -39,6 +41,9 @@ public enum GlyphAtom: Equatable, Sendable {
         case "stalled": atom = .stalled
         case "planned": atom = .planned
         case "kpKnown": atom = .kpKnown
+        case "iss": atom = .satellite(.iss)
+        case "hubble": atom = .satellite(.hubble)
+        case "tiangong": atom = .satellite(.tiangong)
         default:
             let pair = word.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { return nil }
@@ -201,6 +206,7 @@ public struct GlyphConditions: Equatable, Sendable {
         case .stalled: number(.quiet) >= SceneSignals.stalledAfter
         case .planned: GlyphNumbers.count(.steps, signals: signals) >= 1
         case .kpKnown: world.kp != nil
+        case .satellite(let satellite): world.satellites[satellite] != nil
         }
     }
 }

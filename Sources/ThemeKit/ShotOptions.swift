@@ -33,7 +33,8 @@ public struct ShotOptions: Equatable {
     /// Kinds forced as given, in place of `event`'s comma-separated list: the sheet's path for a theme's kinds,
     /// which the reader takes with any characters.
     var forcedKinds: [String]?
-    /// --iss: the station from `ShotOptions.issElements`, wherever its orbit puts a visible pass.
+    /// --iss: the station from `ShotOptions.issElements`, wherever its orbit puts a visible pass; in a glyph theme all
+    /// three satellites from `ShotOptions.satelliteElements`.
     public var iss = false
     /// --time: the scene's clock at the shot, which places the man and the tracks. The man is walked there tick by
     /// tick from the clock's start, so it is at most `longest`.
@@ -88,6 +89,19 @@ public struct ShotOptions: Equatable {
         epoch: Date(timeIntervalSince1970: 1_792_818_071.149), meanMotion: 15.49030149, eccentricity: 0.00068845,
         inclination: 51.6335, raOfAscNode: 21.6229, argOfPericenter: 302.9098, meanAnomaly: 57.1228,
         meanMotionDot: 7.8e-5)
+
+    /// The studio's elements for the three satellites a glyph theme follows: the station's own set, and for Hubble and
+    /// Tiangong orbits of their real shape (Hubble at 28.5° and about 500 km, Tiangong at 41.5° and about 390 km) at
+    /// the station's epoch, whose node and anomaly are chosen, not fetched: the three stand apart over the globe.
+    public static let satelliteElements: [Satellite: OrbitElements] = [
+        .iss: issElements,
+        .hubble: OrbitElements(
+            epoch: issElements.epoch, meanMotion: 15.22, eccentricity: 0.00025, inclination: 28.47, raOfAscNode: 120,
+            argOfPericenter: 80, meanAnomaly: 280, meanMotionDot: 1.5e-5),
+        .tiangong: OrbitElements(
+            epoch: issElements.epoch, meanMotion: 15.6, eccentricity: 0.0006, inclination: 41.47, raOfAscNode: 250,
+            argOfPericenter: 300, meanAnomaly: 60, meanMotionDot: 1.2e-4),
+    ]
 
     public init(at: Date? = nil, timeZone: TimeZone = ShotOptions.stockholmZone) {
         self.timeZone = timeZone

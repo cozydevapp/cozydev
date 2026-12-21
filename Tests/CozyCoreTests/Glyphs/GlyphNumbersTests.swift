@@ -221,4 +221,42 @@ import Testing
         world.kp = nil
         #expect(Self.value(.kp, SceneSignals(), world: world) == 0)
     }
+
+    /// Each satellite's numbers are where the snapshot has it over the earth.
+    @Test func aSatelliteReadsItsSubpointAndItsAtomHolds() {
+        var world = Self.world()
+        world.satellites = [
+            .iss: Subpoint(latitude: 51.2, longitude: -120.5), .hubble: Subpoint(latitude: -28.1, longitude: 33),
+            .tiangong: Subpoint(latitude: 40.9, longitude: 179.5),
+        ]
+        let signals = SceneSignals()
+        #expect(Self.value(.issLatitude, signals, world: world) == 51.2)
+        #expect(Self.value(.issLongitude, signals, world: world) == -120.5)
+        #expect(Self.value(.hubbleLatitude, signals, world: world) == -28.1)
+        #expect(Self.value(.hubbleLongitude, signals, world: world) == 33)
+        #expect(Self.value(.tiangongLatitude, signals, world: world) == 40.9)
+        #expect(Self.value(.tiangongLongitude, signals, world: world) == 179.5)
+    }
+
+    /// A satellite the snapshot does not have reads nought in both its numbers, beside one that it has.
+    @Test func withoutElementsItsAtomDoesNotHoldAndItsNumbersAreNought() {
+        var world = Self.world()
+        world.satellites = [.hubble: Subpoint(latitude: -28.1, longitude: 33)]
+        let signals = SceneSignals()
+        for number in [GlyphNumber.issLatitude, .issLongitude, .tiangongLatitude, .tiangongLongitude] {
+            #expect(Self.value(number, signals, world: world) == 0, "\(number)")
+        }
+        #expect(Self.value(.hubbleLatitude, signals, world: world) == -28.1)
+    }
+
+    /// The studio pins a satellite's place by its numbers' names, over a world without it.
+    @Test func aSatellitesPlaceAndAtomArePinned() {
+        let parsed = try? SceneSignals.parse("iss,issLatitude=51.6,issLongitude=18", now: Self.now)
+        #expect(parsed != nil, "the studio's words are taken")
+        let signals = parsed ?? SceneSignals()
+        let conditions = GlyphConditions(world: Self.world(), signals: signals, at: Self.now)
+        #expect(conditions.number(.issLatitude) == 51.6)
+        #expect(conditions.number(.issLongitude) == 18)
+        #expect(conditions.number(.hubbleLatitude) == 0)
+    }
 }

@@ -2,7 +2,7 @@ import AppKit
 import CozyCore
 
 /// The world as the network gives it: the weather and Kp every 15 minutes,
-/// the ISS's elements once a day, each kept in `world.json` so the next
+/// the satellites' elements once a day, each kept in `world.json` so the next
 /// launch starts with the last of them. A failed fetch keeps what is there.
 /// The place is a `city` geocoded once and then stored in `latitude`/`longitude`/`place`, or the located place
 /// (`placeSource` "location"), or the city of the Mac's time zone, or Stockholm (`PlaceChoice`). Nothing is fetched while
@@ -25,7 +25,7 @@ final class WorldFeed: @unchecked Sendable {
     /// The place changed while nothing was fetched: the next resume fetches whatever the cache holds.
     private var placeChangedWhileHidden = false
     private var weatherTimer: Timer?
-    private var issTimer: Timer?
+    private var satelliteTimer: Timer?
     private var isStarted = false
     private var geocoding = false
 
@@ -91,9 +91,9 @@ final class WorldFeed: @unchecked Sendable {
 
     private func pause() {
         weatherTimer?.invalidate()
-        issTimer?.invalidate()
+        satelliteTimer?.invalidate()
         weatherTimer = nil
-        issTimer = nil
+        satelliteTimer = nil
     }
 
     /// Fetches what is due, now, and starts the timers.
@@ -106,9 +106,9 @@ final class WorldFeed: @unchecked Sendable {
         if moved || weatherAt.map({ Date().timeIntervalSince($0) >= WorldFeedParsing.weatherInterval }) ?? true {
             refreshPlaceThenWeather()
         }
-        fetchISSIfDue()
+        fetchSatellitesIfDue()
         weatherTimer = repeating(WorldFeedParsing.weatherInterval) { [weak self] in self?.refreshPlaceThenWeather() }
-        issTimer = repeating(3600) { [weak self] in self?.fetchISSIfDue() }
+        satelliteTimer = repeating(3600) { [weak self] in self?.fetchSatellitesIfDue() }
     }
 
     private func repeating(_ interval: TimeInterval, _ block: @escaping () -> Void) -> Timer {
@@ -291,17 +291,15 @@ final class WorldFeed: @unchecked Sendable {
         }
     }
 
-    private func fetchISSIfDue() {
+    /// Asks for each satellite whose elements are a day old or missing; an answer is kept when it is the satellite's and
+    /// an orbit can have it.
+    private func fetchSatellitesIfDue() {
         guard !Debug.worldOffline else { return }
-        let fetchedAt = lock.withLock { cache.issFetchedAt }
-        if let fetchedAt, Date().timeIntervalSince(fetchedAt) < WorldFeedParsing.issInterval,
-            lock.withLock({ cache.iss }) != nil
-        { return }
-        fetch(WorldFeedParsing.issURL, parse: WorldFeedParsing.iss(from:)) { [weak self] iss in
-            guard let self, let iss else { return }
-            update {
-                $0.iss = iss
-                $0.issFetchedAt = Date()
+        let kept = lock.withLock { cache }
+        SatelliteFetch.fetchDue(kept, at: Date(), net: net) { [weak self] satellite, elements in
+            guard let elements else { return }
+            DispatchQueue.main.async {
+                self?.update { $0.store(elements, for: satellite, at: Date()) }
             }
         }
     }

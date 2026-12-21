@@ -2864,14 +2864,17 @@
     "weekday", "wind", "cover", "commits", "contextTenths", "agents", "progress", "quiet", "reset", "sessions",
     "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone",
     "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
-    "season", "placeLatitude", "placeLongitude", "kp"];
+    "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude"];
   const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover",
     "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
-    "season", "placeLatitude", "placeLongitude", "kp"];
+    "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude"];
   const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
     "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
-    "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps"];
+    "limited", "stalled", "planned", "interrupted", "resumed", "sessions", "background", "steps", "iss", "hubble",
+    "tiangong"];
   const GLYPH_EVENT_EVERY = [30, 86400];
   const GLYPH_FOLLOW_TARGETS = ["cover", "lift", "emit", "light", "gloss", "front", "count", "pick", "points", "column", "row",
     "turn", "tilt", "lightElevation"];

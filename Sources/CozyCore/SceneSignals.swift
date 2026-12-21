@@ -182,11 +182,13 @@ public struct SceneSignals: Equatable, Sendable {
     public static let pinned: Set<String> = Set(
         [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday,
          .progress, .quiet, .reset, .sunLatitude, .sunLongitude, .sunBearing, .sunElevation, .moonLatitude,
-         .moonLongitude, .starsLongitude, .season, .placeLatitude, .placeLongitude, .kp]
+         .moonLongitude, .starsLongitude, .season, .placeLatitude, .placeLongitude, .kp, .issLatitude, .issLongitude,
+         .hubbleLatitude, .hubbleLongitude, .tiangongLatitude, .tiangongLongitude]
             .map(\.rawValue))
 
-    /// The atoms the studio's bare words pin, so that each holds whatever the world says (`kpKnown`).
-    public static let pinnedAtoms: Set<String> = ["kpKnown"]
+    /// The atoms the studio's bare words pin, so that each holds whatever the world says (`kpKnown`, and a satellite
+    /// shown by its name).
+    public static let pinnedAtoms: Set<String> = Set(["kpKnown"] + Satellite.allCases.map(\.rawValue))
 
     /// The counts the remote pins by name (`count steps 5`), with the values each takes: the sessions' 0...7 and the
     /// plan's true values 0...99. The garden's, the fish and the subagents have words of their own.
@@ -237,7 +239,7 @@ public struct SceneSignals: Equatable, Sendable {
     /// "limited=45" the same with the reset 45 minutes ahead (0...`longestReset`); "steps=5" and "stepsDone=2" are the
     /// front's plan, 0...99, the steps done at most the steps (more is an error); and "sessions=4", "sessionsWorking",
     /// "sessionsAsking", "sessionsDone", "sessionsFailed" and "background" are the sessions' counts, 0...7. A bare word of
-    /// `pinnedAtoms` ("kpKnown") makes that atom hold whatever the world says.
+    /// `pinnedAtoms` ("kpKnown", "iss", "hubble", "tiangong") makes that atom hold whatever the world says.
     public static func parse(_ text: String, now: Date) throws -> SceneSignals {
         var signals = SceneSignals()
         var swarm = false

@@ -192,3 +192,25 @@ private let night = utc(2026, 12, 10, 22)
     #expect(!three.lateNight && three.activity == .sleep)
     #expect(!snap(&t, inputs(nil), noon).lateNight)
 }
+
+/// The snapshot places a satellite only from elements an orbit can have and no older than three days: the station from
+/// fresh elements is there, Hubble from four-day-old ones and Tiangong from elements no orbit has are not.
+@Test func theSnapshotHoldsOnlySatellitesWithFreshElements() {
+    let fresh = OrbitElements(
+        epoch: noon.addingTimeInterval(-3600), meanMotion: 15.49, eccentricity: 0.0007, inclination: 51.63,
+        raOfAscNode: 21.6, argOfPericenter: 302.9, meanAnomaly: 57.1, meanMotionDot: 7.8e-5)
+    var stale = fresh
+    stale.epoch = noon.addingTimeInterval(-4 * 86_400)
+    var lying = fresh
+    lying.eccentricity = 0.5
+    var i = inputs(nil)
+    i.satellites = [.iss: fresh, .hubble: stale, .tiangong: lying]
+    var t = WorldTracker()
+    let s = snap(&t, i, noon)
+    #expect(Array(s.satellites.keys) == [.iss])
+    #expect(s.satellites[.iss] == ISSOrbit.subpoint(fresh, at: noon))
+    #expect(s.satellites[.iss] != nil)
+    // Without elements, none is there.
+    var u = WorldTracker()
+    #expect(snap(&u, inputs(nil), noon).satellites.isEmpty)
+}
