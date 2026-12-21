@@ -782,9 +782,12 @@ public final class SceneView: NSView {
     ) -> Bool {
         // A frame still in the air: this tick draws nothing, and leaves nothing used up behind it. Waiting here for
         // a drawable or a command buffer would hold the main thread for as long as the GPU takes.
+        // Only a moving tick tells the stats whether the scene rested: a still or alarm tick in a second that ends
+        // moving says nothing of the moving layers.
+        if !still { stats?.looked(at: engine.now()) }
         if gate.isBusy {
             gate.refuse()
-            Self.count(busy: true, changed: true, in: &stats)
+            Self.count(still: still, busy: true, changed: true, in: &stats)
             return false
         }
         var due = schedule.layersToLook(at: t, moving: !still || moving != nil, only: moving, follows: follows)
@@ -842,7 +845,7 @@ public final class SceneView: NSView {
         let figures = figuresToDraw(due: due, changed: changed, frame: frame)
         // A tick whose due layers all stood rested by choice; one with anything to draw changed, whether or not a
         // drawable or a command buffer comes below.
-        Self.count(busy: false, changed: !changed.isEmpty || figures != nil, in: &stats)
+        Self.count(still: still, busy: false, changed: !changed.isEmpty || figures != nil, in: &stats)
         guard !changed.isEmpty || figures != nil else {
             schedule.didDraw(due, at: t)
             return false
@@ -1396,7 +1399,8 @@ public final class SceneView: NSView {
     /// away while a frame was in the air never looked at its revisions and counts as changed, one that looked at its
     /// due layers counts as rested when their revisions all stood and as changed otherwise. It only counts: what and
     /// when the view draws does not hang on it.
-    static func count(busy: Bool, changed: Bool, in stats: inout SceneStats?) {
+    static func count(still: Bool, busy: Bool, changed: Bool, in stats: inout SceneStats?) {
+        guard !still else { return }
         if busy || changed { stats?.changed() } else { stats?.rested() }
     }
 

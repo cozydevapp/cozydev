@@ -719,8 +719,11 @@ import Testing
     @Test func aSecondThatChangedAndDrewNothingIsStillToldAsStarved() throws {
         var stats = SceneStats(window: 1)
         let lines = (1...12).map { second -> String in
-            for _ in 0..<20 { stats.rested() }
-            for _ in 0..<4 { stats.changed() }
+            // Ticks that cover the second, so only the change keeps it from rest.
+            for i in 0..<24 {
+                stats.looked(at: Double(second) - 0.84 + (Double(i) + 0.5) / 24)
+                if i < 20 { stats.rested() } else { stats.changed() }
+            }
             return stats.close(at: Double(second) + 0.16, motion: "moving", level: "full")
         }
         for line in lines {
