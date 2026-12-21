@@ -95,6 +95,21 @@ import Testing
         #expect(refusal?.contains("--value") == true, "\(String(describing: refusal))")
     }
 
+    /// A moment with the station staged in an app started without the satellites is refused and told to start it with
+    /// them: the app reads them only at launch, so the play would fail with nothing saying why (three readers,
+    /// 2026-12-21). An app started with them plays it, and a moment without the station needs none.
+    @Test func aStationMomentIsRefusedInAnAppWithoutTheSatellites() throws {
+        let record = AppRecord(pid: 0, binary: "/nowhere", checkout: "/nowhere", theme: "globe", values: [:], digest: "", started: Date())
+        var station = Moment(name: "station")
+        station.iss = true
+        let refusal = GlyphStudio.satelliteRefusal(station, app: "main", record: record)
+        #expect(refusal?.contains("--satellites") == true, "\(String(describing: refusal))")
+        var with = record
+        with.satellites = true
+        #expect(GlyphStudio.satelliteRefusal(station, app: "main", record: with) == nil)
+        #expect(GlyphStudio.satelliteRefusal(Moment(name: "plain"), app: "main", record: record) == nil)
+    }
+
     @Test func theStateSaysWhatShowsAndWhatPlays() throws {
         let scene = GlyphScene(theme: Self.theme, world: { WorldInputs() })
         let start = Date(timeIntervalSince1970: 1_797_073_200)

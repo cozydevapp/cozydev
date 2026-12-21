@@ -495,8 +495,12 @@ public enum GlyphStudio {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
         let moment = try stagedMoment(name, folder: folder, window: window)
-        // Before the app is waited for: a lapse is never played there.
+        // Before the app is waited for: a lapse is never played there, and a moment with the station needs an app
+        // that has the satellites.
         if let refusal = Stage.lapseRefusal(moment) { throw StudioError(refusal) }
+        if let app, let refusal = satelliteRefusal(moment, app: app, record: AppCommands.read(try AppFolder(name: app))) {
+            throw StudioError(refusal)
+        }
         let played = Expectations.seconds(moment)
         if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
             throw StudioError(
@@ -650,6 +654,14 @@ public enum GlyphStudio {
             return "the theme changed since app start: run app start again"
         }
         return nil
+    }
+
+    /// A moment with the station (`"iss": true`) staged in an app started without the studio's satellites: the app
+    /// reads them only at launch, so the play would fail its expectations with nothing saying why.
+    static func satelliteRefusal(_ moment: Moment, app: String, record: AppRecord?) -> String? {
+        guard moment.iss == true, record?.satellites != true else { return nil }
+        return "the moment \(Printable.name(moment.name)) has the station (\"iss\": true) and app \(Printable.name(app)) "
+            + "was started without the satellites: app start it with --satellites"
     }
 
     /// The options' moment as `--at` takes it, in their zone.
