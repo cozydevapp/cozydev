@@ -239,4 +239,19 @@ import Testing
         }
         #expect(Date().timeIntervalSince(waited) >= 0.6)
     }
+
+    /// A start that leaves out the day, lapse and satellites after one that gave them launches the app anew: the app
+    /// reads them only at launch, so a reload would keep it pinned with nothing said (Neon, 2026-12-21). A start
+    /// after a plain one, giving none, reloads as before.
+    @Test func aPlainStartAfterAPinnedOneRestartsTheApp() {
+        let plain = AppRecord(pid: 0, binary: "/b", checkout: "/c", theme: "t", values: [:], digest: "", started: Date())
+        var pinned = plain
+        pinned.at = "2026-10-24T13:00"
+        var satellited = plain
+        satellited.satellites = true
+        #expect(AppCommands.clocked(previous: pinned, at: nil, lapse: nil, satellites: false))
+        #expect(AppCommands.clocked(previous: satellited, at: nil, lapse: nil, satellites: false))
+        #expect(!AppCommands.clocked(previous: plain, at: nil, lapse: nil, satellites: false))
+        #expect(!AppCommands.clocked(previous: nil, at: nil, lapse: nil, satellites: false))
+    }
 }

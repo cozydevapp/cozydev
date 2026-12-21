@@ -26,6 +26,14 @@ public enum AppCommands {
         SHA256.hash(data: try Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Whether a start must launch the app anew for its clock: one given a day, a lapse or the satellites, which the
+    /// app reads only at launch, or one that leaves them out after a start that gave them, which would otherwise keep
+    /// the running app on the old day (Neon, 2026-12-21).
+    static func clocked(previous: AppRecord?, at: String?, lapse: Double?, satellites: Bool) -> Bool {
+        let was = previous.map { $0.at != nil || $0.lapse != nil || $0.satellites == true } ?? false
+        return at != nil || lapse != nil || satellites || was
+    }
+
     /// The environment the app is started with: the caller's without its COZYDEV_ variables, the developer switch,
     /// the state folder and an offline world; `scene` names the doc it shows (COZYDEV_THEME), and nil leaves the app
     /// on the bundle's own themes with its theme menu on; `cut` turns a theme switch's dip into a cut. `at` pins the
@@ -159,7 +167,7 @@ public enum AppCommands {
         // A bundled app watches no doc, so the reload below would wait for a digest it never shows: an app of the
         // other kind is started anew instead.
         let sameKind = (previous?.bundled == true) == (themeFolder == nil) && !glyphs && !showedGlyphs
-        let clocked = at != nil || lapse != nil || satellites
+        let clocked = clocked(previous: previous, at: at, lapse: lapse, satellites: satellites)
 
         if let previous, running, !stale, sameKind, !clocked {
             guard let themeFolder else {
