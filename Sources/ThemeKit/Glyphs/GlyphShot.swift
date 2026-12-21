@@ -161,13 +161,16 @@ public enum GlyphShot {
 
     /// The window as the app draws it: with no size given, where a theme of `forms` is shown
     /// (`GlyphMoments.defaultSize`: the whole screen for a theme with a screen form, else the panel, or as `--form`
-    /// names), without text unless the options give an edge; full without text, as the background, unless they give
+    /// names), without text; with no size and a text edge given, the terminal's 960 × 600, the only window that edge
+    /// belongs to; full without text, as the background, unless they give
     /// one; any other window with the text's edge the app gives a window of its size (`StudioRun.textRight`) when the
     /// options give none and do not say there is no text. And the scale that window asks for (`GlyphFit.desired`), at
     /// which a bake runs the density the window shows.
     public static func window(_ options: ShotOptions, forms: [GlyphForm]) -> (options: ShotOptions, wanted: Double) {
         var options = options
-        if !options.sized,
+        // An edge given without a size asks for the terminal: the panel or the whole screen with it would be a strip
+        // no window of the app has (code review, 2026-12-21).
+        if !options.sized, options.textRight == nil,
             let shape = ShotOptions.shapes.first(where: {
                 $0.name == GlyphMoments.defaultSize(forms: forms, form: options.form)
             })

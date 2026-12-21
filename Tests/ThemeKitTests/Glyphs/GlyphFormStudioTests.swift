@@ -112,6 +112,19 @@ import Testing
         #expect(GlyphShot.window(options, forms: [.screen]).options.noText)
     }
 
+    /// A text edge given with no size asks for the terminal's 960 × 600, the only window an edge belongs to: never the
+    /// panel or the whole screen with a strip no window of the app has (code review, 2026-12-21: `--text-right 300`
+    /// on a strip-only theme gave the 240-point panel with the text past its right side).
+    @Test func aTextEdgeWithNoSizeIsTheTerminal() throws {
+        for forms in [[GlyphForm.strip], [.screen], [.strip, .screen]] {
+            let options = try ShotOptions.parse(["--text-right", "300"])
+            let shot = GlyphShot.window(options, forms: forms).options
+            #expect((shot.width, shot.height, shot.textRight) == (960, 600, 300), "\(forms)")
+            let moment = try GlyphMoments.window(Moment(name: "m"), size: nil, textRight: .at(300), forms: forms)
+            #expect((moment.width, moment.height, moment.textRight) == (960, 600, 300), "\(forms)")
+        }
+    }
+
     @Test func aLookWithNoSizeIsDrawnWhereTheThemeIsShown() throws {
         // The bench has a screen form: over the whole screen without text. caps-1 has the strip alone: in the panel.
         let out = Self.out("nosize")

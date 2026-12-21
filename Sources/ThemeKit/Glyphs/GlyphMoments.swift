@@ -503,7 +503,8 @@ public enum GlyphMoments {
 
     /// The window a moment is run in: a `size` given (`--size`, "960x600", "full" or a surface's shape), else the
     /// moment's first size, else where the theme is shown (`defaultSize`, from the theme's `forms` and the form
-    /// `form` or the moment names), and the text's edge by the size's rule for a glyph theme (a `textRight` given,
+    /// `form` or the moment names) unless a text edge is given or the moment's own, which asks for the terminal's
+    /// 960 × 600, and the text's edge by the size's rule for a glyph theme (a `textRight` given,
     /// else the moment's own, else none in full or a surface's shape, else the app's in that window).
     static func window(
         _ moment: Moment, size given: String? = nil, textRight: Moment.TextRight? = nil, forms: [GlyphForm],
@@ -514,6 +515,8 @@ public enum GlyphMoments {
             (size, label) = (given, "--size")
         } else if let first = moment.sizes?.first {
             (size, label) = (first, "sizes")
+        } else if case .at? = textRight ?? moment.textRight {
+            (size, label) = ("960x600", "the text's edge")
         } else {
             (size, label) = (defaultSize(forms: forms, form: form ?? moment.form), "the default size")
         }
