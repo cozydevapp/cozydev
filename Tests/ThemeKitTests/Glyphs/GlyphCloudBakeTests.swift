@@ -480,4 +480,111 @@ import Testing
             #expect(line.contains(says), "\(line)")
         }
     }
+
+    // MARK: Where a cloud's point lands
+
+    /// The canvas of `GlyphToneCloudTests` in the source's words: 240 × 600 pt of 2 pt cells in tone 2, so a tone cell
+    /// is a point, and its camera at (0, 0, −10) looking at the origin, whose focal length is 300 pt and which lands
+    /// at (120, 300) pt.
+    static let poseCanvas = #"{columns: 120, rows: 300, anchor: "top", cell: [2, 2], tone: 2}"#
+    static let poseCamera = "g.camera({eye: [0, 0, -10], look: [0, 0, 0], fov: 90, centre: [120, 300]})"
+
+    /// What `g.project` gives for `call`'s arguments after the camera, run on that canvas in the sandbox.
+    static func projected(_ call: String) throws -> [String: Double] {
+        let source = """
+            function make() {
+              const g = cozy.glyphs({name: "t", title: "T", author: "cozydev", version: "1.0.0", license: "MIT",
+                canvas: \(poseCanvas)});
+              const camera = \(poseCamera);
+              return g.project(camera, \(call));
+            }
+            """
+        let scripts = try #require(Bake.library) + [(name: "t.js", source: source)]
+        let out = try JSSandbox(budget: JSBudget()).run(scripts: scripts, call: "make", argument: "{}").json
+        return try #require(try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Double], "\(out)")
+    }
+
+    /// Task 3's point a quarter tilt lifts over the origin, a third of a tone cell right of the middle: tilted 30 and
+    /// turned 90 it stands at (1.7465, 1.0083, 0.0167), 10.0167 along the view.
+    static let lifted = "[1 / 60, 0, -(2 + 1 / 60)]"
+
+    @Test func aProjectedPointIsWhereTheEngineDrawsItInNumbers() throws {
+        let p = try Self.projected("\(Self.lifted), {tilt: 30, turn: 90}")
+        #expect(abs((p["x"] ?? .nan) - 172.307) < 0.01, "\(p)")
+        #expect(abs((p["y"] ?? .nan) - 269.800) < 0.01, "\(p)")
+        #expect(abs((p["depth"] ?? .nan) - 10.0167) < 0.001, "\(p)")
+    }
+
+    @Test func aPointBehindTheEyeHasNoPlace() throws {
+        let p = try Self.projected("[0, 0, -12]")
+        #expect((p["depth"] ?? .nan) <= 0, "\(p)")
+        #expect(p["x"] == nil && p["y"] == nil, "\(p)")
+    }
+
+    @Test func aPivotOfItsOwnMovesTheProjection() throws {
+        // Task 3's swung point: (1.1875, −1.1875, −300), 290 behind the eye, tilted a half turn about (0, 0, 200)
+        // stands at (1.1875, 1.1875, 700), 710 from the eye.
+        let p = try Self.projected("[1.1875, -1.1875, -300], {tilt: 180, pivot: [0, 0, 200]}")
+        #expect(abs((p["x"] ?? .nan) - 120.5) < 0.01, "\(p)")
+        #expect(abs((p["y"] ?? .nan) - 299.5) < 0.01, "\(p)")
+        #expect((p["depth"] ?? .nan) > 0, "\(p)")
+    }
+
+    /// A tone theme on that canvas whose tone still lays a cell where `g.project` puts the lifted point, turned 90 and
+    /// tilted 30, when `mark`; and whose cloud in tone holds that point, turned by `moonBearing` and tilted by
+    /// `moonElevation` through the numbers themselves, when `cloud`.
+    static func posedFolder(mark: Bool, cloud: Bool) throws -> ThemeFolder {
+        let line = "line: [[-180, -180], [180, 180]]"
+        let source = """
+            function generate() {
+              const g = cozy.glyphs({name: "t", title: "T", author: "cozydev", version: "1.0.0", license: "MIT",
+                canvas: \(poseCanvas)});
+              g.rim([[-6, 0], [15, 0.9]]);
+              g.stops([{elevation: -10, side: "both", light: "#5a6480"}, {elevation: 10, side: "both", light: "#ffffff"}]);
+              g.ink("#000000");
+              const white = g.ink("#ffffff");
+              const red = g.ink("#ff0000");
+              const lit = g.surface({ramp: [0, red, white]});
+              const camera = \(poseCamera);
+              const p = g.project(camera, \(lifted), {tilt: 30, turn: 90});
+              \(mark ? "" : "//") g.toneStill("mark", {}, (f) => f.tone(Math.floor(p.x / g.toneGrid.cell.width), Math.floor(p.y / g.toneGrid.cell.height), {surface: lit, tone: 1}));
+              \(cloud ? "" : "//") g.cloud("lifted", {camera, sizeAt: 10, fog: [1024, 1024], tone: lit}, (c) => c.point(\(lifted.dropFirst().dropLast()), {})).follows({what: "turn", of: "moonBearing", \(line)}).follows({what: "tilt", of: "moonElevation", \(line)});
+              g.still("ask", (f) => f.put(0, 0, {mark: "dot", ink: white})).when("asking");
+              g.still("hot", (f) => f.put(1, 0, {mark: "dot", ink: white})).when("urgent");
+              return g.doc();
+            }
+            """
+        return try ThemeFolder(
+            manifest: #"{"name": "t", "kind": "glyphs", "sources": ["t.js"]}"#, files: ["t.js": source])
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil)) func aProjectedPointIsWhereTheEngineDrawsIt() throws {
+        let renderer = try SceneRenderer.make()
+        var signals = SceneSignals()
+        signals.numbers["moonBearing"] = 90
+        signals.numbers["moonElevation"] = 30
+        func render(mark: Bool, cloud: Bool) throws -> RGBAImage {
+            let folder = try Self.posedFolder(mark: mark, cloud: cloud)
+            let theme = try GlyphBake.theme(folder: folder.url)
+            let frame = SceneFrame(
+                width: 960, height: 600, time: 0, date: Date(timeIntervalSince1970: 1_798_000_000), still: false,
+                light: false, view: 1, signals: signals, textRight: 720)
+            return try OffscreenRender.render(
+                glyphs: GlyphScene(theme: theme, world: { WorldInputs() }), frame: frame, scale: 2, renderer: renderer)
+        }
+        /// The tone cells, as [column, row], whose 2 × 2 pixels on the canvas at the window's right differ from bare's.
+        func cells(_ image: RGBAImage, over bare: RGBAImage) -> Set<[Int]> {
+            var found = Set<[Int]>()
+            for y in 0..<image.height {
+                for x in 1440..<image.width {
+                    let i = (y * image.width + x) * 4
+                    if image.pixels[i..<i + 4] != bare.pixels[i..<i + 4] { found.insert([(x - 1440) / 2, y / 2]) }
+                }
+            }
+            return found
+        }
+        let bare = try render(mark: false, cloud: false)
+        #expect(cells(try render(mark: false, cloud: true), over: bare) == [[172, 269]])
+        #expect(cells(try render(mark: true, cloud: false), over: bare) == [[172, 269]])
+    }
 }

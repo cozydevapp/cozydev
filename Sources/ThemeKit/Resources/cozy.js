@@ -3989,6 +3989,80 @@
       const turn = camera.motion !== undefined && camera.motion.kind === "turn" ? camera.motion.pivot : undefined;
       return JSON.stringify(pivot !== undefined ? pivot : turn !== undefined ? [turn[0], 0, turn[1]] : [0, 0, 0]);
     }
+
+    // The step an angle in degrees is drawn at, in sixteenths of a degree within one turn, as GlyphAngle.step takes
+    // it (R3): brought within a turn by its remainder, then rounded half away from zero as Swift's rounded() does.
+    function angleStep(degrees) {
+      const within = (Number.isFinite(degrees) ? degrees : 0) % 360;
+      const step = Math.sign(within) * Math.round(Math.abs(within * 16));
+      return ((step % 5760) + 5760) % 5760;
+    }
+
+    // The cosine and sine of a step, as __cospi and __sinpi of its degrees / 180 give them: exact on the quarter
+    // turns, so that 90 is straight up to the bit.
+    function stepTurn(step) {
+      if (step % 1440 === 0) return [[1, 0], [0, 1], [-1, 0], [0, -1]][step / 1440];
+      const radians = step / 16 * Math.PI / 180;
+      return [Math.cos(radians), Math.sin(radians)];
+    }
+
+    // Where point p of a cloud seen through `camera` lands on this form's canvas, turned by `turn` and tilted by
+    // `tilt` degrees about `pivot`: g.project's arithmetic, step for step the engine's in GlyphClouds.view
+    // (Sources/SceneEngine/Glyphs/GlyphClouds.swift) and glyphCloudSee (Sources/SceneEngine/Shaders/GlyphShared.h).
+    function projected(camera, p, turn, tilt, pivot) {
+      const bounded = (value, low, high) => Number.isFinite(value) ? Math.min(Math.max(value, low), high) : low;
+      const reach = (v) => v.map((n) => bounded(n, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH));
+      const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+      const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+      // The camera held to its bounds, as GlyphClouds.view holds it: eye and look within the reach; an eye nearer its
+      // look than the least distance moved back along −z; a view steeper than the bound levelled about look. g.camera
+      // refuses a camera outside them, so these leave a camera made there as it is.
+      let eye = reach(camera.eye);
+      const look = reach(camera.look);
+      let toLook = sub(look, eye);
+      let distance = Math.sqrt(dot(toLook, toLook));
+      if (!(distance >= GLYPH_CLOUD_LOOK)) {
+        distance = GLYPH_CLOUD_LOOK;
+        eye = [look[0], look[1], look[2] - distance];
+        toLook = sub(look, eye);
+      }
+      let forward = toLook.map((n) => n / distance);
+      if (Math.abs(forward[1]) > GLYPH_CLOUD_STEEP) {
+        const flat = Math.sqrt(forward[0] * forward[0] + forward[2] * forward[2]);
+        const heading = flat > 1e-9 ? [forward[0] / flat, forward[2] / flat] : [0, 1];
+        const level = Math.sqrt(1 - GLYPH_CLOUD_STEEP * GLYPH_CLOUD_STEEP);
+        forward = [heading[0] * level, forward[1] < 0 ? -GLYPH_CLOUD_STEEP : GLYPH_CLOUD_STEEP, heading[1] * level];
+        eye = sub(look, forward.map((n) => n * distance));
+      }
+      // Left-handed, as GlyphClouds.view makes them: right is the world's up crossed with forward, up is forward
+      // crossed with right.
+      const across = cross([0, 1, 0], forward);
+      const length = Math.sqrt(dot(across, across));
+      const right = across.map((n) => n / length);
+      const up = cross(forward, right);
+      // The focal length over the canvas's height and the bounded field of view, and where look lands (the lens row).
+      const fov = bounded(camera.fov, GLYPH_CLOUD_FOV[0], GLYPH_CLOUD_FOV[1]) * Math.PI / 180;
+      const focal = height / 2 / Math.tan(fov / 2);
+      const centre = [bounded(camera.centre[0], 0, width), bounded(camera.centre[1], 0, height)];
+      // The pose about the pivot (R2), at the angles' steps as GlyphScene hands them to the view (R3, R5) and with
+      // their cosines and sines as the view's tilt and turn rows hold them: glyphCloudSee tilts first about the x axis,
+      // then turns about the vertical one.
+      const [turnCos, turnSin] = stepTurn(angleStep(turn));
+      const [tiltCos, tiltSin] = stepTurn(angleStep(tilt));
+      const off = [p[0] - pivot[0], p[2] - pivot[2]];
+      const rise = p[1] - pivot[1];
+      const tilted = [rise * tiltCos - off[1] * tiltSin, rise * tiltSin + off[1] * tiltCos];
+      const y = pivot[1] + tilted[0];
+      off[1] = tilted[1];
+      const posed = [pivot[0] + turnCos * off[0] - turnSin * off[1], y, pivot[2] + turnSin * off[0] + turnCos * off[1]];
+      // Seen from the eye: at or behind it, no place (glyphCloudSee's depth test without a cloud's sizeAt).
+      const v = sub(posed, eye);
+      const depth = dot(v, forward);
+      if (!(depth > 0)) return {depth};
+      // Where it lands, in points from the canvas's top-left (glyphCloudSee's `seen`).
+      return {x: centre[0] + dot(v, right) / depth * focal, y: centre[1] - dot(v, up) / depth * focal, depth};
+    }
     const CLOUD_POINT_KEYS = ["ink", "size", "light", "normal", "emit", "chars"];
     // A point of a cloud in tone: its colour is its surface's ramp at its tone (F3), and it is one tone cell whatever
     // its size, so it takes no ink, size, emit or material.
@@ -4914,6 +4988,28 @@
         const made = Object.freeze({eye, look, fov, centre, motion});
         cameras.add(made);
         return made;
+      },
+
+      // Where `point` [x, y, z] of a cloud seen through `camera` (from g.camera) lands, so that a layer may lay its
+      // marks where the cloud's point is drawn: {x, y} in points from this form's canvas's top-left, as `centre` is
+      // given, and `depth`, how far along the view it stands in world units. `pose` {turn, tilt, pivot} is the cloud's:
+      // the degrees it is turned about the vertical axis and tilted about the x axis (0 when not given), each drawn at
+      // its sixteenth of a degree as the engine draws them, and the point it is turned and tilted about ([x, y, z]
+      // within ±512, the origin when not given). The camera stands as written: its motion is not played. A point at
+      // or behind the eye has a depth of 0 or less and no x or y. A point outside the canvas has its place all the
+      // same, though the engine does not draw it; nor does the engine draw a point nearer than a sixteenth of its
+      // cloud's `sizeAt`, or between two steps of its cloud's `unit`, which it stands at the nearer of.
+      project(camera, point, pose) {
+        const at = "g.project";
+        if (!cameras.has(camera)) fail(at, "takes a camera made with g.camera, not " + show(camera));
+        const p = numbersWithin(point, 3, -Number.MAX_VALUE, Number.MAX_VALUE, at, "the point");
+        const given = pose === undefined ? {} : fields(pose, ["turn", "tilt", "pivot"], at, "a pose");
+        const turn = given.turn === undefined ? 0 : number(given.turn, at, "turn");
+        const tilt = given.tilt === undefined ? 0 : number(given.tilt, at, "tilt");
+        const pivot = given.pivot === undefined
+          ? [0, 0, 0]
+          : numbersWithin(given.pivot, 3, -GLYPH_CLOUD_REACH, GLYPH_CLOUD_REACH, at, "the pivot");
+        return projected(camera, p, turn, tilt, pivot);
       },
 
       // A cloud of points seen through `camera` (from g.camera, given to one cloud or several): draw(c) is called once,
