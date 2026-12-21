@@ -435,6 +435,29 @@ extension StageOptions {
         #expect(record.size == [960, 600] && record.expectations.map(\.holds) == [true, true])
     }
 
+    /// A moment sized for a surface (the panel, a corner, half the screen) is not the terminal's size: the terminal is
+    /// left alone, as for full, and staging in the panel is `stage --window panel`.
+    @Test func aStagedMomentSizedForASurfaceSendsNoSizeWord() throws {
+        for shape in ["panel", "corner", "half"] {
+            let app = FakeApp(scene: Self.sitsThenRuns)
+            let moment = Moment(name: "m", sizes: [shape])
+            let arranged = try Stage.arrange(moment, transport: app, judged: 1, first: try app.appState(), poll: 0.1, glyphs: true)
+            #expect(!arranged.words.contains { $0.hasPrefix("size") }, "\(shape): \(arranged.words)")
+            #expect(!app.sent.contains { $0.hasPrefix("size") }, "\(shape): \(app.sent)")
+        }
+    }
+
+    /// A format-1 moment of a surface's shape sizes the terminal to that shape as it did before the panel: the glyph
+    /// rule above does not reach the man's themes (Codex, 2026-12-21).
+    @Test func aFormatOneMomentOfAShapeStillSizesTheTerminal() throws {
+        for shape in ["corner", "half"] {
+            let app = FakeApp(scene: Self.sitsThenRuns)
+            let moment = Moment(name: "m", sizes: [shape])
+            let arranged = try Stage.arrange(moment, transport: app, judged: 1, first: try app.appState(), poll: 0.1)
+            #expect(arranged.words.contains { $0.hasPrefix("size ") }, "\(shape): \(arranged.words)")
+        }
+    }
+
     /// The remote's `front` activates the app and raises its lowest-numbered window. A judged window of another
     /// number that is still hidden after it is refused, and the refusal says what `front` could not do.
     @Test func aHiddenWindowFrontCannotRaiseIsRefusedWithThatSaid() throws {

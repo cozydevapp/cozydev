@@ -160,7 +160,7 @@ private struct Decoded {
         #expect((half.width, half.height) == (full.width / 2, full.height))
         #expect { try ShotOptions.parse(["--size", "attic"]) } throws: { "\($0)".contains("corner, half, panel") }
         // With no text the window is drawn as a surface's view is, with no edge; an edge at 0 is still an edge.
-        #expect(GlyphShot.window(corner).options.textRight == nil)
+        #expect(GlyphShot.window(corner, forms: [.strip]).options.textRight == nil)
         #expect(try ShotOptions.parse(["--size", "corner", "--text-right", "0"]).textRight == 0)
     }
 
@@ -543,6 +543,45 @@ private struct Decoded {
         // The horizon row is 300 − 120 = 180, so the glow is at (200, 130).
         let i = (130 * image.width + 200) * 4
         for c in 0..<3 { #expect(abs(Int(image.pixels[i + c]) - 128) <= 2, "\(image.pixels[i..<i + 4])") }
+    }
+
+    /// A lapse of 1 is the wall clock's own pace, which a run without a lapse keeps: given by a person, as a flag, a
+    /// moment's field, a job's moment or `app start`'s, it is refused with the line that says to leave it out, and
+    /// `app start` refuses it before it makes the app's folder. A moment without a lapse still runs.
+    @Test func aLapseOfOneIsRefusedWhereverALapseIsTaken() throws {
+        let said = "lapse: 1 is the wall clock's pace; leave the lapse out (an --at alone pins the day)"
+        let flag = #expect(throws: ShotOptionsError.self) { try ShotOptions.parse(["--lapse", "1"]) }
+        #expect(flag?.message.contains(said) == true, "\(String(describing: flag))")
+
+        let glyphs = try #require(Bundle.module.resourceURL).appendingPathComponent("Fixtures/glyphs/tiny")
+        let theme = try GlyphBake.theme(folder: glyphs, loopTicks: 0...0)
+        let paced = Moment(name: "paced", at: "2026-12-21T13:00", lapse: 1)
+        #expect(GlyphMoments.problems(paced, theme: theme).contains(said), "\(GlyphMoments.problems(paced, theme: theme))")
+
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("lapse-one-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let job = #expect(throws: StudioError.self) {
+            try GlyphJobs.run(
+                folder: glyphs, jobs: [GlyphJob(name: "a", moment: .inline(paced), draw: .still(ticks: [0]))],
+                moments: nil, values: [:], out: out.appendingPathComponent("jobs"))
+        }
+        #expect(job?.message.contains(said) == true, "\(String(describing: job))")
+
+        let apps = out.appendingPathComponent("apps", isDirectory: true)
+        let app = #expect(throws: StudioError.self) {
+            try AppCommands.start(
+                theme: glyphs, name: "paced", values: [:], size: (960, 600), saving: "full",
+                home: .bundle(out.appendingPathComponent("X.app")), root: apps, lapse: 1)
+        }
+        #expect(app?.message.contains(said) == true, "\(String(describing: app))")
+        #expect(!FileManager.default.fileExists(atPath: apps.path), "app start made the app's folder before refusing")
+
+        var unpaced = paced
+        unpaced.lapse = nil
+        #expect(GlyphMoments.problems(unpaced, theme: theme).isEmpty, "\(GlyphMoments.problems(unpaced, theme: theme))")
+        let run = try GlyphMomentRun(moment: unpaced, theme: theme, forms: [.strip])
+        try run.advance(to: 1)
+        #expect(run.samples.last?.seconds == 1)
     }
 
     /// A lights layer shot alone adds to the ink: the picture shows the light where its pixels carry alpha 0.

@@ -173,8 +173,10 @@ import Testing
         WARN R-strip: 2026-12-21T22:00 code 3: #f4f1ea over the strip reaches 2.06 without the rim and 2.06 with its alpha 0.00, under 4.9
         """
 
+    /// `check --view terminal` keeps today's lines: a theme of the strip alone judged in its terminal window, R-strip's
+    /// warnings among them.
     @Test func aStripOnlyThemesLinesAreTheLinesTheyWere() throws {
-        let found = try GlyphCheck.run(folder: Self.capsOne)
+        let found = try GlyphCheck.run(folder: Self.capsOne, view: .terminal)
         let lines = found.map { "\($0.severity.rawValue.uppercased()) \($0.rule): \($0.detail)" }
         #expect(lines == Self.capsOneOnMain.components(separatedBy: "\n"))
     }
@@ -217,14 +219,32 @@ import Testing
         #expect(schema.contains { $0.contains("1945600") && $0.contains("1903500") }, "\(over.filter { $0.severity == .fail })")
     }
 
+    /// A theme of the screen form alone is shown as the background, never in a terminal: a check of where it is shown
+    /// judges it over the whole screen without text and says R1 is passed over, and only a check of the terminal judges
+    /// it in a terminal's window.
+    @Test func aScreenFormWithoutAStripIsNotJudgedInATerminal() throws {
+        let folder = try GlyphFormBakeTests.folder(forms: GlyphFormBakeTests.screen, body: "")
+        let shown = try GlyphCheck.run(folder: folder.url, only: ["A1", "R1"])
+        #expect(
+            shown.contains {
+                $0.rule == "R1" && $0.severity == .info
+                    && $0.detail == "screen: R1 and R-strip passed over: the panel and the background have no text "
+                        + "(check --view terminal judges them)"
+            }, "\(shown)")
+        #expect(shown.contains { $0.rule == "A1" && $0.detail.hasPrefix("screen: \(GlyphCheck.View.screen.told): ") }, "\(shown)")
+        #expect(!shown.contains { $0.detail.contains(GlyphCheck.View.terminal.told) }, "\(shown)")
+        let terminal = try GlyphCheck.run(folder: folder.url, only: ["A1", "R1"], view: .terminal)
+        #expect(terminal.contains { $0.detail.hasPrefix("screen: \(GlyphCheck.View.terminal.told): ") }, "\(terminal)")
+    }
+
     // MARK: A check of fewer forms
 
-    /// Two moments for the bench: `in-the-strip`, which names no form and is drawn in a terminal's strip, and
+    /// Two moments for the bench: `in-the-strip`, sized for the panel and so drawn in the strip, and
     /// `on-the-screen`, which names the screen form and expects `wide`, a layer this copy has in neither form (`wide()`
     /// adds one to the screen's), so it fails wherever it runs and is told only by a check that runs it.
     static let oneMomentAForm = """
         {"moments": [
-          {"name": "in-the-strip", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:asking"]}]},
+          {"name": "in-the-strip", "at": "2026-06-21T13:00", "sizes": ["panel"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:asking"]}]},
           {"name": "on-the-screen", "at": "2026-06-21T13:00", "form": "screen", "weather": "63 4 100", "watch": {"from": 0, "to": 1}, "expect": [{"at": 0.5, "holds": ["shows:wide"]}]}
         ]}
         """
@@ -244,8 +264,27 @@ import Testing
         let strip = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule], forms: [.strip])
         #expect(!Check.fails(strip), "\(strip)")
         #expect(!strip.contains { $0.detail.contains("on-the-screen") && $0.severity != .info })
+        // Each check passes over exactly the other form's one moment, never both (Codex, 2026-12-21).
+        #expect(strip.contains { $0.detail.contains("and 1 moment drawn in it") }, "\(strip)")
         let screen = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule], forms: [.screen])
         #expect(!screen.contains { $0.detail.contains("in-the-strip") && $0.severity != .info })
+        #expect(screen.contains { $0.detail.contains("and 1 moment drawn in it") }, "\(screen)")
+    }
+
+    /// `check --view terminal` judges as check did before the panel: a moment that names neither a size nor a form
+    /// runs in the terminal's window, so a strip check of a two-form theme runs it and passes over none (Codex,
+    /// 2026-12-21: the branch passed over all four of `Samples/forms`' moments, main none).
+    @Test func aTerminalCheckRunsTheMomentsItRanBefore() throws {
+        let moments = """
+            {"moments": [
+              {"name": "unsized", "at": "2026-06-21T13:00", "weather": "63 4 100", "watch": {"from": 0, "to": 1}, "expect": [{"at": 0.5, "holds": ["shows:wide"]}]}
+            ]}
+            """
+        let folder = try Self.bench([], moments: moments)
+        let terminal = try GlyphCheck.run(folder: folder.url, only: [GlyphMoments.rule], forms: [.strip], view: .terminal)
+        // Run in the strip, where `wide` is no layer: its expectation fails, which only a check that ran it can say.
+        #expect(terminal.contains { $0.rule == GlyphMoments.rule && $0.severity == .fail && $0.detail.contains("unsized") }, "\(terminal)")
+        #expect(!terminal.contains { $0.detail.contains("moment drawn in it") }, "\(terminal)")
     }
 
     @Test func aCheckOfAFormTheThemeLacksFailsAndSaysWhichItHas() throws {
@@ -256,14 +295,16 @@ import Testing
     // MARK: Moments in their form
 
     /// The bench with a still `wide` in its screen form alone, and three moments that ask whether it shows: one that
-    /// names the screen form, one in a window without text (which shows the screen form), and one in the default
-    /// window with text (which shows the strip, where `wide` is no layer).
+    /// names the screen form, one in a window without text (which shows the screen form), and one in a terminal's
+    /// window with text (which shows the strip, where `wide` is no layer), its size written out since a moment with no
+    /// size of a theme with a screen form is drawn over the whole screen.
     static func wide() throws -> ThemeFolder {
         let moments = """
             {"moments": [
               {"name": "named", "at": "2026-06-21T13:00", "form": "screen", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
               {"name": "half", "at": "2026-06-21T13:00", "sizes": ["half"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
-              {"name": "terminal", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]}
+              {"name": "terminal", "at": "2026-06-21T13:00", "sizes": ["960x600"], "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]},
+              {"name": "unsized", "at": "2026-06-21T13:00", "watch": {"from": 0, "to": 1}, "expect": [{"never": true, "holds": ["shows:wide"]}]}
             ]}
             """
         return try Self.bench(
@@ -301,6 +342,18 @@ import Testing
         #expect(throws: StudioError.self) {
             try GlyphStudio.stagedMoment("terminal", folder: folder.url, window: .kind(.terminal))
         }
+    }
+
+    /// A moment with no size or form is linted against the screen until stage knows which view it judges; a terminal
+    /// judged by number, or as the lowest-numbered view, shows the strip, where it is refused (Codex, 2026-12-21).
+    @Test func stageLintsAnUnsizedMomentAgainstTheViewItJudges() throws {
+        let folder = try Self.wide()
+        let themes = try GlyphBake.eachForm(folder: folder.url, loopTicks: 0...0)
+        #expect(try GlyphStudio.stagedMoment("unsized", folder: folder.url, themes: themes).name == "unsized")
+        let judge = GlyphStudio.judging("unsized", folder: folder.url, window: nil, themes: themes)
+        #expect(throws: StudioError.self) { try judge(.terminal) }
+        try judge(.background)
+        try GlyphStudio.judging("unsized", folder: folder.url, window: .kind(.background), themes: themes)(.terminal)
     }
 
     @Test func aMomentNamingAFormTheThemeLacksFails() throws {

@@ -468,6 +468,14 @@ import Testing
         #expect(read.notes.count == 1 && read.notes[0].contains("has no field \"size\""), "\(read.notes)")
     }
 
+    /// The man's themes have no satellites to put in a moment's world: a format-1 moment that asks for the station is
+    /// refused by name, not run without it.
+    @Test func aFormatOneMomentWithTheStationIsRefused() throws {
+        let doc = try Shot.doc(tiny.file)
+        let found = Moments.problems(try recipe(#""at": "2026-10-26T22:00", "iss": true"#), doc: doc)
+        #expect(found.contains { $0.hasPrefix("iss: ") }, "\(found)")
+    }
+
     @Test func aScenesMomentWithANumberOrFireStepIsRefused() throws {
         let tinyDoc = try TempTheme().bake().doc
         // The man's themes read no sessions, plan or limit either.

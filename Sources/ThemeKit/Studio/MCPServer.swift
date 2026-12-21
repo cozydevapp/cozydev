@@ -154,10 +154,12 @@ public final class MCPServer {
     static let scene = string("A theme folder or a .scene.json, relative to the project's root or absolute under it")
     static let momentName = string("The moment's name, as `cozydev-theme moments <theme>` lists them")
     static let momentsFile = string("A moments file, as a theme's moments.json, under the root, to find the moment in instead of the theme's own (a glyph theme's look and clip take one too; diff and what as before)")
-    static let size = string("The window in points like 960x600 (at most 3840x2160), full (the built-in screen, with the terminal's text), or a scene outside the terminal without text: corner, half or panel; by default the moment's own or 960x600")
+    static let size = string("The window in points like 960x600 (at most 3840x2160), full (the built-in screen without text), or a scene outside the terminal without text: corner, half or panel; by default the moment's own, else the background for a theme with a screen form and the panel for one of the strip alone (a format-1 scene: 960x600, and its full keeps the terminal's text)")
+    /// The window of the tools that read format 1 alone, measure and diff, whose window is still a terminal's.
+    static let formatOneSize = string("The window in points like 960x600 (at most 3840x2160), or full (the built-in screen, with the terminal's text); by default the moment's own or 960x600")
     static let form = string("A glyph theme's form to draw, strip or screen; by default the moment's own, else the form the window shows (a window with text and the panel the strip, any other the screen); one the theme lacks is refused, naming the forms it has")
-    static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text (full and none: the whole screen); by default the moment's own, else the size's")
-    static let lapse = number("A glyph theme's time-lapse: the world's seconds a scene second, 1 to 86400 (a day in twenty seconds is 4320, a month in a minute 43200), the scene's own loops and clips keeping their pace; by default the moment's own lapse, else none")
+    static let textRight = string("A glyph theme's window's text edge in points from the left, or none for a window without text; by default the moment's own, else the app's edge for a terminal's size (720 at 960x600) and none for full and the shapes outside the terminal")
+    static let lapse = number("A glyph theme's time-lapse: the world's seconds a scene second, above 1 and up to 86400 (a day in twenty seconds is 4320, a month in a minute 43200), the scene's own loops and clips keeping their pace; by default the moment's own lapse, else none")
     static let out = string("The folder the pictures go into, under the root; by default a fresh one in the system's temporary directory")
     static let fresh = flag("A glyph theme's runs made anew, none fetched from the run cache, and kept there again: for a bake whose cost is measured, or one to check the cache against")
     static let valuesObject: [String: Any] = [
@@ -174,7 +176,7 @@ public final class MCPServer {
     static let tools: [Tool] = [
         Tool(
             name: "look",
-            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (for a glyph theme each layer's box, outlined and named). The text is the pictures and the tick's state as JSON.",
+            description: "The moment run to its tick and drawn: the whole frame (the picture returned), a ruled zoom of each of its watch's regions and of zoom, and with map the map (for a glyph theme each layer's box, outlined and named). A glyph theme's look also writes whole-lowpass.png, the frame low-passed over \(GlyphStudio.lowpassPoints) pt: judge tone from it, not from the dither of the whole. The text is the pictures and the tick's state as JSON.",
             properties: [
                 "scene": scene, "moment": momentName, "moments": momentsFile, "size": size, "form": form,
                 "textRight": textRight,
@@ -202,7 +204,7 @@ public final class MCPServer {
             required: ["scene", "moment"]),
         Tool(
             name: "jobs",
-            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, size, rim, form: strip|screen, …}]; a moment's lapse is played in each draw), on one bake per form and window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
+            description: "Many pictures of a glyph theme from a list of jobs (a JSON file under the root: [{name, moment (a name, or a moment written in the job), draw: still|zoom|sheet|film, size, rim, form: strip|screen, …}]; a moment's lapse is played in each draw; a job with no size, nor its moment, is drawn as the background for a theme with a screen form and in the panel for one of the strip alone), on one bake per form and window's density: stills, ruled zooms, contact sheets and films, each written under out/<name>/. Every job is checked before anything is baked. The text is the pictures (the first whole frame is returned) and each job's landed line, expectations and error as JSON; a failed job or an expectation that does not hold makes its exit 1. A file with several bake groups, or a theme with a long bake (the pond), runs with `scripts/theme jobs` instead: the tool's call is short.",
             properties: [
                 "scene": scene,
                 "jobs": string("The jobs file, a JSON list of jobs, under the root"),
@@ -213,7 +215,7 @@ public final class MCPServer {
             name: "measure",
             description: "The moment run and measured: his jumps and steps, and with the flags pops, a layer's repeats and light steps, colour drift, size shifts and contact. The text is the report as JSON; a finding that is a fail makes its exit 1. It draws no picture.",
             properties: [
-                "scene": scene, "moment": momentName, "size": size,
+                "scene": scene, "moment": momentName, "size": formatOneSize,
                 "pops": flag("Measure the whole frame's pops"),
                 "pixels": ["type": "array", "items": ["type": "string"], "description": "Layers whose pixels are measured for repeats and light steps"],
                 "drift": flag("Measure each layer's colour drift"),
@@ -231,7 +233,7 @@ public final class MCPServer {
             properties: [
                 "a": string("The scene before: a theme folder or a .scene.json under the root"),
                 "b": string("The scene after: a theme folder or a .scene.json under the root"),
-                "moment": momentName, "size": size,
+                "moment": momentName, "size": formatOneSize,
                 "time": number("The scene's seconds to run to; by default as look runs it"),
                 "tick": integer("The tick both scenes run to, in place of time, an odd one too: 24 a second"),
                 "moments": momentsFile,
@@ -283,6 +285,7 @@ public final class MCPServer {
                 ] as [String: Any],
                 "forms": string("strip, screen or all: the forms baked and judged; by default all the theme declares, and a note names those passed over"),
                 "densities": string("all, or densities split by commas like 1,1.5: the densities judged, 1 always among them; by default every one the theme lists"),
+                "view": string("terminal: the drawn rules judged in a terminal's window with its text, R1 and R-strip among them; by default the strip is judged in the panel and the screen form as the background, neither with text, and R1 and R-strip are passed over"),
                 "values": valuesObject, "fresh": fresh,
             ],
             required: ["scene"]),

@@ -142,4 +142,73 @@ import Testing
         let plain = try fields(stats.close(at: 2, motion: "moving", level: "full"))
         #expect(!plain.keys.contains { $0.hasSuffix("_ms") && !$0.hasPrefix("gpu") && !$0.hasPrefix("present") }, "\(plain)")
     }
+
+    /// A scene whose every due tick found its revisions as they stood drew nothing because nothing changed: the
+    /// second is told as resting, so a gate tells it from a starved one. A second with a frame stays as given.
+    @Test func aSecondThatRestedByChoiceIsToldAsResting() throws {
+        var stats = SceneStats(window: 1)
+        Self.rest(&stats, ticks: 24, endingAt: 1)
+        #expect(try fields(stats.close(at: 1, motion: "moving", level: "full"))["motion"] as? String == "resting")
+        Self.rest(&stats, ticks: 24, endingAt: 2)
+        #expect(try fields(stats.close(at: 2, motion: "moving-light", level: "full"))["motion"] as? String == "resting")
+
+        // Rested ticks are the second's own: the next second, with none, keeps its motion.
+        #expect(try fields(stats.close(at: 3, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        Self.rest(&stats, ticks: 23, endingAt: 4)
+        stats.frame(gpuMs: 0.5)
+        #expect(try fields(stats.close(at: 4, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        // A scene held still is told as still, whatever its ticks found.
+        stats.rested()
+        #expect(try fields(stats.close(at: 5, motion: "still", level: "full"))["motion"] as? String == "still")
+    }
+
+    /// One rested tick and then a main thread that stood still for the rest of the second is not rest: nothing
+    /// looked at the scene, so the second keeps its motion and a starved window is not hidden (code review,
+    /// 2026-12-21). The same holds for a stall at the second's start or between two ticks.
+    @Test func aStalledSecondIsNeverToldAsResting() throws {
+        var stats = SceneStats(window: 1)
+        _ = stats.close(at: 1, motion: "moving", level: "full")
+        stats.looked(at: 1.05)
+        stats.rested()
+        #expect(try fields(stats.close(at: 2, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        stats.looked(at: 2.9)
+        stats.rested()
+        #expect(try fields(stats.close(at: 3, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        stats.looked(at: 3.05)
+        stats.rested()
+        stats.looked(at: 3.95)
+        stats.rested()
+        #expect(try fields(stats.close(at: 4, motion: "moving", level: "full"))["motion"] as? String == "moving")
+    }
+
+    /// A scene whose moving layers all keep a slow cadence ticks two a second: each second rested by choice is told
+    /// as resting at that pace, while a stall of a whole period and more is not (code review of the fix, 2026-12-21).
+    /// A paused link, with no layer to move, has its one look and no more, and that second rests.
+    @Test func aSlowLinksRestingSecondIsToldAsResting() throws {
+        var stats = SceneStats(window: 1)
+        stats.pace(0.5)
+        _ = stats.close(at: 1, motion: "moving", level: "full")
+        Self.rest(&stats, ticks: 2, endingAt: 2)
+        #expect(try fields(stats.close(at: 2, motion: "moving", level: "full"))["motion"] as? String == "resting")
+        stats.looked(at: 2.25)
+        stats.rested()
+        #expect(try fields(stats.close(at: 3.5, motion: "moving", level: "full"))["motion"] as? String == "moving")
+
+        stats.pace(nil)
+        stats.looked(at: 3.6)
+        stats.rested()
+        #expect(try fields(stats.close(at: 4.5, motion: "moving", level: "full"))["motion"] as? String == "resting")
+    }
+
+    /// `ticks` moving ticks spread evenly over the second that ends at `end`, each finding its revisions as they stood.
+    static func rest(_ stats: inout SceneStats, ticks: Int, endingAt end: Double) {
+        for i in 0..<ticks {
+            stats.looked(at: end - 1 + (Double(i) + 0.5) / Double(ticks))
+            stats.rested()
+        }
+    }
 }

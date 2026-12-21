@@ -150,23 +150,14 @@
   },
   {
    "name": "station",
-   "about": "December's noon with the station's numbers pinned over the Baltic. A moment's world has no satellites: iss holds in a shot with --signals iss, or the app with COZYDEV_SCENE_SATELLITES.",
-   "at": "2026-12-21T13:00",
+   "about": "The station where the world puts it, on the day of the studio's orbit elements (a set is good for three days either side): at 13:00 it rides over the south-east of Australia, low on the globe's right.",
+   "at": "2026-10-24T13:00",
+   "iss": true,
    "form": "screen",
    "textRight": "none",
    "sizes": [
     "full",
     "960x600"
-   ],
-   "steps": [
-    {
-     "at": 0,
-     "do": "number issLatitude 51.6"
-    },
-    {
-     "at": 0,
-     "do": "number issLongitude 18"
-    }
    ],
    "watch": {
     "from": 0.5,
@@ -176,8 +167,9 @@
     {
      "at": 1,
      "holds": [
-      "in:issLatitude:51:52",
-      "in:issLongitude:17:19"
+      "in:issLatitude:-37:-36",
+      "in:issLongitude:146:147",
+      "shows:station"
      ]
     }
    ]
@@ -185,20 +177,11 @@
   {
    "name": "station-panel",
    "about": "As station, in the strip's form in the panel.",
-   "at": "2026-12-21T13:00",
+   "at": "2026-10-24T13:00",
+   "iss": true,
    "form": "strip",
    "sizes": [
     "panel"
-   ],
-   "steps": [
-    {
-     "at": 0,
-     "do": "number issLatitude 51.6"
-    },
-    {
-     "at": 0,
-     "do": "number issLongitude 18"
-    }
    ],
    "watch": {
     "from": 0.5,
@@ -208,8 +191,9 @@
     {
      "at": 1,
      "holds": [
-      "in:issLatitude:51:52",
-      "in:issLongitude:17:19"
+      "in:issLatitude:-37:-36",
+      "in:issLongitude:146:147",
+      "shows:station"
      ]
     }
    ]

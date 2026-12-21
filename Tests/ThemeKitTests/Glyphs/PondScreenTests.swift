@@ -86,7 +86,7 @@ import Testing
             var cores: [[SIMD3<Float>]] = []
             for name in [calm, asking] {
                 let moment = try GlyphMoments.find(name, folder: PondTests.pond)
-                let run = try GlyphMomentRun(moment: moment, theme: Self.screen)
+                let run = try GlyphMomentRun(moment: moment, theme: Self.screen, forms: [.strip, .screen])
                 let image = try run.frames([tick], renderer: renderer)[0]
                 let whole = try GlyphCheck.measured(theme: Self.screen, options: run.options, tick: tick)
                 cores.append(GlyphCheck.coreCells(image, core: whole))

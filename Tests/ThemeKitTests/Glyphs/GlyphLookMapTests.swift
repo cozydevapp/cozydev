@@ -1,6 +1,7 @@
 import CozyCore
 import Foundation
 import Metal
+import SceneEngine
 import Testing
 @testable import ThemeKit
 
@@ -44,6 +45,41 @@ import Testing
         for (name, box) in boxes {
             #expect(box == (try GlyphShot.rect("layer:\(name)", theme: theme, options: options, tick: 0, scale: GlyphShot.scale)), "\(name)")
         }
+    }
+
+    /// A model reading a frame of 1-pt dither sees false blocks; tone is judged from a low-passed copy, which look
+    /// writes beside the whole frame and names in its text. A 1-pt checkerboard of ink 0 and 255 low-passed is flat.
+    @Test func lookWritesALowPassedFrameBesideTheWhole() throws {
+        // A checkerboard of 1-pt squares at two pixels a point; read in the interior, at least 4 pt from each edge.
+        let (w, h, p) = (40, 30, 2)
+        var pixels = [UInt8](repeating: 255, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w where (x / p + y / p) % 2 == 0 {
+                for c in 0..<3 { pixels[4 * (y * w + x) + c] = 0 }
+            }
+        }
+        let blurred = RGBAImage(width: w, height: h, pixels: pixels).boxBlurred(points: 4, pixelsPerPoint: p)
+        #expect(blurred.width == w && blurred.height == h)
+        let margin = 4 * p
+        for y in margin..<(h - margin) {
+            for x in margin..<(w - margin) {
+                for c in 0..<3 {
+                    let v = Double(blurred.pixels[4 * (y * w + x) + c])
+                    #expect(abs(v - 127.5) <= 2, "(\(x), \(y)) channel \(c) is \(v)")
+                }
+            }
+        }
+
+        let folder = try GlyphDensityBakeTests.folder(canvas: GlyphToneBakeTests.canvas, body: Self.body)
+        let out = Self.out("lowpass")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let output = try GlyphStudio.look(folder: folder.url, options: Self.options(), out: out)
+        let path = out.appendingPathComponent("whole-lowpass.png").path
+        #expect(FileManager.default.fileExists(atPath: path), "\(output.text)")
+        #expect(output.text.contains(path), "\(output.text)")
+        let whole = try Self.picture(output, "whole")
+        let low = try Reference.load(URL(fileURLWithPath: path))
+        #expect(low.width == whole.width && low.height == whole.height)
     }
 
     @Test func aMapOfAGlyphThemeIsDrawn() throws {

@@ -1085,7 +1085,8 @@ func runAppLooks(_ verb: String, _ arguments: [String]) -> Never {
 }
 
 /// `cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size WxH] [--saving full|saver]
-/// [--densities <list>|all] [--surface "<the remote's words after surface>"] [--json]`, `app windows [--app <name>] [--json]`,
+/// [--densities <list>|all] [--surface "<the remote's words after surface>"] [--at <ISO 8601>] [--lapse <n>]
+/// [--satellites] [--json]`, `app windows [--app <name>] [--json]`,
 /// `app shot [--app <name>] [--window <n>|<kind>] --out <png> [--json]`, `app start --bundled [--cut] [--app <name>] [--size WxH] [--saving full|saver] [--json]`, which starts the
 /// app on the bundle's own themes with its theme menu on, `app stop [--app <name>] [--json]`, and
 /// `app preview <baked glyph file>|off [--state <folder>] [--json]`.
@@ -1102,7 +1103,7 @@ func runApp(_ arguments: [String]) -> Never {
     }
     var name = AppFolder.defaultName, values: [String: String] = [:], size = (960, 600), saving = "full", json = false
     var bundled = false, cut = false, densities: [Double]? = [], allDensities = false, surface: String?
-    var at: String?, lapse: Double?
+    var at: String?, lapse: Double?, satellites = false
     while !rest.isEmpty {
         let flag = rest.removeFirst()
         func argument() -> String {
@@ -1125,9 +1126,10 @@ func runApp(_ arguments: [String]) -> Never {
         case ("--value", "start"): addValue(argument(), to: &values, flag, "app start")
         case ("--surface", "start"): surface = argument()
         case ("--at", "start"): at = argument()
+        case ("--satellites", "start"): satellites = true
         case ("--lapse", "start"):
             let text = argument()
-            guard let value = Double(text) else { fail("app start: --lapse \(text) is not a number from 1 to 86400", code: 2) }
+            guard let value = Double(text) else { fail("app start: --lapse \(text) is not a number over 1 and up to 86400", code: 2) }
             lapse = value
         case ("--saving", "start"):
             saving = argument()
@@ -1140,7 +1142,7 @@ func runApp(_ arguments: [String]) -> Never {
             size = (parts[0], parts[1])
         default:
             fail(
-                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities, --surface, --at, --lapse and --json" : "--app and --json"), not \(flag)",
+                "app \(verb): takes \(verb == "start" ? "--app, --value, --bundled, --cut, --size, --saving, --densities, --surface, --at, --lapse, --satellites and --json" : "--app and --json"), not \(flag)",
                 code: 2)
         }
     }
@@ -1163,7 +1165,8 @@ func runApp(_ arguments: [String]) -> Never {
                 Result {
                     try AppCommands.start(
                         theme: folder, name: name, values: values, size: size, saving: saving, home: ToolHome.current,
-                        cut: cut, densities: densities, surface: surface, at: at, lapse: lapse)
+                        cut: cut, densities: densities, surface: surface, at: at, lapse: lapse,
+                        satellites: satellites)
                 }
             }.get()
             finish(started, json: json)

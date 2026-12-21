@@ -75,7 +75,7 @@ cozydev-theme what Themes/lagoon --moment stock --tick 960 --pixels carried
 # alone, a frame for each, so it takes a few seconds. --pixels layer:<name> is that layer's own pixels in its box as a
 # grid, or, over 64 a side or 66 colours, as pixels.png in --out (else a fresh folder), magnified to fit 2000 px and the
 # line saying by how much; man, --row and --rests are refused (it has no man, items or rows of drawing)
-cozydev-theme what Samples/crystal --moment visit --at 1500,300
+cozydev-theme what Samples/crystal --moment visit --at 560,1710
 cozydev-theme what Samples/crystal --moment visit --pixels layer:visit
 # a PNG read as text: points (--at again for more), a box (--grid for a sign a colour, --stats for its lightest and
 # darkest pixel), a colour's count; --stats alone reads the whole picture
@@ -139,8 +139,9 @@ cozydev-theme cache clear
   take `--value <name>=<value>`, and its moments may pin a number or fire an event in a step (`number waited 30`,
   `fire meteor`) and expect `in:<number>:<from>:<to>`.
   Its `look` and `clip` with a moment also take `--moments <file>` (the MCP's `moments`): a moments file other than the
-  theme's own, to draw a moment kept apart from the theme. With a moment they take `--size 960x600|full` as well, which
-  stands before the moment's own `sizes` (the window, its text edge and the density it is baked at follow), and `look`
+  theme's own, to draw a moment kept apart from the theme. With a moment they take `--size` as well, which stands
+  before the moment's own `sizes` (the window, its text edge and the density it is baked at follow); with neither, a
+  theme with a screen form is drawn as the background (`full`, no text) and one of the strip alone in the panel, and `look`
   takes `--zoom <x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point) as a second ruled picture, `zoom-2.png`.
 - A glyph theme's `jobs` is for a set of pictures of one theme: a work day's stills with `worked` pinned at several values,
   a sheet of a visit, a film. Take it when a builder would otherwise run `look` or `clip` three or more times on one theme,
@@ -218,18 +219,21 @@ anything else, and a tall narrow shape shows what a wide window hides (a motif c
 in it, a density that turns coarse).
 
 **Which form a window shows.** A glyph theme with two forms draws one of them in each window: a window with text (a
-terminal's, at any size, `--size full` too) and the panel draw the strip, and any other window without text the screen
+terminal's, at any size) and the panel draw the strip, and any other window without text the screen
 form, each when the theme has it, else the form it has. `--form strip|screen` draws the form named instead (a theme
 that lacks it is refused, naming the forms it has), and a moment's `"form"` does the same; `--form` stands before the
 moment's form, and the moment's before the window's. Every picture's line says what it drew: `the screen form, scale
 1, density 1, no text`.
 
-**Only `--text-right none` takes the text away** from a window of the terminal's sizes, `960x600`, `full` or a size
-given as `<w>x<h>`. `--form screen` alone keeps a terminal's text and draws the screen form in its strip (`the screen
-form, scale 1.5, density 1.5, the text to 1000 pt`), and `--size full` alone is a terminal in full screen, which
-draws the strip. The shapes of a scene outside the terminal are windows without text by themselves: `corner`
-(420 × 280), `half` (half of `full`'s width by its height, 756 × 982 on a 14-inch screen) and `panel` (320 × 876, which
-draws the strip); `--text-right <pt>` gives one an edge. A moment says it with `"textRight": "none"`, and a job through
+**Only `--text-right none` takes the text away** from a window of the terminal's sizes, `960x600` or a size given as
+`<w>x<h>`. `--form screen` with a terminal's size keeps its text and draws the screen form in its strip (`the screen
+form, scale 1.5, density 1.5, the text to 1000 pt`); with no size it draws the background (`full`, no text). A
+terminal in full screen is `--size 1512x982`, which keeps the
+text to 1000 pt and draws the strip. The shapes of a scene outside the terminal are windows without text by
+themselves: `full` (the built-in screen), `corner` (420 × 280), `half` (half of `full`'s width by its height, 756 × 982
+on a 14-inch screen) and `panel` (320 × 876, which draws the strip); `--text-right <pt>` gives one an edge. With no
+`--size` and no `sizes` in the moment, a theme with a screen form is drawn as the background (`full`) and one of the
+strip alone in the panel. A moment says it with `"textRight": "none"`, and a job through
 its moment.
 
 ```bash
@@ -288,6 +292,8 @@ signs (66): take a smaller box, or `--stats`. A zoom is still the eye for how it
 
 **The whole frame before any crop.** `look` writes `whole.png` first: describe it before you open a zoom. A crop
 shows a part true and the whole false; Lighthouse's jetty was drawn level twice while only crops were looked at.
+A glyph theme's `look` also writes `whole-lowpass.png`, the frame blurred over a few points: judge tone and value
+from it, since fine dither reads as false blocks to a model's eye, and judge marks and edges from `whole.png`.
 
 ## Conditions in a recipe
 
@@ -341,7 +347,8 @@ The tool runs the scene as the app would draw it, tick by tick, but not in the a
   how a scene sits beside the text gets the text from the visions' page (`sketch/page.html`). `shot` and `sheet`
   without `--text-right` have no text strip at all, so nothing fades under the text and the rain falls everywhere:
   give `--text-right 720` (1010 at full) to see the app's window. A moment's `"textRight": "none"` is the same
-  window without a strip; a moment that says nothing has 720 at 960 × 600.
+  window without a strip; a moment that says nothing has 720 at 960 × 600 in a format-1 scene, and in a glyph theme
+  is drawn where the theme is shown, as the background or in the panel, without text.
 
 `clip`'s `man` region leaves out the cells where he is wholly outside the frame and lists them; `review` follows him,
 and `look` says when he is outside and shows his last place in it. A clip holds 4 sheets of 12 cells unless

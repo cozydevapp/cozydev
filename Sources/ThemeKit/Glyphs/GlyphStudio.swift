@@ -38,8 +38,8 @@ public enum GlyphStudio {
         FileManager.default.temporaryDirectory.appendingPathComponent("cozydev-theme-\(command)-\(UUID().uuidString)")
     }
 
-    /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, and a
-    /// ruled zoom of `region` (by default the core, or the focus for a screen form drawn without text) at the largest
+    /// `cozydev-theme look <glyph theme folder>`: the frame at the options' moment (`GlyphShot`) as whole.png, beside it
+    /// whole-lowpass.png (the frame low-passed, to judge tone from), and a ruled zoom of `region` (by default the core, or the focus for a screen form drawn without text) at the largest
     /// whole scale that fits a picture. The rulers count the frame's pixels, two a point. A frame over
     /// `Pictures.longestSide` a side is written at one pixel a point. The window is drawn as the app draws it
     /// (`GlyphShot.window`) in the options' form, else the form it shows (`GlyphShot.baked`), and the text says its
@@ -61,7 +61,7 @@ public enum GlyphStudio {
         let boxes = map ? try GlyphShot.mapped(theme: theme, options: options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: "", landed: landed,
-            map: boxes, out: out)
+            map: boxes, pixelsPerPoint: GlyphShot.pixels(options), out: out)
     }
 
     /// `cozydev-theme look <glyph theme folder> --moment <name>`: the moment run to `tick`, or to the tick `time` lands
@@ -80,18 +80,20 @@ public enum GlyphStudio {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
         let zoomed = try zoom.map { try zoomBox($0) }
-        let theme = try GlyphMoments.baked(
-            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form
-        ).theme
+        let baked = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form)
+        let theme = baked.theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
+        let run = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: baked.forms, form: form, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: tick, scale: GlyphShot.scale)
         let image = try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         let boxes = map ? try GlyphShot.mapped(theme: theme, options: run.options, tick: tick) : nil
         return try looked(
             image, rect: rect, tick: tick, region: region, form: theme.canvas.form, moment: moment.name,
-            landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, map: boxes, out: out)
+            landed: landed(run, tick: tick, moment: moment, theme: theme), zoom: zoomed, map: boxes,
+            pixelsPerPoint: GlyphShot.pixels(run.options), out: out)
     }
 
     /// A moment's landed line on the tick its run was last stepped to: what the scene held, what the moment pinned,
@@ -104,10 +106,12 @@ public enum GlyphStudio {
             + "; " + pinnedText(run) + GlyphShot.said(theme: theme, options: run.options)
     }
 
-    /// "pinned number:worked=300, fired:visit@1; ", or nothing when the moment pinned nothing.
+    /// "lapse 4320; pinned number:worked=300, fired:visit@1; ": the run's lapse when it has one, then what the moment
+    /// pinned; nothing when it has neither.
     static func pinnedText(_ run: GlyphMomentRun) -> String {
         let pinned = GlyphMoments.pinned(run)
-        return pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; "
+        let lapse = run.lapse == 1 ? "" : "lapse \(Moments.plain(run.lapse)); "
+        return lapse + (pinned.isEmpty ? "" : "pinned " + pinned.joined(separator: ", ") + "; ")
     }
 
     /// A `--zoom` as `<x>,<y>,<w>,<h>@<scale>` in the window's pixels (two a point), or the refusal that says so.
@@ -118,13 +122,17 @@ public enum GlyphStudio {
         return zoom
     }
 
+    /// The side in points of the box a look's low-passed frame is blurred over: the coarsest tone cell.
+    static let lowpassPoints = GlyphCaps.tones.max() ?? 4
+
     /// A look's pictures written into `out`: the whole frame and the ruled zoom of `rect`, with `zoom` a second ruled
     /// zoom (zoom-2.png) of its box at its scale, and with `map` the map (map.png): the whole frame as whole.png has
-    /// it, each layer's box outlined and named over it, halved with the frame when the frame is. Its state names the
-    /// `form` drawn.
+    /// it, each layer's box outlined and named over it, halved with the frame when the frame is. With `pixelsPerPoint`,
+    /// the image's, also whole-lowpass.png: the frame box-blurred over `lowpassPoints`, the size whole.png is, for a
+    /// model to read tone from. Its state names the `form` drawn.
     static func looked(
         _ image: RGBAImage, rect: PixelRect, tick: Int, region: String, form: GlyphForm, moment: String, landed: String,
-        zoom: (rect: PixelRect, scale: Int)? = nil, map: GlyphShot.Mapped? = nil, out: URL
+        zoom: (rect: PixelRect, scale: Int)? = nil, map: GlyphShot.Mapped? = nil, pixelsPerPoint: Int? = nil, out: URL
     ) throws -> StudioOutput {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let frame = GlyphShot.raster(image)
@@ -148,6 +156,15 @@ public enum GlyphStudio {
         pictures.append(picture(
             "whole.png", "whole", nil, 1,
             "the frame, \(whole.width == frame.width ? "two pixels" : "one pixel") a point"))
+        if let pixelsPerPoint {
+            // The frame low-passed for a model to judge tone from, as 1-pt dither reads to one as false blocks; it
+            // is halved when the whole is, so the two are the same size.
+            let blurred = GlyphShot.raster(image.boxBlurred(points: lowpassPoints, pixelsPerPoint: pixelsPerPoint))
+            try (whole.width == frame.width ? blurred : halved(blurred)).write(out.appendingPathComponent("whole-lowpass.png"))
+            pictures.append(picture(
+                "whole-lowpass.png", "lowpass", nil, 1,
+                "the frame low-passed over \(lowpassPoints) pt, as whole.png is drawn: judge tone from it, not dither"))
+        }
         // A region over what fits at a pixel a pixel (a whole window at full screen) is drawn at half, as the whole is.
         if let scale = try? Pictures.scale(for: rect) {
             let ruled = Pictures.ruled(try Pictures.zoom(frame, rect: rect, scale: scale), rect: rect, scale: scale)
@@ -237,11 +254,12 @@ public enum GlyphStudio {
         }
         try clipBounds(from: from, to: to, every: every, sheets: sheets)
         let first = GlyphShot.tick(of: from), last = GlyphShot.tick(of: to)
-        let theme = try GlyphMoments.baked(
-            found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form
-        ).theme
+        let baked = try GlyphMoments.baked(
+            found, folder: folder, values: values, loopTicks: first...last, size: size, textRight: textRight, form: form)
+        let theme = baked.theme
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight, lapse: lapse)
+        let run = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: baked.forms, form: form, lapse: lapse)
         let region = GlyphShot.region(given, theme: theme, options: run.options)
         let rect = try GlyphShot.rect(region, theme: theme, options: run.options, tick: first, scale: GlyphShot.scale)
         return try contactSheets(
@@ -274,8 +292,10 @@ public enum GlyphStudio {
     /// is drawn in: the form it names, else the form the judged window shows when `window` names its kind (a terminal
     /// and the panel the strip, any other surface the screen, as the app routes them), else the form `moments --lint`
     /// picks by its window.
-    static func stagedMoment(_ name: String, folder: URL, window: ViewPick? = nil) throws -> Moment {
-        let themes = try GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
+    static func stagedMoment(
+        _ name: String, folder: URL, window: ViewPick? = nil, themes baked: [GlyphForm: GlyphTheme]? = nil
+    ) throws -> Moment {
+        let themes = try baked ?? GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
         let moment = try GlyphMoments.find(name, folder: folder, agents: true)
         let has = GlyphForm.allCases.filter { themes[$0] != nil }
         func refused(_ lines: [String]) -> StudioError {
@@ -343,11 +363,13 @@ public enum GlyphStudio {
                 line: "\(region), ticks \(on.first!.tick)–\(on.last!.tick) every \(step), "
                     + "\(halve ? "one pixel" : "two pixels") a point"))
         }
-        struct Output: Encodable { var ticks: [Int], every: Int, form: GlyphForm, pictures: [Picture] }
-        let lines = [head()] + pictures.map { "\($0.path)  \($0.line)" }
+        // The head goes into the JSON too: the MCP asks for JSON alone, and the head is where a lapse is said.
+        struct Output: Encodable { var head: String, ticks: [Int], every: Int, form: GlyphForm, pictures: [Picture] }
+        let said = head()
+        let lines = [said] + pictures.map { "\($0.path)  \($0.line)" }
         return StudioOutput(
             text: lines.joined(separator: "\n"),
-            json: try Studio.json(Output(ticks: ticks, every: step, form: form, pictures: pictures)),
+            json: try Studio.json(Output(head: said, ticks: ticks, every: step, form: form, pictures: pictures)),
             pictures: pictures, origin: Origin(scenes: []))
     }
 
@@ -476,9 +498,14 @@ public enum GlyphStudio {
         } else {
             notes.append("no --app: the scene the app shows is not checked against the theme's bake")
         }
-        let moment = try stagedMoment(name, folder: folder, window: window)
-        // Before the app is waited for: a lapse is never played there.
+        let themes = try GlyphBake.eachForm(folder: folder, loopTicks: 0...0)
+        let moment = try stagedMoment(name, folder: folder, window: window, themes: themes)
+        // Before the app is waited for: a lapse is never played there, and a moment with the station needs an app
+        // that has the satellites.
         if let refusal = Stage.lapseRefusal(moment) { throw StudioError(refusal) }
+        if let app, let refusal = satelliteRefusal(moment, app: app, record: AppCommands.read(try AppFolder(name: app))) {
+            throw StudioError(refusal)
+        }
         let played = Expectations.seconds(moment)
         if let shot = shots.first(where: { !$0.isFinite || $0 < 0 || $0 > played }) {
             throw StudioError(
@@ -496,6 +523,7 @@ public enum GlyphStudio {
             options.end = end
             options.anyway = anyway
             options.idle = idle
+            options.judges = judging(name, folder: folder, window: window, themes: themes)
             // The player runs on the wall clock, so the window must stay on screen for the whole play.
             let awake = moment.isAgents ? DisplayAwake("cozydev-theme stage of an agent's moment") : nil
             defer { awake?.release() }
@@ -532,10 +560,10 @@ public enum GlyphStudio {
                 // The form follows the window's kind, as the app's does: the panel shows the strip at any height.
                 let baked = try GlyphMoments.baked(
                     aligned, folder: folder, loopTicks: tick...tick, size: size, textRight: aligned.textRight,
-                    inStrip: record.inStrip
-                ).theme
+                    inStrip: record.inStrip)
                 let run = try GlyphMomentRun(
-                    moment: aligned, theme: baked, size: size, textRight: aligned.textRight, inStrip: record.inStrip)
+                    moment: aligned, theme: baked.theme, size: size, textRight: aligned.textRight, forms: baked.forms,
+                    inStrip: record.inStrip)
                 return GlyphShot.raster(try Shot.withRenderer { renderer in try run.frame(tick, renderer: renderer) })
             }
         }
@@ -632,6 +660,28 @@ public enum GlyphStudio {
             return "the theme changed since app start: run app start again"
         }
         return nil
+    }
+
+    /// The lint `stage` runs once the judged view's kind is known: a moment that names no form, staged without
+    /// `--window` naming a kind, is linted again against the form that view shows (a terminal and the panel the strip,
+    /// any other the screen), so a moment the default window put on the screen is not played and judged in a strip
+    /// (Codex, 2026-12-21).
+    static func judging(
+        _ name: String, folder: URL, window: ViewPick?, themes: [GlyphForm: GlyphTheme]
+    ) -> (SurfaceKind?) throws -> Void {
+        { kind in
+            guard let kind else { return }
+            if case .kind? = window { return }
+            _ = try stagedMoment(name, folder: folder, window: .kind(kind), themes: themes)
+        }
+    }
+
+    /// A moment with the station (`"iss": true`) staged in an app started without the studio's satellites: the app
+    /// reads them only at launch, so the play would fail its expectations with nothing saying why.
+    static func satelliteRefusal(_ moment: Moment, app: String, record: AppRecord?) -> String? {
+        guard moment.iss == true, record?.satellites != true else { return nil }
+        return "the moment \(Printable.name(moment.name)) has the station (\"iss\": true) and app \(Printable.name(app)) "
+            + "was started without the satellites: app start it with --satellites"
     }
 
     /// The options' moment as `--at` takes it, in their zone.
@@ -745,15 +795,17 @@ extension GlyphStudio {
         guard tick >= 0, Double(tick) / StudioRun.perSecond <= StudioRun.longest else {
             throw StudioError("--tick \(tick) is not from 0 to \(Int(StudioRun.longest * StudioRun.perSecond))")
         }
-        let (theme, map, _) = try GlyphMoments.baked(
+        let (theme, map, _, forms) = try GlyphMoments.baked(
             found, folder: folder, values: values, loopTicks: tick...tick, size: size, textRight: textRight, form: form)
         let moment = try GlyphMoments.resolve(name, folder: folder, moments: moments, theme: theme)
-        let base = try GlyphMomentRun(moment: moment, theme: theme, size: size, textRight: textRight)
+        let base = try GlyphMomentRun(
+            moment: moment, theme: theme, size: size, textRight: textRight, forms: forms, form: form)
         let head = "tick \(tick) (\(Check.seconds(Double(tick) / 24)) s) of \(Printable.name(moment.name)), "
             + "drawn from the \(theme.canvas.form.rawValue) form"
         return try Shot.withRenderer { renderer in
             func frame(keeping kept: Set<Int>) throws -> (image: RGBAImage, state: [String]) {
-                let run = try GlyphMomentRun(moment: moment, theme: only(kept, of: theme), size: size, textRight: textRight)
+                let run = try GlyphMomentRun(
+                    moment: moment, theme: only(kept, of: theme), size: size, textRight: textRight, forms: forms, form: form)
                 let image = try run.frame(tick, renderer: renderer)
                 return (PixelText.straight(image), run.samples.last?.state ?? [])
             }
@@ -921,5 +973,45 @@ extension GlyphStudio {
         }
         return StudioOutput(
             text: lines.joined(separator: "\n"), json: try Studio.json(output), pictures: pictures, origin: Origin(scenes: []))
+    }
+}
+
+extension RGBAImage {
+    /// The image low-passed: each pixel, each of its four bytes, the mean of a box `points` × `points` around it at
+    /// `pixelsPerPoint` (a box of an even side reaches one pixel further up and left than down and right), a pixel past
+    /// the edge read as the edge's own. Run a row then a column, the row's sums kept whole, so only the last division
+    /// rounds. A box over 257 pixels a side is held to 257, so a row's sum fits its 16 bits.
+    public func boxBlurred(points: Int, pixelsPerPoint: Int) -> RGBAImage {
+        let n = min(max(points, 1) * max(pixelsPerPoint, 1), 257)
+        guard n > 1, width > 0, height > 0, pixels.count >= width * height * 4 else { return self }
+        let before = n / 2, after = n - n / 2 - 1
+        // A row: each pixel's sum over the box's columns, with the edge's pixel standing for what lies past it.
+        var rows = [UInt16](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            let row = y * width
+            for c in 0..<4 {
+                func at(_ x: Int) -> Int { Int(pixels[4 * (row + min(max(x, 0), width - 1)) + c]) }
+                var sum = 0
+                for x in -before...after { sum += at(x) }
+                for x in 0..<width {
+                    rows[4 * (row + x) + c] = UInt16(sum)
+                    sum += at(x + after + 1) - at(x - before)
+                }
+            }
+        }
+        var out = [UInt8](repeating: 0, count: width * height * 4)
+        let area = n * n
+        for x in 0..<width {
+            for c in 0..<4 {
+                func at(_ y: Int) -> Int { Int(rows[4 * (min(max(y, 0), height - 1) * width + x) + c]) }
+                var sum = 0
+                for y in -before...after { sum += at(y) }
+                for y in 0..<height {
+                    out[4 * (y * width + x) + c] = UInt8((sum + area / 2) / area)
+                    sum += at(y + after + 1) - at(y - before)
+                }
+            }
+        }
+        return RGBAImage(width: width, height: height, pixels: out)
     }
 }

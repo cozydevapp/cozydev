@@ -35,7 +35,7 @@ import Testing
         let moments = try GlyphMoments.load(folder: Self.crystal)
         #expect(!moments.isEmpty)
         for moment in moments {
-            let findings = try GlyphMoments.run(moment, theme: Self.baked).filter { $0.severity == .fail }
+            let findings = try GlyphMoments.run(moment, theme: Self.baked, forms: [.strip]).filter { $0.severity == .fail }
             #expect(findings.isEmpty, "\(moment.name): \(findings.map(\.detail))")
         }
     }
@@ -55,7 +55,7 @@ import Testing
         let steps = [Moment.Step(at: 0, do: "number weekday 1")]
             + numbers.sorted { $0.key < $1.key }.map { Moment.Step(at: 0, do: "number \($0.key) \($0.value)") }
         let moment = Moment(name: "pinned", at: "2026-10-26T23:30", steps: steps)
-        let run = try GlyphMomentRun(moment: moment, theme: Self.baked)
+        let run = try GlyphMomentRun(moment: moment, theme: Self.baked, size: "960x600", forms: [.strip])
         return try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
     }
 
@@ -164,7 +164,7 @@ import Testing
     @Test func theGapsSkyByDayIsAWeaveAsByNight() throws {
         func spread(at time: String) throws -> Int {
             let moment = Moment(name: "gap", at: time, steps: [Moment.Step(at: 0, do: "number weekday 1")])
-            let run = try GlyphMomentRun(moment: moment, theme: Self.baked)
+            let run = try GlyphMomentRun(moment: moment, theme: Self.baked, size: "960x600", forms: [.strip])
             let frame = try Shot.withRenderer { renderer in try run.frames([24], renderer: renderer)[0] }
             let scale = Double(GlyphShot.scale), left = Double(frame.width) / scale - 256, floor = Double(frame.height) / scale
             var light: [Int] = []
@@ -245,7 +245,7 @@ import Testing
             let moment = Moment(name: "weekday \(day)", at: "2026-10-26T23:30",
                                 steps: [Moment.Step(at: 0, do: "number weekday \(day)")],
                                 watch: Moment.Watch(from: 0, to: 1), expect: [Moment.Expectation(at: 0.5, holds: holds)])
-            let fails = try GlyphMoments.run(moment, theme: Self.baked).filter { $0.severity == .fail }
+            let fails = try GlyphMoments.run(moment, theme: Self.baked, forms: [.strip]).filter { $0.severity == .fail }
             #expect(fails.isEmpty, "weekday \(day): \(fails.map(\.detail))")
         }
         let forms = try names.map { name in
@@ -364,7 +364,7 @@ import Testing
         func frame(visit: Bool) throws -> RGBAImage {
             let steps = visit ? [Moment.Step(at: 1, do: "fire visit")] : []
             let run = try GlyphMomentRun(moment: Moment(name: "at the stone", at: "2026-10-26T23:30", steps: steps),
-                                         theme: Self.baked)
+                                         theme: Self.baked, size: "960x600", forms: [.strip])
             return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         }
         let empty = try frame(visit: false), visit = try frame(visit: true)
@@ -406,7 +406,7 @@ import Testing
         func frame(visit: Bool) throws -> RGBAImage {
             let steps = visit ? [Moment.Step(at: 1, do: "fire visit")] : []
             let run = try GlyphMomentRun(moment: Moment(name: "on the floor", at: "2026-10-26T23:30", steps: steps),
-                                         theme: Self.baked)
+                                         theme: Self.baked, size: "960x600", forms: [.strip])
             return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         }
         let empty = try frame(visit: false), visit = try frame(visit: true)
@@ -443,7 +443,7 @@ import Testing
             if visit { steps.append(Moment.Step(at: 1, do: "fire visit")) }
             if asking { steps.append(Moment.Step(at: 12, do: "signal asking")) }
             let run = try GlyphMomentRun(moment: Moment(name: "by the stone", at: "2026-10-26T23:30", steps: steps),
-                                         theme: Self.baked)
+                                         theme: Self.baked, size: "960x600", forms: [.strip])
             return try Shot.withRenderer { renderer in try run.frames([tick], renderer: renderer)[0] }
         }
         let empty = try frame(visit: false, asking: false)
@@ -518,7 +518,7 @@ import Testing
                 "frost pixels on the stone at 0, 5, 15 and 45 minutes waited: \(frost)")
         let answered = Moment(name: "answered", at: "2026-10-26T23:30",
                               steps: [Moment.Step(at: 0, do: "number waited 45"), Moment.Step(at: 30, do: "number waited 0")])
-        let run = try GlyphMomentRun(moment: answered, theme: Self.baked)
+        let run = try GlyphMomentRun(moment: answered, theme: Self.baked, size: "960x600", forms: [.strip])
         let frames = try Shot.withRenderer { renderer in try run.frames([30 * 24, 60 * 24], renderer: renderer) }
         let (before, after) = (Self.ofInk(frames[0], inks, in: Self.stoneBox), Self.ofInk(frames[1], inks, in: Self.stoneBox))
         #expect(before > 0 && after == 0, "frost pixels on the stone when answered, \(before), and 30 s later, \(after)")
@@ -600,7 +600,7 @@ import Testing
                     var steps = [Moment.Step(at: 0, do: "number waited \(waited)")]
                     if asking { steps.append(Moment.Step(at: 31, do: "signal asking")) }
                     let run = try GlyphMomentRun(moment: Moment(name: "asked", at: "2026-10-26T23:30", steps: steps),
-                                                 theme: Self.baked)
+                                                 theme: Self.baked, size: "960x600", forms: [.strip])
                     let image = try run.frames([tick], renderer: renderer)[0]
                     let core = try GlyphShot.rect("core", theme: Self.baked, options: run.options, tick: tick,
                                                   scale: GlyphShot.scale)
@@ -629,7 +629,7 @@ import Testing
             var steps = [Moment.Step(at: 1, do: "fire visit")]
             if spirits { steps.append(Moment.Step(at: Double(fired), do: "fire spirits")) }
             let run = try GlyphMomentRun(moment: Moment(name: "both", at: "2026-10-26T23:30", steps: steps),
-                                         theme: Self.baked)
+                                         theme: Self.baked, size: "960x600", forms: [.strip])
             return try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
         }
         let visit = try frames(spirits: false), both = try frames(spirits: true)
@@ -687,7 +687,8 @@ import Testing
         let theme = Self.baked
         let ticks = Array(stride(from: 48, to: 72, by: 2))
         let run = try GlyphMomentRun(moment: Moment(name: "urgent", at: "2026-10-26T23:30",
-                                                    steps: [Moment.Step(at: 0, do: "signal asking 121")]), theme: theme)
+                                                    steps: [Moment.Step(at: 0, do: "signal asking 121")]),
+                                     theme: theme, size: "960x600", forms: [.strip])
         let frames = try Shot.withRenderer { renderer in try run.frames(ticks, renderer: renderer) }
         func brightest(_ box: (x0: Double, x1: Double, u0: Double, u1: Double)) -> Int {
             let scale = Double(GlyphShot.scale)

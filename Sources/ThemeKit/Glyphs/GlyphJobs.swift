@@ -211,6 +211,8 @@ public enum GlyphJobs {
         var ticks: ClosedRange<Int>
         var window: (width: Int, height: Int, textRight: Double?)
         var form: GlyphForm?
+        /// The theme's forms, which chose the window of a job that gives none; none when the job's window is given.
+        var forms: [GlyphForm] = []
         var textRight: Moment.TextRight? { job.rim.map { .at($0) } }
         var inStrip: Bool { GlyphShot.inStrip(width: window.width, height: window.height, text: window.textRight != nil) }
         /// The forms tried in turn: the one named, else the window's own first.
@@ -246,11 +248,29 @@ public enum GlyphJobs {
         folder: URL, jobs: [GlyphJob], moments: URL?, values: [String: String], out: URL,
         bake: (URL, [String: String], ClosedRange<Int>, Double, Double?, [GlyphForm]) throws -> GlyphTheme
     ) throws -> Report {
-        let planned = try jobs.map { try plan($0, folder: folder, moments: moments, values: values) }
         // A name is a folder, and the Mac's folders do not tell "Noon" from "noon".
         var seen = Set<String>()
         for job in jobs where !seen.insert(job.name.lowercased()).inserted {
             throw StudioError("two jobs are called \(Printable.name(job.name)): a job's name is its folder, and case does not tell two apart")
+        }
+        // The theme's forms, asked once a set of values and only by a job that gives no size (`plan`), the screen form
+        // tried first as look's bake tries it, so a two-form theme is not run in its strip to find its screen. A run
+        // that fails gives none: its group's bake fails the same way, and every job of it says so.
+        var declared: [[String: String]: [GlyphForm]] = [:]
+        let planned = try jobs.map { job in
+            try plan(job, folder: folder, moments: moments, values: values) { merged in
+                if let known = declared[merged] { return known }
+                let forms: [GlyphForm]
+                do {
+                    forms = try GlyphBake.declaring(folder: folder, values: merged, loopTicks: 0...0, order: [.screen, .strip]).forms
+                } catch let busy as GlyphRunCache.Busy {
+                    throw busy
+                } catch {
+                    forms = []
+                }
+                declared[merged] = forms
+                return forms
+            }
         }
         var results = Dictionary(uniqueKeysWithValues: jobs.map { ($0.name, JobResult(name: $0.name)) })
         var bakes = 0
@@ -369,8 +389,13 @@ public enum GlyphJobs {
 
     /// The job checked as far as it can be before a bake: its name, its moment found, its steps read, one window, its
     /// ticks within a run, its zoom within the window and a picture, a sheet's or a film's span and step, and its
-    /// values' names. What needs the theme (the moment's lint, a region's layer) is judged on its bake.
-    static func plan(_ job: GlyphJob, folder: URL, moments: URL?, values: [String: String]) throws -> Planned {
+    /// values' names. What needs the theme (the moment's lint, a region's layer) is judged on its bake. A job whose
+    /// window neither it, its moment nor a form it names gives is drawn where the theme is shown, which the theme's
+    /// forms say: `forms` gives them for the job's values, from a run of tick 0.
+    static func plan(
+        _ job: GlyphJob, folder: URL, moments: URL?, values: [String: String],
+        forms: ([String: String]) throws -> [GlyphForm]
+    ) throws -> Planned {
         func refuse(_ why: String) -> StudioError { StudioError("job \(Printable.name(job.name)): \(why)") }
         guard !job.name.isEmpty, !job.name.contains("/"), job.name != ".", job.name != ".." else {
             throw refuse("a job's name is its folder, so it is not empty, \".\", \"..\" or has a \"/\"")
@@ -393,6 +418,7 @@ public enum GlyphJobs {
                 _ = try StudioRun.parse(step.do, calendar: Moments.calendar)
             }
             for word in Moments.header(moment) { _ = try StudioRun.parse(word, calendar: Moments.calendar) }
+            if moment.lapse == 1 { throw StudioError(ShotOptions.wallClockLapse) }
             if let problem = moment.lapse.flatMap(GlyphMoments.lapseProblem) { throw StudioError(problem) }
         } catch let error as StudioError {
             throw refuse(error.message)
@@ -402,12 +428,21 @@ public enum GlyphJobs {
         let textRight = job.rim.map { Moment.TextRight.at($0) }
         let form = job.form ?? moment.form
         if let rim = job.rim, !(rim.isFinite && rim >= 0) { throw refuse("rim is points from 0, not \(rim)") }
+        let merged = values.merging(job.values ?? [:]) { _, own in own }
+        do { try Bake.checkValueNames(merged) } catch { throw refuse(said(error)) }
         let window: (width: Int, height: Int, textRight: Double?)
-        let wanted: Double
+        let wanted: Double, declared: [GlyphForm]
         do {
-            window = try GlyphMoments.window(moment, size: job.size, textRight: textRight)
-            wanted = try GlyphMoments.wanted(moment, size: job.size, textRight: textRight)
-        } catch let error as StudioError { throw refuse(error.message) }
+            declared = GlyphMoments.unsized(moment, size: job.size) && form == nil ? try forms(merged) : []
+            window = try GlyphMoments.window(moment, size: job.size, textRight: textRight, forms: declared, form: form)
+            wanted = try GlyphMoments.wanted(moment, size: job.size, textRight: textRight, forms: declared, form: form)
+        } catch let error as StudioError {
+            throw refuse(error.message)
+        } catch let busy as GlyphRunCache.Busy {
+            throw busy
+        } catch {
+            throw refuse(said(error))
+        }
         let longest = Int(StudioRun.longest * StudioRun.perSecond)
         func within(_ tick: Int) throws {
             guard (0...longest).contains(tick) else {
@@ -454,9 +489,9 @@ public enum GlyphJobs {
             ticks = GlyphFilm(from: from, to: to, every: every ?? 1).ticks
             try within(ticks.upperBound)
         }
-        let merged = values.merging(job.values ?? [:]) { _, own in own }
-        do { try Bake.checkValueNames(merged) } catch { throw refuse(said(error)) }
-        return Planned(job: job, moment: moment, values: merged, wanted: wanted, ticks: ticks, window: window, form: form)
+        return Planned(
+            job: job, moment: moment, values: merged, wanted: wanted, ticks: ticks, window: window, form: form,
+            forms: declared)
     }
 
     /// The job drawn on its group's bake: its moment linted against the theme, played on a run of its own, and drawn;
@@ -469,7 +504,9 @@ public enum GlyphJobs {
                 "the moment \(Printable.name(moment.name)) is not run, as moments --lint refuses it: "
                     + problems.joined(separator: "; "))
         }
-        let run = try GlyphMomentRun(moment: moment, theme: theme, size: job.size, textRight: planned.textRight)
+        let run = try GlyphMomentRun(
+            moment: moment, theme: theme, size: job.size, textRight: planned.textRight, forms: planned.forms,
+            form: planned.form)
         let folder = out.appendingPathComponent(job.name)
         let region = GlyphShot.region(job.region, theme: theme, options: run.options)
         var result = JobResult(name: job.name)

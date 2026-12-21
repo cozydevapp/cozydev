@@ -41,8 +41,16 @@ public struct ShotOptions: Equatable {
     public var seconds: Double = 20
     /// --size 960x600, in points, which are scene pixels on the 1-pt grid; --size full is 1512x982, the built-in
     /// display's full screen [mitt], and corner, half and panel are the shapes of the scenes outside the terminal
-    /// (`shapes`), each a window without text unless --text-right gives one.
+    /// (`shapes`), each a window without text unless --text-right gives one. 960 × 600 when not given; a glyph theme
+    /// is then drawn where it is shown instead (`GlyphShot.window`).
     public var width = 960, height = 600
+    /// Whether the window's size is given: false only for flags `parse` read without --size, as the studio's commands
+    /// take them, when a glyph theme is drawn where it is shown, as the background or in the panel
+    /// (`GlyphShot.window`). Options made in code keep the size they hold.
+    public var sized = true
+    /// The shape's name --size gave (`shapes`), as "full" or "panel"; nil for points or no size. A glyph theme's full
+    /// has no text unless --text-right gives one, where a format-1 scene's keeps the terminal's.
+    public var shape: String?
     public var still = false, coarse = false, light = false
     /// --text: the prose test over the frame.
     public var text = false
@@ -71,21 +79,25 @@ public struct ShotOptions: Equatable {
     public var lapse: Double = 1
 
     public static let longest: Double = 3600
+    /// What a lapse of 1 given by a person is refused with, as a flag, a moment's field, a job's or `app start`'s: 1
+    /// is the pace a run without a lapse keeps, so giving it says nothing but looks like a lapse.
+    public static let wallClockLapse = "lapse: 1 is the wall clock's pace; leave the lapse out (an --at alone pins the day)"
+
     /// The lapses a shot, a moment and the developer's app take: from none to a day a second (R18).
     public static let lapses: ClosedRange<Double> = 1...86400
     public static let stockholmZone = TimeZone(identifier: "Europe/Stockholm")!
     public static let fullSize = (width: 1512, height: 982)
     /// The sizes a shot takes by name: the full screen, and the shapes a scene outside the terminal stands in, a
     /// window in a corner, a window on half the screen and a panel beside another app's window. Full keeps the
-    /// terminal's text, as it always has; a surface's shape is a window without text (`surfaces`), unless
-    /// --text-right gives one.
+    /// terminal's text in a format-1 scene, as it always has, and is the background without text in a glyph theme
+    /// (`GlyphShot.window`); a surface's shape is a window without text (`surfaces`), unless --text-right gives one.
     public static let shapes: [(name: String, width: Int, height: Int)] = [
         ("full", fullSize.width, fullSize.height),
         ("corner", 420, 280),
         ("half", fullSize.width / 2, fullSize.height),
         ("panel", 320, 876),
     ]
-    /// The shapes that are a scene outside the terminal, which has no text.
+    /// The shapes that are a scene outside the terminal, which has no text; to a glyph theme full is one too.
     public static let surfaces: Set<String> = ["corner", "half", "panel"]
     /// The largest window a shot takes, a 4K display's pixels as points, so the widest crop (3440 × 1440) fits.
     public static let largest = (width: 3840, height: 2160)
@@ -232,9 +244,11 @@ public struct ShotOptions: Equatable {
             }
             options.seconds = seconds
         }
+        options.sized = given["--size"] != nil
         if let text = given["--size"] {
             if let shape = shapes.first(where: { $0.name == text }) {
                 (options.width, options.height) = (shape.width, shape.height)
+                options.shape = shape.name
                 // A surface has no text; a --text-right given still sets an edge, or says none.
                 if surfaces.contains(shape.name), given["--text-right"] == nil { options.noText = true }
             } else {
@@ -274,8 +288,9 @@ public struct ShotOptions: Equatable {
         if let text = given["--lapse"] {
             guard let lapse = Double(text), lapses.contains(lapse) else {
                 throw ShotOptionsError(
-                    "--lapse: \(text) is not the world's seconds a scene second, from 1 to \(Int(lapses.upperBound))")
+                    "--lapse: \(text) is not the world's seconds a scene second, over 1 and up to \(Int(lapses.upperBound))")
             }
+            if lapse == 1 { throw ShotOptionsError("--" + wallClockLapse) }
             options.lapse = lapse
         }
         options.everyday = switches.contains("--everyday")

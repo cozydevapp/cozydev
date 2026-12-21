@@ -189,6 +189,41 @@ import Testing
         #expect(seen.count > 1)
     }
 
+    /// A baked file is filmed as its folder is: `shot Samples/tree --film` and `shot <its .scene.bin> --film` over the
+    /// same seconds, with no size given, write the same frames byte for byte. The file says its forms, so its window
+    /// is the folder's; the bake goes to a scratch folder, never into the theme's.
+    @Test func aBakedGlyphFileIsFilmedAsItsFolderIs() throws {
+        let tree = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Samples/tree")
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-file-film-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let file = scratch.appendingPathComponent("tree.scene.bin")
+        let cache = scratch.appendingPathComponent("runs", isDirectory: true)
+        let baked = try runTool(["bake", tree.path, "--out", file.path], limit: .seconds(120), cache: cache)
+        #expect(baked.status == 0, "\(baked.stderr)")
+        let film = ["--film", "--from", "0", "--to", "0.5"]
+        let fromFolder = try runTool(
+            ["shot", tree.path] + film + ["--out", scratch.appendingPathComponent("folder").path],
+            limit: .seconds(120), cache: cache)
+        #expect(fromFolder.status == 0, "\(fromFolder.stderr)")
+        let fromFile = try runTool(
+            ["shot", file.path] + film + ["--out", scratch.appendingPathComponent("file").path],
+            limit: .seconds(120), cache: cache)
+        #expect(fromFile.status == 0, "\(fromFile.stderr)")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: scratch.appendingPathComponent("folder").path))?
+            .filter { $0.hasSuffix(".png") }.sorted() ?? []
+        #expect(names.count == 13, "\(names)")
+        let filed = (try? FileManager.default.contentsOfDirectory(atPath: scratch.appendingPathComponent("file").path))?
+            .filter { $0.hasSuffix(".png") }.sorted() ?? []
+        #expect(filed == names)
+        for name in names where filed.contains(name) {
+            let a = try Data(contentsOf: scratch.appendingPathComponent("folder/\(name)"))
+            let b = try Data(contentsOf: scratch.appendingPathComponent("file/\(name)"))
+            #expect(a == b, "\(name)")
+        }
+    }
+
     /// Fixture tiny. A film of `--from 1 --to 2 --every 2` shows the ticks `clip` shows over the same seconds.
     @Test func aFilmInSecondsHasAsManyFramesAsAClipOverTheSameSeconds() throws {
         var given = ["--film", "--from", "1", "--to", "2", "--every", "2", "--out", "x"]
@@ -383,18 +418,17 @@ import Testing
         #expect(zip(seasons, seasons.dropFirst()).contains { $0 > 359 && $1 < 1 }, "\(seasons)")
     }
 
-    /// A lapse outside 1 to 86 400, or no number, is refused naming the flag; a moment's is refused naming its field.
+    /// A lapse outside 1 to 86 400, or no number, is refused naming the flag (1 itself: `aLapseOfOneIsRefusedWhereverALapseIsTaken`); a moment's is refused naming its field.
     @Test func aLapseOutsideItsSpanIsRefusedByName() throws {
         for text in ["0", "86401", "abc"] {
             let error = #expect(throws: ShotOptionsError.self, "\(text)") { try ShotOptions.parse(["--lapse", text]) }
             #expect(error?.message.hasPrefix("--lapse: \(text)") == true, "\(String(describing: error))")
         }
-        #expect(try ShotOptions.parse(["--lapse", "1"]).lapse == 1)
         #expect(try ShotOptions.parse(["--lapse", "86400"]).lapse == 86400)
         let theme = try GlyphBake.theme(folder: Self.tiny, loopTicks: 0...0)
         for lapse in [0, 86401] as [Double] {
             let moment = Moment(name: "fast", at: "2026-12-21T01:00", lapse: lapse)
-            let error = #expect(throws: StudioError.self) { try GlyphMomentRun(moment: moment, theme: theme) }
+            let error = #expect(throws: StudioError.self) { try GlyphMomentRun(moment: moment, theme: theme, forms: [.strip]) }
             #expect(error?.message.hasPrefix("lapse: ") == true, "\(String(describing: error))")
             #expect(GlyphMoments.problems(moment, theme: theme).contains { $0.hasPrefix("lapse: ") })
         }
@@ -444,7 +478,7 @@ import Testing
         #expect(zoom?.rect == PixelRect(x: 2 * (1440 - 360), y: 0, w: 2 * 360, h: 2 * 900), "\(String(describing: zoom?.rect))")
 
         let full = try GlyphStudio.look(
-            folder: Self.dense, options: try ShotOptions.parse(["--size", "full", "--time", "0"]), out: out)
+            folder: Self.dense, options: try ShotOptions.parse(["--size", "1512x982", "--time", "0"]), out: out)
         #expect(full.text.contains("scale 1.5, density 1.5"), "\(full.text)")
         #expect(full.text.contains("the text to 1000 pt"), "\(full.text)")
     }
@@ -455,9 +489,12 @@ import Testing
         for (w, h, app) in [(960, 600, 720.0), (1200, 900, 840), (960, 900, 680), (2560, 1440, 1000), (1512, 982, 1000),
                             (2000, 600, 1000), (1000, 600, 760)] {
             let size = ["\(w)x\(h)"]
-            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size)).textRight == app, "\(w) × \(h)")
-            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: .at(500))).textRight == 500)
-            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: Moment.TextRight.none)).textRight == nil)
+            #expect(try GlyphMoments.window(Moment(name: "m", sizes: size), forms: [.strip]).textRight == app, "\(w) × \(h)")
+            #expect(
+                try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: .at(500)), forms: [.strip]).textRight == 500)
+            #expect(
+                try GlyphMoments.window(Moment(name: "m", sizes: size, textRight: Moment.TextRight.none), forms: [.strip])
+                    .textRight == nil)
         }
         // A scene of the old kind: 720 at 960 × 600, 1010 at full, none in a window of another size.
         #expect(StudioRun.textRight(width: 960, height: 600, given: nil) == 720)
@@ -505,7 +542,7 @@ import Testing
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("glyph-zoom-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: out) }
         let look = try GlyphStudio.look(
-            folder: folder.url, moment: "held", tick: 0, zoom: "1700,100,120,80@3", out: out)
+            folder: folder.url, moment: "held", tick: 0, size: "960x600", zoom: "1700,100,120,80@3", out: out)
         let zoom = try #require(look.pictures.first { $0.path.hasSuffix("zoom-2.png") })
         #expect(zoom.rect == PixelRect(x: 1700, y: 100, w: 120, h: 80) && zoom.scale == 3, "\(zoom)")
         // The box × the scale, and the ruler's band at the left and the top.
@@ -514,17 +551,18 @@ import Testing
         // The region's own zoom is still there beside it.
         #expect(look.pictures.contains { $0.path.hasSuffix("zoom-1.png") })
         #expect(throws: StudioError.self) {
-            try GlyphStudio.look(folder: folder.url, moment: "held", tick: 0, zoom: "1700,100,120,80", out: out)
+            try GlyphStudio.look(
+                folder: folder.url, moment: "held", tick: 0, size: "960x600", zoom: "1700,100,120,80", out: out)
         }
     }
 
     @Test func aGivenTextEdgeStandsOverTheMomentsAndTheWindowsOwn() throws {
         let moment = Moment(name: "m", sizes: ["960x600"])
         let theme = try GlyphBake.theme(folder: Self.tiny)
-        #expect(try GlyphMomentRun(moment: moment, theme: theme).textRight
+        #expect(try GlyphMomentRun(moment: moment, theme: theme, forms: [.strip]).textRight
             == StudioRun.textRight(width: 960, height: 600, given: nil, glyphs: true))
-        #expect(try GlyphMomentRun(moment: moment, theme: theme, textRight: .at(500)).textRight == 500)
-        let sized = try GlyphMomentRun(moment: moment, theme: theme, size: "1200x900")
+        #expect(try GlyphMomentRun(moment: moment, theme: theme, textRight: .at(500), forms: [.strip]).textRight == 500)
+        let sized = try GlyphMomentRun(moment: moment, theme: theme, size: "1200x900", forms: [.strip])
         #expect(sized.width == 1200 && sized.height == 900)
     }
 
@@ -581,8 +619,11 @@ import Testing
     /// The window's pixel at the middle of a layer's box on tick 30 of `asked`.
     private func middle(of layer: String, in folder: URL) throws -> (x: Int, y: Int) {
         let found = try GlyphMoments.find("asked", folder: folder)
-        let theme = try GlyphBake.theme(folder: folder, loopTicks: 30...30, wanted: GlyphMoments.wanted(found))
-        let run = try GlyphMomentRun(moment: try GlyphMoments.resolve("asked", folder: folder, theme: theme), theme: theme)
+        let theme = try GlyphBake.theme(
+            folder: folder, loopTicks: 30...30, wanted: GlyphMoments.wanted(found, size: "960x600", forms: [.strip]))
+        let run = try GlyphMomentRun(
+            moment: try GlyphMoments.resolve("asked", folder: folder, theme: theme), theme: theme, size: "960x600",
+            forms: [.strip])
         let rect = try GlyphShot.rect("layer:\(layer)", theme: theme, options: run.options, tick: 30, scale: GlyphShot.scale)
         return (rect.x + rect.w / 2, rect.y + rect.h / 2)
     }
@@ -590,7 +631,7 @@ import Testing
     @Test func whatAtAPointOfAGlyphThemeNamesTheLayersFrontToBack() throws {
         let folder = try themeAsked()
         let at = try middle(of: "lit", in: folder.url)
-        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, at: at)
+        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, size: "960x600", at: at)
         let names = what.text.split(separator: "\n").filter { $0.hasPrefix("layer ") }.map { $0.split(separator: " ")[1] }
         #expect(names == ["lit", "under"], "\(what.text)")
         // The question's white dots hide the dim ones under them: only the front one changes the frame.
@@ -599,19 +640,22 @@ import Testing
         #expect(lines.first { $0.hasPrefix("layer under") }?.contains("buried here") == true, "\(what.text)")
         // A point the question does not reach, on the pad's own rows, names the pad alone and not the question.
         let pad = try middle(of: "pad", in: folder.url)
-        let beside = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, at: pad)
+        let beside = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, size: "960x600", at: pad)
         #expect(beside.text.contains("layer pad") && !beside.text.contains("layer lit"), "\(beside.text)")
         // Before the question is asked, the same point has neither.
-        let before = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 0, at: at)
+        let before = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 0, size: "960x600", at: at)
         #expect(!before.text.contains("layer lit") && !before.text.contains("layer under"), "\(before.text)")
     }
 
     @Test func whatPixelsOfAGlyphLayerIsItsBoxAsText() throws {
         let folder = try themeAsked()
-        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, pixels: "layer:pad")
+        let what = try GlyphStudio.what(folder: folder.url, moment: "asked", tick: 30, size: "960x600", pixels: "layer:pad")
         let found = try GlyphMoments.find("asked", folder: folder.url)
-        let theme = try GlyphBake.theme(folder: folder.url, loopTicks: 30...30, wanted: GlyphMoments.wanted(found))
-        let run = try GlyphMomentRun(moment: try GlyphMoments.resolve("asked", folder: folder.url, theme: theme), theme: theme)
+        let theme = try GlyphBake.theme(
+            folder: folder.url, loopTicks: 30...30, wanted: GlyphMoments.wanted(found, size: "960x600", forms: [.strip]))
+        let run = try GlyphMomentRun(
+            moment: try GlyphMoments.resolve("asked", folder: folder.url, theme: theme), theme: theme, size: "960x600",
+            forms: [.strip])
         let box = try GlyphShot.rect("layer:pad", theme: theme, options: run.options, tick: 30, scale: GlyphShot.scale)
         #expect(what.text.contains("box x \(box.x) y \(box.y), \(box.w) × \(box.h)"), "\(what.text)")
         // The grid is the box's rows, each as wide as the box, and only the pad's own dots are in it.

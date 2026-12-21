@@ -340,6 +340,7 @@ public enum Moments {
         }
         if let speed = moment.speed, !agent { _ = word("speed \(plain(speed))") }
         if let motion = moment.motion { _ = word("motion \(motion)") }
+        if moment.iss != nil { found.append("iss: the man's themes have no satellites in a moment's world; leave it out") }
 
         if taken.contains(moment.name) { found.append("\(Printable.name(moment.name)) is also a reference's or the sheet's name") }
 

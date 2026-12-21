@@ -54,7 +54,8 @@ public enum Usage {
             """),
         (name: "app", lines: """
                    cozydev-theme app start <theme folder> [--app <name>] [--value <name>=<value>]… [--size 960x600] [--saving full|saver]
-                          [--densities <list>|all] [--surface "<the remote's words after surface>"] [--json]
+                          [--densities <list>|all] [--surface "<the remote's words after surface>"]
+                          [--at <2026-10-24T13:00:00Z>] [--lapse <n>] [--satellites] [--json]
                                         the checkout's cozydev.app on the theme, under a short name (default main), built first when stale;
                                         run again, it reloads the scene in the running app; a glyph theme is baked in
                                         density 1 and the one --size shows, and in those --densities names too; with
@@ -62,6 +63,9 @@ public enum Usage {
                                         those words once it answers, and the bake is for the density that surface draws;
                                         stage on the surface the app was started for: after remote surface …, run app
                                         start --surface again
+                                        --at pins the scene's day, --lapse runs it on at n of the world's seconds a
+                                        wall second, --satellites gives it the studio's satellites (orbits of
+                                        2026-10-24); each is read when the app starts, kept in its record and said
                    cozydev-theme app start --bundled [--cut] [--app <name>] [--size 960x600] [--saving full|saver] [--json]
                                         the app on the bundle's own themes, its theme menu on and no doc named; --cut
                                         makes a switch a cut; run again, it says the app runs; an app of the other kind
@@ -87,14 +91,17 @@ public enum Usage {
                           [--still] [--coarse] [--light] [--text] [--text-right 720|none] [--everyday]
                           a glyph theme folder takes --signals-at <s> too: no signal until that second of --time; its window is drawn
                           as the app draws it, the text to the app's edge without --text-right, in the density the window shows,
-                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); corner, half and
-                          panel are the shapes of a scene outside the terminal, a window with no text unless --text-right gives
-                          an edge; full keeps the terminal's text, and --text-right none is a window with no text; --size takes
+                          and with --pixels 1 as a screen of one pixel a point shows it (2 when not given); full (the built-in
+                          screen), corner, half and panel are the shapes of a scene outside the terminal, a window with no text
+                          unless --text-right gives an edge, and --text-right none is a window with no text; without --size it is
+                          the background for a theme with a screen form and the panel for one of the strip alone; --size takes
                           at most 3840x2160; --form
                           strip|screen draws that form of the theme, by default the form the window shows (a window with text and the
                           panel the strip's, any other the screen's, each when the theme has it); it takes
                           --value <name>=<value>… too, and --film --from <s> --to <s> [--every <ticks>] with --out <folder>: one PNG a
-                          tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from
+                          tick shown, tick-<n>.png, written as it is drawn, from one bake and one run; --at is the world at --from;
+                          a glyph theme's baked .scene.bin is shot and filmed as its folder is, read from the file in the forms and
+                          densities it holds, without --value (its values are baked in)
             """),
         (name: "sheet", lines: """
                    cozydev-theme sheet <scene file or folder> --out <folder>
@@ -106,8 +113,10 @@ public enum Usage {
                           --json gives one object, the origin and the findings, each with its rule, severity and detail;
                           a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes
                           --rules <rule>[,<rule>…] (schema, budget and layers always; the rest passed over and a note says so),
-                          --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it, and
-                          --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so
+                          --densities all|1,1.5 (every density it lists by default), each density judged in a view that shows it,
+                          --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so,
+                          and --view terminal: by default the strip is judged in the panel and the screen form as the background, neither
+                          with text, R1 and R-strip passed over; --view terminal judges them in a terminal's window with its text instead
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>
@@ -125,7 +134,9 @@ public enum Usage {
         (name: "gates", lines: """
                    cozydev-theme gates [--cases a,d0] [--file <cases.json>] [--against <checkout>] [--runs 3] [--anyway] [--out <folder>]
                           the app's measuring gates, each case on this checkout's cozydev.app and the other's in turn,
-                          refused on a Mac that is not quiet; a pass's own cases come in a file of GateCases
+                          refused on a Mac that is not quiet; a pass's own cases come in a file of GateCases; a glyph theme's
+                          case measures it where it is shown: the background with "remote": ["2:surface background all",
+                          "3:close now"], the panel with "beside": {"resizes": 0} and "remote": ["3:close now"]
             """),
         (name: "sitting", lines: """
                    cozydev-theme sitting <theme folder> --moments <a>,<b> [--against <checkout>] [--file <cases.json>] [--runs 3]
@@ -159,7 +170,9 @@ public enum Usage {
                           [--text-right 720|none] [--form strip|screen] [--time <s> | --tick <n>]
                           [--zoom <x>,<y>,<w>,<h>@<scale>] [--region …] [--out <folder>] [--json]
                           a glyph theme's look takes --value <name>=<value>… and --map (map.png: each layer's box outlined and
-                          named over the frame) either way; it draws the form --form names, else the
+                          named over the frame) either way; without --size its window is the moment's, else the background
+                          (full, no text) for a theme with a screen form and the panel for one of the strip alone, and full has
+                          no text unless --text-right gives an edge; it draws the form --form names, else the
                           moment's, else the one the window shows, and says it; focus is a screen form's 480 × 320 pt round its
                           focus, and the region without --region (core and strip are not a screen form's without text)
             """),
@@ -174,14 +187,16 @@ public enum Usage {
                    cozydev-theme clip <glyph theme folder> <moment> [--moments <file>] [--size 960x600|full|corner|half|panel]
                           [--text-right 720|none] [--form strip|screen] [--from <s>] [--to <s>] [--every <ticks>] [--sheets <n>]
                           [--region …] [--out <folder>] [--json]      the moment's watch, its steps played on the way
-                          a glyph theme's clip takes --value <name>=<value>… either way
+                          a glyph theme's clip takes --value <name>=<value>… either way, and its window without --size as look
             """),
         (name: "jobs", lines: """
                    cozydev-theme jobs <glyph theme folder> <jobs.json> [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
                           many pictures of a glyph theme from a list of jobs, on one bake per window's density (a theme with a long
                           bake, the pond, or a file of several bake groups runs here, not through the MCP): stills, a zoom, sheets or a film
                           a job is {"name", "moment" (a name, or a moment written as in moments.json), "draw": still|zoom|sheet|film,
-                          "size", "rim", "form": strip|screen, …}; jobs are baked once per form and density their windows show;
+                          "size", "rim", "form": strip|screen, …}; a job with no size, nor its moment, is drawn as the background for
+                          a theme with a screen form and in the panel for one of the strip alone; jobs are baked once per form and
+                          density their windows show;
                           one line a picture, one a failed job, and "jobs: <n> pictures, <m> failed, <b> bakes"; exit 1 when a job
                           failed or an expectation did not hold, 2 for a refusal (every job is checked before anything is baked)
             """),
@@ -196,7 +211,8 @@ public enum Usage {
                           [--moments <file>] [--value <name>=<value>]… [--out <folder>] [--json]
                           --pixels: the thing's own pixels as a grid, its box, its lightest pixel; for man his hand point
                           a glyph theme folder takes --at (its layers there, front to back, and the form they were drawn from) and
-                          --pixels layer:<name>, not --row or --rests, and --text-right 720|none and --form strip|screen as look does
+                          --pixels layer:<name>, not --row or --rests, and --size, --text-right 720|none and --form strip|screen as
+                          look does
             """),
         (name: "pixels", lines: """
                    cozydev-theme pixels <png> (--at <x>,<y> [--at <x>,<y>]… | --box <x>,<y>,<w>,<h> [--grid | --stats] | --count <#rrggbb>

@@ -59,6 +59,79 @@ public enum GlyphShot {
         return (frames, said(theme: theme, options: windowed), bakes)
     }
 
+    /// The frames of a baked glyph file over `film` (`cozydev-theme shot <file>.scene.bin --film`), as `film(folder:)`
+    /// films its folder: the window `window` gives from the forms the file holds, the form and density the folder's
+    /// bake would draw it in read from the file (`file(_:options:)`), and one PNG a tick handed to `write`. A file
+    /// carries its values as it was baked. Returns how many frames were written and what it says of how the window is
+    /// drawn.
+    public static func film(
+        file: URL, options: ShotOptions, signalsAt: Double = 0, film: GlyphFilm, write: (Int, Data) throws -> Void
+    ) throws -> (frames: Int, said: String) {
+        var options = options
+        options.seconds = film.from
+        let (theme, windowed) = try Self.file(file, options: options)
+        let frames = try filmed(theme: theme, options: windowed, signalsAt: signalsAt, film: film, write: write)
+        return (frames, said(theme: theme, options: windowed))
+    }
+
+    /// The shot of a baked glyph file as a PNG, as `png(folder:)` shoots its folder, and what it says of how it is drawn.
+    public static func png(file: URL, options: ShotOptions, signalsAt: Double = 0) throws -> (png: Data, said: String) {
+        let (theme, options) = try Self.file(file, options: options)
+        let (image, scene, _) = try Shot.withRenderer { renderer in
+            try shot(theme: theme, options: options, signalsAt: signalsAt, renderer: renderer)
+        }
+        let png = try Shot.encode(
+            try picture(image, text: options.text ? scene.textRim(at: options.at) : nil, options: options))
+        return (png, said(theme: theme, options: options))
+    }
+
+    /// Whether `url` is a glyph file, told by its first bytes (`GlyphFile.isGlyphFile`), as the app tells one.
+    public static func isGlyphFile(_ url: URL) -> Bool {
+        PlainFile.head(url, count: GlyphFile.magic.count, followsLinks: true).map(GlyphFile.isGlyphFile) ?? false
+    }
+
+    /// The theme a baked glyph file holds for a picture of the window, with the options as the window has them. The
+    /// window is `window`'s from the forms the file holds; the form drawn is the options' (refused, naming the file's,
+    /// when it lacks it), else the one the window shows (the strip's in a strip, the screen's over a whole view, each
+    /// when the file has it, else the form it has); the density is the one a bake for that window draws: a screen
+    /// form over the whole view the one that covers it (`GlyphFit.cover`), any other the densest the form lists not
+    /// over the window's desired scale (`GlyphFit.density`), each read from the file at that density
+    /// (`GlyphFile.read`).
+    static func file(_ url: URL, options: ShotOptions) throws -> (theme: GlyphTheme, options: ShotOptions) {
+        let bytes = try PlainFile.read(url, limit: GlyphFile.fileLimit(of: url), followsLinks: true)
+        let several = bytes.starts(with: GlyphFile.formsMagic)
+        // A file of one form is read once at density 1, for its form and then as its first theme.
+        let single = several ? nil : try GlyphFile.read(bytes, density: 1)
+        let forms = try single.map { [$0.canvas.form] } ?? GlyphFile.forms(of: bytes)
+        let windowed = window(options, forms: forms).options
+        let strip = inStrip(windowed)
+        let form: GlyphForm
+        if let named = options.form {
+            guard forms.contains(named) else {
+                throw StudioError(
+                    "\(url.lastPathComponent) has no \(named.rawValue) form; it has "
+                        + forms.map(\.rawValue).joined(separator: " and "))
+            }
+            form = named
+        } else {
+            let order: [GlyphForm] = strip ? [.strip, .screen] : [.screen, .strip]
+            form = order.first { forms.contains($0) } ?? forms[0]
+        }
+        let part = several ? try GlyphFile.part(bytes, form: form) : bytes
+        let first = try single ?? GlyphFile.read(part, density: 1)
+        let density = form == .screen && !strip
+            ? GlyphFit.cover(
+                width: Double(windowed.width), height: Double(windowed.height), canvas: first.canvas,
+                pixelsPerPoint: Double(pixels(windowed))
+            ).density
+            : GlyphFit.density(
+                desired: GlyphFit.desired(
+                    width: Double(windowed.width), height: Double(windowed.height), textRight: windowed.textRight),
+                of: first.canvas.densities)
+        let theme = GlyphFile.same(density, 1) ? first : try GlyphFile.read(part, density: density)
+        return (theme, windowed)
+    }
+
     /// The one loop the film runs: the ticks `film` shows, from one run of a theme already baked for them, each
     /// encoded with the prose test over it when the options ask for text and written before the next is drawn.
     private static func filmed(
@@ -88,11 +161,26 @@ public enum GlyphShot {
         return crop(image, to: try rect(name, theme: theme, options: options, tick: tick, scale: image.width / max(options.width, 1)))
     }
 
-    /// The window as the app draws it: the options with the text's edge the app gives a window of their size
-    /// (`StudioRun.textRight`) when they give none and do not say there is no text, and the scale that window asks for (`GlyphFit.desired`), at which
-    /// a bake runs the density the window shows.
-    public static func window(_ options: ShotOptions) -> (options: ShotOptions, wanted: Double) {
+    /// The window as the app draws it: with no size given, where a theme of `forms` is shown
+    /// (`GlyphMoments.defaultSize`: the whole screen for a theme with a screen form, else the panel, or as `--form`
+    /// names), without text; with no size and a text edge given, the terminal's 960 × 600, the only window that edge
+    /// belongs to; full without text, as the background, unless they give
+    /// one; any other window with the text's edge the app gives a window of its size (`StudioRun.textRight`) when the
+    /// options give none and do not say there is no text. And the scale that window asks for (`GlyphFit.desired`), at
+    /// which a bake runs the density the window shows.
+    public static func window(_ options: ShotOptions, forms: [GlyphForm]) -> (options: ShotOptions, wanted: Double) {
         var options = options
+        // An edge given without a size asks for the terminal: the panel or the whole screen with it would be a strip
+        // no window of the app has (code review, 2026-12-21).
+        if !options.sized, options.textRight == nil,
+            let shape = ShotOptions.shapes.first(where: {
+                $0.name == GlyphMoments.defaultSize(forms: forms, form: options.form)
+            })
+        {
+            (options.width, options.height, options.shape) = (shape.width, shape.height, shape.name)
+            if options.textRight == nil { options.noText = true }
+        }
+        if options.shape == "full", options.textRight == nil { options.noText = true }
         if options.textRight == nil, !options.noText {
             options.textRight = StudioRun.textRight(
                 width: options.width, height: options.height, given: nil, glyphs: true)
@@ -107,32 +195,93 @@ public enum GlyphShot {
     static func baked(
         folder: URL, options: ShotOptions, values: [String: String] = [:], loopTicks: ClosedRange<Int>
     ) throws -> (theme: GlyphTheme, options: ShotOptions, bakes: Int) {
-        let (options, _) = window(options)
+        var windowed = options
         let made = try bake(
-            folder: folder, values: values, loopTicks: loopTicks, form: options.form, width: options.width,
-            height: options.height, textRight: options.textRight, inStrip: inStrip(options), pixels: pixels(options))
-        return (made.theme, options, made.bakes)
+            folder: folder, values: values, loopTicks: loopTicks, form: options.form,
+            unsized: !options.sized && options.form == nil, pixels: pixels(options)
+        ) { forms in
+            windowed = window(options, forms: forms).options
+            return (windowed.width, windowed.height, windowed.textRight, inStrip(windowed))
+        }
+        return (made.theme, windowed, made.bakes)
+    }
+
+    /// A window as a bake needs it: its size in points, the text's edge (nil for none) and whether it is a strip.
+    typealias Window = (width: Int, height: Int, textRight: Double?, inStrip: Bool)
+
+    /// The theme baked for the window `window` gives from the forms the theme declares, with the forms. A window
+    /// known before the bake (a size given, or a form named) is baked as `bake` bakes it. One that is `unsized` is
+    /// where the theme is shown, which its forms say, so the one run that is drawn says them: it tries the screen
+    /// form at density 1, as over the whole screen without text, and for a theme of the strip alone the strip at the
+    /// panel's desired scale (a form the theme lacks is refused before any cell is made); each is then the run its
+    /// window's own bake would make.
+    static func bake(
+        folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, form: GlyphForm?, unsized: Bool,
+        pixels: Int, window: ([GlyphForm]) throws -> Window
+    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int, forms: [GlyphForm]) {
+        guard unsized else {
+            let w = try window([])
+            return try bake(
+                folder: folder, values: values, loopTicks: loopTicks, form: form, width: w.width, height: w.height,
+                textRight: w.textRight, inStrip: w.inStrip, pixels: pixels)
+        }
+        let panel = ShotOptions.shapes.first { $0.name == "panel" }!
+        let panelWanted = GlyphFit.desired(width: Double(panel.width), height: Double(panel.height), textRight: nil)
+        let made = try GlyphBake.declaring(
+            folder: folder, values: values, loopTicks: loopTicks, wanted: panelWanted, screenWanted: 1, form: form,
+            order: [.screen, .strip])
+        let w = try window(made.forms)
+        let built = made.theme.canvas.form
+        if built == .strip, w.inStrip,
+            GlyphFile.same(GlyphFit.desired(width: Double(w.width), height: Double(w.height), textRight: w.textRight), panelWanted)
+        {
+            return (made.theme, made.map, 1, made.forms)
+        }
+        if built == .screen, !w.inStrip {
+            let covered = try covering(
+                made: (made.theme, made.map), folder: folder, values: values, loopTicks: loopTicks, width: w.width,
+                height: w.height, pixels: pixels)
+            return (covered.theme, covered.map, covered.bakes, made.forms)
+        }
+        // A window the first run does not show (one its own sizes or text gave otherwise): baked for it.
+        let again = try bake(
+            folder: folder, values: values, loopTicks: loopTicks, form: form, width: w.width, height: w.height,
+            textRight: w.textRight, inStrip: w.inStrip, pixels: pixels)
+        return (again.theme, again.map, again.bakes + 1, again.forms)
     }
 
     /// The theme baked for a view of `width` × `height` points with the text to `textRight` (nil for none), in a
     /// strip or over the whole view (`inStrip`), on a screen of `pixels` a point, with the source rows its layers and
-    /// fields were made on. The form is `form`, refused naming the forms the theme has when it lacks it; without one,
-    /// the form the view shows: a view in a strip the strip's and any other the screen's, each when the theme has it,
-    /// else the form it has. A strip is baked at the view's desired scale (`GlyphFit.desired`), as before; a screen
-    /// form over the whole view at the density it covers the view in (`GlyphFit.cover`), which its canvas says, so a
-    /// second bake is made when that is not the first's; `bakes` says how many. Over the whole view the screen form is
-    /// tried at density 1, the one it covers most views in, and the strip at its desired scale, in the one bake (a
-    /// form the theme lacks is refused before any cell is made), so each is mostly baked once.
+    /// fields were made on and the forms the theme declares. The form is `form`, refused naming the forms the theme
+    /// has when it lacks it; without one, the form the view shows: a view in a strip the strip's and any other the
+    /// screen's, each when the theme has it, else the form it has. A strip is baked at the view's desired scale
+    /// (`GlyphFit.desired`), as before; a screen form over the whole view at the density it covers the view in
+    /// (`GlyphFit.cover`), which its canvas says, so a second bake is made when that is not the first's; `bakes` says
+    /// how many. Over the whole view the screen form is tried at density 1, the one it covers most views in, and the
+    /// strip at its desired scale, in the one bake (a form the theme lacks is refused before any cell is made), so
+    /// each is mostly baked once.
     static func bake(
         folder: URL, values: [String: String] = [:], loopTicks: ClosedRange<Int>, form: GlyphForm?, width: Int,
         height: Int, textRight: Double?, inStrip: Bool, pixels: Int
-    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
+    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int, forms: [GlyphForm]) {
         let desired = GlyphFit.desired(width: Double(width), height: Double(height), textRight: textRight)
         let order: [GlyphForm] = form.map { [$0] } ?? (inStrip ? [.strip, .screen] : [.screen, .strip])
-        let made = try GlyphBake.mapped(
+        let made = try GlyphBake.declaring(
             folder: folder, values: values, loopTicks: loopTicks, wanted: desired, screenWanted: inStrip ? nil : 1,
             form: form, order: order)
-        guard made.theme.canvas.form == .screen, !inStrip else { return (made.theme, made.map, 1) }
+        guard made.theme.canvas.form == .screen, !inStrip else { return (made.theme, made.map, 1, made.forms) }
+        let covered = try covering(
+            made: (made.theme, made.map), folder: folder, values: values, loopTicks: loopTicks, width: width,
+            height: height, pixels: pixels)
+        return (covered.theme, covered.map, covered.bakes, made.forms)
+    }
+
+    /// A screen form's theme over the whole view of `width` × `height`: `made` when it shows the density that covers
+    /// the view (`GlyphFit.cover`), else baked again at that density.
+    private static func covering(
+        made: (theme: GlyphTheme, map: SourceMap), folder: URL, values: [String: String],
+        loopTicks: ClosedRange<Int>, width: Int, height: Int, pixels: Int
+    ) throws -> (theme: GlyphTheme, map: SourceMap, bakes: Int) {
         let covers = GlyphFit.cover(
             width: Double(width), height: Double(height), canvas: made.theme.canvas, pixelsPerPoint: Double(pixels)
         ).density

@@ -22,10 +22,17 @@ public struct AppRecord: Codable, Equatable {
     /// started (`GlyphBake.sourcesDigest`), which `stage` holds the folder to; nil for any other app, and in a record
     /// written before there was such a digest.
     public var sources: String?
+    /// The scene's day the app was started pinned to (`app start --at`, or the start's own moment when only a lapse
+    /// was given), ISO 8601; nil for an app on the wall clock, and in a record written before a start kept it.
+    public var at: String?
+    /// The world's seconds a wall second the app was started with (`app start --lapse`); nil without one.
+    public var lapse: Double?
+    /// True for an app started with the studio's satellites (`app start --satellites`); nil without them.
+    public var satellites: Bool?
 
     public init(
         pid: Int32, binary: String, checkout: String, theme: String, values: [String: String], digest: String, started: Date,
-        bundled: Bool? = nil, sources: String? = nil
+        bundled: Bool? = nil, sources: String? = nil, at: String? = nil, lapse: Double? = nil, satellites: Bool? = nil
     ) {
         self.pid = pid
         self.binary = binary
@@ -36,10 +43,13 @@ public struct AppRecord: Codable, Equatable {
         self.started = started
         self.bundled = bundled
         self.sources = sources
+        self.at = at
+        self.lapse = lapse
+        self.satellites = satellites
     }
 
     // `started` is written as ISO 8601 and read from that, or from a number of seconds as the default coder writes it.
-    private enum Key: String, CodingKey { case pid, binary, checkout, theme, values, digest, started, bundled, sources }
+    private enum Key: String, CodingKey { case pid, binary, checkout, theme, values, digest, started, bundled, sources, at, lapse, satellites }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
@@ -56,6 +66,9 @@ public struct AppRecord: Codable, Equatable {
         }
         bundled = try c.decodeIfPresent(Bool.self, forKey: .bundled)
         sources = try c.decodeIfPresent(String.self, forKey: .sources)
+        at = try c.decodeIfPresent(String.self, forKey: .at)
+        lapse = try c.decodeIfPresent(Double.self, forKey: .lapse)
+        satellites = try c.decodeIfPresent(Bool.self, forKey: .satellites)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -69,6 +82,9 @@ public struct AppRecord: Codable, Equatable {
         try c.encode(ISO8601DateFormatter().string(from: started), forKey: .started)
         try c.encodeIfPresent(bundled, forKey: .bundled)
         try c.encodeIfPresent(sources, forKey: .sources)
+        try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(lapse, forKey: .lapse)
+        try c.encodeIfPresent(satellites, forKey: .satellites)
     }
 }
 
