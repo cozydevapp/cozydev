@@ -34,13 +34,13 @@ extension GlyphCheck {
 
     /// What a free mark draws: everything its bits hold but its ink's number, and its ink's colour at every stop.
     struct FreeDrawn: Equatable {
-        var raw: UInt64
+        var raw: UInt64, high: UInt32
         var colours: [RGB]
     }
 
     static func drawn(_ mark: GlyphFreeMark, inks: GlyphInks) -> FreeDrawn {
         FreeDrawn(
-            raw: mark.raw & ~(UInt64(0xfff) << 44),
+            raw: mark.raw & ~(UInt64(0xfff) << 44), high: mark.high,
             colours: inks.stops.map { $0.colours.indices.contains(mark.ink) ? $0.colours[mark.ink] : RGB(r: 0, g: 0, b: 0) })
     }
 
@@ -156,8 +156,8 @@ extension GlyphCheck {
                         ? changed(tones(layer, whole), tones(other, alone))
                         : layer.free
                         ? changed(
-                            records(layer, frame: frame) { drawn($0, inks: whole.inks) },
-                            records(other, frame: frame) { drawn($0, inks: alone.inks) })
+                            records(layer, frame: frame, form: whole.canvas.form) { drawn($0, inks: whole.inks) },
+                            records(other, frame: frame, form: alone.canvas.form) { drawn($0, inks: alone.inks) })
                         : changed(
                             places(layer, frame: frame, columns: whole.columns, rows: whole.rows) {
                                 drawn($0, inks: whole.inks)

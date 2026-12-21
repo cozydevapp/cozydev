@@ -47,14 +47,19 @@ extension GlyphCheck {
         return cells
     }
 
-    /// A free layer's frame as its marks by their number in the frame, each as `value` gives it: two frames differ in
-    /// the marks that differ at the same number, and in every number only one of them has.
-    static func records<Value>(_ layer: GlyphLayer, frame: Int, value: (GlyphFreeMark) -> Value) -> [Int: Value] {
+    /// A free layer's frame as its marks by their number in the frame, its records those of `form`, each as `value`
+    /// gives it: two frames differ in the marks that differ at the same number, and in every number only one of them
+    /// has.
+    static func records<Value>(
+        _ layer: GlyphLayer, frame: Int, form: GlyphForm, value: (GlyphFreeMark) -> Value
+    ) -> [Int: Value] {
         precondition(layer.cloud == nil, "a cloud's points move: it is held whole (cloudChanged)")
         var marks: [Int: Value] = [:]
         guard layer.frames.indices.contains(frame) else { return marks }
         let f = layer.frames[frame]
-        for i in f.first..<(f.first + f.cells) { marks[i - f.first] = value(GlyphFreeMark.at(i, in: layer.cells)) }
+        for i in f.first..<(f.first + f.cells) {
+            marks[i - f.first] = value(GlyphFreeMark.at(i, in: layer.cells, form: form))
+        }
         return marks
     }
 
@@ -116,8 +121,8 @@ extension GlyphCheck {
             }
             let frames = layer.frames.indices.map {
                 layer.free
-                    ? records(layer, frame: $0, value: \.raw)
-                    : places(layer, frame: $0, columns: theme.columns, rows: theme.rows, value: \.raw)
+                    ? records(layer, frame: $0, form: theme.canvas.form) { [$0.raw, UInt64($0.high)] }
+                    : places(layer, frame: $0, columns: theme.columns, rows: theme.rows) { [$0.raw] }
             }
             let steps = (1..<frames.count).map { changed(frames[$0 - 1], frames[$0]) }
             let largest = steps.max() ?? 0

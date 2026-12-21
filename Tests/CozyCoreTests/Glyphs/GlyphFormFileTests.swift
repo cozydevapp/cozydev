@@ -4,8 +4,8 @@ import Testing
 @testable import CozyCore
 
 /// A glyph canvas says whether it is the strip's or the screen's: a screen canvas is written with its form and focus
-/// and read back as it was, its caps follow its area, and what a screen form does not hold yet is refused. A strip
-/// canvas is written byte for byte as it was before forms.
+/// and read back as it was, with its tone, free marks and clouds, and its caps follow its area. A strip canvas is
+/// written byte for byte as it was before forms.
 @Suite struct GlyphFormFileTests {
     // MARK: Helpers
 
@@ -198,38 +198,144 @@ import Testing
         #expect(refusal(screen.file)?.contains("anchor") == true)
     }
 
-    enum Waits: String, CaseIterable { case freeLayer, toneLayer, canvasTone, cloud, grains }
+    // MARK: Tone, free marks and clouds in a screen form
 
-    @Test(arguments: Waits.allCases) func aScreenFormIsRefusedAFreeLayerAToneAndACloud(_ waits: Waits) throws {
-        var theme = Self.screen(columns: 300, rows: 40)
-        switch waits {
-        case .freeLayer:
-            var marks = Data()
-            GlyphFreeMark(fromRight: 4, y: 8, size: 2, mark: .dot, angle: 0, ink: 1, alpha: 1, add: false, weight: 3)
-                .append(to: &marks)
-            theme.stack.append(.layer(GlyphLayer(
-                name: "motes", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 1)],
-                cells: marks, free: true)))
-        case .toneLayer:
-            theme.canvas.tone = 1
-            theme.stack.append(GlyphToneFileTests.toneLayer("wash", kind: .still, frames: [[]]))
-        case .canvasTone:
-            theme.canvas.tone = 1
-        case .cloud:
-            var stars = Data()
-            for i in 0..<4 { GlyphCloudPoint(x: i * 10, y: -i, z: i, light: 200, size: 12, ink: 1).append(to: &stars) }
-            theme.stack.append(.layer(GlyphLayer(
-                name: "stars", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 4)],
-                cells: stars, cloud: GlyphDensityFileTests.cloud)))
-        case .grains:
-            theme.stack.append(.field(name: "motes", .particles(GlyphParticles(
-                count: 40, area: nil, velocity: [0.5, -1], spread: 0.25, life: 5, mark: .dot, size: 63, ink: 1,
-                over: false, free: .init(size: 1.75, sizeSpread: 0, add: false, weight: 3, glow: nil))),
-                when: [], follows: []))
+    /// A free layer of one still frame of `marks`, written as `form` writes a free mark.
+    static func free(_ name: String, _ marks: [GlyphFreeMark], form: GlyphForm) -> GlyphEntry {
+        var data = Data()
+        for mark in marks { mark.append(to: &data, form: form) }
+        return .layer(GlyphLayer(
+            name: name, kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: marks.count)],
+            cells: data, free: true))
+    }
+
+    static func mark(fromRight: Double, y: Double) -> GlyphFreeMark {
+        GlyphFreeMark(fromRight: fromRight, y: y, size: 2, mark: .dot, angle: 0, ink: 1, alpha: 1, add: false, weight: 3)
+    }
+
+    /// `theme` with a tone of 1 and one surface of its two inks, so it may hold tone.
+    static func toned(_ theme: GlyphTheme) -> GlyphTheme {
+        var theme = theme
+        theme.canvas.tone = 1
+        theme.surfaces = [GlyphSurface(ramp: [0, 1])]
+        return theme
+    }
+
+    /// A tone loop that shows urgency, of one frame of `count` tone cells, each in a place of its own, a row of
+    /// `across` at a time.
+    static func toneLoop(_ count: Int, across: Int) -> GlyphEntry {
+        GlyphToneFileTests.toneLayer("wash", kind: .loop, frames: [
+            (0..<count).map { GlyphToneCell(column: $0 % across, row: $0 / across, tone: 128, surface: 0) },
+        ], when: ["urgent"])
+    }
+
+    /// The marks of the first free layer of the screen's form read back from `theme`'s file.
+    private func marksBack(_ theme: GlyphTheme) throws -> [GlyphFreeMark] {
+        let read = try GlyphFile.read(try GlyphFile.write(theme))
+        let layer = try #require(read.layers.first { $0.free })
+        return (0..<layer.frames[0].puts).map { GlyphFreeMark.at($0, in: layer.cells, form: read.canvas.form) }
+    }
+
+    @Test func aScreenFormWithToneFreeMarksAndACloudIsRead() throws {
+        // A screen of 300 × 200 cells, 900 × 600 pt: a tone loop in its far corner, a free mark 850 pt from its right
+        // edge, past the 511.75 pt a strip's mark holds, and a cloud whose centre lies right of the middle.
+        var screen = Self.toned(Self.screen(columns: 300, rows: 200))
+        var cloud = GlyphDensityFileTests.cloud
+        cloud.camera.centre = [800, 500]
+        var stars = Data()
+        for i in 0..<4 { GlyphCloudPoint(x: i * 10, y: -i, z: i, light: 200, size: 12, ink: 1).append(to: &stars) }
+        screen.stack += [
+            GlyphToneFileTests.toneLayer("wash", kind: .loop, frames: [
+                [GlyphToneCell(column: 299, row: 199, tone: 128, surface: 0)],
+                [GlyphToneCell(column: 0, row: 0, tone: 64, surface: 0, coverage: 7)],
+            ]),
+            Self.free("motes", [Self.mark(fromRight: 850, y: 590.25)], form: .screen),
+            .layer(GlyphLayer(
+                name: "stars", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 4)], cells: stars,
+                cloud: cloud)),
+        ]
+        let strip = Self.theme(.strip, columns: 100, rows: 200)
+        let file = try GlyphFile.write(forms: [.strip: (strip, []), .screen: (screen, [])])
+        #expect((try? GlyphFile.forms(of: file)) == [.strip, .screen])
+        let read: GlyphTheme
+        do { read = try GlyphFile.read(try GlyphFile.part(file, form: .screen)) } catch {
+            Issue.record("the screen's form was refused: \(error)")
+            return
         }
+        #expect(read == screen)
+        #expect(read.layers.map(\.name) == ["ground", "question", "alarm", "wash", "motes", "stars"])
+    }
+
+    @Test func aFreeMarkFarLeftOnAScreenCanvasKeepsItsPlace() throws {
+        // A screen of 768 × 200 cells is 2 304 pt wide.
+        let mark = Self.mark(fromRight: 1800, y: 40)
+        var record = Data()
+        mark.append(to: &record, form: .screen)
+        #expect(record.count == 12)
+        #expect(GlyphFreeMark(record: record, form: .screen).fromRight == 1800)
+        var theme = Self.screen(columns: 768, rows: 200)
+        theme.stack.append(Self.free("motes", [mark], form: .screen))
+        #expect((try? marksBack(theme))?.map(\.fromRight) == [1800])
+    }
+
+    @Test func aFreeMarkLowOnATallScreenCanvasKeepsItsPlace() throws {
+        // 512 rows of 8 pt are 4 096 pt, past the 2 047.75 pt a strip's mark holds down.
+        var theme = Self.screen(columns: 300, rows: 512)
+        theme.canvas.cell = GlyphCellSize(width: 8, height: 8)
+        theme.stack.append(Self.free("motes", [Self.mark(fromRight: 20, y: 3000)], form: .screen))
+        #expect((try? marksBack(theme))?.map(\.y) == [3000])
+    }
+
+    @Test func aStripsFreeMarkIsWrittenInEightBytesAsBefore() throws {
+        // The bytes `GlyphFreeMark.append(to:)` wrote for this mark on main at 98acae9, before a screen's marks.
+        let mark = GlyphFreeMark(
+            fromRight: 383.75, y: 1535, size: 2, mark: .square, angle: 1, ink: 4095, alpha: 1, add: true, weight: 7)
+        var record = Data()
+        mark.append(to: &record, form: .strip)
+        #expect([UInt8](record) == [255, 229, 191, 64, 152, 242, 255, 255])
+        #expect(GlyphFreeMark.at(0, in: record, form: .strip) == mark)
+        // A strip theme with a free layer is the file the branch wrote before a screen's marks (its free mark's record
+        // code unchanged since 98acae9), and its marks come back.
+        let marks = [Self.mark(fromRight: 383.75, y: 1535), Self.mark(fromRight: 4, y: 8)]
+        var theme = Self.theme(.strip, columns: 128, rows: 512)
+        theme.stack.append(Self.free("motes", marks, form: .strip))
+        let digest = SHA256.hash(data: try GlyphFile.write(theme)).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == "caf9b69d7acaa0f447a0660eba1ec6da7d6837b0109bdb4f20c9155d805ec98d")
+        do { #expect(try marksBack(theme) == marks) } catch { Issue.record("\(error)") }
+    }
+
+    @Test func aScreenFreeMarkWithABitPastItsPlaceIsRefused() throws {
+        // A screen's third word holds x's high 16 bits and y's high 3; bit 19 is past them.
+        var record = Data()
+        Self.mark(fromRight: 4, y: 8).append(to: &record, form: .strip)
+        record.append(contentsOf: [0, 0, 0x08, 0])
+        var theme = Self.screen(columns: 300, rows: 40)
+        theme.stack.append(.layer(GlyphLayer(
+            name: "motes", kind: .still, every: 1, frames: [GlyphFrame(first: 0, shades: 0, puts: 1)], cells: record,
+            free: true)))
         let line = refusal(theme)
-        #expect(line?.contains("screen form") == true, "\(waits): \(line ?? "")")
-        if waits != .canvasTone { #expect(line?.contains(waits == .toneLayer ? "wash" : waits == .cloud ? "stars" : "motes") == true, "\(waits): \(line ?? "")") }
+        #expect(line?.contains("motes: frame 0, mark 0 has bits past its place set") == true, "\(line ?? "")")
+    }
+
+    @Test func aToneCellPastAStripsColumnsIsRefusedInAStrip() throws {
+        // A tone cell's record holds 16 384 columns; a strip canvas of 128 columns in tone 1 has 128.
+        var theme = Self.toned(Self.theme(.strip, columns: 128, rows: 40))
+        theme.stack.append(GlyphToneFileTests.toneLayer("wash", kind: .still, frames: [
+            [GlyphToneCell(column: 2048, row: 0, tone: 128, surface: 0)],
+        ]))
+        let line = refusal(theme)
+        #expect(line?.contains("wash: frame 0, tone cell 0 at column 2048, row 0 lies outside the canvas") == true, "\(line ?? "")")
+    }
+
+    @Test func aScreensToneCellsAreHeldToTheirCapTimesItsArea() throws {
+        // A screen of 480 × 270 cells has the area factor 129 600 / 65 536, so its tone cells a frame are held to
+        // 32 000 times that, rounded down: 63 281.
+        let fits = Self.toned(Self.screen(columns: 480, rows: 270, urgent: Self.toneLoop(63_281, across: 480)))
+        #expect(back(fits) == "the same")
+        let over = Self.toned(Self.screen(columns: 480, rows: 270, urgent: Self.toneLoop(63_282, across: 480)))
+        let line = refusal(over)
+        #expect(line?.contains("63282 tone cells a frame") == true, "\(line ?? "")")
+        #expect(line?.contains("over the 63281 of the cap on tone cells a frame") == true, "\(line ?? "")")
     }
 
     @Test(arguments: [(769, 512), (768, 513)])

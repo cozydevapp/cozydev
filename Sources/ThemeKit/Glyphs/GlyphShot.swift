@@ -372,7 +372,7 @@ public enum GlyphShot {
                 for index in frames {
                     let frame = layer.frames[index]
                     for i in frame.first..<(frame.first + frame.cells) {
-                        let mark = GlyphFreeMark.at(i, in: layer.cells)
+                        let mark = GlyphFreeMark.at(i, in: layer.cells, form: theme.canvas.form)
                         let x = canvasX + canvasW - mark.fromRight, y = canvasY + mark.y
                         // The shader's quad without its pixel and a half: half the size along the mark's own axes, a
                         // soft dot's softness beyond it, turned with the mark.
