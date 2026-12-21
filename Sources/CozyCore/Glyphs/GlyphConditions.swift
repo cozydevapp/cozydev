@@ -7,6 +7,8 @@ public enum GlyphAtom: Equatable, Sendable {
     /// has been quiet `SceneSignals.stalledAfter` minutes, and a plan of at least one step.
     case failed, limited, stalled, planned
     case day, dark, wet, rain, snow, storm, aurora, fullMoon, windAtLeast(Double)
+    /// The feed has a Kp, which tells a quiet sky's Kp 0 from none (R15).
+    case kpKnown
     /// `in:<number>:<from>:<to>`: the number lies in the span, both ends included.
     case within(GlyphNumber, from: Double, to: Double)
 
@@ -36,6 +38,7 @@ public enum GlyphAtom: Equatable, Sendable {
         case "limited": atom = .limited
         case "stalled": atom = .stalled
         case "planned": atom = .planned
+        case "kpKnown": atom = .kpKnown
         default:
             let pair = word.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             guard pair.count == 2 else { return nil }
@@ -96,11 +99,13 @@ public struct GlyphConditions: Equatable, Sendable {
     /// How far back the event `meteor` looks for its latest meteor (R22).
     public static let meteorWithin: TimeInterval = 40
 
-    /// Every atom holds. An atom the engine does not know is false, negated or not.
+    /// Every atom holds. An atom the engine does not know is false, negated or not; one the signals pin
+    /// (`SceneSignals.heldAtoms`) holds whatever the world says.
     public func holds(_ atoms: [String]) -> Bool {
         atoms.allSatisfy { text in
             guard let (atom, negated) = GlyphAtom.parse(text) else { return false }
-            return value(of: atom) != negated
+            let held = !signals.heldAtoms.isEmpty && signals.heldAtoms.contains(negated ? String(text.dropFirst()) : text)
+            return (held || value(of: atom)) != negated
         }
     }
 
@@ -195,6 +200,7 @@ public struct GlyphConditions: Equatable, Sendable {
         // Read through the number, so a pinned `quiet` moves it.
         case .stalled: number(.quiet) >= SceneSignals.stalledAfter
         case .planned: GlyphNumbers.count(.steps, signals: signals) >= 1
+        case .kpKnown: world.kp != nil
         }
     }
 }

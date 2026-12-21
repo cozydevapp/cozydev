@@ -1132,7 +1132,7 @@ public final class GlyphScene: SceneSelfDrawing {
         "asking", "urgent", "done", "working", "compacting", "agents", "beckon", "failed", "limited", "stalled", "planned",
     ]
         + ToolKind.allCases.map { "tool:\($0.rawValue)" }
-        + ["day", "dark", "wet", "rain", "snow", "storm", "aurora", "fullMoon"]
+        + ["day", "dark", "wet", "rain", "snow", "storm", "aurora", "fullMoon", "kpKnown"]
 
     /// How the state gives the wind, which `windAtLeast:<m/s>` is read against.
     public static let windPrefix = "wind:"

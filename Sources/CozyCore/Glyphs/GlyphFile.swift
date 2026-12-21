@@ -773,7 +773,8 @@ public enum GlyphFile {
                         if case .waves = field, follow.param == "live", !new.of.isWorlds {
                             throw GlyphFileError(
                                 "\(at): follows live by what is not the world's; a waves field's live follows only the "
-                                    + "moon's numbers, the wind or the cover")
+                                    + "world's numbers: "
+                                    + GlyphNumber.allCases.filter(\.isWorlds).map(\.rawValue).joined(separator: ", "))
                         }
                         continue
                     }

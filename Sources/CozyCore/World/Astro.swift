@@ -40,6 +40,17 @@ public struct MoonState: Equatable, Sendable {
     }
 }
 
+/// Where a body stands in the zenith, in degrees: north and east positive, the longitude in −180…180.
+public struct Subpoint: Equatable, Sendable {
+    public var latitude: Double
+    public var longitude: Double
+
+    public init(latitude: Double, longitude: Double) {
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+}
+
 /// Where the current day or night is: true and 0...1 from sunrise to sunset,
 /// false and 0...1 from sunset to sunrise.
 public struct DayArc: Equatable, Sendable {
@@ -113,9 +124,10 @@ public enum Astro {
         return q + 1.915 * sin(g) + 0.02 * sin(2 * g)
     }
 
-    /// The sun's longitude of date, in degrees 0..<360: 0 at the March
-    /// equinox, 90 at the June solstice.
-    public static func sunLongitude(at date: Date) -> Double {
+    /// The sun's ecliptic longitude of date, in degrees 0..<360: 0 at the
+    /// March equinox, 90 at the June solstice. Not the longitude of the
+    /// sun's subpoint, which `sunSubpoint(at:)` gives.
+    public static func eclipticLongitude(at date: Date) -> Double {
         wrap(sunEclipticLongitude(milliseconds(date) / dayMs - j2000Days), 360)
     }
 
@@ -147,11 +159,48 @@ public enum Astro {
             declination: declination * rad, latitude: place.latitude)
     }
 
-    /// The moon's place to about a degree (the series SunCalc uses) and its
-    /// phase from the mean synodic month since the new moon of 2000-01-06.
-    public static func moon(at date: Date, place: Place) -> MoonState {
+    /// Where a star (right ascension and declination, in degrees) stands in
+    /// the zenith at a moment, by the sidereal angle `horizontal` reads: its
+    /// hour angle is nothing on the meridian whose longitude is its right
+    /// ascension less that angle.
+    public static func subpoint(rightAscension: Double, declination: Double, at date: Date) -> Subpoint {
+        Subpoint(
+            latitude: declination,
+            longitude: folded(rightAscension - gmstDegrees(milliseconds(date))))
+    }
+
+    /// Where the sun stands in the zenith at a moment, by the sidereal angle
+    /// `sun(at:place:)` reads.
+    public static func sunSubpoint(at date: Date) -> Subpoint {
         let ms = milliseconds(date)
-        let d = ms / dayMs - j2000Days
+        let (x, y, z) = sunDirection(ms)
+        return Subpoint(
+            latitude: safeAsin(z) / rad, longitude: folded(atan2(y, x) / rad - gmstDegrees(ms)))
+    }
+
+    /// Where the moon stands in the zenith at a moment, by the sidereal angle
+    /// `moon(at:place:)` reads, which is not quite `gmstDegrees`.
+    public static func moonSubpoint(at date: Date) -> Subpoint {
+        let d = milliseconds(date) / dayMs - j2000Days
+        let (ra, dec) = moonEquatorial(d)
+        return Subpoint(
+            latitude: dec / rad, longitude: folded(ra / rad - moonSidereal(d) / rad))
+    }
+
+    /// The longitude under the March equinox's point (right ascension 0) at
+    /// a moment, −180…180: a star stands over this plus its right ascension.
+    public static func starsLongitude(at date: Date) -> Double {
+        folded(-gmstDegrees(milliseconds(date)))
+    }
+
+    /// Degrees folded into −180..<180.
+    private static func folded(_ degrees: Double) -> Double {
+        wrap(degrees + 180, 360) - 180
+    }
+
+    /// The moon's right ascension and declination in radians, `d` days from
+    /// J2000.0 (the series SunCalc uses).
+    private static func moonEquatorial(_ d: Double) -> (rightAscension: Double, declination: Double) {
         let meanLongitude = (218.316 + 13.176396 * d) * rad
         let anomaly = (134.963 + 13.064993 * d) * rad
         let distance = (93.272 + 13.22935 * d) * rad
@@ -160,7 +209,22 @@ public enum Astro {
         let tilt = 23.4397 * rad
         let ra = atan2(sin(l) * cos(tilt) - tan(b) * sin(tilt), cos(l))
         let dec = safeAsin(sin(b) * cos(tilt) + cos(b) * sin(tilt) * sin(l))
-        let sidereal = (280.16 + 360.9856235 * d) * rad + place.longitude * rad
+        return (ra, dec)
+    }
+
+    /// The sidereal angle at Greenwich the moon is placed by, in radians, `d`
+    /// days from J2000.0.
+    private static func moonSidereal(_ d: Double) -> Double {
+        (280.16 + 360.9856235 * d) * rad
+    }
+
+    /// The moon's place to about a degree (the series SunCalc uses) and its
+    /// phase from the mean synodic month since the new moon of 2000-01-06.
+    public static func moon(at date: Date, place: Place) -> MoonState {
+        let ms = milliseconds(date)
+        let d = ms / dayMs - j2000Days
+        let (ra, dec) = moonEquatorial(d)
+        let sidereal = moonSidereal(d) + place.longitude * rad
 
         let age = wrap(ms / dayMs + 2440587.5 - 2451550.1, synodicDays)
 

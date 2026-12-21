@@ -2862,8 +2862,12 @@
   // (.followInertia) and a pulse's seconds (.pulseSeconds); and the tone layers a theme may move (.movedToneLayers).
   const GLYPH_NUMBERS = ["worked", "waited", "activity", "moonlight", "moonPhase", "moonBearing", "moonElevation",
     "weekday", "wind", "cover", "commits", "contextTenths", "agents", "progress", "quiet", "reset", "sessions",
-    "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone"];
-  const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover"];
+    "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone",
+    "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
+    "season", "placeLatitude", "placeLongitude", "kp"];
+  const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover",
+    "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
+    "season", "placeLatitude", "placeLongitude", "kp"];
   const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
     "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",
@@ -3344,6 +3348,13 @@
       return k === word.length;
     }
 
+    // The numbers the engine knows, as a refusal ends: the window's and the world's on lines of their own, so that
+    // neither is cut where a said line ends.
+    function knownNumbers() {
+      const windows = GLYPH_NUMBERS.filter((n) => !GLYPH_WORLDS_NUMBERS.includes(n));
+      return "; it knows the window's " + windows.join(", ") + "\nand the world's " + GLYPH_WORLDS_NUMBERS.join(", ");
+    }
+
     // A when's atoms, passed on as given; an `in:<number>:<from>:<to>` among them, "!" before it or not, names a number
     // the engine knows and a span of finite numbers that does not run backwards (GlyphAtom.parse, F20). The reader
     // holds the rest.
@@ -3358,8 +3369,8 @@
           const fits = parts.length === 3 && GLYPH_NUMBERS.includes(parts[0]) && decimal(parts[1]) && decimal(parts[2])
             && Number.isFinite(Number(parts[1])) && Number.isFinite(Number(parts[2])) && Number(parts[1]) <= Number(parts[2]);
           if (!fits) {
-            fail(at, "the engine does not know " + show(atom) + "; in:<number>:<from>:<to> names one of "
-              + GLYPH_NUMBERS.join(", ") + " and a span whose from is not over its to");
+            fail(at, "the engine does not know " + show(atom) + "; in:<number>:<from>:<to> names a number the engine knows "
+              + "and a span whose from is not over its to" + knownNumbers());
           }
         }
         return atom;
@@ -3376,7 +3387,7 @@
       const of = given.of;
       if (typeof of === "string") {
         if (!GLYPH_NUMBERS.includes(of)) {
-          fail(at, "of " + show(of) + " is no number the engine knows; it knows " + GLYPH_NUMBERS.join(", "));
+          fail(at, "of " + show(of) + " is no number the engine knows" + knownNumbers());
         }
         made.of = of;
       } else if (isObject(of) && of.pulse !== undefined) {
@@ -4291,8 +4302,8 @@
             if (!params.includes(param)) fail(f, "follows " + param + ", which the field does not have");
             const made = Object.assign({param}, followMade(follow, f));
             if (head.field === "waves@1" && !(typeof made.of === "string" && GLYPH_WORLDS_NUMBERS.includes(made.of))) {
-              fail(f, "follows live by what is not the world's; a waves field's live follows only the moon's numbers, "
-                + "the wind or the cover");
+              fail(f, "follows live by what is not the world's; a waves field's live follows only the world's numbers: "
+                + GLYPH_WORLDS_NUMBERS.join(", "));
             }
             const top = param === "live" ? 1 : param === "count" ? (head.params.free ? grainCap : particleCap) : null;
             if (top !== null) {

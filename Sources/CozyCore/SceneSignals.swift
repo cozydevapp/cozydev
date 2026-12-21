@@ -132,6 +132,8 @@ public struct SceneSignals: Equatable, Sendable {
     public var interruptedAt: Date?, stepDoneAt: Date?, resumedAt: Date?
     /// Counts pinned by name (`GlyphCount`), for the studio and the remote, as `numbers` pins a number.
     public var counts: [String: Int] = [:]
+    /// Atoms pinned by name (`pinnedAtoms`), for the studio: each holds whatever the world says.
+    public var heldAtoms: Set<String> = []
 
     /// The minutes of quiet after which a session that works is stalled.
     public static let stalledAfter: Double = 10
@@ -179,8 +181,12 @@ public struct SceneSignals: Equatable, Sendable {
     /// The numbers the studio's words pin by name (`waited=12`); any other number is refused as an unknown word is.
     public static let pinned: Set<String> = Set(
         [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday,
-         .progress, .quiet, .reset]
+         .progress, .quiet, .reset, .sunLatitude, .sunLongitude, .sunBearing, .sunElevation, .moonLatitude,
+         .moonLongitude, .starsLongitude, .season, .placeLatitude, .placeLongitude, .kp]
             .map(\.rawValue))
+
+    /// The atoms the studio's bare words pin, so that each holds whatever the world says (`kpKnown`).
+    public static let pinnedAtoms: Set<String> = ["kpKnown"]
 
     /// The counts the remote pins by name (`count steps 5`), with the values each takes: the sessions' 0...7 and the
     /// plan's true values 0...99. The garden's, the fish and the subagents have words of their own.
@@ -230,7 +236,8 @@ public struct SceneSignals: Equatable, Sendable {
     /// `now` that is a failed turn; "limited" is a session resting against the usage limit from `now`, and
     /// "limited=45" the same with the reset 45 minutes ahead (0...`longestReset`); "steps=5" and "stepsDone=2" are the
     /// front's plan, 0...99, the steps done at most the steps (more is an error); and "sessions=4", "sessionsWorking",
-    /// "sessionsAsking", "sessionsDone", "sessionsFailed" and "background" are the sessions' counts, 0...7.
+    /// "sessionsAsking", "sessionsDone", "sessionsFailed" and "background" are the sessions' counts, 0...7. A bare word of
+    /// `pinnedAtoms` ("kpKnown") makes that atom hold whatever the world says.
     public static func parse(_ text: String, now: Date) throws -> SceneSignals {
         var signals = SceneSignals()
         var swarm = false
@@ -259,6 +266,7 @@ public struct SceneSignals: Equatable, Sendable {
                 signals.waitingSince = now
                 signals.failed = true
             case "limited": signals.limitedSince = now
+            case let atom where pinnedAtoms.contains(atom): signals.heldAtoms.insert(atom)
             default:
                 let pair = word.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2 else { throw SceneSignalsError(word: word) }

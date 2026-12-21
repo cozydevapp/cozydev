@@ -174,4 +174,51 @@ import Testing
         signals.limitResetAt = Self.ago(10)
         #expect(Self.value(.reset, signals) == 0)
     }
+
+    /// The world's bodies are read where they stand over the earth at the moment, the stars' longitude and the season
+    /// with them.
+    @Test func theWorldsBodiesReadTheirSubpoints() {
+        let signals = SceneSignals()
+        let sun = Astro.sunSubpoint(at: Self.now), moon = Astro.moonSubpoint(at: Self.now)
+        #expect(Self.value(.sunLatitude, signals) == sun.latitude)
+        #expect(Self.value(.sunLongitude, signals) == sun.longitude)
+        #expect(Self.value(.moonLatitude, signals) == moon.latitude)
+        #expect(Self.value(.moonLongitude, signals) == moon.longitude)
+        #expect(Self.value(.starsLongitude, signals) == Astro.starsLongitude(at: Self.now))
+        #expect(Self.value(.season, signals) == Astro.eclipticLongitude(at: Self.now))
+        // None of them is the nothing a number the engine did not work out would read.
+        for number in [GlyphNumber.sunLatitude, .sunLongitude, .moonLatitude, .moonLongitude, .starsLongitude, .season] {
+            #expect(Self.value(number, signals) != 0, "\(number)")
+        }
+    }
+
+    @Test func thePlaceIsWhereTheWorldIsSeenFrom() {
+        var world = Self.world()
+        world.place = Astro.stockholm
+        #expect(Self.value(.placeLatitude, SceneSignals(), world: world) == 59.3293)
+        #expect(Self.value(.placeLongitude, SceneSignals(), world: world) == 18.0686)
+    }
+
+    /// The sun seen from the place is made from the world's sun as the moon's bearing and elevation are from the moon:
+    /// the bearing nothing where it stands highest, on either side of the equator.
+    @Test func theSunSeenFromThePlaceIsMadeAsTheMoonIs() {
+        let signals = SceneSignals()
+        for (azimuth, elevation, latitude) in [(180.0, 54.0, 59.0), (135, 20, 59), (0, 70, -34), (315, -10, -34)] {
+            var world = Self.world(moon: elevation, azimuth: azimuth, latitude: latitude)
+            world.sun = SkyPosition(elevation: elevation, azimuth: azimuth)
+            #expect(Self.value(.sunBearing, signals, world: world) == Self.value(.moonBearing, signals, world: world))
+            #expect(Self.value(.sunElevation, signals, world: world) == elevation)
+        }
+        var world = Self.world(latitude: 59)
+        world.sun = SkyPosition(elevation: 30, azimuth: 135)
+        #expect(Self.value(.sunBearing, signals, world: world) == -45)
+    }
+
+    @Test func kpReadsTheFeedsAndNoughtWithoutOne() {
+        var world = Self.world()
+        world.kp = 4.33
+        #expect(Self.value(.kp, SceneSignals(), world: world) == 4.33)
+        world.kp = nil
+        #expect(Self.value(.kp, SceneSignals(), world: world) == 0)
+    }
 }

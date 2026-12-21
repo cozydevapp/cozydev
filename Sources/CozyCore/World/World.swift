@@ -66,6 +66,8 @@ public struct WorldSnapshot: Equatable, Sendable {
     public var snowIsRain = false
     /// Where the snapshot was made, which the moon's bearing and the meteors' radiants are read from.
     public var place: Place = Astro.stockholm
+    /// The feed's Kp as the aurora reads it, 0...9; nil while the feed has none.
+    public var kp: Double? = nil
 
     /// Drizzle, rain or thunder, and snow where it falls as rain: what makes him, and his things, wet.
     public var wet: Bool {
@@ -177,6 +179,6 @@ public struct WorldTracker {
             comet: comet,
             iss: inputs.iss.flatMap { ISSOrbit.pass($0, at: date, place: place) },
             fullMoon: moon.illumination > 0.95 && moon.position.elevation > 0,
-            lateNight: (0..<3).contains(calendar.component(.hour, from: date)), place: place)
+            lateNight: (0..<3).contains(calendar.component(.hour, from: date)), place: place, kp: inputs.kp)
     }
 }

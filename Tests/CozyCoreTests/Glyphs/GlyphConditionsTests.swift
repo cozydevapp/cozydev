@@ -201,4 +201,23 @@ import Testing
         #expect(stamp("stepDone") == Self.now)
         #expect(GlyphConditions.knows("interrupted") && GlyphConditions.knows("stepDone"))
     }
+
+    /// A quiet sky's Kp 0 is told from no Kp at all by `kpKnown`, which holds only while the feed has one.
+    @Test func kpKnownHoldsOnlyWithAKp() {
+        var sky = world()
+        #expect(!GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["!kpKnown"]))
+        sky.kp = 0
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+        sky.kp = 6
+        #expect(GlyphConditions(world: sky, signals: SceneSignals(), at: Self.now).holds(["kpKnown"]))
+    }
+
+    /// An atom the studio pins holds though the world has no Kp, and its negation does not.
+    @Test func aPinnedAtomHoldsWithoutTheWorld() {
+        var signals = SceneSignals()
+        signals.heldAtoms = ["kpKnown"]
+        #expect(conditions(signals).holds(["kpKnown"]))
+        #expect(!conditions(signals).holds(["!kpKnown"]))
+    }
 }
