@@ -12,16 +12,22 @@ import SceneEngine
 /// Every rule runs once a form the theme has, and when it has a screen form each line begins with the form's name
 /// (`screen: `); a theme of the strip alone is told as it always was. Within a form the file's rules (`schema`,
 /// `budget`) and `moments` run once; the others once a density the bake keeps, on that density's theme, a finding
-/// naming its density when the form has more than one. The strip's drawn rules see density *d* in its own window
-/// (`window(at:)`): 960 × 600 pt times *d*, at two pixels a point as the app draws it on a Retina screen, with the text
-/// to the width less 240 × *d* pt, so the core (`GlyphGrid.core`) lies wholly in the strip at scale *d* and the window
-/// shows that density. Density 1's is today's: 960 × 600 with the text to 720.
+/// naming its density when the form has more than one.
 ///
-/// A screen form's drawn rules see views (`View`), each in the density it shows (`GlyphFit.cover`): F1, A1 to A3 and
-/// `A5` (the question clear of the desktop's things) the whole of a 1512 × 982 view without text, `A4` the question in
-/// each crop of `View.crops`, and for a theme with no strip, whose screen form a terminal shows, A1 to A3, R1 and
-/// R-strip in 960 × 600 with the text to 720 as well. A view without text has no text to read, so R1 is never judged
-/// in one. A moment is run on the form it names, else on the form its window shows.
+/// The drawn rules are judged where the app shows a theme (`CheckView.shown`), and neither the panel nor the
+/// background has text. The strip's F1 and A1 to A3 see density *d* in its panel (`panel(at:)`): 240 × 657 pt times
+/// *d*, at two pixels a point, without text, so the panel asks for that density; density 4/3's is the app's 320 × 876.
+/// A screen form's see views (`View`), each in the density it shows (`GlyphFit.cover`): F1, A1 to A3 and `A5` (the
+/// question clear of the desktop's things) the whole of a 1512 × 982 view without text, and `A4` the question in each
+/// crop of `View.crops`. Each line of a view begins with it. R1 and R-strip read the text, so where a theme is shown
+/// they are passed over with one note a form saying why.
+///
+/// `check --view terminal` (`CheckView.terminal`) judges as check did before the panel: the strip's drawn rules see
+/// density *d* in its own window (`window(at:)`), 960 × 600 pt times *d* with the text to the width less 240 × *d* pt,
+/// so the core (`GlyphGrid.core`) lies wholly in the strip at scale *d*, R1 and R-strip among them; and a theme with no
+/// strip, whose screen form a terminal shows, has A1 to A3, R1 and R-strip judged in 960 × 600 with the text to 720 as
+/// well. A view without text has no text to read, so R1 is never judged in one. A moment is run on the form it names,
+/// else on the form its window shows.
 public enum GlyphCheck {
     /// The rules in the order they are told.
     public static let rules = [
@@ -38,6 +44,28 @@ public enum GlyphCheck {
         return (width, height, Double(width - up(GlyphGrid.core.width * d)))
     }
 
+    /// Where a check judges a theme's drawn rules: `shown`, where the app shows it (the strip in the panel, the screen
+    /// form as the background, neither with text), or `terminal`, the terminal's window with its text as check judged
+    /// every theme before the panel and the background (`check --view terminal`).
+    public enum CheckView: String, Sendable {
+        case shown, terminal
+    }
+
+    /// The line a check of where a theme is shown gives once a form for R1 and R-strip, which read the text.
+    static let noTextToRead =
+        "R1 and R-strip passed over: the panel and the background have no text (check --view terminal judges them)"
+
+    /// The panel a strip of `density` is judged in where it is shown: the app's panel (320 × 876 pt, the strip at 4/3)
+    /// at that density's scale, the core's width times the density by the panel's height for it, each rounded up as
+    /// `window(at:)` rounds, without text, so the panel asks for that density (`GlyphFit.desired`).
+    static func panel(at density: Double) -> View {
+        let d = density.isFinite ? min(max(density, 1), GlyphCaps.densest) : 1
+        func up(_ points: Double) -> Int { Int((points - 1e-9).rounded(.up)) }
+        let app = ShotOptions.shapes.first { $0.name == "panel" }!
+        let height = Double(app.height) * GlyphGrid.core.width / Double(app.width)
+        return View(width: up(GlyphGrid.core.width * d), height: up(height * d), textRight: nil)
+    }
+
     /// A view a screen form's drawn rules see: `width` × `height` points with the text to `textRight`, nil for a
     /// view without text, the screen form over the whole of it and every block of it judged.
     struct View: Equatable {
@@ -51,7 +79,7 @@ public enum GlyphCheck {
 
         /// The whole screen of a 14-inch MacBook Pro, the view the screen form is composed for.
         static let screen = View(width: 1512, height: 982, textRight: nil)
-        /// The terminal window of today's rules, which shows a theme's screen form when it has no strip.
+        /// The terminal window `check --view terminal` judges a theme's screen form in when it has no strip.
         static let terminal = View(width: 960, height: 600, textRight: 720)
         /// The crops A4 judges: a wide screen and an ultra-wide one, the app's halves of a 14-inch screen (whole, and
         /// within its visible area) and the corner window.
@@ -86,20 +114,22 @@ public enum GlyphCheck {
     /// `densities` names the densities judged, as `bake --densities` names them (1 always among them; nil for every one
     /// the theme lists), and `forms` the forms, as `bake --forms` names them (nil for every one the source declares). A
     /// form the source does not declare is the bake's refusal, a `schema` fail. A check of fewer forms than the source
-    /// declares tells each line's form as a whole check would, judges a screen form in a terminal only when the source
-    /// declares no strip, passes over each moment drawn in a form it did not bake (`GlyphMoments.form` among the forms
-    /// declared), and ends with a note that names the forms passed over and how many moments with them.
+    /// declares tells each line's form as a whole check would, judges a screen form in a terminal (with `view`
+    /// terminal) only when the source declares no strip, passes over each moment drawn in a form it did not bake
+    /// (`GlyphMoments.form` among the forms declared), and ends with a note that names the forms passed over and how
+    /// many moments with them.
     ///
     /// `values` bakes the theme with those `cozy.value` overrides, as `bake --value` does. `moments` is a moments file
     /// to run in place of the theme's own, and `momentNames` the names of the moments of the `moments` rule that run (every
-    /// one when nil); a name the file does not hold is refused.
+    /// one when nil); a name the file does not hold is refused. `view` is where the drawn rules are judged: where the
+    /// app shows the theme, or the terminal's window as `check --view terminal` asks.
     public static func run(
         folder: URL, only: [String]? = nil, densities: [Double]? = nil, forms: [GlyphForm]? = nil,
-        values: [String: String] = [:], moments: URL? = nil, momentNames: [String]? = nil
+        values: [String: String] = [:], moments: URL? = nil, momentNames: [String]? = nil, view: CheckView = .shown
     ) throws -> [Finding] {
         try checked(
             folder: folder, only: only, densities: densities, forms: forms, values: values, moments: moments,
-            momentNames: momentNames
+            momentNames: momentNames, view: view
         ).findings
     }
 
@@ -107,7 +137,8 @@ public enum GlyphCheck {
     /// file's size failed it): `export` writes these bytes, so a theme is baked once for both.
     static func checked(
         folder: URL, only: [String]?, densities: [Double]? = nil, forms asked: [GlyphForm]? = nil,
-        values: [String: String] = [:], moments momentsFile: URL? = nil, momentNames: [String]? = nil
+        values: [String: String] = [:], moments momentsFile: URL? = nil, momentNames: [String]? = nil,
+        view: CheckView = .shown
     ) throws
         -> (findings: [Finding], theme: GlyphTheme?, file: Data?)
     {
@@ -180,7 +211,7 @@ public enum GlyphCheck {
                 var each: [Finding] = []
                 if wanted.contains("pure") { each += try pure(folder: folder, whole: one, values: values) }
                 if wanted.contains("G1") { each += seams(one) }
-                if form == .strip, !drawn.isEmpty {
+                if form == .strip, !drawn.isEmpty, view == .terminal {
                     each += try Shot.withRenderer { renderer in
                         var each: [Finding] = []
                         if drawn.contains("F1") { each += try flashes(theme: one, renderer: renderer) }
@@ -191,11 +222,19 @@ public enum GlyphCheck {
                         return each
                     }
                 }
+                if form == .strip, view == .shown, !drawn.isDisjoint(with: ["F1", "A1", "A2", "A3"]) {
+                    each += try panel(theme: one, rules: drawn, tell: several)
+                }
                 found += several ? each.map { named(one.density, $0) } : each
             }
             // The screen form's, once a view, each in the density that view shows.
             if form == .screen, !drawn.isEmpty {
-                found += try screen(themes: themes, rules: drawn, inTerminal: !declared.contains(.strip))
+                found += try screen(
+                    themes: themes, rules: drawn, inTerminal: view == .terminal && !declared.contains(.strip))
+            }
+            // Where a theme is shown there is no text to read: said once a form.
+            if view == .shown, !drawn.isDisjoint(with: ["R1", "R-strip"]) {
+                found.append(Finding(rule: "R1", severity: .info, detail: noTextToRead))
             }
             findings += told(form, found)
         }
@@ -276,6 +315,24 @@ public enum GlyphCheck {
                 if rules.contains("A3") { found += at(terminal, try soon(theme: one, view: terminal, renderer: renderer)) }
             }
             return found
+        }
+    }
+
+    /// A strip's drawn rules of those in `rules` where it is shown, in the panel of its density (`panel(at:)`) without
+    /// text, each line beginning with that panel as `screen` begins its lines: F1 over the whole panel, A1 and A2 at
+    /// the question's and the urgency's weakest ticks in it, A3 there; with `tell`, A1's note. R1 and R-strip have no
+    /// text to read in it.
+    static func panel(theme: GlyphTheme, rules: Set<String>, tell: Bool) throws -> [Finding] {
+        let view = panel(at: theme.density)
+        return try Shot.withRenderer { renderer in
+            var found: [Finding] = []
+            if rules.contains("F1") { found += try flashes(theme: theme, view: view, renderer: renderer) }
+            let asks = rules.intersection(["A1", "A2"])
+            if !asks.isEmpty {
+                found += try stills(theme: theme, rules: asks, tell: tell, view: view, renderer: renderer)
+            }
+            if rules.contains("A3") { found += try soon(theme: theme, view: view, renderer: renderer) }
+            return found.map { var f = $0; f.detail = "\(view.told): " + f.detail; return f }
         }
     }
 

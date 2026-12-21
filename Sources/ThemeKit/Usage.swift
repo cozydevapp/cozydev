@@ -106,8 +106,10 @@ public enum Usage {
                           --json gives one object, the origin and the findings, each with its rule, severity and detail;
                           a glyph theme folder is baked whole in memory and held to its own rules, its moments among them, and takes
                           --rules <rule>[,<rule>…] (schema, budget and layers always; the rest passed over and a note says so),
-                          --densities all|1,1.5 (every density it lists by default), each density judged in a window that shows it, and
-                          --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so
+                          --densities all|1,1.5 (every density it lists by default), each density judged in a view that shows it,
+                          --forms strip|screen|all (all by default): a form left out is not baked, its moments are passed over and a note says so,
+                          and --view terminal: by default the strip is judged in the panel and the screen form as the background, neither
+                          with text, R1 and R-strip passed over; --view terminal judges them in a terminal's window with its text instead
             """),
         (name: "man", lines: """
                    cozydev-theme man --out <folder>

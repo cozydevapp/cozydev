@@ -110,7 +110,7 @@ extension MCPServer {
             try values("valuesA", "value-a"); try values("valuesB", "value-b")
         case "check":
             if arguments.values["rules"] != nil { line += ["--rules", try arguments.strings("rules").joined(separator: ",")] }
-            try value("forms"); try value("densities"); try values("values", "value")
+            try value("forms"); try value("densities"); try value("view"); try values("values", "value")
         case "events":
             try value("at"); try number("hours"); try value("form"); try values("values", "value")
         case "stage":

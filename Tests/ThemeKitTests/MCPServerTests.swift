@@ -90,7 +90,7 @@ import Testing
     }
 
     /// A check asked for some rules and a form runs the command's check of those alone, in that form, never waiting
-    /// for a bake another process holds; fresh, densities and values go through as the command reads them.
+    /// for a bake another process holds; fresh, densities, values and the view go through as the command reads them.
     @Test func aCheckCallRunsTheCheckWithItsRules() throws {
         let root = try Stub.checkout(named: "root")
         defer { Stub.remove(root) }
@@ -103,6 +103,11 @@ import Testing
             "check", ["scene": "Themes/t", "densities": "1,1.5", "values": ["rock.w": 8], "fresh": true])))
         #expect(try Stub.arguments(root) == [
             "check", server.root.path + "/Themes/t", "--densities", "1,1.5", "--value", "rock.w=8", "--fresh", "--no-wait", "--json",
+        ])
+        // A check of the terminal's window goes through as the command reads it.
+        _ = try result(server.respond(to: Stub.call("check", ["scene": "Themes/t", "view": "terminal"])))
+        #expect(try Stub.arguments(root) == [
+            "check", server.root.path + "/Themes/t", "--view", "terminal", "--no-wait", "--json",
         ])
     }
 

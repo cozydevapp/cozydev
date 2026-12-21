@@ -258,8 +258,31 @@ import Testing
               // The question:
             """),
         ])
-        let findings = try GlyphCheck.run(folder: folder.url, only: ["R1"])
+        let findings = try GlyphCheck.run(folder: folder.url, only: ["R1"], view: .terminal)
         #expect(Self.names(findings).contains("R1"), "\(findings)")
+    }
+
+    /// The panel and the background have no text, so a check of where a strip is shown passes R1 and R-strip over and
+    /// says why; a check of the terminal still reads the text over the same glare.
+    @Test func rOneIsPassedOverWithASaidReasonWithoutText() throws {
+        let folder = try Self.edited([
+            ("canvas: {columns: 20, rows: 20, anchor: \"top\"}", "canvas: {columns: 128, rows: 200, anchor: \"top\"}"),
+            ("  // The question:", """
+              g.still("glare", (f) => {
+                for (let r = 0; r < 200; r++) for (let c = 0; c < 128; c++) f.put(c, r, {mark: "dot", size: 1, ink: white, ground: 1});
+              });
+              // The question:
+            """),
+        ])
+        let shown = try GlyphCheck.run(folder: folder.url, only: ["R1", "R-strip"])
+        let reading = shown.filter { ["R1", "R-strip"].contains($0.rule) }
+        #expect(
+            reading.map(\.detail)
+                == ["R1 and R-strip passed over: the panel and the background have no text (check --view terminal judges them)"]
+                && reading.allSatisfy { $0.severity == .info },
+            "\(shown)")
+        let terminal = try GlyphCheck.run(folder: folder.url, only: ["R1", "R-strip"], view: .terminal)
+        #expect(Self.names(terminal).contains("R1"), "\(terminal)")
     }
 
     @Test func aThemeOverACapFailsBudgetByThatCapsName() throws {
@@ -342,11 +365,41 @@ import Testing
 
     @Test func theCheckJudgesEachDensityInItsOwnWindow() throws {
         let folder = try Self.edited([], fixture: "dense")
-        let found = try GlyphCheck.run(folder: folder.url, only: ["A1"]).filter { $0.rule == "A1" }
+        let found = try GlyphCheck.run(folder: folder.url, only: ["A1"], view: .terminal).filter { $0.rule == "A1" }
         #expect(found.contains { $0.detail.hasPrefix("density 1:") }, "\(found)")
         let denser = found.filter { $0.detail.hasPrefix("density 1.5:") }
         #expect(!denser.isEmpty, "\(found)")
         #expect(denser.allSatisfy { $0.detail.contains("a window of 1440 × 900 pt") }, "\(found)")
+    }
+
+    /// The app shows a strip in the panel, its density the one the panel's size asks for: each density the bake keeps
+    /// has a panel that asks for it, and the app's own panel of 320 × 876 pt asks for 4/3.
+    @Test func everyBakedStripDensityIsJudgedInAPanel() {
+        for d in [1, 4.0 / 3, 1.5, 2] {
+            let panel = GlyphCheck.panel(at: d)
+            #expect(panel.textRight == nil, "\(d): \(panel)")
+            let desired = GlyphFit.desired(width: Double(panel.width), height: Double(panel.height), textRight: nil)
+            #expect(GlyphFile.same(desired, d), "\(d): \(panel) asks for \(desired)")
+        }
+        let app = GlyphCheck.panel(at: 4.0 / 3)
+        #expect(app.width == 320 && app.height == 876, "\(app)")
+    }
+
+    /// A check of where a strip is shown judges each density in its panel, without text: every line of the drawn
+    /// rules names that panel, fails and notes alike, and none a window with text, which a check of the terminal names.
+    @Test func theStripIsJudgedWithoutTextInThePanel() throws {
+        let folder = try Self.edited([Self.fixedQuestion], fixture: "dense")
+        let shown = try GlyphCheck.run(folder: folder.url, only: ["A1"]).filter { $0.rule == "A1" }
+        #expect(shown.contains { $0.severity == .fail } && shown.contains { $0.severity == .info }, "\(shown)")
+        for d in [1, 1.5] {
+            let lines = shown.filter { $0.detail.hasPrefix("density \(GlyphFile.word(d)): ") }
+            #expect(!lines.isEmpty, "\(d): \(shown)")
+            let named = "density \(GlyphFile.word(d)): \(GlyphCheck.panel(at: d).told): "
+            #expect(lines.allSatisfy { $0.detail.hasPrefix(named) }, "\(named) in \(lines)")
+        }
+        #expect(!shown.contains { $0.detail.contains("with the text to") }, "\(shown)")
+        let terminal = try GlyphCheck.run(folder: folder.url, only: ["A1"], view: .terminal)
+        #expect(terminal.contains { $0.detail.contains("with the text to") }, "\(terminal)")
     }
 
     @Test func aQuestionThatDoesNotGrowWithTheThemeFailsInItsDenserDensity() throws {
@@ -477,7 +530,7 @@ import Testing
             """),
         ], fixture: "dense")
         let fails = try GlyphCheck.run(folder: folder.url, only: ["F1"]).filter { $0.severity == .fail }
-        #expect(fails.contains { $0.rule == "F1" && $0.detail.hasPrefix("density 1.5:") }, "\(fails)")
+        #expect(fails.contains { $0.rule == "F1" && $0.detail.hasPrefix("density 1.5: \(GlyphCheck.panel(at: 1.5).told): ") }, "\(fails)")
         #expect(!fails.contains { $0.detail.hasPrefix("density 1:") }, "\(fails)")
     }
 
@@ -502,6 +555,17 @@ import Testing
         let schema = try runTool(["check", folder.url.path, "--rules", "schema"], limit: .seconds(120))
         #expect(schema.status == 0, "\(schema.stdout)\n\(schema.stderr)")
         #expect(!schema.stdout.contains("G1:") && schema.stdout.contains("clean"), "\(schema.stdout)")
+    }
+
+    /// `check --view` takes the terminal alone: any other view is refused before anything is baked, saying what check
+    /// judges without it.
+    @Test func aCheckRefusesAViewThatIsNotTheTerminal() throws {
+        let run = try runTool(["check", Self.tiny.path, "--view", "panel"], limit: .seconds(30))
+        #expect(run.status == 2, "\(run.stdout)\n\(run.stderr)")
+        #expect(
+            run.stderr.contains("--view: panel is not terminal; without it check judges the panel and the background"),
+            "\(run.stderr)")
+        #expect(run.stdout.isEmpty, "\(run.stdout)")
     }
 
     /// `check --json` answers with one JSON object on stdout, the origin's line first and each finding with its rule,

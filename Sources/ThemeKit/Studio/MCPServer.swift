@@ -283,6 +283,7 @@ public final class MCPServer {
                 ] as [String: Any],
                 "forms": string("strip, screen or all: the forms baked and judged; by default all the theme declares, and a note names those passed over"),
                 "densities": string("all, or densities split by commas like 1,1.5: the densities judged, 1 always among them; by default every one the theme lists"),
+                "view": string("terminal: the drawn rules judged in a terminal's window with its text, R1 and R-strip among them; by default the strip is judged in the panel and the screen form as the background, neither with text, and R1 and R-strip are passed over"),
                 "values": valuesObject, "fresh": fresh,
             ],
             required: ["scene"]),

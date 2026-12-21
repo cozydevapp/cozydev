@@ -310,6 +310,7 @@ case "check":
         var values: [String: String] = [:]
         var densities: [Double]?, densitiesGiven = false
         var forms: [GlyphForm]?, formsGiven = false
+        var view = GlyphCheck.CheckView.shown, viewGiven = false
         while !rest.isEmpty {
             let flag = rest.removeFirst()
             if flag == "--json" {
@@ -351,7 +352,13 @@ case "check":
                 } catch {
                     fail("check: --forms is strip, screen or all", code: 2)
                 }
-            default: fail("check: takes --moment, --moments, --rules, --value, --densities, --forms, --out and --json, not \(flag)", code: 2)
+            case "--view":
+                // Where the theme is shown (the panel and the background) unless the terminal is asked for.
+                guard value == GlyphCheck.CheckView.terminal.rawValue else {
+                    fail("check: --view: \(value) is not terminal; without it check judges the panel and the background", code: 2)
+                }
+                (view, viewGiven) = (.terminal, true)
+            default: fail("check: takes --moment, --moments, --rules, --value, --densities, --forms, --view, --out and --json, not \(flag)", code: 2)
             }
         }
         // A glyph theme's rules are GlyphCheck's: --rules names which run (schema, budget and layers always), and --moment and
@@ -359,6 +366,7 @@ case "check":
         let glyphs = GlyphBake.isGlyphs(folder: URL(fileURLWithPath: scene))
         if densitiesGiven, !glyphs { fail("check: --densities is for a glyph theme", code: 2) }
         if formsGiven, !glyphs { fail("check: --forms is for a glyph theme", code: 2) }
+        if viewGiven, !glyphs { fail("check: --view is for a glyph theme", code: 2) }
         if rules != nil, !glyphs { fail("check: --rules is for a glyph theme", code: 2) }
         do {
             var origin: Origin?
@@ -373,7 +381,7 @@ case "check":
                     Result {
                         try GlyphCheck.run(
                             folder: URL(fileURLWithPath: scene), only: rules, densities: densities, forms: forms,
-                            values: values, moments: moments, momentNames: only)
+                            values: values, moments: moments, momentNames: only, view: view)
                     }
                 }.get()
                 : try Check.run(scene: URL(fileURLWithPath: scene), only: only, values: values, moments: moments, origin: &origin)
