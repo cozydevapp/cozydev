@@ -249,6 +249,29 @@ import Testing
         #expect(Self.value(.hubbleLatitude, signals, world: world) == -28.1)
     }
 
+    /// Each planet's numbers are where it stands in the zenith at the moment, and the studio pins them by their names.
+    @Test func thePlanetsNumbersAreTheirSubpoints() {
+        let signals = SceneSignals()
+        let pairs: [(Planet, GlyphNumber, GlyphNumber)] = [
+            (.mercury, .mercuryLatitude, .mercuryLongitude), (.venus, .venusLatitude, .venusLongitude),
+            (.mars, .marsLatitude, .marsLongitude), (.jupiter, .jupiterLatitude, .jupiterLongitude),
+            (.saturn, .saturnLatitude, .saturnLongitude),
+        ]
+        for (planet, latitude, longitude) in pairs {
+            let sub = Planets.subpoint(planet, at: Self.now)
+            #expect(Self.value(latitude, signals) == sub.latitude, "\(planet)")
+            #expect(Self.value(longitude, signals) == sub.longitude, "\(planet)")
+            // Neither is the nothing a number the engine did not work out would read.
+            #expect(Self.value(latitude, signals) != 0 && Self.value(longitude, signals) != 0, "\(planet)")
+            #expect(latitude.isWorlds && longitude.isWorlds, "\(planet)")
+        }
+        let parsed = try? SceneSignals.parse("marsLatitude=-12.5,saturnLongitude=170", now: Self.now)
+        #expect(parsed != nil, "the studio's words are taken")
+        let conditions = GlyphConditions(world: Self.world(), signals: parsed ?? SceneSignals(), at: Self.now)
+        #expect(conditions.number(.marsLatitude) == -12.5)
+        #expect(conditions.number(.saturnLongitude) == 170)
+    }
+
     /// The studio pins a satellite's place by its numbers' names, over a world without it.
     @Test func aSatellitesPlaceAndAtomArePinned() {
         let parsed = try? SceneSignals.parse("iss,issLatitude=51.6,issLongitude=18", now: Self.now)

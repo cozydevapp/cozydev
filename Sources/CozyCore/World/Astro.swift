@@ -137,7 +137,7 @@ public enum Astro {
     /// peak would come about nine hours early).
     public static func sunLongitudeJ2000(at date: Date) -> Double {
         let d = milliseconds(date) / dayMs - j2000Days
-        return wrap(sunEclipticLongitude(d) - 1.397 * (d / 365.25) / 100, 360)
+        return wrap(sunEclipticLongitude(d) - precessionPerCentury * (d / 365.25) / 100, 360)
     }
 
     /// The sun's direction from the Earth, a unit vector in equatorial
@@ -145,9 +145,19 @@ public enum Astro {
     static func sunDirection(_ ms: Double) -> (Double, Double, Double) {
         let d = ms / dayMs - j2000Days
         let l = sunEclipticLongitude(d) * rad
-        let tilt = (23.439 - 0.00000036 * d) * rad
+        let tilt = obliquity(d) * rad
         return (cos(l), cos(tilt) * sin(l), sin(tilt) * sin(l))
     }
+
+    /// The tilt of the equator of date to the ecliptic in degrees, `d` days from J2000.0 (NOAA's, as the sun is
+    /// placed by).
+    static func obliquity(_ d: Double) -> Double {
+        23.439 - 0.00000036 * d
+    }
+
+    /// The general precession in ecliptic longitude, degrees a Julian century: what turns the equinox of J2000.0
+    /// into the equinox of date.
+    static let precessionPerCentury = 1.397
 
     /// Where a star (right ascension and declination, in degrees) stands from
     /// a place at a moment.

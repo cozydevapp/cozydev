@@ -2865,11 +2865,15 @@
     "sessionsWorking", "sessionsAsking", "sessionsDone", "sessionsFailed", "background", "steps", "stepsDone",
     "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
     "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
-    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude"];
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude", "mercuryLatitude", "mercuryLongitude", "venusLatitude",
+    "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude", "saturnLatitude",
+    "saturnLongitude"];
   const GLYPH_WORLDS_NUMBERS = ["moonlight", "moonPhase", "moonBearing", "moonElevation", "wind", "cover",
     "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude", "starsLongitude",
     "season", "placeLatitude", "placeLongitude", "kp", "issLatitude", "issLongitude", "hubbleLatitude",
-    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude"];
+    "hubbleLongitude", "tiangongLatitude", "tiangongLongitude", "mercuryLatitude", "mercuryLongitude", "venusLatitude",
+    "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude", "saturnLatitude",
+    "saturnLongitude"];
   const GLYPH_EVENTS = ["commit", "tenth", "welcome", "typed", "meteor", "newDay", "interrupted", "stepDone", "resumed"];
   const GLYPH_ENGINE_WORDS = ["asking", "urgent", "done", "working", "compacting", "agents", "beckon", "day", "dark",
     "wet", "rain", "snow", "storm", "aurora", "commit", "tenth", "welcome", "typed", "meteor", "commits", "failed",

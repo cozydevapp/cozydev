@@ -96,7 +96,9 @@ import Testing
     @Test func aSourceFollowsEachNewNumberAndAsksKpKnown() throws {
         let names = [
             "sunLatitude", "sunLongitude", "sunBearing", "sunElevation", "moonLatitude", "moonLongitude",
-            "starsLongitude", "season", "placeLatitude", "placeLongitude", "kp",
+            "starsLongitude", "season", "placeLatitude", "placeLongitude", "kp", "mercuryLatitude", "mercuryLongitude",
+            "venusLatitude", "venusLongitude", "marsLatitude", "marsLongitude", "jupiterLatitude", "jupiterLongitude",
+            "saturnLatitude", "saturnLongitude",
         ]
         let layers = names.map { name in
             #"g.parts("\#(name.lowercased())-p", 4, (f, i) => f.put(i, 0, {mark: "dot", ink: white})).follows({what: "pick", of: "\#(name)", line: [[0, 0], [1, 3]]});"#

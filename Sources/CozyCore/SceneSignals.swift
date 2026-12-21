@@ -183,7 +183,9 @@ public struct SceneSignals: Equatable, Sendable {
         [GlyphNumber.waited, .worked, .activity, .moonlight, .moonPhase, .moonBearing, .moonElevation, .weekday,
          .progress, .quiet, .reset, .sunLatitude, .sunLongitude, .sunBearing, .sunElevation, .moonLatitude,
          .moonLongitude, .starsLongitude, .season, .placeLatitude, .placeLongitude, .kp, .issLatitude, .issLongitude,
-         .hubbleLatitude, .hubbleLongitude, .tiangongLatitude, .tiangongLongitude]
+         .hubbleLatitude, .hubbleLongitude, .tiangongLatitude, .tiangongLongitude, .mercuryLatitude, .mercuryLongitude,
+         .venusLatitude, .venusLongitude, .marsLatitude, .marsLongitude, .jupiterLatitude, .jupiterLongitude,
+         .saturnLatitude, .saturnLongitude]
             .map(\.rawValue))
 
     /// The atoms the studio's bare words pin, so that each holds whatever the world says (`kpKnown`, and a satellite
